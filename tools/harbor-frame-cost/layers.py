@@ -37,8 +37,10 @@ mark('plugins/city/src/CityMap.m',[
     ('NSData *plans = CityRead','terrain'),
     ('_routes = [[LCCityRoutes','plans'),
     ('NSData *traffic = CityRead','routes'),
-    ('NSData *solids = CityRead','traffic-rules'),
-    ('_cells = [NSMutableDictionary dictionary];','world-files'),
+    ('_cells = [NSMutableDictionary dictionary];','traffic-rules'),
+    ('NSData *solids=CityRead','world-files'),
+    ('NSData *world=CityRead','solids'),
+    ('if (![self loadWayfinding:wayfinding]', 'fixtures'),
     ('if(![self bindTransitFixtures])','fixtures-and-solids'),
     ('_railSupportStart=beforeRail;', 'rail-supports'),
     ('if(![_solidStore seal])','projections')])

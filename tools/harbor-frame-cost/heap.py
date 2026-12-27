@@ -84,7 +84,9 @@ for line in child.stdout:
     stage = line.split()[1]
     stages.append(stage)
     print("HEAP", stage, flush=True)
-    if not stacks:
+    if env.get("QA_PANORAMA") and stage != "panorama":
+        pass
+    elif not stacks:
         seen.append(heap(pid))
         vmmap(pid)
     elif stage == "first":

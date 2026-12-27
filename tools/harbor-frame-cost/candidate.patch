@@ -1509,10 +1509,21 @@ index 0d7d417..c7d463f 100644
 -    NSArray *pair = [self surfaces:finish];
 +    NSArray *pair = mounted.surfaces = [self surfaces:finish];
 diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
-index 9d0a3f3..df340b5 100644
+index 9d0a3f3..2772196 100644
 --- a/games/harbor-district/cgame/HWorld.m
 +++ b/games/harbor-district/cgame/HWorld.m
-@@ -1821,0 +1822 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
+@@ -290 +290,4 @@ static const float StreamExit = 480, StreamCatchment = 84;
+-        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
++        // Drain graph validation scratch before populating the fleet.
++        @autoreleasepool {
++            _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
++        }
+@@ -1308 +1311,3 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
+-    if(_city.pedestrianNetwork)_walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
++    if (_city.pedestrianNetwork) @autoreleasepool {
++        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
++    }
+@@ -1821,0 +1827 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 +    street.playerPosition = _player.position; street.suspensionVehicle = parked; street.maxChassis = 12;
 diff --git a/games/harbor-district/cgame/Harbor.h b/games/harbor-district/cgame/Harbor.h
 index 534d1c1..c3633ed 100644
@@ -2283,16 +2294,19 @@ index dbf52e6..a21d46c 100644
 +}
 +
 diff --git a/plugins/buildings/src/LCPhotoElevation.m b/plugins/buildings/src/LCPhotoElevation.m
-index 3663ac8..15e0845 100644
+index 3663ac8..fc52da1 100644
 --- a/plugins/buildings/src/LCPhotoElevation.m
 +++ b/plugins/buildings/src/LCPhotoElevation.m
-@@ -75 +75,4 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+@@ -10,2 +9,0 @@ static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
+-    const char *enabled=getenv("CITY_DETACHED_MASONRY");
+-    if(!enabled || strcmp(enabled,"1"))return crop;
+@@ -75 +73,4 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 -    BOOL original;
 +    return [self makeElevationMaterialUsingOriginal:NULL];
 +}
 +- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL *)usesOriginal {
 +    BOOL original=NO;
-@@ -76,0 +80 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+@@ -76,0 +78 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 +    if (usesOriginal) *usesOriginal=original;
 diff --git a/plugins/buildings/src/LCTextureCatalog.m b/plugins/buildings/src/LCTextureCatalog.m
 index aa573bb..e6d9890 100644
@@ -3293,7 +3307,7 @@ index 26b6b5b..6c2f594 100644
 +    [self updateEye:eye forward:forward];
 +    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];
 diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
-index 35c1373..a56f322 100644
+index 35c1373..3c3508b 100644
 --- a/plugins/city/render/CityMaterials.m
 +++ b/plugins/city/render/CityMaterials.m
 @@ -1,0 +2 @@
@@ -3316,57 +3330,105 @@ index 35c1373..a56f322 100644
 +    return ArchitecturePhoto(name,tiled,nil);
 +}
 +
+@@ -483 +491 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
+-// The cooker stores the BC1 mip chain for each eligible opaque photograph.
++// The cooker stores a BC1 or BC7 mip chain for each eligible opaque photograph.
+@@ -488 +496 @@ typedef struct {
+-    uint32_t offset,length;
++    uint32_t offset,length,codec;
+@@ -490 +498 @@ typedef struct {
+-_Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
++_Static_assert(sizeof(LCPhotoBlock)==80,"BCP2 directory entry");
 @@ -494 +502 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -- (void)bind:(SCNMaterial *)material;
 +- (id<MTLTexture>)textureNamed:(NSString *)name;
-@@ -553,4 +561 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -499,0 +508 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
++    NSUInteger _stride;
+@@ -502,0 +512,6 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
++- (LCPhotoBlock)entryAtIndex:(NSUInteger)index {
++    // BCP1 is the same little-endian prefix without the format field.
++    LCPhotoBlock entry={.codec=1};
++    memcpy(&entry,(const uint8_t *)_file.bytes+8+index*_stride,_stride);
++    return entry;
++}
+@@ -511 +526,4 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-    if (_file.length<8 || memcmp(_file.bytes,"BCP1",4)) return nil;
++    if (_file.length<8) return nil;
++    if (!memcmp(_file.bytes,"BCP2",4)) _stride=sizeof(LCPhotoBlock);
++    else if (!memcmp(_file.bytes,"BCP1",4)) _stride=offsetof(LCPhotoBlock,codec);
++    else return nil;
+@@ -514,2 +532 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-    if (count>4096 || count>(_file.length-8)/sizeof(LCPhotoBlock)) return nil;
+-    const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
++    if (count>4096 || count>(_file.length-8)/_stride) return nil;
+@@ -518 +535,2 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-        const LCPhotoBlock *r=&records[i];
++        LCPhotoBlock entry=[self entryAtIndex:i];
++        const LCPhotoBlock *r=&entry;
+@@ -520,2 +538,2 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-            r->width%4 || r->height%4 || r->offset<8+count*sizeof(*r) || r->offset>_file.length ||
+-            r->length>_file.length-r->offset) return nil;
++            r->width%4 || r->height%4 || r->offset<8+count*_stride || r->offset>_file.length ||
++            r->length>_file.length-r->offset || (r->codec!=1 && r->codec!=7)) return nil;
+@@ -533 +551,3 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBC1_RGBA_sRGB
++    MTLPixelFormat format=entry.codec==7 ? MTLPixelFormatBC7_RGBAUnorm_sRGB : MTLPixelFormatBC1_RGBA_sRGB;
++    NSUInteger blockBytes=entry.codec==7 ? 16 : 8;
++    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+@@ -542 +562 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-        NSUInteger row=((w+3)/4)*8,bytes=row*((h+3)/4);
++        NSUInteger row=((w+3)/4)*blockBytes,bytes=row*((h+3)/4);
+@@ -553,4 +573 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -- (void)bind:(SCNMaterial *)material {
 -    NSURL *url=material.diffuse.contents;
 -    if (![url isKindOfClass:NSURL.class]) return;
 -    NSString *name=url.lastPathComponent;
 +- (id<MTLTexture>)textureNamed:(NSString *)name {
-@@ -558 +563 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -558 +575 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -    if (!slot) return;
 +    if (!slot) return nil;
-@@ -564 +569 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -562,3 +579,2 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-            const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
+-            texture=[self texture:records[slot.unsignedIntegerValue]];
 -            if (!texture) return;
++            texture=[self texture:[self entryAtIndex:slot.unsignedIntegerValue]];
 +            if (!texture) return nil;
-@@ -568 +573 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -568 +584 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -        material.diffuse.contents=texture;
 +        return texture;
-@@ -579 +584 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -579 +595 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -- (void)bindPhoto:(SCNMaterial *)material;
 +- (SCNMaterial *)photoNamed:(NSString *)name;
-@@ -589 +594,4 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -589 +605,4 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -- (void)bindPhoto:(SCNMaterial *)material {
 +- (SCNMaterial *)photoNamed:(NSString *)name {
 +    // Setting an NSURL on the property can decode a full image immediately.
 +    // Replacing it later leaves the raster alive until the scene commits.
 +    id<MTLTexture> blocks=nil;
-@@ -591 +599 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -591 +610 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -    [_photos bind:material];
 +    blocks=[_photos textureNamed:[name stringByAppendingPathExtension:@"jpg"]];
-@@ -592,0 +601 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -592,0 +612 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 +    return ArchitecturePhoto(name,NO,blocks);
-@@ -690 +699 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -690 +710 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -            timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);
 +            timber.diffuse.contents = LCCityTileSource(city.roots,@"street-props/wood2.jpg");
-@@ -708 +717 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -708 +728 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -            courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
 +            courtTape.diffuse.contents=LCCityTileSource(city.roots,@"street-props/fabric.jpg");
-@@ -733,2 +742 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+@@ -733,2 +753 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
 -        SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
 -        [library bindPhoto:wall];
 +        SCNMaterial *wall = [library photoNamed:fit[@"name"]];
-@@ -758,2 +766 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+@@ -758,2 +777 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
 -        SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
 -        [library bindPhoto:material];
 +        SCNMaterial *material = [library photoNamed:bay[@"name"]];
-@@ -767,2 +774 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+@@ -767,2 +785 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
 -        SCNMaterial *material = LCArchitecturePhoto(name,NO);
 -        [library bindPhoto:material];
 +        SCNMaterial *material = [library photoNamed:name];
-@@ -823 +829,13 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+@@ -823 +840,13 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
 -        } else material=[source makeElevationMaterial];
 +        } else {
 +            BOOL original=NO;
@@ -3375,7 +3437,7 @@ index 35c1373..a56f322 100644
 +            // Only untouched source photos qualify for the cooked mip chain.
 +            // Repaired backdrops, transformed thumbnails and missing entries
 +            // retain the same calibrated raster and sampler as before.
-+            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS")) {
++            if (original) {
 +                id<MTLTexture> blocks=[library.photos textureNamed:source.record.path.lastPathComponent];
 +                if(blocks)material.diffuse.contents=blocks;
 +            }
@@ -5087,7 +5149,7 @@ index 89e3f8e..31d2652 100644
 +    return true;
 +}
 diff --git a/plugins/city/src/CityMap.m b/plugins/city/src/CityMap.m
-index b5ed6d5..e358181 100644
+index b5ed6d5..71767d4 100644
 --- a/plugins/city/src/CityMap.m
 +++ b/plugins/city/src/CityMap.m
 @@ -6,2 +6 @@
@@ -5148,18 +5210,47 @@ index b5ed6d5..e358181 100644
 +        map->_railSupportViews = packaged->_railSupportViews;
 +        map->_railSupportStart = packaged->_railSupportStart;
 +        map->_railSupportCount = packaged->_railSupportCount;
-@@ -373 +387,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -354,2 +368,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+-    _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
+-    if (!_routes) return nil;
++    // The JSON reader expands routes into temporary boxed coordinates.
++    // Release them before allocating the collision and fixture stores.
++    NSError *failure=nil;
++    @autoreleasepool {
++        _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:&failure];
++    }
++    if (!_routes) { if(error)*error=failure; return nil; }
+@@ -358,4 +376,0 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+-    NSData *solids = CityRead(directory,@"buildings.bin",error);
+-    if (!solids) return nil;
+-    NSData *world = CityRead(directory,@"world.bin",error);
+-    if (!world) return nil;
+@@ -373 +388,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    _allSolids = [NSMutableArray array];
 +    _solidRecords = [NSMutableData data];
 +    _infrastructureRecords = [NSMutableData data];
-@@ -377 +392 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -375 +391,12 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+-    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
++    BOOL valid;
++    @autoreleasepool {
++        NSData *solids=CityRead(directory,@"buildings.bin",&failure);
++        valid=solids && [self loadSolids:solids];
++    }
++    if (!valid) { if (failure && error) *error=failure; else LCCityCorrupt(error); return nil; }
++    @autoreleasepool {
++        NSData *world=CityRead(directory,@"world.bin",&failure);
++        valid=world && [self loadWorld:world];
++    }
++    if (!valid) { if (failure && error) *error=failure; else LCCityCorrupt(error); return nil; }
++    if (![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
+@@ -377 +404 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    NSUInteger beforeRail = _allSolids.count;
 +    NSUInteger beforeRail = _solidRecords.length/sizeof(LCCollisionSolid);
-@@ -379 +394,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -379 +406,2 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
 +    _railSupportStart=beforeRail;
 +    _railSupportCount=_solidRecords.length/sizeof(LCCollisionSolid)-beforeRail;
-@@ -407,3 +423,15 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -407,3 +435,15 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    if (!solid) return;
 -    [_allSolids addObject:solid];
 -    [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
@@ -5178,11 +5269,14 @@ index b5ed6d5..e358181 100644
 +- (LCCollisionSolid)collisionSolid:(uint32_t)identifier {
 +    const LCCollisionSolid *records=(identifier&UINT32_C(0x80000000))?_infrastructureRecords.bytes:_solidRecords.bytes;
 +    return records[identifier&UINT32_C(0x7fffffff)];
-@@ -414,0 +443 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -414,0 +455 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +        if (!block.rails) block.rails = [NSMutableData data];
-@@ -420,0 +450 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -420,0 +462 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +        if (!block.decks) block.decks = [NSMutableData data];
-@@ -459,3 +489,5 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -437 +479 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+-    for (uint32_t i = 0; i < count; ++i) {
++    for (uint32_t i = 0; i < count; ++i) @autoreleasepool {
+@@ -459,3 +501,5 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -    if (solid) [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) {
 -        [block.solids addObject:solid];
 -    }];
@@ -5191,30 +5285,35 @@ index b5ed6d5..e358181 100644
 +    LCCollisionSolid record={solid.low,solid.high,solid.bottom,solid.top,solid.slice,solid.walkway};
 +    [_infrastructureRecords appendBytes:&record length:sizeof(record)];
 +    [self indexCollisionSolid:record identifier:identifier];
-@@ -510,0 +543 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -510,0 +555 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 +        if (!block.underways) block.underways = [NSMutableData data];
-@@ -632 +665 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -632 +677 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        [self indexFrom:pile.low to:pile.high add:^(LCCityBlock *block) { [block.solids addObject:pile]; }];
 +        [self indexInfrastructure:pile];
-@@ -666 +699 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -666 +711 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
 +        [self indexInfrastructure:solid];
-@@ -725 +758 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+@@ -725 +770 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 -        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
 +        [self indexInfrastructure:solid];
-@@ -772 +805 @@ static NSString *TransitSite(float x,float z) {
+@@ -772 +817 @@ static NSString *TransitSite(float x,float z) {
 -    fixture.kind = kind;
 +    fixture.kind = (LCFixtureKind)kind;
-@@ -814,0 +848,2 @@ static NSString *TransitSite(float x,float z) {
+@@ -814,0 +860,2 @@ static NSString *TransitSite(float x,float z) {
 +    if(_allFixtures.count>=UINT32_MAX)return NO;
 +    uint32_t fixtureIndex=(uint32_t)_allFixtures.count;
-@@ -821 +856,4 @@ static NSString *TransitSite(float x,float z) {
+@@ -821 +868,4 @@ static NSString *TransitSite(float x,float z) {
 -    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) { [block.fixtures addObject:fixture]; }];
 +    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) {
 +        if(!block.fixtures)block.fixtures=[NSMutableData data];
 +        [block.fixtures appendBytes:&fixtureIndex length:sizeof(fixtureIndex)];
 +    }];
-@@ -1241 +1279,24 @@ static NSString *TransitSite(float x,float z) {
+@@ -835 +885,3 @@ static NSString *TransitSite(float x,float z) {
+-    for (uint32_t i = 0; i < props; ++i) if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
++    for (uint32_t i = 0; i < props; ++i) @autoreleasepool {
++        if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
++    }
+@@ -1241 +1293,24 @@ static NSString *TransitSite(float x,float z) {
 -- (NSArray<LCCitySolid *> *)buildings { return _allSolids; }
 +- (NSArray<LCCitySolid *> *)compatibilitySolidViews {
 +    if(_surveyOwner)return [_surveyOwner compatibilitySolidViews];
@@ -5240,18 +5339,18 @@ index b5ed6d5..e358181 100644
 +    if(_surveyOwner)return [_surveyOwner railSupports];
 +    [self compatibilitySolidViews];return _railSupportViews?:@[];
 +}
-@@ -1347 +1408,3 @@ static NSString *TransitSite(float x,float z) {
+@@ -1347 +1422,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in block.solids) {
 +            const uint32_t *solidIndices=block.solids.bytes;
 +            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
 +                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
-@@ -1350 +1413 @@ static NSString *TransitSite(float x,float z) {
+@@ -1350 +1427 @@ static NSString *TransitSite(float x,float z) {
 -                if (![solid blocks:p radius:radius]) continue;
 +                if (!LCSolidRecordBlocks(_solidStore,solid.slice,solid.low,solid.high,p,radius)) continue;
-@@ -1355 +1418 @@ static NSString *TransitSite(float x,float z) {
+@@ -1355 +1432 @@ static NSString *TransitSite(float x,float z) {
 -            if (!block.rails.length && !block.fixtures.count) continue;
 +            if (!block.rails.length && !block.fixtures.length) continue;
-@@ -1364,2 +1427,5 @@ static NSString *TransitSite(float x,float z) {
+@@ -1364,2 +1441,5 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCFixture *fixture in block.fixtures)
 -                if (fixture!=allowed && FixtureBlocks(fixture,p,radius,altitude,level)) return YES;
 +            const uint32_t *fixtureIndices=block.fixtures.bytes;
@@ -5259,20 +5358,20 @@ index b5ed6d5..e358181 100644
 +                LCFixture *fixture=_allFixtures[fixtureIndices[fi]];
 +                if(fixture!=allowed&&FixtureBlocks(fixture,p,radius,altitude,level))return YES;
 +            }
-@@ -1377 +1443,3 @@ static NSString *TransitSite(float x,float z) {
+@@ -1377 +1457,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in block.solids) {
 +            const uint32_t *solidIndices=block.solids.bytes;
 +            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
 +                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
-@@ -1379 +1447 @@ static NSString *TransitSite(float x,float z) {
+@@ -1379 +1461 @@ static NSString *TransitSite(float x,float z) {
 -                LCSolidPolygonView polygon=solid.polygon;
 +                LCSolidPolygonView polygon=[_solidStore view:solid.slice];
-@@ -1399 +1467,3 @@ static NSString *TransitSite(float x,float z) {
+@@ -1399 +1481,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCFixture *fixture in block.fixtures) {
 +            const uint32_t *fixtureIndices=block.fixtures.bytes;
 +            for(NSUInteger fi=0;fi<block.fixtures.length/sizeof(uint32_t);++fi){
 +                LCFixture *fixture=_allFixtures[fixtureIndices[fi]];
-@@ -1459,2 +1529,5 @@ static NSString *TransitSite(float x,float z) {
+@@ -1459,2 +1543,5 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in [self block:x z:z create:NO].solids) {
 -                if (![solid blocks:p radius:radius+0.02f]) continue;
 +            LCCityBlock *block=[self block:x z:z create:NO];
@@ -6298,12 +6397,12 @@ index 0000000..fae5513
 +    return 0;
 +}}
 diff --git a/plugins/city/tests/StaticIndexReview.m b/plugins/city/tests/StaticIndexReview.m
-index f2d33b4..b052b74 100644
+index f2d33b4..e113d83 100644
 --- a/plugins/city/tests/StaticIndexReview.m
 +++ b/plugins/city/tests/StaticIndexReview.m
 @@ -2,0 +3 @@
 +#import "../../mesh/Mesh.h"
-@@ -26,0 +28,37 @@ static SCNRenderer *Prepare(id<MTLDevice> device,SCNNode *panel) {
+@@ -26,0 +28,67 @@ static SCNRenderer *Prepare(id<MTLDevice> device,SCNNode *panel) {
 +static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
 +    MeshPickableVertex vertices[3]={{{0,0,0},{0,0}},{{1,0,0},{1,0}},{{0,1,0},{0,1}}};
 +    MeshShadingVertex normals[3]={{{0,0,127},125},{{0,0,127},150},{{0,0,127},255}};
@@ -6324,6 +6423,36 @@ index f2d33b4..b052b74 100644
 +    }
 +}
 +
++
++static void CheckFloatSourcePool(id<MTLDevice> device,SCNNode *first,SCNNode *second) {
++    SCNGeometry *original=first.geometry,*other=second.geometry;
++    NSArray<SCNGeometrySource *> *before=original.geometrySources;
++    ReviewRequire(MeshPoolStaticIndices(@[first,second],device),@"Float source pool rejected");
++    SCNGeometry *root=first.geometry,*render=root.levelsOfDetail.firstObject.geometry;
++    SCNGeometry *otherRender=second.geometry.levelsOfDetail.firstObject.geometry;
++    id<MTLBuffer> owner=MeshStaticVertexBuffer(render);
++    ReviewRequire(owner&&owner==MeshStaticVertexBuffer(otherRender),@"Parts do not share one attribute owner");
++    ReviewRequire(root.geometrySources.count==before.count&&render.geometrySources.count==before.count,
++                  @"Pooled source count changed");
++    for(NSUInteger i=0;i<before.count;++i){
++        SCNGeometrySource *source=before[i],*query=root.geometrySources[i],*draw=render.geometrySources[i];
++        NSData *bytes=source.data,*shared=query.data;
++        ReviewRequire(bytes&&shared&&bytes.length==shared.length&&!memcmp(bytes.bytes,shared.bytes,bytes.length)&&
++                      source.dataOffset==query.dataOffset&&source.dataStride==query.dataStride&&
++                      source.vectorCount==query.vectorCount&&source.componentsPerVector==query.componentsPerVector,
++                      @"Hit source bytes, range or layout changed");
++        uintptr_t base=(uintptr_t)owner.contents,start=(uintptr_t)shared.bytes;
++        ReviewRequire(start>=base&&(start-base)<=owner.length&&shared.length<=owner.length-(start-base),
++                      @"CPU query source is not backed by shared owner");
++        ReviewRequire(draw.vectorCount==source.vectorCount&&draw.dataStride==source.dataStride&&
++                      draw.dataOffset==(start-base)+query.dataOffset,
++                      @"Render source layout changed");
++    }
++    ReviewRequire(original.geometryElements.count==root.geometryElements.count&&
++                  other.geometryElements.count==otherRender.geometryElements.count,
++                  @"Pooled source publication changed index groups");
++}
++
 +static void CheckSurfaceTable(id<MTLDevice> device) {
 +    ReviewRequire(!MeshSurfaceLibrary(nil),@"Unexpected shader without a device");
 +    NSURL *bin=NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent;
@@ -6341,9 +6470,19 @@ index f2d33b4..b052b74 100644
 +                  page.material.blendMode==SCNBlendModeReplace,@"Incorrect opaque surface state");
 +}
 +
-@@ -30,0 +69,2 @@ int main(void) { @autoreleasepool {
+@@ -31 +99,3 @@ int main(void) { @autoreleasepool {
+-    SCNNode *original=Panel(palette),*packed=Panel(palette);
 +    CheckCompactSources(device,palette);
 +    CheckSurfaceTable(device);
++    SCNNode *original=Panel(palette),*packed=Panel(palette),*neighbor=Panel(palette);
+@@ -34,3 +104 @@ int main(void) { @autoreleasepool {
+-    @autoreleasepool {
+-        ReviewRequire(MeshPoolStaticIndices(@[packed],device),@"Eligible groups were not pooled");
+-    }
++    @autoreleasepool { CheckFloatSourcePool(device,packed,neighbor); }
+@@ -64 +132 @@ int main(void) { @autoreleasepool {
+-    puts("PASS static shared indices, fallback, material and native UV queries");
++    puts("PASS static shared indices and attributes, fallback, material and native UV queries");
 diff --git a/plugins/city/tests/StreetPropsReview.m b/plugins/city/tests/StreetPropsReview.m
 index 0cbb502..835d3fa 100644
 --- a/plugins/city/tests/StreetPropsReview.m
@@ -6491,6 +6630,118 @@ index 5467dfe..6239340 100644
 +    ('timber', 'LCCityTileSource', 'city.roots,@"street-props/wood2.jpg"'),
 +    ('courtTape', 'LCCityTileSource', 'city.roots,@"street-props/fabric.jpg"'),
 +], city_images
+diff --git a/plugins/city/tests/check-survey.py b/plugins/city/tests/check-survey.py
+index 1a518b5..947b60b 100644
+--- a/plugins/city/tests/check-survey.py
++++ b/plugins/city/tests/check-survey.py
+@@ -21 +21 @@ class SurveyChecks(unittest.TestCase):
+-        self.assertEqual(magic, b"BCP1")
++        self.assertEqual(magic, b"BCP2")
+@@ -25 +25 @@ class SurveyChecks(unittest.TestCase):
+-        record = struct.Struct("<64sHHII")
++        record = struct.Struct("<64sHHIII")
+@@ -28 +28,2 @@ class SurveyChecks(unittest.TestCase):
+-            name, w, h, offset, length = record.unpack_from(data, 8 + i * record.size)
++            name, w, h, offset, length, codec = record.unpack_from(data, 8 + i * record.size)
++            self.assertIn(codec, (1, 7))
+@@ -34 +35 @@ class SurveyChecks(unittest.TestCase):
+-                size += ((w + 3) // 4) * ((h + 3) // 4) * 8
++                size += ((w + 3) // 4) * ((h + 3) // 4) * (8 if codec == 1 else 16)
+diff --git a/plugins/city/tools/photo-requirements.txt b/plugins/city/tools/photo-requirements.txt
+new file mode 100644
+index 0000000..931bc6a
+--- /dev/null
++++ b/plugins/city/tools/photo-requirements.txt
+@@ -0,0 +1,2 @@
++ispc_texcomp==1.0.1
++texture2ddecoder==1.0.6
+diff --git a/plugins/city/tools/photo_blocks.py b/plugins/city/tools/photo_blocks.py
+index 5d12d4a..12cc248 100644
+--- a/plugins/city/tools/photo_blocks.py
++++ b/plugins/city/tools/photo_blocks.py
+@@ -1 +1 @@
+-"""Build one indexed, mipmapped BC1 cache of opaque city albedo photos."""
++"""Build one indexed, mipmapped BC1/BC7 cache of opaque city albedo photos."""
+@@ -21 +21 @@ def smaller(image):
+-    # Average light, not gamma-encoded bytes. BC1 sRGB decodes on sample.
++    # Average light, not gamma-encoded bytes. The sRGB sampler decodes on sample.
+@@ -32 +32 @@ def smaller(image):
+-def encode(image):
++def bc1(image):
+@@ -36,4 +35,0 @@ def encode(image):
+-    if (image.mode != "RGB" or image.getexif().get(274, 1) != 1 or
+-            image.info.get("icc_profile") or max(image.size) > 512 or
+-            any(n % 4 for n in image.size)):
+-        return None
+@@ -62,0 +59,42 @@ def encode(image):
++def bc7(image):
++    import ispc_texcomp as encoder
++    import numpy as np
++    import texture2ddecoder
++
++    # RGB-only partitions (modes 0–3) represent opaque alpha exactly.
++    settings = encoder.BC7EncSettings([True, True, False, False], [2] * 8, False, 32, 16, 0, 0, 0, 3)
++    blocks = bytearray()
++    while True:
++        # Only the encoder sees the replicated edges of a partial block.
++        # Retain the actual texel dimensions through the 1x1 mip.
++        pixels = np.asarray(image.convert("RGBA"))
++        padded = np.pad(pixels, ((0, -image.height % 4), (0, -image.width % 4), (0, 0)), mode="edge")
++        h, w, _ = padded.shape
++        data = encoder.compress_blocks_bc7(encoder.RGBASurface(padded.tobytes(), w, h), settings)
++        if len(data) != w * h:
++            raise ValueError("Invalid BC7 encoder output")
++        decoded = np.frombuffer(texture2ddecoder.decode_bc7(data, w, h), dtype=np.uint8)
++        bgra = decoded.reshape(h, w, 4)[:image.height, :image.width]
++        error = np.abs(np.asarray(image, dtype=np.float32) - bgra[:, :, 2::-1])
++        if (bgra[:, :, 3].min() != 255 or np.mean(error * error) > (100 if blocks else 25) or
++                np.count_nonzero(error > 40) > (.01 if blocks else .001) * error.size):
++            return None
++        blocks.extend(data)
++        if max(image.size) == 1:
++            return blocks
++        image = smaller(image)
++
++
++def encode(image):
++    if (image.mode != "RGB" or image.getexif().get(274, 1) != 1 or
++            image.info.get("icc_profile") or max(image.size) > 512 or
++            any(n % 4 for n in image.size)):
++        return None
++    blocks = bc1(image)
++    if blocks:
++        return 1, blocks
++    # More bits for saturated trim and lettering that fail the BC1 gate.
++    blocks = bc7(image)
++    return (7, blocks) if blocks else None
++
++
+@@ -67 +105 @@ def cook(path, sources):
+-    record = struct.Struct("<64sHHII")
++    record = struct.Struct("<64sHHIII")
+@@ -76,3 +114,4 @@ def cook(path, sources):
+-                blocks = encode(image)
+-                if blocks:
+-                    entries.append(record.pack(name, *image.size, target.tell(), len(blocks)))
++                encoded = encode(image)
++                if encoded:
++                    codec, blocks = encoded
++                    entries.append(record.pack(name, *image.size, target.tell(), len(blocks), codec))
+@@ -81 +120 @@ def cook(path, sources):
+-        target.write(struct.pack("<4sI", b"BCP1", len(entries)))
++        target.write(struct.pack("<4sI", b"BCP2", len(entries)))
+@@ -83 +122 @@ def cook(path, sources):
+-    print(f"City BC1 photos: {len(entries)} of {len(sources)}, {path.stat().st_size} bytes")
++    print(f"City block photos: {len(entries)} of {len(sources)}, {path.stat().st_size} bytes")
+diff --git a/plugins/city/tools/prepare_cities.py b/plugins/city/tools/prepare_cities.py
+index 8fd0628..3bb6814 100644
+--- a/plugins/city/tools/prepare_cities.py
++++ b/plugins/city/tools/prepare_cities.py
+@@ -71,0 +72,2 @@ def cook_command(build, script="cook.py"):
++    if script == "photo_blocks.py":
++        command.extend(["--with-requirements", TOOLS / "photo-requirements.txt"])
+@@ -86,0 +89 @@ def prepare_photos(game, build=BUILD):
++                   TOOLS / "photo-requirements.txt",
 diff --git a/plugins/mesh/Mesh.h b/plugins/mesh/Mesh.h
 index 01c9326..ac369f8 100644
 --- a/plugins/mesh/Mesh.h
@@ -6527,11 +6778,153 @@ index 01c9326..ac369f8 100644
 +
 +static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
 +    return MeshCompactTriangleElementInPool(indices,vertexCount,nil);
+diff --git a/plugins/mesh/MeshPickableAttributes.h b/plugins/mesh/MeshPickableAttributes.h
+index 3c55bc7..1421e92 100644
+--- a/plugins/mesh/MeshPickableAttributes.h
++++ b/plugins/mesh/MeshPickableAttributes.h
+@@ -24,0 +25,2 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
++// Returns the shared render-only static vertex allocation for pooled geometry.
++id<MTLBuffer> MeshStaticVertexBuffer(SCNGeometry *geometry);
+@@ -27,3 +29,6 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
+-// default primitive range. Only call before attaching unmodified geometries
+-// without authored LODs, animation, custom bounds or material replacement.
+-// Failure leaves all input nodes unchanged.
++// default primitive range and pack data-backed float vertex attributes into
++// one shared render buffer. CPU root sources use no-copy NSData views over
++// those same bytes, with authored offsets/strides preserved for hit testing.
++// Only call before attaching unmodified geometries without authored LODs,
++// animation, custom bounds or material replacement. Failure leaves input nodes
++// unchanged.
 diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
-index 98cd4f7..2a04518 100644
+index 98cd4f7..dbcf784 100644
 --- a/plugins/mesh/MeshPickableAttributes.m
 +++ b/plugins/mesh/MeshPickableAttributes.m
-@@ -100,0 +101,8 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -35,0 +36,103 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
++static char MeshStaticVertexOwnerKey;
++id<MTLBuffer> MeshStaticVertexBuffer(SCNGeometry *geometry) {
++    return objc_getAssociatedObject(geometry,&MeshStaticVertexOwnerKey);
++}
++typedef struct {
++    NSUInteger blob,offset,count,stride;
++    MTLVertexFormat format;
++} MeshStaticSourceRange;
++#define MeshStaticPassthrough NSUIntegerMax
++
++static NSUInteger MeshAlignVertexBytes(NSUInteger value) { return (value+15u)&~(NSUInteger)15u; }
++
++// Keep one data blob per original NSData identity, then make both SceneKit's
++// query view and render LOD refer to those same shared bytes. This preserves
++// exact float attributes without retaining a second CPU backing allocation.
++static NSArray<NSArray<SCNGeometrySource *> *> *MeshPoolVertexSources(
++        NSArray<SCNNode *> *parts,id<MTLDevice> device,id<MTLBuffer> *owner,
++        NSArray<NSArray<SCNGeometrySource *> *> **cpuSources) {
++    NSMapTable<NSData *,NSNumber *> *indices=[[NSMapTable alloc]
++        initWithKeyOptions:NSPointerFunctionsStrongMemory|NSPointerFunctionsObjectPointerPersonality
++        valueOptions:NSPointerFunctionsStrongMemory capacity:64];
++    NSMutableArray<NSData *> *blobs=[NSMutableArray array];
++    NSMutableArray<NSNumber *> *offsets=[NSMutableArray array];
++    NSMutableArray<NSData *> *layouts=[NSMutableArray arrayWithCapacity:parts.count];
++    NSUInteger total=0;
++    for(SCNNode *part in parts){
++        SCNGeometry *geometry=part.geometry;
++        if(geometry.geometrySources.count>NSUIntegerMax/sizeof(MeshStaticSourceRange))return nil;
++        NSMutableData *one=[NSMutableData dataWithLength:geometry.geometrySources.count*sizeof(MeshStaticSourceRange)];
++        MeshStaticSourceRange *ranges=one.mutableBytes;
++        for(NSUInteger i=0;i<geometry.geometrySources.count;++i){
++            SCNGeometrySource *source=geometry.geometrySources[i];
++            NSData *data=source.data;
++            if(!data){
++                // Compact normal/color streams already own a shared shading
++                // buffer; keep that same exact range without another copy.
++                if(!MeshAttributeBuffer(geometry,source))return nil;
++                ranges[i]=(MeshStaticSourceRange){MeshStaticPassthrough,0,source.vectorCount,source.dataStride,MTLVertexFormatInvalid};
++                continue;
++            }
++            NSUInteger components=source.componentsPerVector,bytes=source.bytesPerComponent;
++            NSUInteger count=source.vectorCount,stride=source.dataStride,offset=source.dataOffset;
++            if(!source.floatComponents||bytes!=sizeof(float)||components<1||components>4||!count||
++               stride<components*bytes||offset%sizeof(float)||stride%sizeof(float)||
++               offset>data.length||components*bytes>data.length-offset||
++               count-1>(data.length-offset-components*bytes)/stride)return nil;
++            NSNumber *number=[indices objectForKey:data];
++            NSUInteger blob;
++            if(number)blob=number.unsignedIntegerValue;
++            else {
++                NSUInteger base=MeshAlignVertexBytes(total);
++                if(base<total||data.length>NSUIntegerMax-base)return nil;
++                blob=blobs.count;
++                [blobs addObject:data];[offsets addObject:@(base)];[indices setObject:@(blob) forKey:data];
++                total=base+data.length;
++            }
++            MTLVertexFormat format=components==1?MTLVertexFormatFloat:components==2?MTLVertexFormatFloat2:
++                                   components==3?MTLVertexFormatFloat3:MTLVertexFormatFloat4;
++            ranges[i]=(MeshStaticSourceRange){blob,offset,count,stride,format};
++        }
++        [layouts addObject:one.copy];
++    }
++    if(!total)return nil;
++    id<MTLBuffer> buffer=[device newBufferWithLength:total options:MTLResourceStorageModeShared];
++    if(!buffer||!buffer.contents)return nil;
++    buffer.label=@"Static cell vertex attributes";
++    NSMutableArray<NSData *> *views=[NSMutableArray arrayWithCapacity:blobs.count];
++    for(NSUInteger i=0;i<blobs.count;++i){
++        NSUInteger base=offsets[i].unsignedIntegerValue;
++        memcpy((uint8_t *)buffer.contents+base,blobs[i].bytes,blobs[i].length);
++        NSData *view=[[NSData alloc] initWithBytesNoCopy:(uint8_t *)buffer.contents+base length:blobs[i].length
++            deallocator:^(void *p,NSUInteger n){(void)p;(void)n;(void)buffer.length;}];
++        if(!view)return nil;
++        [views addObject:view];
++    }
++    NSMutableArray *cpuParts=[NSMutableArray arrayWithCapacity:parts.count];
++    NSMutableArray *gpuParts=[NSMutableArray arrayWithCapacity:parts.count];
++    for(NSUInteger partIndex=0;partIndex<parts.count;++partIndex){
++        SCNGeometry *geometry=parts[partIndex].geometry;
++        const MeshStaticSourceRange *ranges=layouts[partIndex].bytes;
++        NSMutableArray *cpu=[NSMutableArray arrayWithCapacity:geometry.geometrySources.count];
++        NSMutableArray *gpu=[NSMutableArray arrayWithCapacity:geometry.geometrySources.count];
++        for(NSUInteger i=0;i<geometry.geometrySources.count;++i){
++            SCNGeometrySource *original=geometry.geometrySources[i];
++            MeshStaticSourceRange range=ranges[i];
++            if(range.blob==MeshStaticPassthrough){[cpu addObject:original];[gpu addObject:original];continue;}
++            NSUInteger base=offsets[range.blob].unsignedIntegerValue;
++            NSData *view=views[range.blob];
++            SCNGeometrySource *query=[SCNGeometrySource geometrySourceWithData:view semantic:original.semantic
++                vectorCount:range.count floatComponents:YES componentsPerVector:original.componentsPerVector
++                bytesPerComponent:original.bytesPerComponent dataOffset:range.offset dataStride:range.stride];
++            SCNGeometrySource *render=[SCNGeometrySource geometrySourceWithBuffer:buffer vertexFormat:range.format
++                semantic:original.semantic vertexCount:range.count dataOffset:base+range.offset dataStride:range.stride];
++            if(!query||!render)return nil;
++            [cpu addObject:query];[gpu addObject:render];
++        }
++        [cpuParts addObject:cpu.copy];[gpuParts addObject:gpu.copy];
++    }
++    if(owner)*owner=buffer;
++    if(cpuSources)*cpuSources=cpuParts.copy;
++    return gpuParts.copy;
++}
++
+@@ -44,2 +147,3 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+-// per element. A single cell owns the heap, so unloading it retires all of
+-// the allocations together. Never change buffers after publication.
++// per element. The index heap and shared render-attribute buffer follow the
++// cell owner; the CPU root keeps its authored sources for lossless hit tests.
++// Never change buffers after publication.
+@@ -72,0 +177,3 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
++    id<MTLBuffer> vertexOwner=nil;
++    NSArray<NSArray<SCNGeometrySource *> *> *querySources=nil;
++    NSArray<NSArray<SCNGeometrySource *> *> *vertexSources=MeshPoolVertexSources(parts,device,&vertexOwner,&querySources);
+@@ -74 +181,2 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+-    for (SCNNode *part in parts) {
++    for (NSUInteger partIndex=0;partIndex<parts.count;++partIndex) {
++        SCNNode *part=parts[partIndex];
+@@ -99,2 +207,13 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+-        SCNGeometry *cpu=[SCNGeometry geometryWithSources:g.geometrySources elements:pick];
+-        SCNGeometry *gpu=[SCNGeometry geometryWithSources:g.geometrySources elements:draw];
++        NSArray<SCNGeometrySource *> *cpuSourceSet=querySources ? querySources[partIndex] : g.geometrySources;
++        SCNGeometry *cpu=[SCNGeometry geometryWithSources:cpuSourceSet elements:pick];
++        NSArray<SCNGeometrySource *> *renderSources=vertexSources ? vertexSources[partIndex] : g.geometrySources;
++        SCNGeometry *gpu=[SCNGeometry geometryWithSources:renderSources elements:draw];
++        if(gpu&&vertexOwner)objc_setAssociatedObject(gpu,&MeshStaticVertexOwnerKey,vertexOwner,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 +        // Compact normals and AO have a borrowed inspection API on both
 +        // views. Keep the original allocation and its device identity.
 +        id<MTLBuffer> shading=objc_getAssociatedObject(g,&MeshAttributeOwnerKey);
