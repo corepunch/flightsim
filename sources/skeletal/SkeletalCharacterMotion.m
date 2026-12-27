@@ -280,9 +280,11 @@ static double UnitPhase(double x) { return x - floor(x); }
     double fps = [record[@"fps"] doubleValue], duration = [record[@"duration"] doubleValue];
     BOOL loop = [record[@"loop"] boolValue];
     if (fps < 1 || fps > 240 || duration <= 0 || duration > 180) return nil;
-    // A looping sampled clip owns N intervals of duration 1/fps; a finite
-    // action spans the first and last of N keys. Allow a one-sample hold.
-    double intervals = loop ? frameCount : MAX(1, frameCount - 1);
+    // A periodic sequence normally wraps from its last sample to its first.
+    // An authored end key instead closes the final interval at the clip duration.
+    NSNumber *endKey = record[@"includesLoopEnd"];
+    if (endKey && (!Flag(endKey) || (endKey.boolValue && !loop))) return nil;
+    NSUInteger intervals = loop && !endKey.boolValue ? frameCount : MAX(1, frameCount - 1);
     if (fabs(duration - intervals / fps) > (0.50001 / fps)) return nil;
     if (loop && frameCount < 2) return nil;
     double blendIn = 0, blendOut = 0;
@@ -321,6 +323,7 @@ static double UnitPhase(double x) { return x - floor(x); }
         _duration = duration;
         _framesPerSecond = fps;
         _frameCount = frameCount;
+        _sampleIntervals = intervals;
         _looping = loop;
         _groundBlendInEnd = blendIn;
         _groundBlendOutSeconds = blendOut;
@@ -336,7 +339,7 @@ static double UnitPhase(double x) { return x - floor(x); }
 }
 - (NSData *)samplePhase:(double)phase {
     if (!isfinite(phase)) return nil;
-    double key = _looping ? UnitPhase(phase) * _frameCount :
+    double key = _looping ? UnitPhase(phase) * _sampleIntervals :
                            fmin(1, fmax(0, phase)) * (_frameCount - 1);
     NSUInteger index = (NSUInteger)floor(key);
     if (index >= _frameCount) index = _frameCount - 1;

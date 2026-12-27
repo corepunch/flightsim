@@ -255,6 +255,28 @@ static void CheckLocalPack(void) {
         HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
         HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
+        if (loop.boolValue) {
+            NSMutableDictionary *shared=manifest.mutableCopy,*neutral=rig.mutableCopy;
+            [neutral removeObjectForKey:@"family"];
+            shared[@"rigs"]=@{@"test":neutral};
+            NSMutableDictionary *two=profiles.mutableCopy;
+            for (NSString *key in profiles) {
+                NSMutableDictionary *profile=[profiles[key] mutableCopy];
+                profile[@"family"]=[key isEqual:@"different"]?@"other":@"test";
+                two[key]=profile;
+            }
+            shared[@"profiles"]=two;
+            shared[@"appearances"]=@{@"first":@{@"family":@"test",@"variants":@[@"test"]},
+                                     @"second":@{@"family":@"other",@"variants":@[@"different"]}};
+            HCheck([[NSJSONSerialization dataWithJSONObject:shared options:0 error:NULL] writeToURL:url atomically:YES]);
+            SkeletalLocalPack *both=[[SkeletalLocalPack alloc]initWithURL:url];
+            HCheck([both validateAppearance:@"first" family:@"test" requiredClips:@[]]);
+            HCheck([both validateAppearance:@"second" family:@"other" requiredClips:@[]]);
+            shared[@"rigs"]=manifest[@"rigs"];
+            HCheck([[NSJSONSerialization dataWithJSONObject:shared options:0 error:NULL] writeToURL:url atomically:YES]);
+            HCheck(![[SkeletalLocalPack alloc]initWithURL:url]);
+            HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
+        }
         if (!loop.boolValue) {
             CheckMaterialSlots(pack,paletteRows);
             SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
@@ -552,6 +574,17 @@ void HCheckCharacterAnimation(void) {
     HCheck(idle&&walk&&run&&jump);
     HCheck([[walk samplePhase:.5] isEqual:end] && [[walk samplePhase:1] isEqual:bind]);
     HCheck([[jump samplePhase:1] isEqual:end]);
+    // The final sample may differ from the first. Keep its outgoing interval
+    // intact, then wrap to exactly the first key at phase one.
+    NSMutableDictionary *cycle = [Loop(@[bind,mid,end],0,0,@[]) mutableCopy];
+    cycle[@"includesLoopEnd"]=@YES;
+    cycle[@"duration"]=@.1;
+    SkeletalOffsetClip *authored=[[SkeletalOffsetClip alloc]initWithSemantic:@"idle" rig:rig record:cycle];
+    HCheck(authored && authored.sampleIntervals==2 && walk.sampleIntervals==2);
+    HCheck([[authored samplePhase:.5] isEqual:mid] && [[authored samplePhase:1] isEqual:bind]);
+    HCheck(fabs(Bone([authored samplePhase:.75],0).columns[3].x-.225)<1e-10);
+    cycle[@"loop"]=@NO;
+    HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:cycle]);
     HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:Loop(@[bind,end],1,0,@[@-.1,@.5])]);
     NSMutableDictionary *wrong=[Loop(@[bind,end],0,0,@[]) mutableCopy];wrong[@"duration"]=@99;
     HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:wrong]);

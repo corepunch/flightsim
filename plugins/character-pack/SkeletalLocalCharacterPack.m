@@ -76,11 +76,10 @@ static BOOL FloatStream(id value, NSUInteger count) {
 
 @interface SkeletalLocalRig : NSObject
 @property(nonatomic,readonly) SkeletalOffsetRig *rig;
-@property(nonatomic,readonly) NSString *family;
 @property(nonatomic,readonly) NSDictionary<NSString *, SkeletalOffsetClip *> *clips;
 @property(nonatomic,readonly) NSDictionary<NSString *, NSDictionary<NSString *,SkeletalOffsetClip *> *> *sets;
 @property(nonatomic,readonly) NSDictionary<NSString *, NSDictionary<NSString *,SkeletalOffsetClip *> *> *motionSets;
-- (instancetype)initWithDocument:(NSDictionary *)document family:(NSString *)family compact:(BOOL)compact;
+- (instancetype)initWithDocument:(NSDictionary *)document compact:(BOOL)compact;
 - (NSDictionary<NSString *,SkeletalOffsetClip *> *)clipsForMotionSet:(NSString *)motion actionSet:(NSString *)action;
 @end
 static NSDictionary *DecodeClips(SkeletalOffsetRig *rig,SkeletalCompactClipPreparation *compact,NSDictionary *rows) {
@@ -99,8 +98,8 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig,SkeletalCompactClipPrepa
 @implementation SkeletalLocalRig {
     NSMutableDictionary<NSString *,NSDictionary *> *_resolvedSets;
 }
-- (instancetype)initWithDocument:(NSDictionary *)doc family:(NSString *)family compact:(BOOL)compact {
-    if (!doc || !LocalName(family) || (compact&&(!Flag(doc[@"privateLocalOnly"])||![doc[@"privateLocalOnly"] boolValue]||![doc[@"animationCodec"] isEqual:@"offset-cpk1"]||!Sha(doc[@"sourceRigSHA256"])))) return nil;
+- (instancetype)initWithDocument:(NSDictionary *)doc compact:(BOOL)compact {
+    if (!doc || (compact&&(!Flag(doc[@"privateLocalOnly"])||![doc[@"privateLocalOnly"] boolValue]||![doc[@"animationCodec"] isEqual:@"offset-cpk1"]||!Sha(doc[@"sourceRigSHA256"])))) return nil;
     SkeletalOffsetRig *rig = [[SkeletalOffsetRig alloc] initWithNames:doc[@"names"] parents:doc[@"parents"] bindWorld:doc[@"bindWorld"]];
     SkeletalCompactClipPreparation *preparation=compact&&rig?[[SkeletalCompactClipPreparation alloc]initWithRig:rig]:nil;
     NSDictionary *clips = rig ? DecodeClips(rig,preparation,Dictionary(doc[@"clips"])) : nil;
@@ -128,7 +127,6 @@ static NSDictionary *DecodeClips(SkeletalOffsetRig *rig,SkeletalCompactClipPrepa
     }
     if ((self = [super init])) {
         _rig = rig;
-        _family = family.copy;
         _clips = clips;
         _sets = decoded.copy;
         _motionSets = decodedMotion.copy;
@@ -397,17 +395,24 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSMutableDictionary<NSData *,id> *images = [NSMutableDictionary new];
     for (NSString *key in rigRows) @autoreleasepool {
         NSDictionary *row = Dictionary(rigRows[key]);
-        if (!LocalName(key) || !row) return nil;
+        if (!LocalName(key) || !row || (row[@"family"] && !LocalName(row[@"family"]))) return nil;
         NSDictionary *data = PinnedPlist(folder,row,64*1024*1024);
         if(compact&&(!Sha(row[@"sourceRigSHA256"])||![row[@"sourceRigSHA256"] isEqual:data[@"sourceRigSHA256"]]))return nil;
-        SkeletalLocalRig *rig = [[SkeletalLocalRig alloc] initWithDocument:data family:row[@"family"] compact:compact];
+        SkeletalLocalRig *rig = [[SkeletalLocalRig alloc] initWithDocument:data compact:compact];
         if (!rig) { NSLog(@"Local skeletal pack: invalid rig %@",key); return nil; }
         rigs[key] = rig;
     }
+    // A skeleton can be shared across cast families. Older manifests declare
+    // a single family on the rig. Resolve it once while checking appearances.
+    NSMutableDictionary *profileFamilies = [NSMutableDictionary dictionary];
     for (NSString *key in profileRows) @autoreleasepool {
         NSDictionary *row = Dictionary(profileRows[key]);
         if (!row || !LocalName(key) || !LocalName(row[@"rig"]) || !Number(row[@"height"])) return nil;
         SkeletalLocalRig *rig = rigs[row[@"rig"]];
+        NSString *rigFamily = rigRows[row[@"rig"]][@"family"];
+        NSString *family = row[@"family"] ?: rigFamily;
+        if (!LocalName(family) || (rigFamily && ![rigFamily isEqual:family])) return nil;
+        profileFamilies[key] = family;
         NSDictionary *doc = PinnedPlist(folder,row,32*1024*1024);
         SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] compactSkin:compact && !comparison images:images];
         if (!profile) { NSLog(@"Local skeletal pack: invalid profile %@",key); return nil; }
@@ -423,7 +428,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
             if (!LocalName(key)) return nil;
             SkeletalLocalProfile *profile = profiles[key];
             NSDictionary *clips = [profile.rig clipsForMotionSet:profile.motionSet actionSet:set];
-            if (!profile || ![profile.rig.family isEqual:family] || !OrdinaryClips(clips)) {
+            if (!profile || ![profileFamilies[key] isEqual:family] || !OrdinaryClips(clips)) {
                 NSLog(@"Local skeletal pack: missing %@ clip/model family for %@",key,appearance);
                 return nil;
             }
