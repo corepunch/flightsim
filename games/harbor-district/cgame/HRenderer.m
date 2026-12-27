@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../../../sources/render/ReviewModels.h"
 #import "HCharacterVisual.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
@@ -166,16 +167,17 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if ((self = [super init])) {
         _root = [SCNNode node];
         _art = art;_model=car.model;
-        _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
+        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
     }
     return self;
 }
 
 - (simd_float4x4)bodyPose {
-    return _mounted.near.simdWorldTransform;
+    return _mounted ? _mounted.near.simdWorldTransform : _root.simdWorldTransform;
 }
 
 - (void)selectLOD:(simd_float3)eye {
+    if (!_mounted) return;
     float squared = simd_distance_squared(eye, _root.simdPosition);
     BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
     if (next == _distant) return;
@@ -203,7 +205,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _hasContact = YES;
         RenderArticulationInvalidate(&_articulation); // contact fitting changed the rest suspension
     }
-    if (!RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
+    if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
     simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
     _mounted.near.simdTransform = body;
     _mounted.far.simdTransform = body;
@@ -261,7 +263,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _offscreenPeople=[NSMutableDictionary dictionary];
         _occupants = [NSMutableDictionary dictionary];
         _vehicles = [NSMutableDictionary dictionary];
-        _vehicleArt = [HVehicleArtLibrary new];
+        _vehicleArt = HReviewEmptyModels() ? nil : [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
         if (!_district) return nil;
@@ -290,8 +292,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 }
 
 - (void)addCar:(HCar *)actor {
-    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:[_vehicleArt required:actor.model]];
-    [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
+    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:_vehicleArt ? [_vehicleArt required:actor.model] : nil];
+    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
     _vehicles[actor.identifier] = model;
     [_moving addChildNode:model.root];
 }
@@ -336,6 +338,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 // One reusable pair lights the road from the player's actual headlamp
 // sockets. NPCs use their textured emissive lenses, never their own lights.
 - (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
+    if(HReviewEmptyModels()) return;
     SCNNode *root=vehicle.root;
     simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
     if (!root || amount<.005f || anchor.x<=0) {
@@ -497,7 +500,7 @@ static int HSeatCompare(const void *a,const void *b) {
         if (!_vehicles[car.identifier]) [self addCar:car];
         HVehicleView *vehicle = _vehicles[car.identifier];
         [vehicle apply:car ride:[world.physics rideFor:car.identifier] city:world.city];
-        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
+        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
         SCNNode *chassis = vehicle.root;
         [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
@@ -556,7 +559,7 @@ static int HSeatCompare(const void *a,const void *b) {
     float exchange = world.exchangePhase;
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
     if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
-        if (!_exchangeEnvelope) {
+        if (!_exchangeEnvelope && !HReviewEmptyModels()) {
             _exchangeEnvelope = [SCNNode node];
             _exchangeEnvelope.geometry = [SCNBox boxWithWidth:.27 height:.15 length:.024 chamferRadius:.008];
             _exchangeEnvelope.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:.78 blue:.36 alpha:1];
@@ -574,12 +577,12 @@ static int HSeatCompare(const void *a,const void *b) {
     HVehicleView *door = opening > 0 ? _vehicles[doorPose.identifier] : nil;
     HVehiclePanel panel = doorPose.side == HCarSideLeft ? HVehiclePanelFrontLeft : HVehiclePanelFrontRight;
     HVehicleView *previous = _openDoor;
-    if (previous && (door != previous || panel != _openPanel)) {
+    if (previous && previous.art && (door != previous || panel != _openPanel)) {
         [previous.art setOpening:0 forPanel:_openPanel on:previous.mounted];
     }
     _openDoor = door;
     _openPanel = panel;
-    [door.art setOpening:opening forPanel:panel on:door.mounted];
+    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
 
     HVehicleView *driverVehicle = driver ? _vehicles[driver.identifier] : nil;
     if (driverVehicle) {
@@ -611,6 +614,7 @@ static int HSeatCompare(const void *a,const void *b) {
     [_guidance updateMarkers:dt actor:actorPoint hasActor:hasActor zone:zonePoint hasZone:zone != nil];
     NSMutableArray<NSValue *> *shadows = [NSMutableArray arrayWithCapacity:_vehicles.count];
     for (HVehicleView *vehicle in _vehicles.allValues) {
+        if (!vehicle.art) continue;
         HVehicleFloorPan floor = vehicle.art.floorPan;
         [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
     }

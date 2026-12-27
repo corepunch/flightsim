@@ -1,8 +1,25 @@
 #import "HCharacterVisual.h"
+#import "../../../sources/render/ReviewModels.h"
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
 #import <TargetConditionals.h>
+
+#if defined(HARBOR_EMPTY_MODELS)
+@interface HEmptyCharacter : NSObject <HCharacterVisual>
+@property(nonatomic,readonly) SCNNode *node;
+@end
+@implementation HEmptyCharacter
+- (instancetype)init { if ((self=[super init])) _node=[SCNNode node]; return self; }
+- (int)footContacts { return 0; }
+- (BOOL)externalPack { return NO; }
+- (void)setVisible:(BOOL)visible { _node.hidden=!visible; }
+- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
+    (void)action;(void)identity;(void)player;(void)dt;return YES;
+}
+- (NSDictionary *)animationReceipt { return @{}; }
+@end
+#endif
 
 void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharacterAction action,
                              NSString *identity, BOOL player, BOOL visible, float dt) {
@@ -79,6 +96,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 }
 - (instancetype)initWithError:(NSError **)error {
     if (!(self=[super init])) return nil;
+    if (HReviewEmptyModels()) return self;
 #if TARGET_OS_OSX
     BOOL comparisonAllowed=NO;
     NSString *path=RequestedPackPath(&comparisonAllowed);
@@ -111,6 +129,9 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 }
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
+#if defined(HARBOR_EMPTY_MODELS)
+    if (HReviewEmptyModels()) return [HEmptyCharacter new];
+#endif
 #if TARGET_OS_OSX
     if (_localPackRequested)
         return [[HExternalCharacter alloc]initWithCharacter:

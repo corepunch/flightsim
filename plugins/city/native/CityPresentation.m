@@ -1,4 +1,5 @@
 #import "CityNative.h"
+#import "../../../sources/render/ReviewModels.h"
 #import "../src/City.h"
 #import "../render/CityRender.h"
 #import "../../sky/render/SkyRender.h"
@@ -12,6 +13,7 @@
 @end
 
 static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+    if (HReviewEmptyModels()) return [LCCityPresentationResources new];
     static char resourceKey;
     @synchronized (city) {
         LCCityPresentationResources *resources = objc_getAssociatedObject(city,&resourceKey);
@@ -92,9 +94,12 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     if (!(self = [super init])) return nil;
     _city = city;
     _scene=scene;
-    HorizonSkyColors colors;
-    NSURL *tile=CitySkyTile(&colors);
-    if (!tile) return nil;
+    HorizonSkyColors colors={0};
+    NSURL *tile=nil;
+    if (!HReviewEmptyModels()) {
+        tile=CitySkyTile(&colors);
+        if (!tile) return nil;
+    }
     _horizonRGB=colors.clear;_overcastHorizonRGB=colors.overcast;
     simd_float3 h=(simd_float3){roundf(_horizonRGB.x*255),roundf(_horizonRGB.y*255),roundf(_horizonRGB.z*255)};
     LCPaint *horizonColor=LCCityPaint(((uint32_t)h.x<<16)|((uint32_t)h.y<<8)|(uint32_t)h.z,1);
@@ -103,11 +108,16 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.background.contents=horizonColor;
     scene.fogColor=horizonColor;
     _dayFog=horizonColor;
-    NSError *skyError=nil;
-    _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
-    if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
-    [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
-    [parent addChildNode:_tileSky.node];
+    if (HReviewEmptyModels()) {
+        SCNNode *sky=[SCNNode node];sky.name=@"Empty:sky";
+        [parent addChildNode:sky];
+    } else {
+        NSError *skyError=nil;
+        _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
+        if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
+        [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
+        [parent addChildNode:_tileSky.node];
+    }
     // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
     // Keep that architecture readable rather than making it opaque haze. Fully
     // converge to the horizon before the nearest absent 100 m streaming cell
@@ -117,20 +127,31 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.fogEndDistance = 525;
     scene.fogDensityExponent = 2.4;
     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
-    SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
-    NSUInteger count = MIN(city.garages.count,gates.count);
-    NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
-    for (NSUInteger i=0;i<count;++i) {
-        LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
-        [parent addChildNode:garage.root];
-        [garages addObject:garage];
-    }
-    _garages = garages;
     worldScene.renderer = _scenery;
-    if (city.elevatedRail) {
-        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
-        [_scenery.vehicleOcclusion shadeRail:_rail.covers];
-        [parent addChildNode:_rail.root];
+    if (HReviewEmptyModels()) {
+        for (NSUInteger i=0;i<MIN(city.garages.count,gates.count);++i) {
+            SCNNode *bay=[SCNNode node];bay.name=@"Empty:garage";
+            [parent addChildNode:bay];
+        }
+        if (city.elevatedRail) {
+            SCNNode *rail=[SCNNode node];rail.name=@"Empty:rail";
+            [parent addChildNode:rail];
+        }
+    } else {
+        SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
+        NSUInteger count = MIN(city.garages.count,gates.count);
+        NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
+        for (NSUInteger i=0;i<count;++i) {
+            LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
+            [parent addChildNode:garage.root];
+            [garages addObject:garage];
+        }
+        _garages = garages;
+        if (city.elevatedRail) {
+            _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
+            [_scenery.vehicleOcclusion shadeRail:_rail.covers];
+            [parent addChildNode:_rail.root];
+        }
     }
     _ambient=CityLight(parent,SCNLightTypeAmbient,0xa3adb8,700);
     _ambient.name=@"CityMap:sky-ambient";
@@ -153,7 +174,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
     // CityMap owns the same clock used by ambient gameplay.
-    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
+    if (!HReviewEmptyModels()) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
     [self updateClock:0 initial:YES];
     return self;
 }
