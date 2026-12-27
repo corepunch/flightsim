@@ -21,6 +21,21 @@ Run the focused tests from the repository root.
 python3 -m unittest discover -s tools/characters -p test_cook_stock_tracks.py
 ```
 
+## Harbor District on macOS
+
+The resource phase runs `bundle_harbor_tracks` after copying stock USDZ files.
+It uses Python 3.12 and OpenUSD 26.11 via uv. Staged tracks live in
+`data/people/stock-tracks` inside the bundle. The source copy excludes
+that generated directory so stale tracks cannot enter a fresh or incremental
+build. Set `HARBOR_COOK_STOCK_TRACKS=0` to skip cooking.
+
+During playback the whole set for each appearance must pass the source
+digest, clip and joint checks. Missing or invalid sets use the authored
+animations. An absolute `HARBOR_STOCK_TRACKS_DIR` selects a test directory.
+An empty value forces authored playback for a matched comparison. A complete
+set shares the immutable slot table across actors. Blend times, pose samples
+and bone transforms belong to the individual player.
+
 ## Layout
 
 Each little-endian file starts with the four bytes `SKL1`, seven unsigned

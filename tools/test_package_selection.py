@@ -277,7 +277,7 @@ class ProductSelection(unittest.TestCase):
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
                      "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
-                     "data/maps/smena/.DS_Store", "data/people/.DS_Store",
+                     "data/maps/smena/.DS_Store", "data/people/.DS_Store", "data/people/stock-tracks/stale.skl",
                      "data/maps/smena/shelter-posters-preview.jpg"}
         receiver_only = {"data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
                          "maps/old-source.json", "guides/old.md",

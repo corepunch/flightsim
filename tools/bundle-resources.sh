@@ -84,6 +84,9 @@ for game in $games; do
     output_dir=$destination/$source_dir
     mkdir -p "$output_dir"
     bundle_game_sources "$game" "$source_dir" "$output_dir"
+    if [[ $game == HarborDistrict && ${3:-${PLATFORM_NAME:-macosx}} == macosx ]]; then
+        bundle_harbor_tracks "$output_dir/data/people"
+    fi
     if [[ $game == Driftline ]]; then
         python3 tools/art/stage_driftline_crew.py --dest "$output_dir"
     fi
