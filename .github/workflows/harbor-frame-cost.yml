@@ -30,38 +30,38 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Prepare paired builds and one survey
+      - name: Cook the city and build the ordinary Mac review
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-          git apply -R --unidiff-zero tools/harbor-frame-cost/fixture.patch
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
           mkdir -p build
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
           xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
-          HARBOR_BUILD_ROOT=build/HarborChecks/Before empty_models=1 bash tools/harbor-frame-cost/build.sh
-          git apply --unidiff-zero tools/harbor-frame-cost/fixture.patch
+          xcrun --sdk macosx metal -std=metal2.3 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
+          xcrun --sdk macosx metallib build/TriangleHUD.air -o build/TriangleHUD.metallib
           empty_models=1 bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
           test -s games/harbor-district/data/people/stock-tracks/walk.skl
           wait "$cook_pid"
-      - name: Verify survey fields, contacts, ownership and simulation
+      - name: Measure complete town and stripped HUD controls on Metal
+        run: bash tools/harbor-frame-cost/polygons.sh
+      - name: Build and verify ordinary packaged player
+        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
         run: |
           set -euo pipefail
-          for arm in Before Optimized; do
-            root="build/HarborChecks/$arm"
-            make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 empty_models=1 survey-ownership | tee "$RUNNER_TEMP/$arm-survey.log"
-            grep '^PASS lifecycle digest=' "$RUNNER_TEMP/$arm-survey.log" > "$RUNNER_TEMP/$arm-digest"
-            echo "SAMPLE trace-$arm"
-            HARBOR_FIXED_HOUR=12 SIMULATION_ONLY=1 "$root/Reviews/GrandMeridianReview/review" games/harbor-district/data/maps/smena "$RUNNER_TEMP/$arm-sim"
-          done
-          cmp "$RUNNER_TEMP/Before-digest" "$RUNNER_TEMP/Optimized-digest"
-          cmp "$RUNNER_TEMP/Before-sim/state.bin" "$RUNNER_TEMP/Optimized-sim/state.bin"
-          echo "TEST same survey, contacts and simulation through 240 ticks"
-      - name: Compare ordinary frames and isolate the empty shadow pass
-        if: always()
-        run: bash tools/harbor-frame-cost/survey.sh
+          GAME=harbor-district zsh build.sh
+          res=build/HarborDistrict.app/Contents/Resources
+          test -s "$res/shaders/TriangleHUD.metallib"
+          test "$(plutil -extract presentation.desktopHUD raw -o - "$res/games/harbor-district/game.json")" = triangles
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping first-display-memory
+      - name: Survey ownership and vehicle limits
+        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
+        run: |
+          set -euo pipefail
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized empty_models=1 startup_release=1 survey-ownership
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized empty_models=1 startup_release=1 district
       - name: Keep aggregate samples
         if: always()
         run: |

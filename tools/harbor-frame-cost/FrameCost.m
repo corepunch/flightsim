@@ -10,6 +10,7 @@ static __weak id weakSession,weakScene,weakRenderer,weakWorld;
 static NSMutableSet<NSString *> *PhotoViews;
 #import "../../sources/app/FinalHUD.m"
 static FXFinalHUD *DirectHUD;
+static FXTriangleHUD *Triangles;
 static void RemoveCrop(SKNode *parent) {
     for(SKNode *node in parent.children.copy) {
         if ([node isKindOfClass:SKCropNode.class]) {
@@ -82,6 +83,11 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
                        commandBuffer:commands passDescriptor:ReviewPass];
+            if(Triangles){
+                HCheck(!session.hud && !renderer.overlaySKScene && [session.hudController isKindOfClass:HPolygonHUD.class]);
+                HCheck([Triangles encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:ReviewPass.colorAttachments[0].texture]);
+                HCheck(Triangles.vertexCount && Triangles.vertexCount%3==0 && Triangles.batchCount);
+            }
             if (DirectHUD) {
                 MTLRenderPassDescriptor *pass=[DirectHUD prepareDrawable:ReviewPass.colorAttachments[0].texture];
                 HCheck(pass && pass.colorAttachments[0].texture.parentTexture==ReviewPass.colorAttachments[0].texture);
@@ -98,6 +104,7 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
         if (first && frame==1) Milestone("second");
     }
     Measure(name);
+    if(Triangles)printf("TEST triangles %s vertices=%lu batches=%lu\n",name.UTF8String,Triangles.vertexCount,Triangles.batchCount);
     if (first) Milestone("twelve");
     printf("GPU_MS %s %.4f\n",name.UTF8String,gpu*1000/12);
 }
@@ -127,7 +134,7 @@ static void Launch(NSURL *map,NSURL *out) {
     if(getenv("HUD_DIRECT") || getenv("HUD_SRGB")) @autoreleasepool {
         MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
             width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
-        d.usage=MTLTextureUsageRenderTarget|MTLTextureUsagePixelFormatView; d.storageMode=MTLStorageModePrivate;
+        d.usage=MTLTextureUsageRenderTarget|(getenv("HUD_DIRECT")?MTLTextureUsagePixelFormatView:0); d.storageMode=MTLStorageModePrivate;
         ReviewPass.colorAttachments[0].texture=[ReviewDevice newTextureWithDescriptor:d];
     }
     ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
@@ -140,7 +147,7 @@ static void Launch(NSURL *map,NSURL *out) {
     Measure(@"target");
     if(getenv("HUD_CONTROL")){RenderControl(device,scene,cam);return;}
     HSession *session=nil; @autoreleasepool {
-        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+        session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:getenv("HUD_TRIANGLES")?HPolygonHUD.class:HHUD.class];
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     Measure(@"cpu");
@@ -157,7 +164,11 @@ static void Launch(NSURL *map,NSURL *out) {
             }
         }
         if(getenv("HUD_UNCLIPPED")) RemoveCrop(hud);
-        if(getenv("HUD_DIRECT")) {
+        if(getenv("HUD_TRIANGLES")){
+            NSURL *url=[NSURL fileURLWithPath:@"build/TriangleHUD.metallib"];
+            id<MTLLibrary> lib=[ReviewDevice newLibraryWithURL:url error:NULL];
+            Triangles=[[FXTriangleHUD alloc] initWithDevice:ReviewDevice library:lib];HCheck(Triangles);
+        } else if(getenv("HUD_DIRECT")) {
             NSURL *url=[NSURL fileURLWithPath:@"build/FinalHUD.metallib"];
             id<MTLLibrary> lib=[ReviewDevice newLibraryWithURL:url error:NULL];
             HCheck(![[FXFinalHUD alloc]initWithDevice:ReviewDevice library:nil]);
@@ -183,6 +194,9 @@ static void Launch(NSURL *map,NSURL *out) {
         Draw(session,renderer,@"twelve",YES);
         PhotoCheck(@"spawn");
     }
+    NSUInteger rides=0;
+    for(HCar *car in w.cars)if([w.physics rideFor:car.identifier])rides++;
+    printf("TEST active chassis=%lu wheels=%lu\n",rides,4*rides);
     printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
     HCheck(w.cars.count==330 && w.npcs.count==121);
     AuditEmpty(scene,session,presentation,"drawn");
@@ -190,7 +204,25 @@ static void Launch(NSURL *map,NSURL *out) {
         CompareTicks(session,cam,out);
         AuditEmpty(scene,session,presentation,"ticks240");
     }
-    if(getenv("HUD_MAP")) ExerciseMap(session,renderer);
+    if(getenv("HUD_MAP") && Triangles)@autoreleasepool{
+        HPolygonHUD *hud=(HPolygonHUD *)session.hudController;
+        HCheck(!hud.mapOpen);
+        [hud pointerClick:CGPointMake(92/hud.size.width,102/hud.size.height)];
+        HCheck(hud.mapOpen);
+        [session tick:0 input:(HarborInput){0} viewport:ReviewSize];
+        HCheck(!CGRectIsEmpty(hud.pane));
+        Draw(session,renderer,@"map",NO);
+        [hud moveMapCursor:CGPointMake(12,12)];[hud confirmMapWaypoint];HCheck(hud.waypoint);
+        [hud zoomMap:.3];[hud pointerMagnify:.15 at:CGPointMake(.4,.4)];
+        [hud pointerDown:CGPointMake(.3,.4)];[hud pointerDrag:CGPointMake(.4,.5)];[hud pointerUp:CGPointMake(.4,.5)];
+        [session tick:0 input:(HarborInput){0} viewport:CGSizeMake(959,721)];
+        Draw(session,renderer,@"zoom",NO);
+        [hud clearMapWaypoint]; HCheck(!hud.waypoint);
+        hud.mapOpen=NO;
+        [session tick:0 input:(HarborInput){0} viewport:ReviewSize];
+        Draw(session,renderer,@"resume",NO);
+        printf("TEST triangle HUD pointer, overview, waypoint, resize, zoom, drag, clear and resume\n");
+    }else if(getenv("HUD_MAP")) ExerciseMap(session,renderer);
     if(getenv("HARBOR_TURNS")) {
         simd_float4x4 initial=cam.simdTransform;
         const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
@@ -215,7 +247,7 @@ static void Launch(NSURL *map,NSURL *out) {
     }
     SaveResidentStages();
     weakSession=session;weakScene=scene;weakWorld=w;weakRenderer=renderer;
-    DirectHUD=nil;
+    DirectHUD=nil;Triangles=nil;
     renderer.overlaySKScene=nil;renderer.scene=nil;renderer.pointOfView=nil;
     [SCNTransaction flush];
 }
