@@ -127,7 +127,7 @@ index c304e7e..a367280 100644
 +window and system swap chain. The older `first-frame-memory` target keeps
 +its historical SceneKit setup.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..2d5706d 100644
+index 6218a0e..25dfeb1 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -25 +25 @@ flight server, loopback connection, snapshots or client prediction.
@@ -186,7 +186,7 @@ index 6218a0e..2d5706d 100644
 +cell indices. A fixture index refers to the same fixture used by the game.
 +Only callers requesting building objects expand the compatibility view.
 +SceneKit resolves contact, sliding and
-@@ -368,4 +394,34 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
+@@ -368,4 +394,43 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 -Street workers store prefetched vertex and color streams with lossless LZ4
 -when smaller. Mounting restores the exact float data. Boundary cells keep the
 -original mesh for coastal extensions. The startup receipt records the stored
@@ -217,15 +217,24 @@ index 6218a0e..2d5706d 100644
 +latter command with `CITY_VIEW_METRES=525` to measure the full view.
 +
 +In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
-+keeps the original member descriptions and a 32-bit index per member.
-+It builds geometry in 40 m sections at the camera range plus 42 m of
++keeps a spatial index of shared construction patterns. Each 16-byte run
++records the pattern, first sample, step and count for up to 16 placements.
++[The track builder](../../plugins/city/render/ElevatedRailRenderer.m)
++samples sleepers and braces by distance along the path. Deck plates follow
++the mitred cross-sections at survey points. A station uses one pattern,
++including its repeated guardrails, canopy frames and stairs.
++
++On a load, the CPU replays the required runs in survey order, once per
++batch of 40 m sections. The temporary member arrays also supply nearby
++occluders, then retire. Each 2 m lighting bin holds 32-bit references to
++the transform table for that build. The camera range includes 42 m of
 +shadow margin and 8 m of movement. Unloading adds another 40 m of
-+hysteresis. Neighboring unmounted members still contribute to ambient
-+occlusion. Train positions, clearance volumes, station access and street
-+collision stay independent of mesh residency. The
++hysteresis. Trains, clearance volumes, station access and street collision
++stay independent of mesh residency. The
 +[station review](../../plugins/city/tests/MarketRailAccessReview.m)
-+checks section eviction, reload and packed vertex attributes.
-@@ -386 +442,7 @@ triangles; neither terrain nor collision is replaced.
++compares the full and streamed line and a curved fixture, including
++section reload, shading, triangle queries and camera coverage.
+@@ -386 +451,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 +each curb. The 64-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
@@ -234,10 +243,10 @@ index 6218a0e..2d5706d 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -654 +716 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
+@@ -654 +725 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 -| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 +| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
-@@ -695,2 +757,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -695,2 +766,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -249,6 +258,14 @@ index 6218a0e..2d5706d 100644
 +paint changes and independent skeletons for every civilian appearance.
 +
 +Each city palette generates one glyph sheet on first use for garage markers and street signs.
+@@ -760,3 +838,4 @@ railings and steps before the renderer computes local shadows and camera clearan
+-to the steelwork independently of map material indices. On Metal, all steelwork
+-sections share one immutable buffer of 8-bit normals and sky visibility. Each
+-keeps local float positions, UVs and triangle groups for native hit testing.
++to the steelwork independently of map material indices. On Metal, full views share
++one immutable buffer of 8-bit normals and sky visibility. Streaming views
++own a buffer per mounted section so it can retire independently. Each
++section keeps float positions, UVs and triangle groups for native hit testing.
 diff --git a/games/harbor-district/CHARACTERS.md b/games/harbor-district/CHARACTERS.md
 index 41864be..5fc7a28 100644
 --- a/games/harbor-district/CHARACTERS.md
@@ -3244,7 +3261,7 @@ index cc14cb0..54ce71c 100644
 +            LCUseVertexVisibility(material,NO);
 +            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
 diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index 1c0322a..c27f9d8 100644
+index 1c0322a..c7170a0 100644
 --- a/plugins/city/render/CityRender.h
 +++ b/plugins/city/render/CityRender.h
 @@ -17,0 +18,6 @@ typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } L
@@ -3301,9 +3318,11 @@ index 1c0322a..c27f9d8 100644
 +@property(nonatomic,readonly) float viewDistance;
 +@property(nonatomic,readonly) LCSignalRenderer *signals;
 +@property(nonatomic,readonly) LCPlantCatalog *plants;
-@@ -159,0 +205,12 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
+@@ -159,0 +205,14 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
 +// A pattern emits one sample of a track, support row or station. The
 +// compact view keeps ranges of samples and evaluates them on section load.
++// A pattern must emit the same members on every invocation. Use the supplied
++// builder and keep captures independent of the scene and assembly.
 +typedef void (^LCRailPattern)(LCRailSteelwork *steel,float sample);
 +@interface LCRailAssembly : NSObject
 +- (instancetype)initStreaming:(BOOL)streaming;
@@ -3314,9 +3333,9 @@ index 1c0322a..c27f9d8 100644
 +            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 +@end
 +
-@@ -178,0 +236 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
+@@ -178,0 +238 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 +- (void)update:(float)time eye:(simd_float2)eye;
-@@ -191,0 +250,2 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
+@@ -191,0 +252,2 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
 +void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
 +
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
@@ -3527,42 +3546,88 @@ index 51f66e0..b2dafd9 100644
 +}
 +
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
-index 6ef40ad..6e3bd0a 100644
+index 6ef40ad..6ed93a7 100644
 --- a/plugins/city/render/RailSteelwork.m
 +++ b/plugins/city/render/RailSteelwork.m
-@@ -157 +157 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -16 +16 @@ static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
+-                                         const HarborRailOccluder * _Nullable members, int count) {
++                                         const HarborRailOccluder *members,const uint32_t *indices,NSUInteger count) {
+@@ -38,2 +38,2 @@ static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
+-    for (int i=0; i<count; ++i) {
+-        const HarborRailOccluder box = members[i];
++    for (NSUInteger i=0; i<count; ++i) {
++        const HarborRailOccluder box = members[indices[i]];
+@@ -87 +87,26 @@ static NSNumber *RailSection(int x,int z) {
+-static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,NSData *> *neighbors) {
++static NSNumber *MemberSection(RailMember m) {
++    return RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
++}
++
++// A long girder touches hundreds of 2 m bins. Store its transform once
++// per build and place only a 32-bit reference in each occupied bin.
++@interface LCRailOcclusion : NSObject {
++@public
++    NSMutableData *boxes;
++    NSMutableDictionary<NSNumber *,NSMutableData *> *bins;
++    simd_float2 minimum,maximum;
++}
++@end
++@implementation LCRailOcclusion
++- (instancetype)init {
++    if(!(self=[super init]))return nil;
++    boxes=[NSMutableData new];
++    bins=[NSMutableDictionary dictionary];
++    minimum=(simd_float2){-INFINITY,-INFINITY};
++    maximum=-minimum;
++    return self;
++}
++@end
++
++static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
++    const HarborRailOccluder *boxes=grid->boxes.bytes;
+@@ -124,2 +149,2 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+-                NSData *boxes = neighbors[RailSection(floorf(p.x/2),floorf(p.z/2))];
+-                float light = HarborRailVisibility(p,f.normal,boxes.bytes,(int)(boxes.length/sizeof(HarborRailOccluder)));
++                NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
++                float light=HarborRailVisibility(p,f.normal,boxes,ids.bytes,ids.length/sizeof(uint32_t));
+@@ -157 +182 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -                                id<MTLBuffer> shading,NSUInteger first) {
 +                                id<MTLBuffer> shading,NSUInteger first,NSHashTable<NSData *> *pool) {
-@@ -181 +181 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -181 +206 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
 +        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,count,pool);
-@@ -191,0 +192,19 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -191,0 +217,24 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +static simd_float3 RailExtent(RailMember m) {
 +    return (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
 +            simd_abs(m.axes.columns[2])*m.size.z)/2;
 +}
 +
-+static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors) {
++static void RailIndexOccluder(RailMember m,LCRailOcclusion *grid) {
 +    simd_float3 extent=RailExtent(m)+HarborRailContactRadius;
 +    simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
++    low=simd_max(low,grid->minimum);
++    high=simd_min(high,grid->maximum);
++    if(simd_any(low>high))return;
 +    HarborRailOccluder box = {m.center,m.size/2,simd_transpose(m.axes)};
++    uint32_t index=(uint32_t)(grid->boxes.length/sizeof(box));
++    [grid->boxes appendBytes:&box length:sizeof(box)];
 +    for (int x=low.x;x<=high.x;++x) {
 +        for (int z=low.y;z<=high.y;++z) {
 +            NSNumber *key = RailSection(x,z);
-+            NSMutableData *bin = neighbors[key];
-+            if (!bin) neighbors[key] = bin = [NSMutableData data];
-+            [bin appendBytes:&box length:sizeof(box)];
++            NSMutableData *bin = grid->bins[key];
++            if (!bin) grid->bins[key] = bin = [NSMutableData data];
++            [bin appendBytes:&index length:sizeof(index)];
 +        }
 +    }
 +}
 +
-@@ -234 +253 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -234 +283 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -    if (overhead) {
 +    if (overhead && _covers) {
-@@ -256 +275 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -256 +305 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -    if (overhead) {
 +    if (overhead && _covers) {
-@@ -263,0 +283,9 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -263,0 +313,9 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +- (NSMutableData *)members { return _members; }
 +
 +// The initial pass already supplied every clearance volume.
@@ -3572,7 +3637,10 @@ index 6ef40ad..6e3bd0a 100644
 +    return self;
 +}
 +
-@@ -274,12 +302 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -269 +327 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-    NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors = [NSMutableDictionary dictionary];
++    LCRailOcclusion *neighbors=[LCRailOcclusion new];
+@@ -274,13 +332,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        simd_float3 extent = (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
 -                              simd_abs(m.axes.columns[2])*m.size.z)/2+HarborRailContactRadius;
 -        simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
@@ -3585,16 +3653,27 @@ index 6ef40ad..6e3bd0a 100644
 -                [bin appendBytes:&box length:sizeof(box)];
 -            }
 -        }
+-        NSNumber *key = RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
 +        RailIndexOccluder(m,neighbors);
-@@ -297,0 +315 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++        NSNumber *key = MemberSection(m);
+@@ -289 +336,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-        [section appendBytes:&m length:sizeof(m)];
++        uint32_t index=(uint32_t)i;
++        [section appendBytes:&index length:sizeof(index)];
+@@ -297,0 +346 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +    NSHashTable *indices=MeshCreateIndexPool16();
-@@ -304 +322 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -300,2 +349,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-        const RailMember *group = section.bytes;
+-        for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
++        const uint32_t *group = section.bytes;
++        for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(members[group[i]],batch,neighbors);
+@@ -304 +353 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
 +        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
-@@ -306 +324 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -306 +355 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
 +        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
-@@ -310,0 +329,183 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -310,0 +360,189 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +
 +// MARK: - Repeated steelwork
 +
@@ -3604,6 +3683,7 @@ index 6ef40ad..6e3bd0a 100644
 +    float first,step;
 +    uint32_t pattern,count;
 +} RailRun;
++_Static_assert(sizeof(RailRun)==16,"Unexpected rail run layout");
 +
 +@interface LCRailSection : NSObject {
 +@public
@@ -3615,10 +3695,6 @@ index 6ef40ad..6e3bd0a 100644
 +@end
 +@implementation LCRailSection
 +@end
-+
-+static NSNumber *MemberSection(RailMember m) {
-+    return RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
-+}
 +
 +static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder) {
 +    float sample=run.first;
@@ -3672,7 +3748,11 @@ index 6ef40ad..6e3bd0a 100644
 +}
 +
 +- (void)sweepFrom:(float)start to:(float)limit step:(float)step build:(LCRailPattern)pattern {
-+    NSParameterAssert(_builder && step>0);
++    NSParameterAssert(_builder && pattern);
++    if(!(start<limit))return;
++    // Both endpoints must admit a forward step in float precision.
++    if(!isfinite(start) || !isfinite(limit) || !isfinite(step) || !(start+step>start && limit+step>limit))
++        [NSException raise:NSInvalidArgumentException format:@"Invalid rail sample range"];
 +    if(!_patterns) {
 +        for(float d=start;d<limit;d+=step)pattern(_builder,d);
 +        return;
@@ -3718,21 +3798,26 @@ index 6ef40ad..6e3bd0a 100644
 +    LCRailSteelwork *scratch=[[LCRailSteelwork alloc] initForReplay];
 +    [needed enumerateIndexesUsingBlock:^(NSUInteger i,BOOL *stop) {
 +        @autoreleasepool {
-+        EmitRun(runs[i],self->_patterns[runs[i].pattern],scratch);
-+        NSMutableData *data=scratch.members;
-+        const RailMember *members=data.bytes;
-+        for(NSUInteger j=0;j<data.length/sizeof(*members);++j) {
-+            LCRailSection *section=self->_groups[MemberSection(members[j])];
-+            [section->members appendBytes:members+j length:sizeof(*members)];
-+        }
-+        data.length=0;
++            EmitRun(runs[i],self->_patterns[runs[i].pattern],scratch);
++            NSMutableData *data=scratch.members;
++            const RailMember *members=data.bytes;
++            for(NSUInteger j=0;j<data.length/sizeof(*members);++j) {
++                LCRailSection *section=self->_groups[MemberSection(members[j])];
++                NSAssert(section,@"Rail replay moved a member to a new section");
++                if(section && section->members)[section->members appendBytes:members+j length:sizeof(*members)];
++            }
++            data.length=0;
 +        }
 +    }];
 +}
 +
 +- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
 +                   device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
-+    NSMutableDictionary *neighbors=[NSMutableDictionary dictionary];
++    LCRailOcclusion *neighbors=[LCRailOcclusion new];
++    // Clip only the bin writes. Keep the actual beam and all its rays
++    // intact, with a bin of slack for rounding at a section boundary.
++    neighbors->minimum=LCFloor2(section->low/2)-1;
++    neighbors->maximum=LCFloor2(section->high/2)+1;
 +    for(LCRailSection *other in _sections){
 +        if(!RailNeighbors(section,other))continue;
 +        const RailMember *members=other->members.bytes;
@@ -5259,7 +5344,7 @@ index ee74965..34b0120 100644
 -                SCNGeometry *far=LCStreetTree(city.roots,i).levelsOfDetail.firstObject.geometry;
 +                SCNGeometry *far=[plants distantTree:i];
 diff --git a/plugins/city/tests/MarketRailAccessReview.m b/plugins/city/tests/MarketRailAccessReview.m
-index 9acc35b..19631f4 100644
+index 9acc35b..a7ac128 100644
 --- a/plugins/city/tests/MarketRailAccessReview.m
 +++ b/plugins/city/tests/MarketRailAccessReview.m
 @@ -173,4 +173,9 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
@@ -5301,19 +5386,49 @@ index 9acc35b..19631f4 100644
 +        }
 +    }
 +    printf("PASS rail section mount, eviction, reload and packed attribute parity\n");
-@@ -247,0 +277,49 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+@@ -225,2 +254,4 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+-    SCNRenderer *renderers[2];
+-    for (int i=0;i<2;++i) {
++    [stream mountAround:(simd_float2){60,20} distance:100 parent:local palette:palette device:device];
++    SCNRenderer *renderers[3];
++    NSArray *roots=@[legacy,packed,local];
++    for (int i=0;i<3;++i) {
+@@ -229 +260 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+-        [renderer.scene.rootNode addChildNode:i ? packed : legacy];
++        [renderer.scene.rootNode addChildNode:roots[i]];
+@@ -234,4 +265,51 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+-        SCNHitTestResult *hits[2];
+-        for (int j=0;j<2;++j) {
+-            hits[j]=[renderers[j].scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
+-            ReviewRequire(hits[j]!=nil,j ? @"Missing packed rail hit" : @"Missing original rail hit");
++        SCNHitTestResult *reference=nil;
++        for (int j=0;j<3;++j) {
++            SCNHitTestResult *hit=[renderers[j].scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to
++                                                                               options:options].firstObject;
++            ReviewRequire(hit!=nil,@"Missing rail hit");
++            if(!reference) { reference=hit; continue; }
++            ReviewRequire(reference.geometryIndex==hit.geometryIndex && reference.faceIndex==hit.faceIndex,
++                          @"Rail triangle changed");
++            ReviewRequire(simd_distance(SCNVector3ToFloat3(reference.worldCoordinates),
++                                        SCNVector3ToFloat3(hit.worldCoordinates))<.00001f,@"Rail hit point changed");
++            CGPoint a=[reference textureCoordinatesWithMappingChannel:0],b=[hit textureCoordinatesWithMappingChannel:0];
++            ReviewRequire(fabs(a.x-b.x)<.00001 && fabs(a.y-b.y)<.00001,@"Rail hit UVs changed");
++        }
++    }
++}
++
 +// Match by the whole interleaved position/UV stream. Dictionary enumeration
 +// order and the physical location of a section in a Metal buffer may differ.
-+static void CheckSurveyInstances(NSDictionary *survey,float gauge,LCElevatedRail *scene,SCNNode *full,
++static void CheckSurveyInstances(NSDictionary *survey,float gauge,NSData *coverage,SCNNode *full,
 +                                 NSArray<SCNMaterial *> *palette,id<MTLDevice> device) {
 +    NSMutableArray *paths=[NSMutableArray array];
 +    for(NSDictionary *track in survey[@"tracks"])
 +        [paths addObject:[[LCRailTrack alloc] initWithPoints:track[@"points"] halfGauge:gauge]];
 +    LCRailAssembly *assembly=[[LCRailAssembly alloc] initStreaming:YES];
 +    LCRailBuildSurvey(assembly,survey,paths,nil);
-+    NSData *covers=assembly.finish.covers;
-+    ReviewRequire(covers.length==scene.covers.length && covers.length,@"Wrong rail coverage count");
-+    const LCRailCover *a=covers.bytes,*b=scene.covers.bytes;
++    NSData *covers=[assembly finish].covers;
++    ReviewRequire(covers.length==coverage.length && covers.length,@"Wrong rail coverage count");
++    const LCRailCover *a=covers.bytes,*b=coverage.bytes;
 +    for(NSUInteger i=0;i<covers.length/sizeof(*a);++i)
 +        ReviewRequire(simd_equal(a[i].center,b[i].center) && simd_equal(a[i].along,b[i].along) &&
 +                      simd_equal(a[i].half,b[i].half) && a[i].underside==b[i].underside,@"Rail coverage changed");
@@ -5337,7 +5452,13 @@ index 9acc35b..19631f4 100644
 +            SCNGeometryElement *e=g.geometryElements[j],*original=ref.geometryElements[j];
 +            ReviewRequire(e.bytesPerIndex==original.bytesPerIndex && [e.data isEqual:original.data],
 +                          @"Rail section triangle order changed");
-+        }
+@@ -239,6 +317,7 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+-        ReviewRequire(hits[0].geometryIndex==hits[1].geometryIndex && hits[0].faceIndex==hits[1].faceIndex,
+-                      @"Rail triangle changed");
+-        ReviewRequire(simd_distance(SCNVector3ToFloat3(hits[0].worldCoordinates),
+-                                    SCNVector3ToFloat3(hits[1].worldCoordinates))<.00001f,@"Rail hit point changed");
+-        CGPoint a=[hits[0] textureCoordinatesWithMappingChannel:0],b=[hits[1] textureCoordinatesWithMappingChannel:0];
+-        ReviewRequire(fabs(a.x-b.x)<.00001 && fabs(a.y-b.y)<.00001,@"Rail hit UVs changed");
 +        SCNGeometrySource *n=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
 +        SCNGeometrySource *r=[ref geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
 +        const uint8_t *actual=MeshAttributeBytes(g,n,NULL),*original=MeshAttributeBytes(ref,r,NULL);
@@ -5345,15 +5466,24 @@ index 9acc35b..19631f4 100644
 +                      && r.dataStride==n.dataStride && !memcmp(actual+n.dataOffset,original+r.dataOffset,
 +                      n.vectorCount*n.dataStride),@"Rail curve normals or ambient visibility changed");
 +        vertices+=n.vectorCount;
-+    }
+@@ -245,0 +325,3 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
 +    ReviewRequire(!expected.count && vertices,@"Some rail sections were never replayed");
 +    printf("PASS full rail survey sections=%lu vertices=%lu covers=%lu including UV, indices, normals and AO\n",
 +           (unsigned long)root.childNodes.count,(unsigned long)vertices,(unsigned long)(covers.length/sizeof(*a)));
-+}
-+
-@@ -273,0 +352,3 @@ int main(int argc,const char *argv[]) {
+@@ -273,0 +356,14 @@ int main(int argc,const char *argv[]) {
 +        @autoreleasepool {
-+            CheckSurveyInstances(rail,coach.halfGauge,scene,steel,steelPalette,MTLCreateSystemDefaultDevice());
++            id<MTLDevice> device=MTLCreateSystemDefaultDevice();
++            CheckSurveyInstances(rail,coach.halfGauge,scene.covers,steel,steelPalette,device);
++            // Smena has straight tracks. Exercise tangent changes, mitred deck
++            // seams and the end of a partial run on an independent bend.
++            NSArray *points=@[@[@-78,@-24],@[@-13,@-24],@[@19,@-10],@[@40,@20],@[@45,@65]];
++            NSDictionary *bend=@{@"tracks":@[@{@"points":points}],@"height":@6.7};
++            LCRailTrack *path=[[LCRailTrack alloc] initWithPoints:points halfGauge:coach.halfGauge];
++            LCRailAssembly *eager=[[LCRailAssembly alloc] initStreaming:NO];
++            LCRailBuildSurvey(eager,bend,@[path],nil);
++            LCRailSteelwork *model=[eager finish];
++            CheckSurveyInstances(bend,coach.halfGauge,model.covers,[model nodeWithPalette:steelPalette device:device],
++                                 steelPalette,device);
 +        }
 diff --git a/plugins/city/tests/ParkLandscapeReview.m b/plugins/city/tests/ParkLandscapeReview.m
 index ccb22b2..c092fe3 100644
