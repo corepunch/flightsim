@@ -35,23 +35,32 @@ jobs:
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
           bash tools/harbor-frame-cost/build.sh
-          wait "$cook_pid"
           review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview
           mkdir -p "${review%/*}/Control"
           cp -R "$review" "${review%/*}/Control/GrandMeridianReview"
-      - name: Apply candidate and build review
-        run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
           bash tools/harbor-frame-cost/build.sh
           test -s build/HarborChecks/Optimized/Reviews/GrandMeridianReview/shaders/MeshSurface.metallib
+          wait "$cook_pid"
       - name: Run paired native measurements and view comparisons
         run: bash tools/harbor-frame-cost/compare.sh
-      - name: Check street prop recipes
+      - name: Check the prepared city's prop and plant lifetimes
+        if: always()
         run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk review=StreetPropsReview build/HarborChecks/Reviews/StreetPropsReview/review
+          set -euo pipefail
+          root=build/HarborChecks/Optimized
+          map=games/harbor-district/data/maps/smena
+          for review in StreetPropsReview FoliageReview ParkLandscapeReview LandHorizonReview; do
+            make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review="$review" "$root/Reviews/$review/review"
+          done
           mkdir -p "$RUNNER_TEMP/props"
-          build/HarborChecks/Reviews/StreetPropsReview/review "$RUNNER_TEMP/props"
+          errors=0
+          "$root/Reviews/StreetPropsReview/review" "$RUNNER_TEMP/props" "$map" || errors=1
+          "$root/Reviews/FoliageReview/review" || errors=1
+          "$root/Reviews/ParkLandscapeReview/review" "$map" "$RUNNER_TEMP/props" unused --validate-only || errors=1
+          "$root/Reviews/LandHorizonReview/review" "$map" || errors=1
+          exit "$errors"
       - name: Keep aggregate samples
         if: always()
         run: |

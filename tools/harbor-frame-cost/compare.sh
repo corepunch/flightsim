@@ -20,9 +20,11 @@ for round in 1 2 3; do
 done
 sample control-turns control "$control" HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
 sample candidate-turns candidate "$candidate" HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
-sample control-ledger control "$control" HARBOR_LEDGER=1
-sample candidate-ledger candidate "$candidate" HARBOR_LEDGER=1
+sample control-ledger control "$control" HARBOR_LEDGER=1 HARBOR_SOURCES=1 HARBOR_TURNS=1
+sample candidate-ledger candidate "$candidate" HARBOR_LEDGER=1 HARBOR_SOURCES=1 HARBOR_TURNS=1
 
+grep -Eq '^MESH_PROGRAM_NODES [1-9]' "$out/candidate-ledger.log"
+grep -q '^MESH_PROGRAM_NODES 0$' "$out/control-ledger.log"
 for hour in 12 0; do
     for arm in control candidate; do
         executable=$control
