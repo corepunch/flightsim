@@ -413,6 +413,16 @@ visibility and some surface detail for lower residency. After building
 the app, run `make -f games/harbor-district/tests/Checks.mk first-compact-display-memory`
 to measure the 100 m profile or `first-display-memory` for the full view.
 
+In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
+keeps the original member descriptions and a 32-bit index per member.
+It builds geometry in 40 m sections at the camera range plus 42 m of
+shadow margin and 8 m of movement. Unloading adds another 40 m of
+hysteresis. Neighboring unmounted members still contribute to ambient
+occlusion. Train positions, clearance volumes, station access and street
+collision stay independent of mesh residency. The
+[station review](../../plugins/city/tests/MarketRailAccessReview.m)
+checks section eviction, reload and packed vertex attributes.
+
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
 and subtracts asphalt from all sidewalks and paths. [driveway_ramps](../../plugins/city/tools/city/streets/driveways.py)

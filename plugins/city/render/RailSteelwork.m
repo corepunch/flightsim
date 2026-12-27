@@ -189,8 +189,42 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
     return [SCNNode nodeWithGeometry:geometry];
 }
 
+static simd_float3 RailExtent(RailMember m) {
+    return (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
+            simd_abs(m.axes.columns[2])*m.size.z)/2;
+}
+
+static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors) {
+    simd_float3 extent=RailExtent(m)+HarborRailContactRadius;
+    simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
+    HarborRailOccluder box = {m.center,m.size/2,simd_transpose(m.axes)};
+    for (int x=low.x;x<=high.x;++x) {
+        for (int z=low.y;z<=high.y;++z) {
+            NSNumber *key = RailSection(x,z);
+            NSMutableData *bin = neighbors[key];
+            if (!bin) neighbors[key] = bin = [NSMutableData data];
+            [bin appendBytes:&box length:sizeof(box)];
+        }
+    }
+}
+
+// The small section index owns offsets into the original member array. It
+// never retains generated positions or normals for an unmounted section.
+@interface LCRailSection : NSObject {
+@public
+    simd_float2 low,high;
+    NSMutableData *indices;
+    SCNNode *node;
+}
+@end
+@implementation LCRailSection
+@end
+
 @implementation LCRailSteelwork {
     NSMutableData *_members,*_covers;
+    NSArray<LCRailSection *> *_sections;
+    simd_float2 _lastEye;
+    float _lastDistance;
 }
 
 - (instancetype)init {
@@ -261,6 +295,74 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
     }
 }
 
+- (void)indexSections {
+    NSMutableDictionary *groups=[NSMutableDictionary dictionary];
+    const RailMember *members=_members.bytes;
+    for(NSUInteger i=0;i<_members.length/sizeof(RailMember);++i) {
+        RailMember m=members[i];
+        NSNumber *key=RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
+        LCRailSection *section=groups[key];
+        if(!section) {
+            groups[key]=section=[LCRailSection new];
+            section->low=section->high=m.center.xz;
+            section->indices=[NSMutableData data];
+        }
+        simd_float2 extent=RailExtent(m).xz;
+        if(m.mitred)extent+=simd_max(simd_abs(m.startAcross.xz),simd_abs(m.endAcross.xz))*m.size.x*.5f;
+        section->low=simd_min(section->low,m.center.xz-extent);
+        section->high=simd_max(section->high,m.center.xz+extent);
+        uint32_t index=(uint32_t)i;
+        [section->indices appendBytes:&index length:sizeof(index)];
+    }
+    _sections=groups.allValues;
+}
+
+// Preserve ambient occlusion across section edges by indexing the original
+// neighbors, including unloaded members in the surrounding two-metre bins.
+- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
+                   device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
+    const RailMember *members=_members.bytes;
+    NSMutableDictionary *neighbors=[NSMutableDictionary dictionary];
+    const float pad=2+HarborRailContactRadius;
+    for(LCRailSection *other in _sections){
+        if(simd_any(other->low>section->high+pad)||simd_any(other->high<section->low-pad))continue;
+        const uint32_t *ids=other->indices.bytes;
+        for(NSUInteger i=0;i<other->indices.length/sizeof(*ids);++i)RailIndexOccluder(members[ids[i]],neighbors);
+    }
+    LCMeshBatch *batch=[LCMeshBatch new];
+    const uint32_t *ids=section->indices.bytes;
+    for(NSUInteger i=0;i<section->indices.length/sizeof(*ids);++i)DrawMember(members[ids[i]],batch,neighbors);
+    LCMesh *mesh=batch.mesh;
+    if(!mesh)return nil;
+    NSUInteger count=mesh.vertices.length/LCMeshStride;
+    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex) options:MTLResourceStorageModeShared];
+    shading.label=@"Rail section normals and visibility";
+    return RailSectionNode(mesh,palette,shading,0,indices) ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices);
+}
+
+- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
+            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
+    if(!_sections)[self indexSections];
+    if(_lastDistance==distance && simd_distance_squared(eye,_lastEye)<8*8)return;
+    _lastEye=eye;
+    _lastDistance=distance;
+    // Leave room for both the next update and casters just outside the fog.
+    // The wider exit margin avoids rebuilding when crossing a boundary twice.
+    float enter=distance+8+42;
+    for(LCRailSection *section in _sections) {
+        if(section->node && simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter+40) {
+            [section->node removeFromParentNode];
+            section->node=nil;
+        }
+    }
+    NSHashTable *pool=MeshCreateIndexPool16();
+    for(LCRailSection *section in _sections) @autoreleasepool {
+        if(section->node || simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter)continue;
+        section->node=[self buildSection:section palette:palette device:device pool:pool];
+        if(section->node)[root addChildNode:section->node];
+    }
+}
+
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
     return [self nodeWithPalette:palette device:nil];
 }
@@ -271,18 +373,7 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
     const RailMember *members = _members.bytes;
     for (NSUInteger i=0;i<_members.length/sizeof(*members);++i) {
         RailMember m = members[i];
-        simd_float3 extent = (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
-                              simd_abs(m.axes.columns[2])*m.size.z)/2+HarborRailContactRadius;
-        simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
-        HarborRailOccluder box = {m.center,m.size/2,simd_transpose(m.axes)};
-        for (int x=low.x;x<=high.x;++x) {
-            for (int z=low.y;z<=high.y;++z) {
-                NSNumber *key = RailSection(x,z);
-                NSMutableData *bin = neighbors[key];
-                if (!bin) neighbors[key] = bin = [NSMutableData data];
-                [bin appendBytes:&box length:sizeof(box)];
-            }
-        }
+        RailIndexOccluder(m,neighbors);
         NSNumber *key = RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
         NSMutableData *section = sections[key];
         if (!section) sections[key] = section = [NSMutableData data];

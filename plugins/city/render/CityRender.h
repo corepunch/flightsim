@@ -198,6 +198,8 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
         slot:(LCRailFinish)slot segments:(int)segments capped:(BOOL)capped overhead:(BOOL)overhead;
 - (void)strip:(simd_float3)a to:(simd_float3)b startAcross:(simd_float3)startAcross endAcross:(simd_float3)endAcross
         width:(float)width depth:(float)depth overhead:(BOOL)overhead;
+- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
+            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 @end
@@ -221,6 +223,7 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art device:(id<MTLDevice>)device;
 - (void)update:(float)time;
+- (void)update:(float)time eye:(simd_float2)eye;
 @end
 
 typedef struct { simd_float2 center,travel; } RailTruckPose;

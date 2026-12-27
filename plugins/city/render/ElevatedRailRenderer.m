@@ -252,6 +252,9 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
 @implementation LCElevatedRail {
     float _height;
     NSArray<LCRailLine *> *_lines;
+    LCRailSteelwork *_stream;
+    NSArray<SCNMaterial *> *_finishes;
+    id<MTLDevice> _device;
 }
 
 - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
@@ -283,8 +286,17 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
     }
     _covers = [steel.covers copy];
     _cameraClearance = [[LCRailClearance alloc] initWithCovers:_covers];
-    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
+    if(LCCompactView(LCCityViewDistance())){
+        _stream=steel;
+        _finishes=LCRailPalette(roots,palette);
+        _device=device;
+    } else [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
     return self;
+}
+
+- (void)update:(float)time eye:(simd_float2)eye {
+    [_stream mountAround:eye distance:LCCityViewDistance() parent:_root palette:_finishes device:_device];
+    [self update:time];
 }
 
 - (void)update:(float)time {
