@@ -104,6 +104,12 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
         if (first && frame==1) Milestone("second");
     }
     Measure(name);
+    if(!first){
+        NSUInteger n=0;
+        for(HCar *car in session.world.cars)if([session.world.physics rideFor:car.identifier])n++;
+        printf("TEST physics %s active=%lu wheels=%lu\n",name.UTF8String,n,4*n);
+        HCheck(n<=12);
+    }
     if(Triangles)printf("TEST triangles %s vertices=%lu batches=%lu\n",name.UTF8String,Triangles.vertexCount,Triangles.batchCount);
     if (first) Milestone("twelve");
     printf("GPU_MS %s %.4f\n",name.UTF8String,gpu*1000/12);
@@ -130,20 +136,9 @@ static void Launch(NSURL *map,NSURL *out) {
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
     if(getenv("HARBOR_WHITE")) EarlyStart(device);
-    StartSources(device);LedgerStart(device);PrepareResidentTarget(device);
-    if(getenv("HUD_DIRECT") || getenv("HUD_SRGB")) @autoreleasepool {
-        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
-            width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
-        d.usage=MTLTextureUsageRenderTarget|(getenv("HUD_DIRECT")?MTLTextureUsagePixelFormatView:0); d.storageMode=MTLStorageModePrivate;
-        ReviewPass.colorAttachments[0].texture=[ReviewDevice newTextureWithDescriptor:d];
-    }
+    StartSources(device);LedgerStart(device);PrepareResidentTarget(device,
+        getenv("HUD_DIRECT") || getenv("HUD_SRGB"),getenv("HUD_TILE_DEPTH")!=NULL,getenv("HUD_DIRECT")!=NULL);
     ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
-    if(getenv("HUD_TILE_DEPTH")) @autoreleasepool {
-        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
-            width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
-        d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModeMemoryless;
-        ReviewPass.depthAttachment.texture=[ReviewDevice newTextureWithDescriptor:d];HCheck(ReviewPass.depthAttachment.texture);
-    }
     Measure(@"target");
     if(getenv("HUD_CONTROL")){RenderControl(device,scene,cam);return;}
     HSession *session=nil; @autoreleasepool {

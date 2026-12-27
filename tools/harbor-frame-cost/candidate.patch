@@ -67,7 +67,7 @@ index c304e7e..db5d237 100644
 +`first-frame-memory` target keeps its historical SceneKit setup. Both
 +reviews exclude the AppKit window and swap chain.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..0aef8de 100644
+index 6218a0e..82bb73f 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -31,0 +32,7 @@ flight server, loopback connection, snapshots or client prediction.
@@ -78,7 +78,28 @@ index 6218a0e..0aef8de 100644
 +after release. Neither arm draws a frame. Use `first-frame-memory` for the
 +completed GPU frame.
 +
-@@ -368,4 +375,4 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
+@@ -130,5 +137,15 @@ Only the offline authoring tool evaluates JavaScript.
+-Each moving car has a dynamic chassis and four suspension rays. A headless
+-`SCNRenderer` advances the scene on the mission clock. The car tests use
+-the same path and require a Metal device, with no view or window.
+-Each driver supplies steering, engine force and braking. SceneKit returns
+-the position, heading and signed speed used by the world and missions.
++The game admits at most 12 chassis with four suspension rays each. The driven
++vehicle and the vehicle used during a seat transition have first priority,
++followed by contacts on the same road level and then nearby traffic. The
++entry distance is 42 m plus half the vehicle length and 1.05 seconds of
++travel at up to 30 m/s. Existing bodies get 16 m of exit margin and a 3 m
++preference when the slots are full. A headless `SCNRenderer` advances
++this local scene on the mission clock.
++
++All drivers choose steering, engine force and braking from one snapshot.
++Outside the solver a bicycle model integrates speed, heading and distance,
++honoring the same stopping clearance. The route, stop schedule, damage,
++occupants and deck stay on the original car. Reentry seeds a new chassis
++from its current pose and velocity. Remote traffic uses lane conflicts and
++stopping distances without simulating suspension forces or impact impulses.
++The display still fits each mounted car to the four road contact points.
+@@ -368,4 +385,4 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 -Street workers store prefetched vertex and color streams with lossless LZ4
 -when smaller. Mounting restores the exact float data. Boundary cells keep the
 -original mesh for coastal extensions. The startup receipt records the stored
@@ -87,7 +108,7 @@ index 6218a0e..0aef8de 100644
 +with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
 +Boundary cells keep the original mesh for coastal extensions. The startup
 +receipt records the stored size separately from the decoded size.
-@@ -386 +393,7 @@ triangles; neither terrain nor collision is replaced.
+@@ -386 +403,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 +each curb. The 64-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
@@ -96,7 +117,7 @@ index 6218a0e..0aef8de 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -695,2 +708,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -695,2 +718,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -466,24 +487,43 @@ index c57d742..5d021a9 100644
 @@ -440,0 +502 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 +    if (_recipe.motionSkipped) return YES;
 diff --git a/games/harbor-district/cgame/HPhysics.m b/games/harbor-district/cgame/HPhysics.m
-index 553fc42..ad0a8cb 100644
+index 553fc42..7145a19 100644
 --- a/games/harbor-district/cgame/HPhysics.m
 +++ b/games/harbor-district/cgame/HPhysics.m
-@@ -284,0 +285,9 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+@@ -284,0 +285,15 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 +// One compact controller snapshot per traffic participant. Selection uses
 +// the same positions throughout the tick, before any remote car can move.
 +typedef struct {
 +    HCarControls input;
 +    bool controlled, physical, colliding;
 +} HPhysicsStep;
-+typedef struct { NSUInteger index; float score; } HPhysicsCandidate;
++typedef struct { NSUInteger index; float distance; unsigned priority; } HPhysicsCandidate;
 +enum { HMaximumChassis=32 };
 +
-@@ -289,0 +299 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++static float ActivationRange(HCar *car,BOOL resident) {
++    // At traffic speed, allow about a second of approach before entering
++    // the inner 42 m. The outer 16 m absorb small reversals at the boundary.
++    return 42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y+(resident?16.f:0);
++}
++
+@@ -289,0 +305 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 +    NSMutableData *_steps;
-@@ -298,0 +309 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+@@ -295,2 +310,0 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    _scene = [SCNScene scene];
+-    _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+@@ -298,0 +313,9 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 +    _steps = [NSMutableData data];
-@@ -333,14 +344,23 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++    return self;
++}
++
++// Walking through a quiet district only needs the route integrator. Never
++// advance an empty SceneKit world or charge it for elapsed idle time.
++- (void)startSolver {
++    _scene = [SCNScene scene];
++    _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+@@ -311 +333,0 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    return self;
+@@ -333,14 +355,20 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 -// The physics floor is flat, so only include nearby cars on the same road level.
 -- (NSSet<NSString *> *)participants:(NSArray<HCar *> *)cars street:(HPhysicsStreet *)street {
 -    NSMutableSet<NSString *> *ids = [NSMutableSet set];
@@ -507,12 +547,9 @@ index 553fc42..ad0a8cb 100644
 +        HCar *car=cars[i];
 +        HChassis *body=_chassis[car.identifier];
 +        BOOL driver=[car.identifier isEqual:street.driving];
-+        BOOL boarding=[car.identifier isEqual:street.suspensionVehicle];
 +        BOOL service=[car.identifier isEqual:street.serviceVehicle];
-+        float distance=simd_distance(car.position,street.playerPosition);
-+        float enter=42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y;
-+        if(!driver && !boarding && distance>enter+(body?16:0))continue;
-+        if(!driver && !boarding && !service && body.settling<=0)continue;
++        if(!driver && !service && body.settling<=0)continue;
++        if(!driver && simd_distance(car.position,street.playerPosition)>ActivationRange(car,body!=nil))continue;
 +        steps[i].colliding=YES;
 +        BOOL moving=fabsf(car.speed)>.05f || body.moving;
 +        for(NSUInteger j=0;j<cars.count;j++){
@@ -521,7 +558,7 @@ index 553fc42..ad0a8cb 100644
 +            float level=[street.city surface:car.position from:[street referenceFor:car]];
 +            float otherLevel=[street.city surface:other.position from:[street referenceFor:other]];
 +            if(fabsf(level-otherLevel)<2)steps[j].colliding=YES;
-@@ -349 +369,40 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+@@ -349 +377,41 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 -    return ids;
 +    for(NSUInteger i=0;i<cars.count;i++) {
 +        if(!steps[i].controlled && !steps[i].colliding)continue;
@@ -529,16 +566,17 @@ index 553fc42..ad0a8cb 100644
 +        HChassis *body=_chassis[car.identifier];
 +        BOOL required=[car.identifier isEqual:street.driving] || [car.identifier isEqual:street.suspensionVehicle];
 +        float distance=simd_distance(car.position,street.playerPosition);
-+        float enter=42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y;
-+        if(!required && !steps[i].colliding && distance>enter+(body?16:0))continue;
++        if(!required && !steps[i].colliding && distance>ActivationRange(car,body!=nil))continue;
++        unsigned priority=required?0:steps[i].colliding?1:2;
 +        // A small preference for residents limits swaps at the count cap.
-+        float score=required ? -1000 : distance-(steps[i].colliding?200:0)-(body?3:0);
++        if(body)distance-=3;
 +        NSUInteger at=count;
-+        while(at && best[at-1].score>score)at--;
++        while(at && (best[at-1].priority>priority ||
++                     (best[at-1].priority==priority && best[at-1].distance>distance)))at--;
 +        if(at>=limit)continue;
 +        if(count<limit)count++;
 +        for(NSUInteger k=count-1;k>at;k--)best[k]=best[k-1];
-+        best[at]=(HPhysicsCandidate){i,score};
++        best[at]=(HPhysicsCandidate){i,distance,priority};
 +    }
 +    for(NSUInteger k=0;k<count;k++)steps[best[k].index].physical=true;
 +}
@@ -563,7 +601,7 @@ index 553fc42..ad0a8cb 100644
 +    car.position = next;
 +    car.yaw = yaw;
 +    car.speed = speed;
-@@ -384 +443,8 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+@@ -384 +452,33 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 -    NSSet *nearby = street ? [self participants:cars street:street] : nil;
 +    _steps.length=cars.count*sizeof(HPhysicsStep);
 +    HPhysicsStep *steps=_steps.mutableBytes;
@@ -573,23 +611,56 @@ index 553fc42..ad0a8cb 100644
 +        steps[i].physical=!street && steps[i].controlled;
 +    }
 +    if(street)[self selectBodies:cars steps:steps street:street];
-@@ -389,4 +455,6 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++    // Retire outgoing bodies before allocating replacements. Even on a
++    // teleport the solver never needs both sets of wheels simultaneously.
++    BOOL changed=NO,hasBodies=NO;
++    for(NSUInteger i=0;i<cars.count;i++) {
++        HCar *car=cars[i];
++        if(steps[i].physical){
++            hasBodies=YES;
++            _chassis[car.identifier].index=i;
++        } else if(steps[i].controlled){
++            [self advanceLogicalCar:car controls:steps[i].input dt:dt street:street];
++        }
++    }
++    for(NSString *identifier in _chassis.allKeys) {
++        HChassis *chassis=_chassis[identifier];
++        if(chassis.index!=NSNotFound)continue;
++        [chassis removeFrom:_scene];
++        [_chassis removeObjectForKey:identifier];
++        changed=YES;
++    }
++    if(!hasBodies){
++        if(_barriers.count)[self updateBarriers:[NSSet set]];
++        if(changed)[SCNTransaction flush];
++        return;
++    }
++    if(!_scene)[self startSolver];
+@@ -386 +485,0 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    BOOL changed = NO;
+@@ -387,0 +487 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++        if(!steps[i].physical)continue;
+@@ -389,4 +489,2 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 -        HCarControls input;
 -        BOOL hasInput = controls(car, &input);
 -        BOOL colliding = [nearby containsObject:car.identifier];
 -        if (!hasInput && !colliding) continue;
 +        HCarControls input=steps[i].input;
 +        BOOL hasInput=steps[i].controlled, colliding=steps[i].colliding;
-+        if(!steps[i].physical) {
-+            if(hasInput)[self advanceLogicalCar:car controls:input dt:dt street:street];
-+            continue;
-+        }
+@@ -425,7 +522,0 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    for (NSString *identifier in _chassis.allKeys) {
+-        HChassis *chassis = _chassis[identifier];
+-        if (chassis.index != NSNotFound) continue;
+-        [chassis removeFrom:_scene];
+-        [_chassis removeObjectForKey:identifier];
+-        changed = YES;
+-    }
 diff --git a/games/harbor-district/cgame/HPolygonChart.m b/games/harbor-district/cgame/HPolygonChart.m
 new file mode 100644
-index 0000000..1f9b4de
+index 0000000..75840c2
 --- /dev/null
 +++ b/games/harbor-district/cgame/HPolygonChart.m
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,81 @@
 +#import "Harbor.h"
 +#import "Common.h"
 +#if TARGET_OS_OSX
@@ -597,7 +668,8 @@ index 0000000..1f9b4de
 +typedef struct { uint32_t color, first, count; } HChartLayer;
 +
 +@implementation HPolygonChart {
-+    NSData *_chart, *_points, *_layers;
++    NSData *_chart, *_layers;
++    id<MTLBuffer> _mesh;
 +    simd_float2 _span;
 +    CGPoint _middle;
 +    CGRect _window;
@@ -610,8 +682,8 @@ index 0000000..1f9b4de
 +    _middle=PointScale(PointAdd(low,high),.5);
 +    return self;
 +}
-+- (BOOL)prepare:(CGRect)visible {
-+    if(_points && CGRectContainsRect(_window,visible) && _window.size.width<=visible.size.width*3)return YES;
++- (BOOL)prepare:(CGRect)visible canvas:(FXHUDCanvas *)canvas {
++    if(_layers && CGRectContainsRect(_window,visible) && _window.size.width<=visible.size.width*3)return YES;
 +    CGRect window=CGRectInset(visible,-64,-64);
 +    NSMutableData *points=[NSMutableData data],*layers=[NSMutableData data];
 +    if(!HCityChartTriangles(_chart,_span,window,^(uint32_t rgb,const simd_float2 *v,NSUInteger n){
@@ -619,7 +691,9 @@ index 0000000..1f9b4de
 +        [layers appendBytes:&layer length:sizeof(layer)];
 +        [points appendBytes:v length:n*sizeof(*v)];
 +    }))return NO;
-+    _points=points; _layers=layers; _window=window;
++    id<MTLBuffer> mesh=[canvas uploadPoints:points];
++    if(points.length && !mesh)return NO;
++    _mesh=mesh; _layers=layers; _window=window;
 +    return YES;
 +}
 +- (void)drawOn:(FXHUDCanvas *)canvas center:(CGPoint)worldCenter origin:(CGPoint)origin
@@ -627,14 +701,13 @@ index 0000000..1f9b4de
 +    if(scale<=0 || CGRectIsEmpty(bounds))return;
 +    CGPoint p=PointSub(worldCenter,_middle);
 +    CGFloat r=.5*hypot(bounds.size.width,bounds.size.height)/scale;
-+    if(![self prepare:CGRectMake(p.x-r,-p.y-r,2*r,2*r)])return;
++    if(![self prepare:CGRectMake(p.x-r,-p.y-r,2*r,2*r) canvas:canvas])return;
 +    CGFloat c=cos(yaw)*scale,s=sin(yaw)*scale;
 +    CGAffineTransform xf=CGAffineTransformMake(c,s,-s,c,origin.x-p.x*c-p.y*s,origin.y-p.x*s+p.y*c);
 +    const HChartLayer *layers=_layers.bytes;
-+    const simd_float2 *points=_points.bytes;
 +    for(NSUInteger i=0;i<_layers.length/sizeof(*layers);i++) {
 +        HChartLayer layer=layers[i];
-+        [canvas triangles:points+layer.first count:layer.count transform:xf color:layer.color];
++        [canvas mesh:_mesh first:layer.first count:layer.count transform:xf color:layer.color];
 +    }
 +}
 +@end
@@ -1257,30 +1330,32 @@ index 9d0a3f3..df340b5 100644
 @@ -1821,0 +1822 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 +    street.playerPosition = _player.position; street.suspensionVehicle = parked; street.maxChassis = 12;
 diff --git a/games/harbor-district/cgame/Harbor.h b/games/harbor-district/cgame/Harbor.h
-index 534d1c1..d994b03 100644
+index 534d1c1..c3633ed 100644
 --- a/games/harbor-district/cgame/Harbor.h
 +++ b/games/harbor-district/cgame/Harbor.h
-@@ -424,0 +425,3 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
+@@ -6,0 +7,3 @@
++#if TARGET_OS_OSX
++#import "../../../sources/common/Common.h"
++#endif
+@@ -424,0 +428,3 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 +@property(nonatomic) simd_float2 playerPosition;
 +@property(nonatomic,copy,nullable) NSString *suspensionVehicle;
 +@property(nonatomic) NSUInteger maxChassis;
-@@ -692,0 +696,2 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
+@@ -692,0 +699,2 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 +- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear;
 +- (void)ensureNear:(HVehicleMounted *)mounted;
-@@ -802,2 +807,2 @@ NSString *HMapDistance(float metres);
+@@ -802,2 +810,2 @@ NSString *HMapDistance(float metres);
 -@interface HHUD : SKScene
 -@property(nonatomic,nullable) SKTexture *evidence;
 +@protocol HGameplayHUD <NSObject>
 +- (void)setEvidenceImage:(id)image;
-@@ -821,0 +827,46 @@ NSString *HMapDistance(float metres);
+@@ -821,0 +830,44 @@ NSString *HMapDistance(float metres);
 +@interface HHUD : SKScene <HGameplayHUD>
 +@property(nonatomic,nullable) SKTexture *evidence;
 +@property(nonatomic) BOOL mapOpen;
 +@end
 +
 +#if TARGET_OS_OSX
-+@class FXHUDCanvas;
-+@protocol FXPolygonHUD;
 +@interface HPolygonChart : NSObject
 +- (nullable instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high;
 +- (void)drawOn:(FXHUDCanvas *)canvas center:(CGPoint)worldCenter origin:(CGPoint)screenCenter
@@ -1319,7 +1394,7 @@ index 534d1c1..d994b03 100644
 +@end
 +#endif
 +
-@@ -858,0 +910,4 @@ int HSoundFootContacts(double before,double after);
+@@ -858,0 +911,4 @@ int HSoundFootContacts(double before,double after);
 +- (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
 +                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
 +                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass;
@@ -1431,7 +1506,7 @@ index 327c176..1b873c7 100644
 +// Sample the process without opening a Metal device or walking the scene.
 +HReviewMemory HReviewProcessMemory(void);
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
-index 932a0af..81ad6de 100644
+index 932a0af..6930056 100644
 --- a/games/harbor-district/tests/Checks.mk
 +++ b/games/harbor-district/tests/Checks.mk
 @@ -41,0 +42,12 @@ first-frame-memory:
@@ -1459,7 +1534,14 @@ index 932a0af..81ad6de 100644
 @@ -194 +206 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
 -frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 +frameworks := -framework CoreText -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
-@@ -214,0 +227,7 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
+@@ -214,0 +227,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
++.PHONY: triangle-hud
++triangle-hud: $(build)/triangle-hud
++	@$< "$(or $(hud_library),$(display_resources)/shaders/TriangleHUD.metallib)"
++$(build)/triangle-hud: $(call objects,$(tests)/TriangleHUDReview.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m)
++	@clang $(frameworks) -framework MetalKit $^ -o $@
++-include $(build)/$(tests)/TriangleHUDReview.d
++
 +.PHONY: chart-triangles
 +chart-triangles: $(build)/chart-triangles
 +	@$<
@@ -1467,24 +1549,24 @@ index 932a0af..81ad6de 100644
 +	@clang $(frameworks) $^ -o $@
 +-include $(build)/$(city)/tests/ChartTrianglesReview.d
 +
-@@ -269,0 +289,5 @@ review_dir := $(root)/Reviews/$(review)
+@@ -269,0 +296,5 @@ review_dir := $(root)/Reviews/$(review)
 +ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
 +review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
 +$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
 +	@tools/build-mesh-shader.sh macosx "$@"
 +endif
-@@ -273 +297 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
+@@ -273 +304 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
 -render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 +render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
-@@ -279,0 +304,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+@@ -279,0 +311,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
 +ifeq ($(review),GrandMeridianReview)
 +review_sources += sources/app/FinalHUD.m
 +endif
-@@ -293 +320 @@ review_objects := $(call objects,$(review_sources))
+@@ -293 +327 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
-index 4db3ee6..e0f9354 100644
+index 4db3ee6..fd72f6a 100644
 --- a/games/harbor-district/tests/GrandMeridianReview.m
 +++ b/games/harbor-district/tests/GrandMeridianReview.m
 @@ -3,0 +4 @@
@@ -1515,37 +1597,39 @@ index 4db3ee6..e0f9354 100644
 -        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated),
 +    return @{@"physicalBytes":@(bytes.physical),@"deviceAllocatedBytes":@(deviceBytes),
 +        @"mallocLiveBytes":@(bytes.live),@"mallocAllocatedBytes":@(bytes.allocated),
-@@ -120,0 +116,3 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
-+    if(DisplayHUD){
-+        color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
-+    }
-@@ -122 +120 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+@@ -117 +112 @@ static void SampleStartup(NSString *name) {
+-static void PrepareResidentTarget(id<MTLDevice> device) {
++static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientDepth,BOOL allowViews) {
+@@ -120,0 +116,2 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
++    if(srgb)color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
++    if(allowViews)color.usage|=MTLTextureUsagePixelFormatView;
+@@ -122 +119 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
 -    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=MTLStorageModePrivate;
-+    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=DisplayHUD&&[device supportsFamily:MTLGPUFamilyApple1]?MTLStorageModeMemoryless:MTLStorageModePrivate;
-@@ -139,0 +138,6 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
++    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=transientDepth&&[device supportsFamily:MTLGPUFamilyApple1]?MTLStorageModeMemoryless:MTLStorageModePrivate;
+@@ -139,0 +137,6 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
 +            if(DisplayHUD){
 +                id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
 +                HCheck(!renderer.overlaySKScene && !session.hud && [session.hudController isKindOfClass:HPolygonHUD.class]);
 +                HCheck([DisplayHUD encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:output]);
 +                HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
 +            }
-@@ -216 +220 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+@@ -216 +219 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
 -    NSUInteger storedAttributeBytes = 0;
 +    NSUInteger storedAttributeBytes = 0, storedIndexBytes = 0;
-@@ -230,0 +235 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+@@ -230,0 +234 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
 +        storedIndexBytes += mesh.storedIndexBytes;
-@@ -234 +239,3 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+@@ -234 +238,3 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
 -    HCheck(storedAttributeBytes <= attributeBytes);
 +    HCheck(storedAttributeBytes <= attributeBytes && storedIndexBytes <= indexBytes);
 +    printf("Street prefetch indices: %lu compact bytes, %lu stored bytes\n",
 +           (unsigned long)indexBytes,(unsigned long)storedIndexBytes);
-@@ -242 +249 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+@@ -242 +248 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
 -        @"logicalIndexBytes":@(indexBytes),
 +        @"logicalIndexBytes":@(indexBytes),@"storedIndexBytes":@(storedIndexBytes),
-@@ -332 +339 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -332 +338 @@ int main(int argc,char **argv){@autoreleasepool {
 -        StartupMode=!strcmp(argv[3],"--startup");
 +        StartupMode=!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
-@@ -339,0 +347,8 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -339,0 +346,8 @@ int main(int argc,char **argv){@autoreleasepool {
 +    if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
 +        HCheck([FSGameManifest(FSGame())[@"presentation"][@"desktopHUD"] isEqual:@"triangles"]);
 +        NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
@@ -1554,22 +1638,25 @@ index 4db3ee6..e0f9354 100644
 +        DisplayHUD=[[FXTriangleHUD alloc] initWithDevice:device library:library];
 +        HCheck(DisplayHUD);
 +    }
-@@ -351 +366,2 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -343 +357 @@ int main(int argc,char **argv){@autoreleasepool {
+-        PrepareResidentTarget(device);
++        PrepareResidentTarget(device,DisplayHUD!=nil,DisplayHUD!=nil,NO);
+@@ -351 +365,2 @@ int main(int argc,char **argv){@autoreleasepool {
 -        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
 +        session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil
 +            scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:DisplayHUD?HPolygonHUD.class:HHUD.class];
-@@ -360 +376 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -360 +375 @@ int main(int argc,char **argv){@autoreleasepool {
 -            renderer.overlaySKScene=session.hud;
 +            if(!DisplayHUD)renderer.overlaySKScene=session.hud;
-@@ -381,0 +398 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -381,0 +397 @@ int main(int argc,char **argv){@autoreleasepool {
 +        ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
-@@ -403 +420 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -403 +419 @@ int main(int argc,char **argv){@autoreleasepool {
 -    NSData *before=Trace(w);uint64_t exteriorRAM=Footprint();
 +    NSData *before=Trace(w);uint64_t exteriorRAM=HReviewProcessMemory().physical;
-@@ -426 +443 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -426 +442 @@ int main(int argc,char **argv){@autoreleasepool {
 -    uint64_t interiorRAM=Footprint();
 +    uint64_t interiorRAM=HReviewProcessMemory().physical;
-@@ -505 +522 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -505 +521 @@ int main(int argc,char **argv){@autoreleasepool {
 -    uint64_t restoredRAM=Footprint();
 +    uint64_t restoredRAM=HReviewProcessMemory().physical;
 diff --git a/games/harbor-district/tests/NavigationReview.m b/games/harbor-district/tests/NavigationReview.m
@@ -1733,10 +1820,10 @@ index dc8ddfb..21e5409 100644
 @@ -106,0 +134 @@ void HCheckTerrainFrames(void) {
 +    CheckContactOwnership();
 diff --git a/games/harbor-district/tests/TrafficTests.m b/games/harbor-district/tests/TrafficTests.m
-index 7f5ce79..72d1777 100644
+index 7f5ce79..1579646 100644
 --- a/games/harbor-district/tests/TrafficTests.m
 +++ b/games/harbor-district/tests/TrafficTests.m
-@@ -130,0 +131,32 @@ static void CheckTrafficStreaming(void) {
+@@ -130,0 +131,65 @@ static void CheckTrafficStreaming(void) {
 +static void CheckBoundedChassis(void) {
 +    HWorld *world = HTestWorld();
 +    HCar *template = world.cars.firstObject;
@@ -1753,6 +1840,12 @@ index 7f5ce79..72d1777 100644
 +    street.playerPosition = world.player.position;
 +    street.maxChassis = limit;
 +    HCarPhysics *physics = [HCarPhysics new];
++    street.playerPosition=world.player.position+(simd_float2){120,0};
++    [physics step:cars dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out) {
++        *out=HControls(0,0,0); return YES;
++    }];
++    HCheck(![physics valueForKey:@"scene"]);
++    street.playerPosition=world.player.position;
 +    __block NSUInteger callbacks = 0;
 +    [physics step:cars dt:1.f/30 driver:nil street:street gates:@[] controls:^BOOL(HCar *car, HCarControls *out) {
 +        ++callbacks;
@@ -1765,12 +1858,112 @@ index 7f5ce79..72d1777 100644
 +        else if (car.speed > 0) ++logicalMoving;
 +    }
 +    HCheck(callbacks == total && physical == limit && logicalMoving == total-limit);
++    HCar *lead=cars.firstObject;
++    BOOL (^cruise)(HCar *,HCarControls *)=^BOOL(HCar *car,HCarControls *out) {
++        *out=HControls(.1f,1.5f,0); return YES;
++    };
++    // Warm resident stays active just outside the entry radius, then
++    // leaves through the wider exit radius. The remote car never teleports.
++    street.playerPosition=lead.position+(simd_float2){50,0};
++    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
++    HCheck([physics rideFor:lead.identifier]);
++    street.playerPosition=lead.position+(simd_float2){120,0};
++    lead.speed=6;
++    simd_float2 position=lead.position;
++    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
++    HCheck(![physics rideFor:lead.identifier] && simd_distance(position,lead.position)>.09f &&
++           simd_distance(position,lead.position)<.11f);
++    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out){
++        *out=(HCarControls){0,0,7.5f,0}; return YES;
++    }];
++    HCheck(lead.speed==0);
++    position=lead.position;
++    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out){
++        *out=HControls(0,0,7.5f); return YES;
++    }];
++    HCheck(lead.speed==0 && simd_equal(position,lead.position));
++    street.playerPosition=lead.position;
++    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
++    HCheck([physics rideFor:lead.identifier] && simd_distance(position,lead.position)<.1f);
 +    printf("PASS: bounded vehicle physics keeps %lu/%lu chassis near the player; remote traffic advances logically.\n",
 +           (unsigned long)physical, (unsigned long)total);
 +}
 +
-@@ -635,0 +668 @@ void HCheckTraffic(int shard, int count) {
+@@ -635,0 +701 @@ void HCheckTraffic(int shard, int count) {
 +    if (shard == 0) CheckBoundedChassis();
+diff --git a/games/harbor-district/tests/TriangleHUDReview.m b/games/harbor-district/tests/TriangleHUDReview.m
+new file mode 100644
+index 0000000..b605a72
+--- /dev/null
++++ b/games/harbor-district/tests/TriangleHUDReview.m
+@@ -0,0 +1,67 @@
++#import "Common.h"
++#import "../../../sources/app/FinalHUD.h"
++#import <AppKit/AppKit.h>
++#import <assert.h>
++
++@interface HUDWitness : NSObject <FXPolygonHUD>
++@end
++
++@implementation HUDWitness {
++    id<MTLBuffer> _triangle;
++}
++- (CGSize)size {return CGSizeMake(128,96);}
++- (void)drawOn:(FXHUDCanvas *)canvas {
++    if(!_triangle){
++        const simd_float2 points[]={{0,0},{32,0},{0,32}};
++        _triangle=[canvas uploadPoints:[NSData dataWithBytes:points length:sizeof(points)]];
++        assert(_triangle);
++    }
++    [canvas fill:CGRectMake(0,0,128,96) color:0x000000ff];
++    [canvas clip:CGRectMake(8,8,16,16)];
++    [canvas mesh:_triangle first:0 count:3 transform:CGAffineTransformMakeTranslation(8,8) color:0xff0000ff];
++    [canvas resetClip];
++    [canvas fill:CGRectMake(0,72,16,24) color:0x00ff00ff];
++    [canvas text:@"L" at:CGPointMake(52,80) size:32 color:0xffffffff];
++}
++@end
++
++int main(int argc,char **argv) {
++    @autoreleasepool {
++        assert(argc==2);
++        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
++        id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:@(argv[1])] error:NULL];
++        FXTriangleHUD *hud=[[FXTriangleHUD alloc] initWithDevice:device library:library];
++        id<MTLCommandQueue> queue=[device newCommandQueue];
++        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
++            width:128 height:96 mipmapped:NO];
++        d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModePrivate;
++        id<MTLTexture> output=[device newTextureWithDescriptor:d];
++        id<MTLBuffer> readback=[device newBufferWithLength:128*96*4 options:MTLResourceStorageModeShared];
++        HUDWitness *screen=[HUDWitness new];
++        assert(hud && queue && output && readback);
++        for(int frame=0;frame<2;frame++){
++            id<MTLCommandBuffer> cb=[queue commandBuffer];
++            BOOL ok=[hud encodeHUD:screen buffer:cb output:output];
++            assert(ok && hud.batchCount==3 && hud.vertexCount==21);
++            id<MTLBlitCommandEncoder> blit=[cb blitCommandEncoder];
++            [blit copyFromTexture:output sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++                sourceSize:MTLSizeMake(128,96,1) toBuffer:readback destinationOffset:0
++                destinationBytesPerRow:512 destinationBytesPerImage:512*96];
++            [blit endEncoding];[cb commit];[cb waitUntilCompleted];
++            assert(cb.status==MTLCommandBufferStatusCompleted);
++            const uint32_t *pixels=readback.contents;
++            assert(pixels[4*128+4]==0xff00ff00 && pixels[(95-12)*128+12]==0xffff0000);
++            assert(pixels[(95-12)*128+28]==0xff000000 && pixels[(95-28)*128+12]==0xff000000);
++            // The horizontal foot of L belongs below its vertical stem.
++            int first=-1,last=-1,ink[96]={0};
++            for(int y=0;y<96;y++)for(int x=46;x<84;x++)if((pixels[y*128+x]&255)>128){
++                if(first<0)first=y;
++                last=y;ink[y]++;
++            }
++            assert(first>=14 && last-first>16 && last<54);
++            assert(ink[last]+ink[last-1]+ink[last-2]>ink[first]+ink[first+1]+ink[first+2]);
++            printf("PASS Metal polygon HUD frame %d vertices=%lu batches=%lu glyph rows=%d..%d red clip and green panel verified\n",
++                   frame,hud.vertexCount,hud.batchCount,first,last);
++        }
++    }
++}
 diff --git a/plugins/buildings/scene-kit/LCScene.h b/plugins/buildings/scene-kit/LCScene.h
 index dd31b6e..67db61c 100644
 --- a/plugins/buildings/scene-kit/LCScene.h
@@ -1900,7 +2093,7 @@ index 8d528da..d5db00c 100644
 +city_engine := $(city_src) $(city)/native/CityPresentation.m $(city)/native/CityChartTriangles.m
 diff --git a/plugins/city/native/CityChartTriangles.m b/plugins/city/native/CityChartTriangles.m
 new file mode 100644
-index 0000000..7565f2b
+index 0000000..db6ba5d
 --- /dev/null
 +++ b/plugins/city/native/CityChartTriangles.m
 @@ -0,0 +1,210 @@
@@ -2073,7 +2266,7 @@ index 0000000..7565f2b
 +        CGPoint *front=NULL, *back=NULL; NSUInteger pointCapacity=0;
 +        BOOL valid=YES;
 +        while (cursor<limit && valid) {
-+            uint32_t count=CFSwapInt32LittleToHost(words[cursor++]);
++            NSUInteger count=CFSwapInt32LittleToHost(words[cursor++]);
 +            if (count<3 || count>limit-cursor || count>SIZE_MAX/(2*sizeof(CGPoint))) { valid=NO; break; }
 +            if ((NSUInteger)count+8>pointCapacity) {
 +                NSUInteger needed=(NSUInteger)count+8;
@@ -2125,7 +2318,7 @@ index 7674c3d..cf4e200 100644
 +BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
 +                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..46fb9dd 100644
+index 72dac0e..f1be9b9 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
 @@ -1,0 +2 @@
@@ -2201,16 +2394,24 @@ index 72dac0e..46fb9dd 100644
 +            [_scenery.vehicleOcclusion shadeRail:_rail.covers];
 +            [parent addChildNode:_rail.root];
 +        }
-@@ -156 +178 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -145 +167,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    sun.light.shadowMapSize = CGSizeMake(1536,1536);
++    BOOL compact=LCCompactView(_scenery.viewDistance);
++    CGFloat shadowSide=compact?768:1536;
++    sun.light.shadowMapSize = CGSizeMake(shadowSide,shadowSide);
+@@ -148 +172 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    sun.light.maximumShadowDistance = 84;
++    sun.light.maximumShadowDistance = compact?42:84;
+@@ -156 +180 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
 +    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
-@@ -174,0 +197,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -174,0 +199,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    float ratio=_scenery.viewDistance/525.f;
 +    _day.fogStart*=ratio;
 +    _day.fogEnd*=ratio;
-@@ -190,0 +216 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -190,0 +218 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
-@@ -194,0 +221 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -194,0 +223 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +- (float)viewDistance { return _scenery.viewDistance; }
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
 index 6a0f3f9..e26caa8 100644
@@ -2318,7 +2519,7 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..47449f0 100644
+index 26b6b5b..4a50703 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
@@ -2433,13 +2634,12 @@ index 26b6b5b..47449f0 100644
 +    BOOL _emptyModels;
 +    BOOL _skipHouses, _skipRoads, _skipGround, _skipTrees, _skipProps;
 +    BOOL _directionalStream;
-@@ -352,4 +268,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -352,4 +268,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
 -    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
 -    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 -    _garages = garages;
-+    float requested=[NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"] floatValue];
-+    _viewDistance=isfinite(requested) && requested>=100 ? fminf(525,requested) : 525;
++    _viewDistance=LCCityViewDistance();
 +    _skipHouses=HReviewSkip(HReviewHouses); _skipRoads=HReviewSkip(HReviewRoads);
 +    _skipGround=HReviewSkip(HReviewGround); _skipTrees=HReviewSkip(HReviewTrees);
 +    _skipProps=HReviewSkip(HReviewProps);
@@ -2451,12 +2651,12 @@ index 26b6b5b..47449f0 100644
 +        _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 +        _garages = garages;
 +    }
-@@ -364,4 +288,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -364,4 +287,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _kit = [NSMutableDictionary dictionary];
 -    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 -    [_streetProps setLampIntensity:0];
 -    _foliageFinishes=[NSMutableDictionary dictionary];
-@@ -369 +290,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -369 +289,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _banks = [NSMutableArray array];
 +    _meshDevice = device;
 +    if (_emptyModels) {
@@ -2465,15 +2665,15 @@ index 26b6b5b..47449f0 100644
 +    if (!_skipTrees) _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
 +    if (!_skipProps) _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 +    [_streetProps setLampIntensity:0];
-@@ -375 +301,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -375 +300,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _meshDevice = device;
-@@ -404 +330,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -404 +329,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self installSignals];
 +    // Keep custom programs opt-in until SceneKit's daytime shadow pass
 +    // matches the native materials in a complete outdoor frame.
 +    BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
 +    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
-@@ -431,50 +360 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -431,50 +359 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)installSignals {
 -    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
 -        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
@@ -2525,11 +2725,11 @@ index 26b6b5b..47449f0 100644
 -    }
 -}
 +- (void)updateSignals:(float)time { [_signals update:time]; }
-@@ -482,0 +363 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -482,0 +362 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return;
-@@ -497,0 +379 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -497,0 +378 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return nil;
-@@ -517,32 +398,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -517,32 +397,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -// Only the two photo leaf finishes receive the clock. Each scene shares
 -// its own materials across nine species/variants and both LODs, never
 -// mutating PlantKit's globally cached day art for other scenes.
@@ -2562,46 +2762,46 @@ index 26b6b5b..47449f0 100644
 -    model.levelsOfDetail=levels;_kit[key]=model;return model;
 -}
 -
-@@ -552,0 +403 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -552,0 +402 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipProps) return;
-@@ -572,0 +424,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -572,0 +423,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +        BOOL tree=kind==LCFixtureTree || kind==LCFixturePalm || kind==LCFixtureBush;
 +        if ((tree && _skipTrees) || (!tree && _skipProps)) continue;
-@@ -589 +442 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -589 +441 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model=[self scenePlant:fixture.treeModel bush:YES];
 +            model=[_plants plant:fixture.treeModel bush:YES];
-@@ -591 +444 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -591 +443 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
 +            model = [_plants plant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
-@@ -604 +457 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -604 +456 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
 +        if (!_skipTrees && kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
-@@ -609 +462 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -609 +461 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
 +                SCNNode *plant=[SCNNode nodeWithGeometry:[_plants plant:(choice+i)%3 bush:YES]];
-@@ -631 +484 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -631 +483 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
 +    [_plants setNight:street];
-@@ -637,0 +491 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -637,0 +490 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipHouses) return;
-@@ -646,0 +501 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -646,0 +500 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    cell.detailScale=fminf(3.f,525.f/_viewDistance);
-@@ -731 +586 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -731 +585 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)updateEye:(simd_float3)eye {
 +- (void)updateEye:(simd_float3)eye forward:(simd_float2)forward {
-@@ -733 +588,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -733 +587,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    if (_hasLastCell && simd_all(center==_lastCell)) return;
 +    BOOL directionChanged=_directionalStream && (!_hasLastStreamForward ||
 +        (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
 +        (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
 +    if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
-@@ -735,0 +594,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -735,0 +593,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    _lastStreamForward=forward;
 +    _hasLastStreamForward=_directionalStream;
-@@ -742 +602 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -742 +601 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
 +            LCCityStreamDemand demand=LCCityDemandForView((simd_int2){(int)(x-center.x),(int)(z-center.y)},_viewDistance);
-@@ -743,0 +604,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -743,0 +603,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +            // Trim only far rear base cells. Keep two full survey rings beyond
 +            // detail demand, plus a wide angular margin, for the 84 m sun
 +            // shadow range. Orthographic, wide-FOV and steep views disable it.
@@ -2609,9 +2809,10 @@ index 26b6b5b..47449f0 100644
 +                simd_float2 delta={(float)(x-center.x),(float)(z-center.y)};
 +                if(simd_length_squared(delta)>=25.0f && simd_dot(delta,forward)<-3.0f) continue;
 +            }
-@@ -785 +652 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -785 +651,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
-+                if(!_emptyModels && cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
++                if(!_emptyModels && (cell.demand&LCStreamPrefetchBase))[self prepareStreet:key detail:NO];
++                if(!_emptyModels && (cell.demand&LCStreamPrefetchDetail))[self prepareStreet:key detail:YES];
 @@ -790,18 +657,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
 -                LCMesh *base = nil;
@@ -2767,19 +2968,21 @@ index 26b6b5b..47449f0 100644
 +    [self updateEye:eye forward:forward];
 +    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];
 diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
-index 35c1373..56db3e7 100644
+index 35c1373..b945093 100644
 --- a/plugins/city/render/CityMaterials.m
 +++ b/plugins/city/render/CityMaterials.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -494,0 +496 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -362,0 +364 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
++    if(!tile && LCCompactView(LCCityViewDistance()))tile=256;
+@@ -494,0 +497 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 +- (void)bind:(SCNMaterial *)material named:(NSString *)name;
-@@ -556 +558,3 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+@@ -556 +559,3 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 -    NSString *name=url.lastPathComponent;
 +    [self bind:material named:url.lastPathComponent];
 +}
 +- (void)bind:(SCNMaterial *)material named:(NSString *)name {
-@@ -823 +827,11 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+@@ -823 +828,11 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
 -        } else material=[source makeElevationMaterial];
 +        } else {
 +            BOOL original=NO;
@@ -2833,10 +3036,17 @@ index cc14cb0..54ce71c 100644
 +            LCUseVertexVisibility(material,NO);
 +            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
 diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index 1c0322a..e130e58 100644
+index 1c0322a..70031cf 100644
 --- a/plugins/city/render/CityRender.h
 +++ b/plugins/city/render/CityRender.h
-@@ -32,2 +32,9 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
+@@ -17,0 +18,6 @@ typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } L
++// Read once for the lifetime of a presentation process. Short views also
++// bound ordinary material rasters and shadow resolution. Land-cover samples,
++// cropped images, model UVs and the immutable survey keep their source scale.
++float LCCityViewDistance(void);
++static inline BOOL LCCompactView(float metres) { return metres<=125; }
++
+@@ -32,2 +38,9 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
 -SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant);
 -SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant);
 +// A canopy calculation needs only the primary HPR vertex bounds.
@@ -2848,7 +3058,7 @@ index 1c0322a..e130e58 100644
 +- (SCNGeometry *)distantTree:(NSUInteger)variant;
 +- (void)setNight:(float)night;
 +@end
-@@ -110,0 +118,23 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+@@ -110,0 +124,28 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 +// A cell is 100 metres wide. The nearest point in an offset cell can
 +// touch the edge of the current one. Keep everything inside the fog end
 +// from *any* camera position in this cell, and one prefetch ring beyond.
@@ -2858,7 +3068,12 @@ index 1c0322a..e130e58 100644
 +    float cells=metres/100.f;
 +    float minDistance=simd_length_squared(simd_max((simd_float2){0},d-1));
 +    float adjacent=simd_length_squared(simd_max((simd_float2){0},d-2));
-+    if(minDistance>cells*cells)return adjacent<=cells*cells?LCStreamPrefetchBase:0;
++    if(minDistance>=cells*cells){
++        if(adjacent>=cells*cells)return 0;
++        // At the smallest setting even detail cells touch the outer
++        // edge. Queue their detail together with the base for the next hop.
++        return LCStreamPrefetchBase|(metres<=100 ? LCStreamPrefetchDetail : 0);
++    }
 +    float detail=metres<=200?1:2;
 +    float axis=fmaxf(d.x,d.y);
 +    return LCStreamBase|(axis<=detail?LCStreamDetail:axis<=detail+1?LCStreamPrefetchDetail:0);
@@ -2872,17 +3087,28 @@ index 1c0322a..e130e58 100644
 +- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
 +@end
 +
-@@ -111,0 +142,3 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+@@ -111,0 +153,3 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 +@property(nonatomic,readonly) float viewDistance;
 +@property(nonatomic,readonly) LCSignalRenderer *signals;
 +@property(nonatomic,readonly) LCPlantCatalog *plants;
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
-index 4adf046..e45ccaf 100644
+index 4adf046..962064f 100644
 --- a/plugins/city/render/CityRender.m
 +++ b/plugins/city/render/CityRender.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -19,9 +20,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -4,0 +6,10 @@
++float LCCityViewDistance(void) {
++    static float metres;
++    static dispatch_once_t once;
++    dispatch_once(&once,^{
++        float requested=[NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"] floatValue];
++        metres=isfinite(requested) && requested>=96 ? fminf(525,requested) : 525;
++    });
++    return metres;
++}
++
+@@ -19,9 +30,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
 -    if (!source) return NULL;
 -    CGImageRef image;
@@ -2914,13 +3140,16 @@ index 4adf046..e45ccaf 100644
 +            image = CGImageSourceCreateImageAtIndex(source,0,NULL);
 +        }
 +        CFRelease(source);
-@@ -29 +42,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -29 +52,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CFRelease(source);
-@@ -74,0 +88,3 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+@@ -74,0 +98,6 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    // This convenience path binds ordinary material images; direct CGImage
 +    // callers keep their dimensions for land-cover sampling and image crops.
 +    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
-@@ -85,0 +102 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
++    if(!tilePixels && LCCompactView(LCCityViewDistance()) &&
++       ![path isEqual:@"street-props/wood2.jpg"] && ![path isEqual:@"street-props/fabric.jpg"])
++        tilePixels=256;
+@@ -85,0 +115 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
 +    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
 index 6ef40ad..043255b 100644
@@ -4240,7 +4469,7 @@ index 87b9aea..f32375d 100644
 +    return [batch mesh];
 diff --git a/plugins/city/tests/ChartTrianglesReview.m b/plugins/city/tests/ChartTrianglesReview.m
 new file mode 100644
-index 0000000..014d7c9
+index 0000000..8f34528
 --- /dev/null
 +++ b/plugins/city/tests/ChartTrianglesReview.m
 @@ -0,0 +1,54 @@
@@ -4289,7 +4518,7 @@ index 0000000..014d7c9
 +        for(int x=-9;x<=9;x++)for(int z=-9;z<=9;z++){
 +            simd_int2 d={x,z};
 +            assert(LCCityDemandForView(d,525)==LCCityStreamDemandAt(d));
-+            for(int range=100;range<525;range+=10){
++            for(int range=96;range<525;range+=4){
 +                LCCityStreamDemand mask=LCCityDemandForView(d,range);
 +                if(hypot(MAX(abs(x)-1,0),MAX(abs(z)-1,0))*100<range)assert(mask&LCStreamBase);
 +                if(mask&LCStreamDetail)assert(mask&LCStreamBase);
@@ -5032,10 +5261,10 @@ index 06b232c..77e862a 100644
 +        ScreenInputDeliver(screen, events[i]);
 diff --git a/sources/app/TriangleHUD.m b/sources/app/TriangleHUD.m
 new file mode 100644
-index 0000000..82e033e
+index 0000000..99707a5
 --- /dev/null
 +++ b/sources/app/TriangleHUD.m
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,99 @@
 +#import "FinalHUD.h"
 +#if TARGET_OS_OSX
 +#import "Common.h"
@@ -5043,6 +5272,8 @@ index 0000000..82e033e
 +#import <MetalKit/MetalKit.h>
 +
 +_Static_assert(sizeof(FXHUDVertex)==16,"HUD vertex layout must match TriangleHUD.metal");
++typedef struct { simd_float4 linear; simd_float2 offset; uint32_t color,mesh; } FXHUDDraw;
++_Static_assert(sizeof(FXHUDDraw)==32,"HUD draw layout must match TriangleHUD.metal");
 +@implementation FXTriangleHUD {
 +    id<MTLDevice> _device;
 +    id<MTLRenderPipelineState> _pipeline;
@@ -5073,7 +5304,7 @@ index 0000000..82e033e
 +    _glyphs=[device newTextureWithDescriptor:d];
 +    if(!_glyphs || pixels.length!=512*512)return nil;
 +    [_glyphs replaceRegion:MTLRegionMake2D(0,0,512,512) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:512];
-+    _canvas=[[FXHUDCanvas alloc] initWithGlyphs:font];
++    _canvas=[[FXHUDCanvas alloc] initWithGlyphs:font device:device];
 +    return self;
 +}
 +- (BOOL)encodeHUD:(id<FXPolygonHUD>)hud buffer:(id<MTLCommandBuffer>)buffer output:(id<MTLTexture>)output {
@@ -5084,7 +5315,7 @@ index 0000000..82e033e
 +    [hud drawOn:_canvas];
 +    _vertexCount=_canvas.vertices.length/sizeof(FXHUDVertex);
 +    _batchCount=_canvas.runs.length/sizeof(FXHUDRun);
-+    if(!_vertexCount)return YES;
++    if(!_batchCount)return YES;
 +    if(!_canvas.thumbnail){ _photo=nil; _evidence=nil; }
 +    else if(_evidence!=_canvas.thumbnail){
 +        CGImageRef image=[_canvas.thumbnail CGImageForProposedRect:NULL context:nil hints:nil];
@@ -5094,9 +5325,11 @@ index 0000000..82e033e
 +        if(!_photo)return NO;
 +        _evidence=_canvas.thumbnail;
 +    }
-+    id<MTLBuffer> vertices=[_device newBufferWithBytes:_canvas.vertices.bytes length:_canvas.vertices.length
-+                                              options:MTLResourceStorageModeShared];
-+    if(!vertices)return NO;
++    id<MTLBuffer> vertices=nil;
++    if(_vertexCount){
++        vertices=[_device newBufferWithBytes:_canvas.vertices.bytes length:_canvas.vertices.length options:MTLResourceStorageModeShared];
++        if(!vertices)return NO;
++    }
 +    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
 +    pass.colorAttachments[0].texture=output;
 +    pass.colorAttachments[0].loadAction=MTLLoadActionLoad;
@@ -5106,7 +5339,6 @@ index 0000000..82e033e
 +    encoder.label=@"HUD triangles";
 +    simd_float2 viewport={size.width,size.height};
 +    [encoder setRenderPipelineState:_pipeline];
-+    [encoder setVertexBuffer:vertices offset:0 atIndex:0];
 +    [encoder setVertexBytes:&viewport length:sizeof(viewport) atIndex:1];
 +    [encoder setFragmentTexture:_glyphs atIndex:0];
 +    [encoder setFragmentTexture:_photo?:_glyphs atIndex:1];
@@ -5119,6 +5351,11 @@ index 0000000..82e033e
 +        NSUInteger X=MIN(output.width,ceil(CGRectGetMaxX(run.clip)*sx));
 +        NSUInteger Y=MIN(output.height,ceil(CGRectGetMaxY(run.clip)*sy));
 +        if(X<=x || Y<=y)continue;
++        CGAffineTransform t=run.transform;
++        FXHUDDraw draw={{t.a,t.b,t.c,t.d},{t.tx,t.ty},run.color,run.mesh};
++        if(run.mesh)_vertexCount+=run.count;
++        [encoder setVertexBuffer:run.mesh?[_canvas meshForRun:run]:vertices offset:0 atIndex:0];
++        [encoder setVertexBytes:&draw length:sizeof(draw) atIndex:2];
 +        [encoder setScissorRect:(MTLScissorRect){x,output.height-Y,X-x,Y-y}];
 +        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:run.start vertexCount:run.count];
 +    }
@@ -5129,13 +5366,14 @@ index 0000000..82e033e
 +#endif
 diff --git a/sources/app/TriangleHUD.metal b/sources/app/TriangleHUD.metal
 new file mode 100644
-index 0000000..1e0eb15
+index 0000000..e0ec69c
 --- /dev/null
 +++ b/sources/app/TriangleHUD.metal
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,36 @@
 +#include <metal_stdlib>
 +using namespace metal;
 +struct HUDVertex { float2 point; ushort2 uv; uint rgba; };
++struct HUDDraw { float4 linear; float2 offset; uint color,mesh; };
 +struct HUDFragment {
 +    float4 position [[position]];
 +    float2 uv;
@@ -5143,8 +5381,14 @@ index 0000000..1e0eb15
 +    uint mode [[flat]];
 +};
 +vertex HUDFragment hudTriangleVertex(uint index [[vertex_id]], const device HUDVertex *stream [[buffer(0)]],
-+                                      constant float2 &size [[buffer(1)]]) {
-+    HUDVertex v=stream[index];
++                                      constant float2 &size [[buffer(1)]], constant HUDDraw &draw [[buffer(2)]]) {
++    HUDVertex v;
++    if(draw.mesh) {
++        float2 p=reinterpret_cast<const device float2 *>(stream)[index];
++        v.point=draw.linear.xy*p.x+draw.linear.zw*p.y+draw.offset;
++        v.uv=ushort2(65535,0);
++        v.rgba=draw.color;
++    } else v=stream[index];
 +    HUDFragment out;
 +    out.position=float4(v.point*2.0f/size-1.0f,0,1);
 +    out.uv=float2(v.uv.x & 32767,v.uv.y)/float2(32766,65535);
@@ -5176,14 +5420,15 @@ index 1fc83b2..f3acbd6 100644
 +            return;
 +        }
 diff --git a/sources/common/Common.h b/sources/common/Common.h
-index ca61aac..895c8e4 100644
+index ca61aac..410bd5f 100644
 --- a/sources/common/Common.h
 +++ b/sources/common/Common.h
-@@ -557,0 +558,37 @@ BOOL FlightHUDCompile(NSString *source, HUDProgram *out);
+@@ -557,0 +558,46 @@ BOOL FlightHUDCompile(NSString *source, HUDProgram *out);
 +
 +#if TARGET_OS_OSX
 +// MARK: - Triangle HUD
 +@class NSImage, FXHUDCanvas;
++@protocol MTLDevice, MTLBuffer;
 +@protocol FXPolygonHUD <NSObject>
 +@property(nonatomic,readonly) CGSize size;
 +- (void)drawOn:(FXHUDCanvas *)canvas;
@@ -5197,9 +5442,17 @@ index ca61aac..895c8e4 100644
 +
 +// UV.x 65535 is untextured, bit 15 otherwise selects the thumbnail.
 +typedef struct { float x,y; uint16_t u,v; uint32_t rgba; } FXHUDVertex;
-+typedef struct { CGRect clip; NSUInteger start,count; } FXHUDRun;
++typedef struct {
++    CGRect clip;
++    NSUInteger start,count;
++    uint32_t mesh,color;
++    CGAffineTransform transform;
++} FXHUDRun;
 +@interface FXHUDCanvas : NSObject
-+- (instancetype)initWithGlyphs:(FXHUDGlyphs *)glyphs;
++- (instancetype)initWithGlyphs:(FXHUDGlyphs *)glyphs device:(id<MTLDevice>)device;
++- (id<MTLBuffer>)uploadPoints:(NSData *)points;
++- (void)mesh:(id<MTLBuffer>)mesh first:(NSUInteger)first count:(NSUInteger)n transform:(CGAffineTransform)xf color:(uint32_t)color;
++- (id<MTLBuffer>)meshForRun:(FXHUDRun)run;
 +@property(nonatomic,readonly) CGSize size;
 +@property(nonatomic,readonly) NSData *vertices, *runs;
 +@property(nonatomic,readonly) NSImage *thumbnail;
@@ -5219,22 +5472,26 @@ index ca61aac..895c8e4 100644
 +#endif
 diff --git a/sources/common/HUDCanvas.m b/sources/common/HUDCanvas.m
 new file mode 100644
-index 0000000..4ffc5e1
+index 0000000..733c4e0
 --- /dev/null
 +++ b/sources/common/HUDCanvas.m
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,152 @@
 +#import "Common.h"
 +#if TARGET_OS_OSX
 +#import <AppKit/AppKit.h>
++#import <Metal/Metal.h>
 +
-+// Ordered vertices. Only changes of clip rectangle split batches.
++// Dynamic triangles share a draw until a clip or static mesh changes.
 +@implementation FXHUDCanvas {
 +    FXHUDGlyphs *_font;
++    id<MTLDevice> _device;
++    NSMutableArray<id<MTLBuffer>> *_meshes;
 +    NSMutableData *_stream, *_batches;
 +    CGRect _clip;
 +}
-+- (instancetype)initWithGlyphs:(FXHUDGlyphs *)glyphs {
++- (instancetype)initWithGlyphs:(FXHUDGlyphs *)glyphs device:(id<MTLDevice>)device {
 +    if (!(self=[super init])) return nil;
++    _device=device; _meshes=[NSMutableArray array];
 +    _font=glyphs; _batches=[NSMutableData data];
 +    return self;
 +}
@@ -5246,6 +5503,7 @@ index 0000000..4ffc5e1
 +    if (!_stream || _stream.length>512*1024) _stream=[NSMutableData data];
 +    else _stream.length=0;
 +    _batches.length=0;
++    [_meshes removeAllObjects];
 +    [self resetClip];
 +}
 +- (void)clip:(CGRect)rect { _clip=CGRectIntersection((CGRect){CGPointZero,_size},rect); }
@@ -5254,7 +5512,7 @@ index 0000000..4ffc5e1
 +    NSUInteger start=_stream.length/sizeof(FXHUDVertex);
 +    NSUInteger count=_batches.length/sizeof(FXHUDRun);
 +    FXHUDRun *runs=_batches.mutableBytes;
-+    if (count && CGRectEqualToRect(_clip,runs[count-1].clip)) runs[count-1].count+=n;
++    if (count && !runs[count-1].mesh && CGRectEqualToRect(_clip,runs[count-1].clip)) runs[count-1].count+=n;
 +    else {
 +        FXHUDRun run={_clip,start,n};
 +        [_batches appendBytes:&run length:sizeof(run)];
@@ -5275,6 +5533,19 @@ index 0000000..4ffc5e1
 +    for (NSUInteger i=0;i<n;i++)
 +        v[i]=Solid(CGPointApplyAffineTransform(CGPointMake(points[i].x,points[i].y),xf),color);
 +}
++// A static fill is uploaded once per chart window. Its vertices stay in
++// local metres, so panning or rotating only changes the draw transform.
++- (id<MTLBuffer>)uploadPoints:(NSData *)points {
++    if(!points.length || points.length%(3*sizeof(simd_float2)))return nil;
++    return [_device newBufferWithBytes:points.bytes length:points.length options:MTLResourceStorageModeShared];
++}
++- (void)mesh:(id<MTLBuffer>)mesh first:(NSUInteger)first count:(NSUInteger)n transform:(CGAffineTransform)xf color:(uint32_t)color {
++    if(!mesh || !n || n%3 || first>mesh.length/sizeof(simd_float2) || n>mesh.length/sizeof(simd_float2)-first)return;
++    if(_meshes.lastObject!=mesh)[_meshes addObject:mesh];
++    FXHUDRun run={_clip,first,n,(uint32_t)_meshes.count,color,xf};
++    [_batches appendBytes:&run length:sizeof(run)];
++}
++- (id<MTLBuffer>)meshForRun:(FXHUDRun)run { return run.mesh?_meshes[run.mesh-1]:nil; }
 +- (void)quad:(CGRect)r uv:(CGRect)uv mode:(int)mode color:(uint32_t)color {
 +    if (CGRectIsEmpty(r) || !CGRectIntersectsRect(r,_clip)) return;
 +    uint16_t left=UINT16_MAX,right=UINT16_MAX,top=0,bottom=0;
