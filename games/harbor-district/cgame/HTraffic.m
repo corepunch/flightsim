@@ -361,10 +361,15 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
     }
     __block float clearance = approach ? approach.floatValue : INFINITY;
     if (approach) goal = fminf(goal, sqrtf(2 * brake * approach.floatValue));
-    void (^yieldTo)(simd_float2, float, float, float) = ^(simd_float2 point, float width, float gap, float contact) {
+    void (^yieldTo)(simd_float2, float, float, float, BOOL) =
+        ^(simd_float2 point, float width, float gap, float contact, BOOL pedestrian) {
         simd_float2 offset = point - position;
-        if (simd_dot(offset, nose) <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
-        float separation = simd_length(offset);
+        float forward=simd_dot(offset,nose);
+        if (forward <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
+        // A walker must be able to pass the entire flat front of the car.
+        // Radial distance gives extra travel at a bumper corner and can trap
+        // a walker inside the 38 cm occupied-body margin during a hard stop.
+        float separation = pedestrian ? forward : simd_length(offset);
         goal = fminf(goal, sqrtf(2 * brake * fmaxf(0, separation - gap)));
         if (isfinite(contact)) clearance = fminf(clearance, fmaxf(0, separation - contact));
     };
@@ -372,9 +377,9 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
     float front = fmaxf(2.4f, half.y);
     float lane = half.x + (path.flow ? 0.2f : 0.7f);
     if (!traffic.driver && (!traffic.gradeCity || fabsf(traffic.playerLevel-ExpectedLevel(traffic.gradeCity,self,player))<=2.25f))
-        yieldTo(player, 2, front + 1.6f, front + 0.3f);
+        yieldTo(player, 2, front + 1.6f, front + 0.3f, YES);
     for (NSUInteger i = 0; i < traffic.walkerCount; ++i) {
-        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
+        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.55f, YES);
     }
     for (NSUInteger i = 0; i < traffic.carCount; ++i) {
         const HCarObstacle *other = &traffic.cars[i];
@@ -394,7 +399,7 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
         // AI also has the route-conflict approach solver; the driven car
         // has no authored upcoming route, so its body is the only witness.
         yieldTo(other->position, lane + other->halfSize.x, contact + 0.9f,
-                other->car == traffic.driver ? INFINITY : contact);
+                other->car == traffic.driver ? INFINITY : contact, NO);
         if(traffic.driver && other->car==traffic.driver){
             float along=simd_dot(to,nose),side=fabsf(simd_dot(to,right));
             // The old lateral cone uses vehicle WIDTH even for a car

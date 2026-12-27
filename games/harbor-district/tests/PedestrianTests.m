@@ -2513,7 +2513,9 @@ static void CheckRealLaneCrossing(void) {
         stopped|=car.speed<.2f;
         if(walker.position.x<intersection.x-2.f && simd_distance(car.position,carStart)>6){crossed=YES;break;}
     }
-    HCheck(crossed && stopped && minGap>=.24f);
+    NSCAssert(crossed && stopped && minGap>=.24f,
+              @"Zebra flow %ld crossed=%d stopped=%d gap=%.3f pedestrian offset=%.3f car travel=%.3f speed=%.3f",
+              (long)flow,crossed,stopped,minGap,walker.position.x-intersection.x,simd_distance(car.position,carStart),car.speed);
     printf("PASS: actual flow %ld yields on its green pedestrian zebra and both resume naturally; min body gap %.2fm.\n",(long)flow,minGap);
 }
 
