@@ -211,6 +211,15 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         : nil;
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:options error:error].rootNode;
     if (!templateNode) return nil;
+#if defined(HARBOR_EMPTY_MODELS)
+    // Only the stock actor's atlas, leaving every other pass and HUD intact.
+    if (HReviewExperiment("HARBOR_WHITE_CLOTH")) {
+        [templateNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
+            for (SCNMaterial *material in (n.skinner.baseGeometry ?: n.geometry).materials)
+                material.diffuse.contents=HReviewWhitePixel();
+        }];
+    }
+#endif
     if (lean) HStripTemplateAnimations(templateNode);
     SCNNode *rig = [templateNode childNodeWithName:@"Armature" recursively:YES];
     if (![rig childNodeWithName:@"L_Foot" recursively:YES]) {
@@ -301,6 +310,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         NSURL *mask=[directory URLByAppendingPathComponent:maskName];
         if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
         SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
+        if (HReviewExperiment("HARBOR_WHITE_CLOTH")) dyeMask.contents=HReviewWhitePixel();
         dyeMask.minificationFilter=SCNFilterModeLinear;
         dyeMask.magnificationFilter=SCNFilterModeLinear;
         dyeMask.mipFilter=SCNFilterModeLinear;
@@ -352,6 +362,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 }
 
 - (HPersonRecipe *)recipeForAppearance:(NSString *)appearance variant:(NSUInteger)variant {
+    if (HReviewExperiment("HARBOR_BASE_CLOTH")) variant=0;
     @synchronized (self) {
         if (![_attempted containsObject:appearance]) {
             [_attempted addObject:appearance];
@@ -436,9 +447,27 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 
 - (BOOL)resumePresentation {
     if (_node) return YES;
+#if defined(HARBOR_EMPTY_MODELS)
+    // Cold-process census. Keep the same recipes, actor timelines and roots.
+    // Vary only the number of rig attachments made before the first frame.
+    const char *limit=getenv("HARBOR_RIG_LIMIT");
+    static NSUInteger attached;
+    if (limit && attached++ >= strtoul(limit,NULL,10)) {
+        _node=[SCNNode node];
+        return YES;
+    }
+#endif
     SCNNode *node = _recipe.clothGeometry
         ? SkeletalCloneRigWithMeshGeometry(_recipe.templateNode,_recipe.clothMesh,_recipe.clothGeometry)
         : SkeletalCloneRig(_recipe.templateNode);
+#if defined(HARBOR_EMPTY_MODELS)
+    if (HReviewExperiment("HARBOR_BONES_ONLY")) {
+        [node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
+            if (n.skinner) n.skinner=nil;
+            if (n.geometry) n.geometry=nil;
+        }];
+    }
+#endif
     SCNNode *skeleton = [node childNodeWithName:@"Armature" recursively:YES];
     if (!skeleton || (!_recipe.motionSkipped && ![_motion resumePresentationOnArmature:skeleton])) return NO;
     _node = node;
