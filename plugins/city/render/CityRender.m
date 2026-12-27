@@ -3,6 +3,16 @@
 #import <ImageIO/ImageIO.h>
 #import <sys/stat.h>
 
+float LCCityViewDistance(void) {
+    static float metres;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        float requested=[NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"] floatValue];
+        metres=isfinite(requested) && requested>=96 ? fminf(525,requested) : 525;
+    });
+    return metres;
+}
+
 LCPaint *LCCityPaint(uint32_t rgb, CGFloat alpha) {
     return [LCPaint colorWithRed:((rgb >> 16) & 255)/255.0 green:((rgb >> 8) & 255)/255.0
                            blue:(rgb & 255)/255.0 alpha:alpha];
@@ -84,7 +94,7 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
     }
 }
 
-id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+static id MaterialImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
     // This convenience path binds ordinary material images; direct CGImage
     // callers keep their dimensions for land-cover sampling and image crops.
     if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
@@ -94,6 +104,16 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
     }
     [NSException raise:NSInternalInconsistencyException format:@"Missing required texture: %@",path];
     return nil;
+}
+
+id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+    if(!tilePixels && LCCompactView(LCCityViewDistance()))tilePixels=256;
+    return MaterialImage(roots,path,tilePixels);
+}
+
+// LCSurfaceTile derives physical repeat distances from source dimensions.
+id LCCityTileSource(NSArray<NSURL *> *roots, NSString *path) {
+    return MaterialImage(roots,path,0);
 }
 
 void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {

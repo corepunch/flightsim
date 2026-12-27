@@ -487,8 +487,12 @@ static int HSeatCompare(const void *a,const void *b) {
     }
     NSMutableArray<HCar *> *cars = [NSMutableArray array];
     NSMutableSet<NSString *> *carIDs = [NSMutableSet set];
+    // Keep a margin for the footprint of coaches and for motion before
+    // entering the fog. Story and parked cars keep their simulation state.
+    float limit=_district.viewDistance+20;
     for (HCar *car in world.cars) {
-        if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
+        float reach=car.flow?fminf(205,limit):limit;
+        if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
         [cars addObject:car];
         [carIDs addObject:car.identifier];
     }

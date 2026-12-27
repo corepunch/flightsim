@@ -15,10 +15,17 @@ typedef UIColor LCPaint;
 typedef struct { simd_float2 center, along, half; float underside; } LCRailCover;
 typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } LCShadePan;
 
+// Read once for the lifetime of a presentation process. Short views also
+// bound ordinary material rasters and shadow resolution. Land-cover samples,
+// cropped images, model UVs and the immutable survey keep their source scale.
+float LCCityViewDistance(void);
+static inline BOOL LCCompactView(float metres) { return metres<=125; }
+
 LCPaint *LCCityPaint(uint32_t rgb, CGFloat alpha);
 SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat);
 CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) CF_RETURNS_RETAINED;
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels);
+id LCCityTileSource(NSArray<NSURL *> *roots, NSString *path);
 void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV);
 NSArray<SCNGeometry *> *LCPropModels(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes);
 NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *path,NSDictionary<NSNumber *,SCNMaterial *> *finishes,id<MTLDevice> device);
@@ -115,6 +122,26 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
     return LCStreamBase|(next<=8 ? LCStreamPrefetchDetail : 0);
 }
 
+// A cell is 100 metres wide. The nearest point in an offset cell can
+// touch the edge of the current one. Keep everything inside the fog end
+// from *any* camera position in this cell, and one prefetch ring beyond.
+static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metres) {
+    if(metres>=525)return LCCityStreamDemandAt(offset);
+    simd_float2 d=simd_abs(__builtin_convertvector(offset,simd_float2));
+    float cells=metres/100.f;
+    float minDistance=simd_length_squared(simd_max((simd_float2){0},d-1));
+    float adjacent=simd_length_squared(simd_max((simd_float2){0},d-2));
+    if(minDistance>=cells*cells){
+        if(adjacent>=cells*cells)return 0;
+        // At the smallest setting even detail cells touch the outer
+        // edge. Queue their detail together with the base for the next hop.
+        return LCStreamPrefetchBase|(metres<=100 ? LCStreamPrefetchDetail : 0);
+    }
+    float detail=metres<=200?1:2;
+    float axis=fmaxf(d.x,d.y);
+    return LCStreamBase|(axis<=detail?LCStreamDetail:axis<=detail+1?LCStreamPrefetchDetail:0);
+}
+
 // MARK: - Signal presentation
 
 @interface LCSignalRenderer : NSObject
@@ -124,6 +151,7 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 @end
 
 @interface LCCityScenery : NSObject <WorldRenderer>
+@property(nonatomic,readonly) float viewDistance;
 @property(nonatomic,readonly) LCSignalRenderer *signals;
 @property(nonatomic,readonly) LCPlantCatalog *plants;
 @property(nonatomic,readonly) LCStreetPropCatalog *streetProps;

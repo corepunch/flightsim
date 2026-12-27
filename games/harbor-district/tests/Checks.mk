@@ -42,7 +42,9 @@ first-frame-memory:
 # Use the shipped HUD library and stock animation set. Keep the historical
 # scene-overlay measurement independently reproducible for regression diagnosis.
 display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
-.PHONY: first-display-memory
+.PHONY: first-display-memory first-compact-display-memory
+first-compact-display-memory:
+	@CITY_VIEW_METRES=100 $(MAKE) -f $(tests)/Checks.mk root=$(root) first-display-memory
 first-display-memory:
 	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
 	@test -s "$(display_resources)/games/harbor-district/data/people/stock-tracks/walk.skl"
