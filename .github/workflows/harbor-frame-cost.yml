@@ -30,35 +30,38 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook once and build both optimized revisions
+      - name: Cook city and build an optimized witness without exclusion flags
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-          git apply -R --unidiff-zero tools/harbor-frame-cost/changes.patch
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
-          HARBOR_BUILD_ROOT=build/HarborChecks/Before empty_models=1 bash tools/harbor-frame-cost/build.sh
-          git apply --unidiff-zero tools/harbor-frame-cost/changes.patch
-          empty_models=1 bash tools/harbor-frame-cost/build.sh
+          bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Verify native sharing and instance isolation
+      - name: Stage shared animation tracks and verify bundle pruning
         run: |
           set -euo pipefail
+          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
+          dir=games/harbor-district/data/people/stock-tracks
+          test -s "$dir/walk.skl"
+          python3 -B tools/test_package_selection.py ProductSelection.test_harbor_runtime_resource_selection_and_pruning
+          make -f tools/UnitChecks.mk check-stock-tracks check-authored-clips check-stock-poses HARBOR_STOCK_TRACKS_DIR="$PWD/$dir"
+      - name: Exercise actor isolation and incomplete sets
+        if: always()
+        run: |
           root=build/HarborChecks/Optimized
-          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" empty_models=1 startup_release=1 review=ActorSharingReview "$root/Reviews/ActorSharingReview/review"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=ActorSharingReview "$root/Reviews/ActorSharingReview/review"
           "$root/Reviews/ActorSharingReview/review"
-      - name: Repeat the texture binding experiment and count live templates
+          bash tools/harbor-frame-cost/stock.sh count
+      - name: Compare ordinary and authored playback with all graphics
         if: always()
-        run: bash tools/harbor-frame-cost/final.sh count
-      - name: Compare stock and shared resources in paired processes
+        run: bash tools/harbor-frame-cost/stock.sh footprint
+      - name: Check stock animation heap and fixed views
         if: always()
-        run: bash tools/harbor-frame-cost/final.sh footprint
-      - name: Compare fixed views before and after each change
+        run: bash tools/harbor-frame-cost/stock.sh compare
+      - name: Replay and drive with the shipped motion path
         if: always()
-        run: bash tools/harbor-frame-cost/final.sh compare
-      - name: Check motion, route, teardown and re-entry
-        if: always()
-        run: bash tools/harbor-frame-cost/final.sh state
+        run: bash tools/harbor-frame-cost/stock.sh state
       - name: Keep aggregate samples
         if: always()
         run: |

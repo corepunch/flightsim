@@ -32,7 +32,10 @@ static void ShareReport(NSString *label,NSArray *records) {
     NSHashTable *templates=ObjectIDs(),*recipes=ObjectIDs(),*motions=ObjectIDs(),*clips=ObjectIDs();
     NSHashTable *seen=ObjectIDs(),*materials=ObjectIDs(),*images=ObjectIDs(),*buffers=ObjectIDs();
     NSMutableSet *streams=[NSMutableSet set],*content=[NSMutableSet set],*paths=[NSMutableSet set];
-    __block NSUInteger standalone=0,bytes=0,distinct=0,skins=0;
+    // Some SceneKit getters expose an autoreleased snapshot. Pin every
+    // observation during this diagnostic so a freed address cannot recur.
+    NSMutableArray *held=[NSMutableArray array];
+    __block NSUInteger standalone=0,bytes=0,distinct=0,skins=0,unstable=0;
     NSUInteger typed=0;
     for(NSArray *row in records) @autoreleasepool {
         SCNNode *root=row[0];
@@ -47,6 +50,7 @@ static void ShareReport(NSString *label,NSArray *records) {
         NSMutableSet *local=[NSMutableSet set];
         void (^account)(NSData *)=^(NSData *d){
             if(!d.length)return;
+            [held addObject:d];
             standalone+=StreamBytes(local,d);
             if(StreamBytes(streams,d)){
                 bytes+=d.length;
@@ -58,7 +62,9 @@ static void ShareReport(NSString *label,NSArray *records) {
             if (n.geometry) [stack addObject:n.geometry];
             if (n.skinner) {
                 ++skins;
-                account(n.skinner.boneWeights.data);account(n.skinner.boneIndices.data);
+                NSData *a=n.skinner.boneWeights.data,*b=n.skinner.boneIndices.data;
+                account(a);account(b);
+                if (a.bytes!=n.skinner.boneWeights.data.bytes || b.bytes!=n.skinner.boneIndices.data.bytes) ++unstable;
                 if(n.skinner.baseGeometry) [stack addObject:n.skinner.baseGeometry];
             }
             if(n.morpher.targets.count)[stack addObjectsFromArray:n.morpher.targets];
@@ -80,8 +86,8 @@ static void ShareReport(NSString *label,NSArray *records) {
             for(SCNGeometryElement *e in g.geometryElements)account(e.data);
         }
     }
-    printf("SHARE %s instances=%lu templates=%lu recipes=%lu motions=%lu typedActors=%lu typedClips=%lu skins=%lu meshes=%lu materials=%lu images=%lu paths=%lu streams=%lu standalone=%lu distinct=%lu\n",
-           label.UTF8String,records.count,templates.count,recipes.count,motions.count,typed,clips.count,skins,seen.count,materials.count,images.count,paths.count,bytes,standalone,distinct);
+    printf("SHARE %s instances=%lu templates=%lu recipes=%lu motions=%lu typedActors=%lu typedClips=%lu skins=%lu meshes=%lu materials=%lu images=%lu paths=%lu streams=%lu standalone=%lu distinct=%lu unstableSkinReads=%lu\n",
+           label.UTF8String,records.count,templates.count,recipes.count,motions.count,typed,clips.count,skins,seen.count,materials.count,images.count,paths.count,bytes,standalone,distinct,unstable);
     fflush(stdout);
 }
 static void Sharing(HSession *session) {

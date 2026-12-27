@@ -1,5 +1,5 @@
 diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
-index bce0b07..d2fb5dd 100644
+index bce0b07..bcd27d8 100644
 --- a/ARCHITECTURE.md
 +++ b/ARCHITECTURE.md
 @@ -77 +77 @@ Libraries contribute build inputs without a startup hook.
@@ -8,6 +8,9 @@ index bce0b07..d2fb5dd 100644
 @@ -87 +87 @@ Libraries contribute build inputs without a startup hook.
 -| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes and chooses index width by the largest referenced vertex per group. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
 +| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes and chooses index width by the largest referenced vertex per group. [MeshSurface](plugins/mesh/MeshSurface.m) binds a precompiled opaque program and a fixed table of linear base and emission colors. [SignalSurfaceReview](plugins/city/tests/SignalSurfaceReview.m) checks independent phases across pages. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
+@@ -127 +127 @@ headers only).
+-| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. `HARBOR_STOCK_TRACKS_DIR` opts Harbor District stock rigs into typed playback when a complete set of matching cooked tracks binds to the stock armature. Incomplete or incompatible sets use the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
++| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. The macOS Harbor District bundle [cooks shared tracks](tools/characters/cook_stock_tracks.md) alongside the selected stock rigs. An absolute `HARBOR_STOCK_TRACKS_DIR` overrides that directory. An empty override, missing tracks or an incompatible armature selects the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
 diff --git a/build.sh b/build.sh
 index 5083d77..f53bb3e 100755
 --- a/build.sh
@@ -16,7 +19,7 @@ index 5083d77..f53bb3e 100755
 -/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
 +/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..ec187e9 100644
+index 6218a0e..0aef8de 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -31,0 +32,7 @@ flight server, loopback connection, snapshots or client prediction.
@@ -45,6 +48,34 @@ index 6218a0e..ec187e9 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
+@@ -695,2 +708,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+-chrome materials retain their own reflection settings. Each city palette also
+-generates one glyph sheet on first use for garage markers and street signs.
++chrome materials retain their own reflection settings. The wheel material
++palette belongs to the pack. Models with matching wheel radius, width and
++segment counts share both wheel meshes for each disc style. Each car owns
++its hub transforms, lights and damage state. The finish index holds weak
++references to the paint and wear recipes held by mounted cars.
++[ActorSharingReview](tests/ActorSharingReview.m) checks reuse across models,
++paint changes and independent skeletons for every civilian appearance.
++
++Each city palette generates one glyph sheet on first use for garage markers and street signs.
+diff --git a/games/harbor-district/CHARACTERS.md b/games/harbor-district/CHARACTERS.md
+index 41864be..5fc7a28 100644
+--- a/games/harbor-district/CHARACTERS.md
++++ b/games/harbor-district/CHARACTERS.md
+@@ -57 +57,5 @@ The runtime has one `Body` mesh and one sRGB `Body.jpg` per USDZ. The
+-player and civilians use 512² runtime atlases. The former 1024² stock
++player uses a 512 × 512 atlas and each civilian uses a 256 × 256 atlas.
++[HPeople](cgame/HPeople.m) shares the source rig, motion library and cloth
++mask for each appearance. A dye variant has one material and geometry
++recipe. All actors with that variant bind the same mesh to their own
++bones, pose, animation clock and blend weights. The former 1024² stock
+@@ -68,2 +72,2 @@ material or extra texture allocation was added for hair. The twelve models
+-and 28 cooked clips total about 4.7 MB, including all animations and
+-vehicle entry/exit tracks. The renderer bounds active character count and
++and 39 motion archives total 5.32 MB on disk, including the bench and
++vehicle entry/exit takes. The renderer bounds active character count and
 diff --git a/games/harbor-district/cgame/HCharacterVisual.m b/games/harbor-district/cgame/HCharacterVisual.m
 index 8232d20..0576d34 100644
 --- a/games/harbor-district/cgame/HCharacterVisual.m
@@ -151,7 +182,7 @@ index 4624c39..b659507 100644
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
 diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
-index c57d742..9276f48 100644
+index c57d742..a8f5e8e 100644
 --- a/games/harbor-district/cgame/HPeople.m
 +++ b/games/harbor-district/cgame/HPeople.m
 @@ -4,0 +5 @@
@@ -169,35 +200,69 @@ index c57d742..9276f48 100644
 +    for (SCNNode *child in node.childNodes) HStripTemplateAnimations(child);
 +}
 +
-@@ -98,0 +107 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -44 +52,8 @@ static NSArray<NSString *> *HClipSlots(void) {
+-static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
++static SkeletalClipLibrary *HAuthoredClipLibrary(void) {
++    static SkeletalClipLibrary *library;
++    static dispatch_once_t once;
++    dispatch_once(&once,^{ library=[SkeletalClipLibrary new]; });
++    return library;
++}
++
++static SkeletalClipLibrary *HStockClipLibrary(NSURL *people) {
+@@ -46 +60,0 @@ static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
+-    static SkeletalClipLibrary *typedLibrary;
+@@ -49,6 +63,9 @@ static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
+-        library=[SkeletalClipLibrary new];
+-        NSString *directory=NSProcessInfo.processInfo.environment[@"HARBOR_STOCK_TRACKS_DIR"];
+-        if (directory.isAbsolutePath) {
+-            typedLibrary=[[SkeletalClipLibrary alloc]initWithStockTracksDirectory:
+-                [NSURL fileURLWithPath:directory isDirectory:YES]];
+-        }
++        // Resolve beside the selected motion manifest, never in another
++        // game's pack. An explicit empty override selects the USDZ control.
++        NSString *override=NSProcessInfo.processInfo.environment[@"HARBOR_STOCK_TRACKS_DIR"];
++        if (override && !override.isAbsolutePath) return;
++        NSURL *tracks=override ? [NSURL fileURLWithPath:override isDirectory:YES]
++                               : [people URLByAppendingPathComponent:@"stock-tracks" isDirectory:YES];
++        BOOL folder=NO;
++        if ([NSFileManager.defaultManager fileExistsAtPath:tracks.path isDirectory:&folder] && folder)
++            library=[[SkeletalClipLibrary alloc] initWithStockTracksDirectory:tracks];
+@@ -56 +73 @@ static SkeletalClipLibrary *HStockClipLibrary(BOOL typed) {
+-    return typed?typedLibrary:library;
++    return library;
+@@ -63 +80 @@ static SkeletalClip *HUSDClip(NSString *slot, NSURL *url, NSError **error) {
+-    return [HStockClipLibrary(NO) clipAtURL:url armature:@"Armature" looping:looping
++    return [HAuthoredClipLibrary() clipAtURL:url armature:@"Armature" looping:looping
+@@ -98,0 +116 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 +    BOOL _skipMotion;
-@@ -101 +110 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -101 +119 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 -- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family {
 +- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family skipMotion:(BOOL)skipMotion {
-@@ -107,0 +117 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -107,0 +126 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 +        _skipMotion = skipMotion;
-@@ -112,0 +123 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -112,0 +132 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 +    if (_skipMotion) return nil;
-@@ -183,2 +194,3 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -183,2 +203,3 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 -    SkeletalClipLibrary *typedLibrary=HStockClipLibrary(YES);
 -    NSDictionary<NSNumber *,SkeletalClip *> *clips=HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
 +    BOOL skipMotion=HReviewSkip(HReviewMotions);
-+    SkeletalClipLibrary *typedLibrary=skipMotion?nil:HStockClipLibrary(YES);
++    SkeletalClipLibrary *typedLibrary=skipMotion?nil:HStockClipLibrary(directory);
 +    NSDictionary<NSNumber *,SkeletalClip *> *clips=skipMotion?nil:HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
-@@ -187 +199,5 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -187 +208,5 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 -    SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
 +    BOOL lean = HReviewExperiment("HARBOR_LEAN_RIG");
 +    NSDictionary *options = lean
 +        ? @{SCNSceneSourceAnimationImportPolicyKey: SCNSceneSourceAnimationImportPolicyDoNotPlay}
 +        : nil;
 +    SCNNode *templateNode = [SCNScene sceneWithURL:model options:options error:error].rootNode;
-@@ -188,0 +205 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -188,0 +214 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 +    if (lean) HStripTemplateAnimations(templateNode);
-@@ -197 +214,2 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -197 +223,2 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 -    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
 +    recipe.motionSkipped=skipMotion;
 +    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family skipMotion:skipMotion];
-@@ -271,7 +289,12 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -271,7 +298,12 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    NSURL *mask=[directory URLByAppendingPathComponent:maskName];
 -    if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
 -    SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
@@ -217,22 +282,22 @@ index c57d742..9276f48 100644
 +        dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
 +        base.clothMask=dyeMask;
 +    }
-@@ -292 +315 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -292 +324 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    [material setValue:dyeMask forKey:@"dyeMask"];
 +    [material setValue:base.clothMask forKey:@"dyeMask"];
-@@ -299 +322 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -299 +331 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;
 +    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;
-@@ -400 +423 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -400 +432 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -        if (![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
 +        if (!_recipe.motionSkipped && ![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
-@@ -411 +434 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -411 +443 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    if (!skeleton || ![_motion resumePresentationOnArmature:skeleton]) return NO;
 +    if (!skeleton || (!_recipe.motionSkipped && ![_motion resumePresentationOnArmature:skeleton])) return NO;
-@@ -422 +445 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -422 +454 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    if (![_motion suspendPresentation]) return NO;
 +    if (!_recipe.motionSkipped && ![_motion suspendPresentation]) return NO;
-@@ -440,0 +464 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -440,0 +473 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 +    if (_recipe.motionSkipped) return YES;
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
 index ad8b63a..c5dc27a 100644
@@ -3319,6 +3384,34 @@ index 8bb5fdb..0130ba5 100644
 +#import "ReviewModels.h"
 @@ -57,0 +59 @@ static id<MTLTexture> TextureFromImage(CGImageRef image, BOOL sRGB, NSString *la
 +    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
+diff --git a/sources/skeletal/Skeletal.m b/sources/skeletal/Skeletal.m
+index 8b399cb..27fdec6 100644
+--- a/sources/skeletal/Skeletal.m
++++ b/sources/skeletal/Skeletal.m
+@@ -388,2 +387,0 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
+-        _manualClips = [clips mutableCopy];
+-        _clips = _manualClips;
+@@ -391,2 +389,10 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
+-        if (stockCount) _stockTrackOrder = [NSMutableArray array];
+-        else _suspendedTrackOrder = [NSMutableArray array];
++        if (stockCount) {
++            // Complete stock sets cannot grow. All instances can keep the
++            // recipe's immutable slot table while owning their playback state.
++            _clips = [clips copy];
++            _stockTrackOrder = [NSMutableArray array];
++        } else {
++            _manualClips = [clips mutableCopy];
++            _clips = _manualClips;
++            _suspendedTrackOrder = [NSMutableArray array];
++        }
+@@ -398 +404,3 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
+-    if (!_manualClips || !clip || clip.usesPlayerClock) return NO;
++    if (!clip || clip.usesPlayerClock) return NO;
++    if (_stockTrackOrder) return _clips[@(slot)] == clip;
++    if (!_manualClips) return NO;
+@@ -403 +411 @@ static simd_float4x4 StockJointPose(const StockPoseSample *samples, NSUInteger c
+-    if (_stockTrackOrder || clip.stockClip) return NO;
++    if (clip.stockClip) return NO;
 diff --git a/tools/build-mesh-shader.sh b/tools/build-mesh-shader.sh
 new file mode 100755
 index 0000000..fd9efa3
@@ -3353,7 +3446,7 @@ index 0000000..fd9efa3
 +xcrun --sdk "$sdk" metallib "$scratch/MeshSurface.air" -o "$scratch/MeshSurface.metallib"
 +mv -f -- "$scratch/MeshSurface.metallib" "$output"
 diff --git a/tools/bundle-resources.sh b/tools/bundle-resources.sh
-index b4d603c..d581c74 100644
+index b4d603c..b978043 100644
 --- a/tools/bundle-resources.sh
 +++ b/tools/bundle-resources.sh
 @@ -53,0 +54,5 @@ bundle_package_shaders "$destination" ${=packages}
@@ -3362,8 +3455,32 @@ index b4d603c..d581c74 100644
 +if (( ${local_packages[(Ie)mesh]} )); then
 +    tools/build-mesh-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/MeshSurface.metallib"
 +fi
+@@ -81,0 +87,3 @@ for game in $games; do
++    if [[ $game == HarborDistrict && ${3:-${PLATFORM_NAME:-macosx}} == macosx ]]; then
++        bundle_harbor_tracks "$output_dir/data/people"
++    fi
+diff --git a/tools/characters/cook_stock_tracks.md b/tools/characters/cook_stock_tracks.md
+index 6e3ba3f..dcb60c5 100644
+--- a/tools/characters/cook_stock_tracks.md
++++ b/tools/characters/cook_stock_tracks.md
+@@ -23,0 +24,15 @@ python3 -m unittest discover -s tools/characters -p test_cook_stock_tracks.py
++## Harbor District on macOS
++
++The resource phase runs `bundle_harbor_tracks` after copying stock USDZ files.
++It uses Python 3.12 and OpenUSD 26.11 via uv. Staged tracks live in
++`data/people/stock-tracks` inside the bundle. The source copy excludes
++that generated directory so stale tracks cannot enter a fresh or incremental
++build. Set `HARBOR_COOK_STOCK_TRACKS=0` to skip cooking.
++
++During playback the whole set for each appearance must pass the source
++digest, clip and joint checks. Missing or invalid sets use the authored
++animations. An absolute `HARBOR_STOCK_TRACKS_DIR` selects a test directory.
++An empty value forces authored playback for a matched comparison. A complete
++set shares the immutable slot table across actors. Blend times, pose samples
++and bone transforms belong to the individual player.
++
 diff --git a/tools/flight-packs.sh b/tools/flight-packs.sh
-index daedd26..c3a2d81 100644
+index daedd26..c3ff415 100644
 --- a/tools/flight-packs.sh
 +++ b/tools/flight-packs.sh
 @@ -30 +30 @@ bundle_package_shaders() {
@@ -3373,10 +3490,28 @@ index daedd26..c3a2d81 100644
 -        if [[ -d plugins/$package/shaders ]]; then
 +        # MeshSurface is shipped exclusively as an SDK-specific metallib.
 +        if [[ $package != mesh && -d plugins/$package/shaders ]]; then
+@@ -58 +59 @@ bundle_game_sources() {
+-        art_filters+=(--filter 'H /maps/')
++        art_filters+=(--filter 'H /maps/' --filter 'H /data/people/stock-tracks/')
+@@ -95,0 +97,11 @@ bundle_game_sources() {
++# Stage only validated clips beside the exact stock USDZ inputs. The game
++# can still play the authored takes when OpenUSD is unavailable on the host.
++bundle_harbor_tracks() {
++    local people=$1
++    [[ ${HARBOR_COOK_STOCK_TRACKS:-1} == 1 ]] || return 0
++    local -a cook=(uv run --no-project --python 3.12 --cache-dir build/TerrainCache/python --with usd-core==26.11)
++    if ! "${cook[@]}" python3 tools/characters/cook_stock_tracks.py "$people" "$people/stock-tracks" --batch; then
++        print -u2 "Harbor stock track cook incomplete. Unavailable or incompatible sets will use the source animations."
++    fi
++}
++
 diff --git a/tools/test_package_selection.py b/tools/test_package_selection.py
-index 3c84149..917c36d 100644
+index 3c84149..b5005bd 100644
 --- a/tools/test_package_selection.py
 +++ b/tools/test_package_selection.py
+@@ -280 +280 @@ class ProductSelection(unittest.TestCase):
+-                     "data/maps/smena/.DS_Store", "data/people/.DS_Store",
++                     "data/maps/smena/.DS_Store", "data/people/.DS_Store", "data/people/stock-tracks/stale.skl",
 @@ -347,0 +348,2 @@ class ProductSelection(unittest.TestCase):
 +                    if game == "HarborDistrict":
 +                        self.assertIn("mesh", packages)
