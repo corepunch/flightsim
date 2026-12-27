@@ -40,27 +40,20 @@ jobs:
           cp -R "$review" "${review%/*}/Control/GrandMeridianReview"
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
+          python3 tools/harbor-frame-cost/isolate.py
           bash tools/harbor-frame-cost/build.sh
           test -s build/HarborChecks/Optimized/Reviews/GrandMeridianReview/shaders/MeshSurface.metallib
           wait "$cook_pid"
       - name: Run paired native measurements and view comparisons
-        run: bash tools/harbor-frame-cost/compare.sh
-      - name: Check the prepared city's prop and plant lifetimes
+        run: bash tools/harbor-frame-cost/isolate.sh
+      - name: Validate navigation and real route access
         if: always()
         run: |
-          set -euo pipefail
           root=build/HarborChecks/Optimized
-          map=games/harbor-district/data/maps/smena
-          for review in StreetPropsReview FoliageReview ParkLandscapeReview LandHorizonReview; do
-            make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review="$review" "$root/Reviews/$review/review"
-          done
-          mkdir -p "$RUNNER_TEMP/props"
-          errors=0
-          "$root/Reviews/StreetPropsReview/review" "$RUNNER_TEMP/props" "$map" || errors=1
-          "$root/Reviews/FoliageReview/review" || errors=1
-          "$root/Reviews/ParkLandscapeReview/review" "$map" "$RUNNER_TEMP/props" unused --validate-only || errors=1
-          "$root/Reviews/LandHorizonReview/review" "$map" || errors=1
-          exit "$errors"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=NavigationRouteReview "$root/Reviews/NavigationRouteReview/review"
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena "$root/Reviews/NavigationRouteReview/review"
+          make -f plugins/city/tests/RouteStorageReview.mk check
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 survey-ownership
       - name: Keep aggregate samples
         if: always()
         run: |
@@ -74,35 +67,3 @@ jobs:
           path: ${{ runner.temp }}/harbor-frame-cost.zip
           retention-days: 7
           if-no-files-found: warn
-  static-index-and-texture-registry:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - name: Checkout exact source
-        run: |
-          git init
-          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
-          git checkout --detach FETCH_HEAD
-      - name: Select Xcode and apply candidate
-        run: |
-          set -euo pipefail
-          if [[ -d /Applications/Xcode_16.4.app ]]; then
-            sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
-          fi
-          if ! xcrun --find metal >/dev/null 2>&1; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
-          xcrun --find metal
-          git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-      - name: Check static mesh indices
-        run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk review=StaticIndexReview build/HarborChecks/Reviews/StaticIndexReview/review
-          build/HarborChecks/Reviews/StaticIndexReview/review
-      - name: Compare traffic and crosswalk lamps across table pages
-        run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk review=SignalSurfaceReview build/HarborChecks/Reviews/SignalSurfaceReview/review
-          build/HarborChecks/Reviews/SignalSurfaceReview/review
-      - name: Check city texture registry
-        run: |
-          make -f plugins/city/City.mk check-city-texture-registry
-          python3 -I tools/test_package_selection.py

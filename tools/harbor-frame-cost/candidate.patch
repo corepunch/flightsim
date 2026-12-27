@@ -940,6 +940,76 @@ index d4d7ee8..6d12840 100644
 -    if(!g){g=[self loadNamed:name];if(g)_models[name]=g;}
 +    SCNGeometry *g=[_models objectForKey:name];
 +    if(!g){g=[self loadNamed:name];if(g)[_models setObject:g forKey:name];}
+diff --git a/plugins/city/src/CityNavigation.m b/plugins/city/src/CityNavigation.m
+index 8e259a0..e318445 100644
+--- a/plugins/city/src/CityNavigation.m
++++ b/plugins/city/src/CityNavigation.m
+@@ -8 +8,9 @@ typedef struct { uint32_t edge; float seconds; } NavTurn;
+-typedef struct { uint32_t edge,segment; float t,station,distance,penalty,alignment; simd_float3 point; } NavSnap;
++// Persist navigation vertices as tightly packed scalar triples. SIMD vectors
++// have 16-byte alignment on Apple platforms, so simd_float3 arrays waste 4 B
++// per point even though the authored values are three ordinary floats.
++typedef struct { float x,y,z; } NavPoint3;
++_Static_assert(sizeof(NavPoint3)==3*sizeof(float), "Navigation points must stay tightly packed");
++// The snapped point is exactly reconstructible from the edge segment and t.
++// Keeping another simd_float3 in every candidate needlessly adds 20 bytes
++// (the 16-byte vector plus alignment padding) to both candidate buffers.
++typedef struct { uint32_t edge,segment; float t,station,distance,penalty,alignment; } NavSnap;
+@@ -55,0 +64,7 @@ static simd_float2 NavXZ(simd_float3 p) {return (simd_float2){p.x,p.z};}
++static simd_float3 NavPointAt(const NavPoint3 *points,uint32_t index) {
++    NavPoint3 p=points[index];return (simd_float3){p.x,p.y,p.z};
++}
++static simd_float3 NavSnapPoint(NavSnap snap,const NavEdge *edges,const NavPoint3 *points) {
++    NavEdge edge=edges[snap.edge];simd_float3 a=NavPointAt(points,edge.first+snap.segment),b=NavPointAt(points,edge.first+snap.segment+1);
++    return a+(b-a)*snap.t;
++}
+@@ -82,2 +97,2 @@ static id NavInvalid(NSError **error) {
+-           ![next isKindOfClass:NSArray.class]||next.count>24||points.length/sizeof(simd_float3)+path.count>500000)return NavInvalid(error);
+-        NavEdge edge={.first=(uint32_t)(points.length/sizeof(simd_float3)),.count=(uint32_t)path.count,
++           ![next isKindOfClass:NSArray.class]||next.count>24||points.length/sizeof(NavPoint3)+path.count>500000)return NavInvalid(error);
++        NavEdge edge={.first=(uint32_t)(points.length/sizeof(NavPoint3)),.count=(uint32_t)path.count,
+@@ -91 +106 @@ static id NavInvalid(NSError **error) {
+-            [points appendBytes:&p length:sizeof(p)];[stations appendBytes:&edge.length length:sizeof(float)];previous=p;
++            NavPoint3 stored={p.x,p.y,p.z};[points appendBytes:&stored length:sizeof(stored)];[stations appendBytes:&edge.length length:sizeof(float)];previous=p;
+@@ -104 +119 @@ static id NavInvalid(NSError **error) {
+-    const NavEdge *e=edges.bytes;const NavTurn *t=turns.bytes;const simd_float3 *p=points.bytes;
++    const NavEdge *e=edges.bytes;const NavTurn *t=turns.bytes;const NavPoint3 *p=points.bytes;
+@@ -106 +121 @@ static id NavInvalid(NSError **error) {
+-        NavEdge b=e[t[e[i].turnFirst+j].edge];simd_float3 delta=p[b.first]-p[e[i].first+e[i].count-1];
++        NavEdge b=e[t[e[i].turnFirst+j].edge];simd_float3 delta=NavPointAt(p,b.first)-NavPointAt(p,e[i].first+e[i].count-1);
+@@ -134 +149 @@ static id NavInvalid(NSError **error) {
+-    const NavEdge *edges=_edges.bytes;const simd_float3 *points=_points.bytes;const float *stations=_stations.bytes;
++    const NavEdge *edges=_edges.bytes;const NavPoint3 *points=_points.bytes;const float *stations=_stations.bytes;
+@@ -144 +159 @@ static id NavInvalid(NSError **error) {
+-            simd_float3 a=points[e.first+j],b=points[e.first+j+1];simd_float2 d=NavXZ(b-a);float d2=simd_length_squared(d);
++            simd_float3 a=NavPointAt(points,e.first+j),b=NavPointAt(points,e.first+j+1);simd_float2 d=NavXZ(b-a);float d2=simd_length_squared(d);
+@@ -152 +167 @@ static id NavInvalid(NSError **error) {
+-            if(score<best.distance)best=(NavSnap){i,j,t,stations[e.first+j]+t*simd_distance(a,b),score,penalty,alignment,p};
++            if(score<best.distance)best=(NavSnap){i,j,t,stations[e.first+j]+t*simd_distance(a,b),score,penalty,alignment};
+@@ -185 +200 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    const NavEdge *edges=_edges.bytes;const NavTurn *turns=_turns.bytes;const simd_float3 *points=_points.bytes;
++    const NavEdge *edges=_edges.bytes;const NavTurn *turns=_turns.bytes;const NavPoint3 *points=_points.bytes;
+@@ -210 +225 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-            float gap=simd_distance(points[edge.first+edge.count-1],points[b.first]);
++            float gap=simd_distance(NavPointAt(points,edge.first+edge.count-1),NavPointAt(points,b.first));
+@@ -227 +242,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    NSMutableData *path=[NSMutableData data];NavAppend(path,a.point);
++    simd_float3 startPoint=NavSnapPoint(a,edges,points),goalPoint=NavSnapPoint(b,edges,points);
++    NSMutableData *path=[NSMutableData data];NavAppend(path,startPoint);
+@@ -232 +248 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-        for(uint32_t j=first;j<last;j++)NavAppend(path,points[edge.first+j]);
++        for(uint32_t j=first;j<last;j++)NavAppend(path,NavPointAt(points,edge.first+j));
+@@ -237 +253 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-            float gap=simd_distance(points[edge.first+edge.count-1],points[n.first]);
++            float gap=simd_distance(NavPointAt(points,edge.first+edge.count-1),NavPointAt(points,n.first));
+@@ -242 +258 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    NavAppend(path,b.point);
++    NavAppend(path,goalPoint);
+@@ -244,2 +260,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    route.startAccess=simd_distance(NavXZ(start),NavXZ(a.point));route.goalAccess=simd_distance(NavXZ(destination),NavXZ(b.point));route.road=_roads[b.edge];
+-    route.goalLevelDelta=b.point.y-destination.y;
++    route.startAccess=simd_distance(NavXZ(start),NavXZ(startPoint));route.goalAccess=simd_distance(NavXZ(destination),NavXZ(goalPoint));route.road=_roads[b.edge];
++    route.goalLevelDelta=goalPoint.y-destination.y;
 diff --git a/plugins/city/tests/FoliageReview.m b/plugins/city/tests/FoliageReview.m
 index c1f06cf..5e5e24e 100644
 --- a/plugins/city/tests/FoliageReview.m

@@ -123,7 +123,7 @@ static void Launch(NSURL *map,NSURL *out) {
     if(getenv("HARBOR_TURNS")) {
         simd_float4x4 initial=cam.simdTransform;
         const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
-        for(int step=0;step<8;step++) @autoreleasepool {
+        for(int step=0;step<(getenv("HARBOR_PHOTO_MODE") ? 4 : 8);step++) @autoreleasepool {
             simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step%4],(simd_float3){0,1,0})));
             Settle(session,presentation,&pose);
             Draw(session,renderer,[NSString stringWithFormat:@"turn-%d",(step+1)*90],NO);
@@ -137,10 +137,12 @@ static void Launch(NSURL *map,NSURL *out) {
     renderer.overlaySKScene=nil;renderer.scene=nil;renderer.pointOfView=nil;
     [SCNTransaction flush];
 }
+#include "simulation.inc"
 int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    if (getenv("SIMULATION_ONLY")) { SimulationTrial(map,out);return 0; }
     int launches=getenv("HARBOR_RELOAD")?2:1;
     for (int i=0;i<launches;i++) {
         printf("LAUNCH %d\n",i+1);
