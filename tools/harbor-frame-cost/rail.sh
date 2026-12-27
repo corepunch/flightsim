@@ -38,6 +38,9 @@ paired() {
 }
 
 paired rail
+for i in 1 2 3; do
+    trial "imageonly-$i" "$after" COMPARE_IMAGE_ONLY=1
+done
 unset RAIL_STATIONS
 paired road HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
 # Baseline-to-baseline rerender controls the whole-frame comparison.
@@ -46,4 +49,5 @@ mkdir -p "$out/photos"
 trial rail-photos-before "$before" HARBOR_PHOTO_MODE=control HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-repeat "$before" HARBOR_PHOTO_MODE=repeat HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/photos"
+trial imageonly-photos "$after" COMPARE_IMAGE_ONLY=1 HARBOR_PHOTO_MODE=uncached HARBOR_PHOTO_DIR="$out/photos"
 test "$failures" = 0

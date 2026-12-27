@@ -2270,21 +2270,25 @@ index 3663ac8..15e0845 100644
 @@ -76,0 +80 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 +    if (usesOriginal) *usesOriginal=original;
 diff --git a/plugins/buildings/src/LCTextureCatalog.m b/plugins/buildings/src/LCTextureCatalog.m
-index aa573bb..e6d9890 100644
+index aa573bb..d1b093f 100644
 --- a/plugins/buildings/src/LCTextureCatalog.m
 +++ b/plugins/buildings/src/LCTextureCatalog.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -247,0 +249,4 @@ static LCColor *LCFallbackPhotoColor(void) {
+@@ -121 +122,2 @@ static CGImageRef LCOriginalMaterialPhoto(CGImageSourceRef src) {
+-    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,NULL);
++    NSDictionary *read=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
++    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,(__bridge CFDictionaryRef)read);
+@@ -247,0 +250,4 @@ static LCColor *LCFallbackPhotoColor(void) {
 +    if (HReviewSkip(HReviewTextures)) {
 +        if (original) *original = NO;
 +        return LCTexturedPhotoMaterial(record,(__bridge CGImageRef)HReviewWhitePixel());
 +    }
-@@ -251,0 +257,3 @@ static LCColor *LCFallbackPhotoColor(void) {
+@@ -251,0 +258,3 @@ static LCColor *LCFallbackPhotoColor(void) {
 +    // A renderer or a review may substitute another binding. A masonry
 +    // crop may reuse only the exact original image, with its source extent.
 +    if (original && material.diffuse.contents != (__bridge id)image) *original = NO;
-@@ -263,0 +272,8 @@ static LCColor *LCFallbackPhotoColor(void) {
+@@ -263,0 +273,8 @@ static LCColor *LCFallbackPhotoColor(void) {
 +    if (HReviewSkip(HReviewTextures)) {
 +        // Geometry uses the authored/calibrated ratio even when the photo
 +        // raster is omitted from a measurement.
@@ -2534,17 +2538,81 @@ index 7674c3d..42d14a4 100644
 +BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
 +                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..d24c55f 100644
+index 72dac0e..ecbfe1f 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -14,0 +16 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+@@ -8,0 +10 @@
++@property(nonatomic,strong) id<MTLDevice> coverDevice;
+@@ -14 +16,51 @@
+-static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
++// The survey uses R for hardscape, G for soil wear and, on some maps,
++// B for shade. A missing blue channel samples as zero in Metal. Only
++// discard it after checking the entire raster, including opaque alpha.
++static id<MTLTexture> CompactLandCover(CGImageRef image,id<MTLDevice> device) {
++    if(!image || !device || !LCCompactView(LCCityViewDistance()))return nil;
++    if(@available(macOS 11.0,iOS 14.0,tvOS 14.0,*)) {
++        if(![device supportsFamily:MTLGPUFamilyApple1])return nil;
++        size_t w=CGImageGetWidth(image),h=CGImageGetHeight(image);
++        if(!w || !h || w>4096 || h>4096 || CGImageGetBitsPerComponent(image)!=8)return nil;
++        CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++        if(!space)return nil;
++        CGContextRef context=CGBitmapContextCreate(NULL,w,h,8,w*4,space,
++                            (CGBitmapInfo)kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
++        CGColorSpaceRelease(space);
++        if(!context)return nil;
++        CGContextSetBlendMode(context,kCGBlendModeCopy);
++        CGContextDrawImage(context,CGRectMake(0,0,w,h),image);
++        uint8_t *pixels=CGBitmapContextGetData(context);
++        for(size_t i=0;i<w*h;++i) {
++            if(pixels[4*i+2] || pixels[4*i+3]!=255) {
++                CGContextRelease(context);
++                return nil;
++            }
++            pixels[2*i]=pixels[4*i];
++            pixels[2*i+1]=pixels[4*i+1];
++        }
++        // Match SceneKit's sRGB conversion, row order and complete mip chain.
++        MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm_sRGB
++                                                                                    width:w height:h mipmapped:YES];
++        desc.storageMode=MTLStorageModeShared;
++        desc.usage=MTLTextureUsageShaderRead;
++        id<MTLTexture> texture=[device newTextureWithDescriptor:desc];
++        [texture replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels bytesPerRow:w*2];
++        CGContextRelease(context);
++        if(!texture)return nil;
++        texture.label=@"City land cover";
++        id<MTLCommandQueue> queue=[device newCommandQueue];
++        id<MTLCommandBuffer> commands=[queue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        if(!blit)return nil;
++        [blit generateMipmapsForTexture:texture];
++        [blit endEncoding];
++        [commands commit];
++        [commands waitUntilCompleted];
++        if(commands.status==MTLCommandBufferStatusCompleted)return texture;
++    }
++    return nil;
++}
++
++static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTLDevice> device) {
 +    if (HReviewSkip(HReviewCity)) return [LCCityPresentationResources new];
-@@ -35 +37 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+@@ -18 +70 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+-        if (resources) return resources;
++        if (resources && resources.coverDevice==device) return resources;
+@@ -21 +73,6 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+-        resources.landCover = CFBridgingRelease(LCCityImageAtURL(cover,0));
++        resources.coverDevice=device;
++        @autoreleasepool {
++            CGImageRef image=LCCityImageAtURL(cover,0);
++            resources.landCover=CompactLandCover(image,device) ?: (__bridge id)image;
++            if(image)CGImageRelease(image);
++        }
+@@ -35 +92 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
 -        if (city.elevatedRail) {
 +        if (city.elevatedRail && !HReviewSkip(HReviewRail)) {
-@@ -95,3 +97,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -95,3 +152,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    HorizonSkyColors colors;
 -    NSURL *tile=CitySkyTile(&colors);
 -    if (!tile) return nil;
@@ -2554,7 +2622,7 @@ index 72dac0e..d24c55f 100644
 +        tile=CitySkyTile(&colors);
 +        if (!tile) return nil;
 +    }
-@@ -106,5 +111,10 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -106,5 +166,10 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    NSError *skyError=nil;
 -    _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
 -    if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
@@ -2570,7 +2638,7 @@ index 72dac0e..d24c55f 100644
 +        [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
 +        [parent addChildNode:_tileSky.node];
 +    }
-@@ -120,9 +129,0 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -120,9 +184,0 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
 -    NSUInteger count = MIN(city.garages.count,gates.count);
 -    NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
@@ -2580,7 +2648,7 @@ index 72dac0e..d24c55f 100644
 -        [garages addObject:garage];
 -    }
 -    _garages = garages;
-@@ -130,4 +131,25 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -130,4 +186,25 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    if (city.elevatedRail) {
 -        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
 -        [_scenery.vehicleOcclusion shadeRail:_rail.covers];
@@ -2610,28 +2678,31 @@ index 72dac0e..d24c55f 100644
 +            [_scenery.vehicleOcclusion shadeRail:_rail.covers];
 +            [parent addChildNode:_rail.root];
 +        }
-@@ -145 +167,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -145 +222,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    sun.light.shadowMapSize = CGSizeMake(1536,1536);
 +    BOOL compact=LCCompactView(_scenery.viewDistance);
 +    CGFloat shadowSide=compact?768:1536;
 +    sun.light.shadowMapSize = CGSizeMake(shadowSide,shadowSide);
-@@ -148 +172 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -148 +227 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    sun.light.maximumShadowDistance = 84;
 +    sun.light.maximumShadowDistance = compact?42:84;
-@@ -156 +180 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -156 +235 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
 +    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
-@@ -174,0 +199,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -174,0 +254,3 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    float ratio=_scenery.viewDistance/525.f;
 +    _day.fogStart*=ratio;
 +    _day.fogEnd*=ratio;
-@@ -190,0 +218 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -190,0 +273 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
-@@ -194,0 +223 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -194,0 +278 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +- (float)viewDistance { return _scenery.viewDistance; }
-@@ -213 +242 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -213 +297 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    [_rail update:time];
 +    [_rail update:time eye:eye.xz];
+@@ -301 +385 @@ id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNN
+-    LCCityPresentationResources *resources = PresentationResources(city);
++    LCCityPresentationResources *resources = PresentationResources(city,worldScene.device);
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
 index 6a0f3f9..e26caa8 100644
 --- a/plugins/city/render/BlockPlantRenderer.m
@@ -3339,7 +3410,7 @@ index 1c0322a..c7170a0 100644
 +void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
 +
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
-index 4adf046..514bfa0 100644
+index 4adf046..f2094d5 100644
 --- a/plugins/city/render/CityRender.m
 +++ b/plugins/city/render/CityRender.m
 @@ -1,0 +2 @@
@@ -3360,7 +3431,7 @@ index 4adf046..514bfa0 100644
 +
 +float LCCityViewDistance(void) { return HCityConfigureView(nil); }
 +
-@@ -19,9 +35,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -19,9 +35,26 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
 -    if (!source) return NULL;
 -    CGImageRef image;
@@ -3372,7 +3443,10 @@ index 4adf046..514bfa0 100644
 -        image = CGImageSourceCreateImageAtIndex(source,0,NULL);
 +    CGImageRef image = NULL;
 +    @autoreleasepool {
-+        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
++        // SceneKit owns the sampled textures. Keep the source image for
++        // subsequent users without pinning a second decoded ImageIO raster.
++        NSDictionary *read=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
++        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,(__bridge CFDictionaryRef)read);
 +        if (!source) return NULL;
 +        BOOL needsThumbnail=tilePixels>0;
 +        if (needsThumbnail) {
@@ -3386,21 +3460,22 @@ index 4adf046..514bfa0 100644
 +        }
 +        if (needsThumbnail) {
 +            NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-+                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
++                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels),
++                                      (__bridge NSString *)kCGImageSourceShouldCache:@NO};
 +            image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
 +        } else {
-+            image = CGImageSourceCreateImageAtIndex(source,0,NULL);
++            image = CGImageSourceCreateImageAtIndex(source,0,(__bridge CFDictionaryRef)read);
 +        }
 +        CFRelease(source);
-@@ -29 +57,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -29 +61,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CFRelease(source);
-@@ -74 +102,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
+@@ -74 +106,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
 -id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +static id MaterialImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    // This convenience path binds ordinary material images; direct CGImage
 +    // callers keep their dimensions for land-cover sampling and image crops.
 +    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
-@@ -82,0 +114,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+@@ -82,0 +118,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    if(!tilePixels && LCCompactView(LCCityViewDistance()))tilePixels=256;
 +    return MaterialImage(roots,path,tilePixels);
@@ -3411,7 +3486,7 @@ index 4adf046..514bfa0 100644
 +    return MaterialImage(roots,path,0);
 +}
 +
-@@ -85,0 +127 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
+@@ -85,0 +131 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
 +    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
 diff --git a/plugins/city/render/ElevatedRailRenderer.m b/plugins/city/render/ElevatedRailRenderer.m
 index 51f66e0..b2dafd9 100644
