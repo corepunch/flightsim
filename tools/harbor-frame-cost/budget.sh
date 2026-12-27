@@ -24,12 +24,12 @@ for app in "$after" "$before" "$before" "$after"; do
     trial "sim-$n" "$app" SIMULATION_ONLY=1 QA_STAGES=1
     n=$((n+1))
 done
+trial root "$after" HARBOR_TURNS=1 HARBOR_OMIT=city,actors,hud QA_BLANK=1
+trial no-hud "$after" HARBOR_TURNS=1 HARBOR_OMIT=city,actors,hud QA_BLANK=1 QA_TRIM=1
 export HUD_TRIANGLES=1
 trial lazy "$after" HARBOR_TURNS=1 HARBOR_LAZY_VEHICLES=1
 trial unpooled "$after" HARBOR_TURNS=1 QA_CPU_SOURCE=1
 trial raw-elevations "$after" HARBOR_TURNS=1 QA_RAW_ELEVATIONS=1
-trial root "$after" HARBOR_TURNS=1 HARBOR_OMIT=city,actors,hud QA_BLANK=1
-trial no-hud "$after" HARBOR_TURNS=1 HARBOR_OMIT=city,actors,hud QA_BLANK=1 QA_TRIM=1
 trial no-motion "$after" HARBOR_TURNS=1 HARBOR_OMIT=motions
 trial all "$after" HARBOR_TURNS=1
 trial inventory "$after" HARBOR_TURNS=1 HARBOR_LEDGER=1 HARBOR_SOURCES=1

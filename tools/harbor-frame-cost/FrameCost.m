@@ -196,7 +196,7 @@ static void Launch(NSURL *map,NSURL *out) {
             }
         }
         if(getenv("HUD_UNCLIPPED")) RemoveCrop(hud);
-        if(getenv("HUD_TRIANGLES")){
+        if(getenv("HUD_TRIANGLES") && session.hudController){
             NSURL *url=[NSURL fileURLWithPath:@"build/TriangleHUD.metallib"];
             id<MTLLibrary> lib=[ReviewDevice newLibraryWithURL:url error:NULL];
             Triangles=[[FXTriangleHUD alloc] initWithDevice:ReviewDevice library:lib];HCheck(Triangles);

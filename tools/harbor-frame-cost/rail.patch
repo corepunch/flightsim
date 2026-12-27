@@ -1,3 +1,36 @@
+diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
+index 58da55b..0411446 100644
+--- a/games/harbor-district/ARCHITECTURE.md
++++ b/games/harbor-district/ARCHITECTURE.md
+@@ -620,9 +620,19 @@ builds one optional `data/city-photos.bin` for all districts, independently
+-of terrain cooking. Each BC1 entry retains its original resolution and a
+-linear-light mip chain. The cooker rejects alpha, profile and orientation
+-changes, RMS RGB byte error above 10, or more than 1% of channels with error
+-above 40 at full size. The palette maps the file read-only and shares a live
+-texture by name. It selects the final binding before touching the material
+-property. Assigning a temporary JPEG URL can decode a whole image and keep
+-its pages live until the scene commits, even if a BC1 chain immediately
+-replaces it. Unsupported devices, missing entries and malformed ranges
+-keep the JPEG binding. The source photos still supply CPU crops and masks.
++of terrain cooking. The little-endian BCP2 directory adds a 32-bit codec
++number to each BCP1 record. The loader also accepts the original BC1-only
++directory. Each entry keeps its original resolution and a linear-light mip
++chain. Only upright, opaque, unprofiled RGB sources up to 512 pixels with
++block-aligned dimensions are eligible.
++
++BC1 admits a full-size RMS error of at most 10 RGB byte values, with at
++most 1% of channels off by more than 40. For photos that fail this test,
++the cooker tries opaque BC7 partitions. The full-size BC7 limits are 5
++and 0.1%, and every smaller mip must pass the 10 and 1% limits. The
++cooker verifies opaque alpha throughout. Unsupported devices, rejected
++photos and invalid ranges use the original image path.
++
++The palette maps the file read-only and shares a live Metal texture by
++name. Fitted photos bind the selected texture directly to avoid eager
++JPEG decoding. Calibrated elevations still validate the source raster and
++backdrop before using a cooked chain. Repaired photos keep the processed
++raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
++their small pixel region independently of the source photograph.
 diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
 index df340b5..2772196 100644
 --- a/games/harbor-district/cgame/HWorld.m
@@ -20,6 +53,20 @@ index 15e0845..fc52da1 100644
 @@ -10,2 +9,0 @@ static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
 -    const char *enabled=getenv("CITY_DETACHED_MASONRY");
 -    if(!enabled || strcmp(enabled,"1"))return crop;
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 6c2f594..0ff186b 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -652 +652 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    // allocator during ordinary motion, turns or an initial load.
++    // allocator during ordinary motion or turns.
+@@ -766,0 +767,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++#if TARGET_OS_OSX
++    // Builders for the initial window have drained their temporary storage.
++    // Return idle pages once, before the first frame allocates render resources.
++    if (!hadTerrain && _loaded.count && !_emptyModels)
++        malloc_zone_pressure_relief(NULL,16u*1024*1024);
++#endif
 diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
 index a56f322..3c3508b 100644
 --- a/plugins/city/render/CityMaterials.m
@@ -118,11 +165,10 @@ index e358181..71767d4 100644
 +        if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
 +    }
 diff --git a/plugins/city/tests/StaticIndexReview.m b/plugins/city/tests/StaticIndexReview.m
-index b052b74..e113d83 100644
+index b052b74..b5fcc25 100644
 --- a/plugins/city/tests/StaticIndexReview.m
 +++ b/plugins/city/tests/StaticIndexReview.m
-@@ -47,0 +48,30 @@ static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
-+
+@@ -47,0 +48,32 @@ static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
 +static void CheckFloatSourcePool(id<MTLDevice> device,SCNNode *first,SCNNode *second) {
 +    SCNGeometry *original=first.geometry,*other=second.geometry;
 +    NSArray<SCNGeometrySource *> *before=original.geometrySources;
@@ -143,6 +189,9 @@ index b052b74..e113d83 100644
 +        uintptr_t base=(uintptr_t)owner.contents,start=(uintptr_t)shared.bytes;
 +        ReviewRequire(start>=base&&(start-base)<=owner.length&&shared.length<=owner.length-(start-base),
 +                      @"CPU query source is not backed by shared owner");
++        NSUInteger length=0;
++        ReviewRequire(MeshAttributeBytes(render,draw,&length)==owner.contents && length==owner.length,
++                      @"Render review cannot inspect the shared float sources");
 +        ReviewRequire(draw.vectorCount==source.vectorCount&&draw.dataStride==source.dataStride&&
 +                      draw.dataOffset==(start-base)+query.dataOffset,
 +                      @"Render source layout changed");
@@ -152,19 +201,19 @@ index b052b74..e113d83 100644
 +                  @"Pooled source publication changed index groups");
 +}
 +
-@@ -71 +101 @@ int main(void) { @autoreleasepool {
+@@ -71 +103 @@ int main(void) { @autoreleasepool {
 -    SCNNode *original=Panel(palette),*packed=Panel(palette);
 +    SCNNode *original=Panel(palette),*packed=Panel(palette),*neighbor=Panel(palette);
-@@ -74,3 +104 @@ int main(void) { @autoreleasepool {
+@@ -74,3 +106 @@ int main(void) { @autoreleasepool {
 -    @autoreleasepool {
 -        ReviewRequire(MeshPoolStaticIndices(@[packed],device),@"Eligible groups were not pooled");
 -    }
 +    @autoreleasepool { CheckFloatSourcePool(device,packed,neighbor); }
-@@ -104 +132 @@ int main(void) { @autoreleasepool {
+@@ -104 +134 @@ int main(void) { @autoreleasepool {
 -    puts("PASS static shared indices, fallback, material and native UV queries");
 +    puts("PASS static shared indices and attributes, fallback, material and native UV queries");
 diff --git a/plugins/city/tests/check-survey.py b/plugins/city/tests/check-survey.py
-index 1a518b5..947b60b 100644
+index 1a518b5..fff14ac 100644
 --- a/plugins/city/tests/check-survey.py
 +++ b/plugins/city/tests/check-survey.py
 @@ -21 +21 @@ class SurveyChecks(unittest.TestCase):
@@ -173,13 +222,27 @@ index 1a518b5..947b60b 100644
 @@ -25 +25 @@ class SurveyChecks(unittest.TestCase):
 -        record = struct.Struct("<64sHHII")
 +        record = struct.Struct("<64sHHIII")
-@@ -28 +28,2 @@ class SurveyChecks(unittest.TestCase):
+@@ -26,0 +27 @@ class SurveyChecks(unittest.TestCase):
++        codecs = set()
+@@ -28 +29,3 @@ class SurveyChecks(unittest.TestCase):
 -            name, w, h, offset, length = record.unpack_from(data, 8 + i * record.size)
 +            name, w, h, offset, length, codec = record.unpack_from(data, 8 + i * record.size)
 +            self.assertIn(codec, (1, 7))
-@@ -34 +35 @@ class SurveyChecks(unittest.TestCase):
++            codecs.add(codec)
+@@ -34 +37 @@ class SurveyChecks(unittest.TestCase):
 -                size += ((w + 3) // 4) * ((h + 3) // 4) * 8
 +                size += ((w + 3) // 4) * ((h + 3) // 4) * (8 if codec == 1 else 16)
+@@ -40,0 +44 @@ class SurveyChecks(unittest.TestCase):
++        self.assertEqual(codecs, {1, 7})
+@@ -86,0 +91,8 @@ class SurveyChecks(unittest.TestCase):
++    @patch.object(survey.subprocess, "run")
++    def test_photo_dependencies(self, probe):
++        probe.return_value.returncode = 0
++        requirements = survey.TOOLS / "photo-requirements.txt"
++        self.assertNotIn(requirements, survey.cook_command(survey.BUILD))
++        self.assertIn(requirements, survey.cook_command(survey.BUILD, "photo_blocks.py"))
++        self.assertIn(requirements, probe.call_args.args[0])
++
 diff --git a/plugins/city/tools/photo-requirements.txt b/plugins/city/tools/photo-requirements.txt
 new file mode 100644
 index 0000000..931bc6a
@@ -276,11 +339,11 @@ index 8fd0628..3bb6814 100644
 @@ -86,0 +89 @@ def prepare_photos(game, build=BUILD):
 +                   TOOLS / "photo-requirements.txt",
 diff --git a/plugins/mesh/MeshPickableAttributes.h b/plugins/mesh/MeshPickableAttributes.h
-index 3c55bc7..1421e92 100644
+index 3c55bc7..f7fec18 100644
 --- a/plugins/mesh/MeshPickableAttributes.h
 +++ b/plugins/mesh/MeshPickableAttributes.h
 @@ -24,0 +25,2 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
-+// Returns the shared render-only static vertex allocation for pooled geometry.
++// The render LOD exposes the shared vertex allocation. CPU roots hold views of it.
 +id<MTLBuffer> MeshStaticVertexBuffer(SCNGeometry *geometry);
 @@ -27,3 +29,6 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
 -// default primitive range. Only call before attaching unmodified geometries
@@ -293,10 +356,13 @@ index 3c55bc7..1421e92 100644
 +// animation, custom bounds or material replacement. Failure leaves input nodes
 +// unchanged.
 diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
-index 2a04518..dbcf784 100644
+index 2a04518..5d87545 100644
 --- a/plugins/mesh/MeshPickableAttributes.m
 +++ b/plugins/mesh/MeshPickableAttributes.m
-@@ -35,0 +36,103 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+@@ -9 +9 @@ const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,N
+-    id<MTLBuffer> bytes=MeshAttributeBuffer(geometry,source);
++    id<MTLBuffer> bytes=MeshAttributeBuffer(geometry,source) ?: MeshStaticVertexBuffer(geometry);
+@@ -35,0 +36,104 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
 +static char MeshStaticVertexOwnerKey;
 +id<MTLBuffer> MeshStaticVertexBuffer(SCNGeometry *geometry) {
 +    return objc_getAssociatedObject(geometry,&MeshStaticVertexOwnerKey);
@@ -324,11 +390,12 @@ index 2a04518..dbcf784 100644
 +    NSUInteger total=0;
 +    for(SCNNode *part in parts){
 +        SCNGeometry *geometry=part.geometry;
-+        if(geometry.geometrySources.count>NSUIntegerMax/sizeof(MeshStaticSourceRange))return nil;
-+        NSMutableData *one=[NSMutableData dataWithLength:geometry.geometrySources.count*sizeof(MeshStaticSourceRange)];
++        NSArray<SCNGeometrySource *> *sources=geometry.geometrySources;
++        if(sources.count>NSUIntegerMax/sizeof(MeshStaticSourceRange))return nil;
++        NSMutableData *one=[NSMutableData dataWithLength:sources.count*sizeof(MeshStaticSourceRange)];
 +        MeshStaticSourceRange *ranges=one.mutableBytes;
-+        for(NSUInteger i=0;i<geometry.geometrySources.count;++i){
-+            SCNGeometrySource *source=geometry.geometrySources[i];
++        for(NSUInteger i=0;i<sources.count;++i){
++            SCNGeometrySource *source=sources[i];
 +            NSData *data=source.data;
 +            if(!data){
 +                // Compact normal/color streams already own a shared shading
@@ -357,9 +424,9 @@ index 2a04518..dbcf784 100644
 +                                   components==3?MTLVertexFormatFloat3:MTLVertexFormatFloat4;
 +            ranges[i]=(MeshStaticSourceRange){blob,offset,count,stride,format};
 +        }
-+        [layouts addObject:one.copy];
++        [layouts addObject:one];
 +    }
-+    if(!total)return nil;
++    if(!total || total>device.maxBufferLength)return nil;
 +    id<MTLBuffer> buffer=[device newBufferWithLength:total options:MTLResourceStorageModeShared];
 +    if(!buffer||!buffer.contents)return nil;
 +    buffer.label=@"Static cell vertex attributes";
@@ -375,12 +442,12 @@ index 2a04518..dbcf784 100644
 +    NSMutableArray *cpuParts=[NSMutableArray arrayWithCapacity:parts.count];
 +    NSMutableArray *gpuParts=[NSMutableArray arrayWithCapacity:parts.count];
 +    for(NSUInteger partIndex=0;partIndex<parts.count;++partIndex){
-+        SCNGeometry *geometry=parts[partIndex].geometry;
++        NSArray<SCNGeometrySource *> *sources=parts[partIndex].geometry.geometrySources;
 +        const MeshStaticSourceRange *ranges=layouts[partIndex].bytes;
-+        NSMutableArray *cpu=[NSMutableArray arrayWithCapacity:geometry.geometrySources.count];
-+        NSMutableArray *gpu=[NSMutableArray arrayWithCapacity:geometry.geometrySources.count];
-+        for(NSUInteger i=0;i<geometry.geometrySources.count;++i){
-+            SCNGeometrySource *original=geometry.geometrySources[i];
++        NSMutableArray *cpu=[NSMutableArray arrayWithCapacity:sources.count];
++        NSMutableArray *gpu=[NSMutableArray arrayWithCapacity:sources.count];
++        for(NSUInteger i=0;i<sources.count;++i){
++            SCNGeometrySource *original=sources[i];
 +            MeshStaticSourceRange range=ranges[i];
 +            if(range.blob==MeshStaticPassthrough){[cpu addObject:original];[gpu addObject:original];continue;}
 +            NSUInteger base=offsets[range.blob].unsignedIntegerValue;
@@ -393,28 +460,28 @@ index 2a04518..dbcf784 100644
 +            if(!query||!render)return nil;
 +            [cpu addObject:query];[gpu addObject:render];
 +        }
-+        [cpuParts addObject:cpu.copy];[gpuParts addObject:gpu.copy];
++        [cpuParts addObject:cpu];[gpuParts addObject:gpu];
 +    }
 +    if(owner)*owner=buffer;
 +    if(cpuSources)*cpuSources=cpuParts.copy;
 +    return gpuParts.copy;
 +}
 +
-@@ -44,2 +147,3 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+@@ -44,2 +148,3 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
 -// per element. A single cell owns the heap, so unloading it retires all of
 -// the allocations together. Never change buffers after publication.
 +// per element. The index heap and shared render-attribute buffer follow the
 +// cell owner; the CPU root keeps its authored sources for lossless hit tests.
 +// Never change buffers after publication.
-@@ -72,0 +177,3 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -72,0 +178,3 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
 +    id<MTLBuffer> vertexOwner=nil;
 +    NSArray<NSArray<SCNGeometrySource *> *> *querySources=nil;
 +    NSArray<NSArray<SCNGeometrySource *> *> *vertexSources=MeshPoolVertexSources(parts,device,&vertexOwner,&querySources);
-@@ -74 +181,2 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -74 +182,2 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
 -    for (SCNNode *part in parts) {
 +    for (NSUInteger partIndex=0;partIndex<parts.count;++partIndex) {
 +        SCNNode *part=parts[partIndex];
-@@ -99,2 +207,5 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -99,2 +208,5 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
 -        SCNGeometry *cpu=[SCNGeometry geometryWithSources:g.geometrySources elements:pick];
 -        SCNGeometry *gpu=[SCNGeometry geometryWithSources:g.geometrySources elements:draw];
 +        NSArray<SCNGeometrySource *> *cpuSourceSet=querySources ? querySources[partIndex] : g.geometrySources;

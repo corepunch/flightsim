@@ -127,7 +127,7 @@ index c304e7e..a367280 100644
 +window and system swap chain. The older `first-frame-memory` target keeps
 +its historical SceneKit setup.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..58da55b 100644
+index 6218a0e..0411446 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -25 +25 @@ flight server, loopback connection, snapshots or client prediction.
@@ -257,16 +257,36 @@ index 6218a0e..58da55b 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -539 +624,4 @@ above 40 at full size. The palette maps the file read-only and shares a live
+@@ -535,6 +620,19 @@ builds one optional `data/city-photos.bin` for all districts, independently
+-of terrain cooking. Each BC1 entry retains its original resolution and a
+-linear-light mip chain. The cooker rejects alpha, profile and orientation
+-changes, RMS RGB byte error above 10, or more than 1% of channels with error
+-above 40 at full size. The palette maps the file read-only and shares a live
 -texture by name. Unsupported devices, missing entries and malformed ranges
-+texture by name. It selects the final binding before touching the material
-+property. Assigning a temporary JPEG URL can decode a whole image and keep
-+its pages live until the scene commits, even if a BC1 chain immediately
-+replaces it. Unsupported devices, missing entries and malformed ranges
-@@ -654 +742 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
+-keep the JPEG binding. The source photos still supply CPU crops and masks.
++of terrain cooking. The little-endian BCP2 directory adds a 32-bit codec
++number to each BCP1 record. The loader also accepts the original BC1-only
++directory. Each entry keeps its original resolution and a linear-light mip
++chain. Only upright, opaque, unprofiled RGB sources up to 512 pixels with
++block-aligned dimensions are eligible.
++
++BC1 admits a full-size RMS error of at most 10 RGB byte values, with at
++most 1% of channels off by more than 40. For photos that fail this test,
++the cooker tries opaque BC7 partitions. The full-size BC7 limits are 5
++and 0.1%, and every smaller mip must pass the 10 and 1% limits. The
++cooker verifies opaque alpha throughout. Unsupported devices, rejected
++photos and invalid ranges use the original image path.
++
++The palette maps the file read-only and shares a live Metal texture by
++name. Fitted photos bind the selected texture directly to avoid eager
++JPEG decoding. Calibrated elevations still validate the source raster and
++backdrop before using a cooked chain. Repaired photos keep the processed
++raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
++their small pixel region independently of the source photograph.
+@@ -654 +752 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 -| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 +| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
-@@ -695,2 +783,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -695,2 +793,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -278,7 +298,7 @@ index 6218a0e..58da55b 100644
 +paint changes and independent skeletons for every civilian appearance.
 +
 +Each city palette generates one glyph sheet on first use for garage markers and street signs.
-@@ -760,3 +855,4 @@ railings and steps before the renderer computes local shadows and camera clearan
+@@ -760,3 +865,4 @@ railings and steps before the renderer computes local shadows and camera clearan
 -to the steelwork independently of map material indices. On Metal, all steelwork
 -sections share one immutable buffer of 8-bit normals and sky visibility. Each
 -keeps local float positions, UVs and triangle groups for native hit testing.
@@ -2844,7 +2864,7 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..6c2f594 100644
+index 26b6b5b..0ff186b 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
@@ -3145,7 +3165,7 @@ index 26b6b5b..6c2f594 100644
 +#if TARGET_OS_OSX
 +    // A wholly disjoint window is a scene transition. Let malloc return
 +    // idle builder pages before staging another district. Never scan the
-+    // allocator during ordinary motion, turns or an initial load.
++    // allocator during ordinary motion or turns.
 +    if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);
 +#endif
 @@ -785 +663,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
@@ -3288,7 +3308,14 @@ index 26b6b5b..6c2f594 100644
 +                    [self fixtures:key parent:node];
 @@ -853 +754,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                [self fixtures:key parent:node];
-@@ -870,4 +771,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -865,0 +767,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++#if TARGET_OS_OSX
++    // Builders for the initial window have drained their temporary storage.
++    // Return idle pages once, before the first frame allocates render resources.
++    if (!hadTerrain && _loaded.count && !_emptyModels)
++        malloc_zone_pressure_relief(NULL,16u*1024*1024);
++#endif
+@@ -870,4 +777,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self updateTunnelLights:eye];
 -    [self updateGlass:(float)time];
 -    [self updateEye:eye];
@@ -6397,12 +6424,12 @@ index 0000000..fae5513
 +    return 0;
 +}}
 diff --git a/plugins/city/tests/StaticIndexReview.m b/plugins/city/tests/StaticIndexReview.m
-index f2d33b4..e113d83 100644
+index f2d33b4..b5fcc25 100644
 --- a/plugins/city/tests/StaticIndexReview.m
 +++ b/plugins/city/tests/StaticIndexReview.m
 @@ -2,0 +3 @@
 +#import "../../mesh/Mesh.h"
-@@ -26,0 +28,67 @@ static SCNRenderer *Prepare(id<MTLDevice> device,SCNNode *panel) {
+@@ -26,0 +28,69 @@ static SCNRenderer *Prepare(id<MTLDevice> device,SCNNode *panel) {
 +static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
 +    MeshPickableVertex vertices[3]={{{0,0,0},{0,0}},{{1,0,0},{1,0}},{{0,1,0},{0,1}}};
 +    MeshShadingVertex normals[3]={{{0,0,127},125},{{0,0,127},150},{{0,0,127},255}};
@@ -6422,7 +6449,6 @@ index f2d33b4..e113d83 100644
 +                      @"Index pooling lost the original compact shading buffer");
 +    }
 +}
-+
 +
 +static void CheckFloatSourcePool(id<MTLDevice> device,SCNNode *first,SCNNode *second) {
 +    SCNGeometry *original=first.geometry,*other=second.geometry;
@@ -6444,6 +6470,9 @@ index f2d33b4..e113d83 100644
 +        uintptr_t base=(uintptr_t)owner.contents,start=(uintptr_t)shared.bytes;
 +        ReviewRequire(start>=base&&(start-base)<=owner.length&&shared.length<=owner.length-(start-base),
 +                      @"CPU query source is not backed by shared owner");
++        NSUInteger length=0;
++        ReviewRequire(MeshAttributeBytes(render,draw,&length)==owner.contents && length==owner.length,
++                      @"Render review cannot inspect the shared float sources");
 +        ReviewRequire(draw.vectorCount==source.vectorCount&&draw.dataStride==source.dataStride&&
 +                      draw.dataOffset==(start-base)+query.dataOffset,
 +                      @"Render source layout changed");
@@ -6470,17 +6499,17 @@ index f2d33b4..e113d83 100644
 +                  page.material.blendMode==SCNBlendModeReplace,@"Incorrect opaque surface state");
 +}
 +
-@@ -31 +99,3 @@ int main(void) { @autoreleasepool {
+@@ -31 +101,3 @@ int main(void) { @autoreleasepool {
 -    SCNNode *original=Panel(palette),*packed=Panel(palette);
 +    CheckCompactSources(device,palette);
 +    CheckSurfaceTable(device);
 +    SCNNode *original=Panel(palette),*packed=Panel(palette),*neighbor=Panel(palette);
-@@ -34,3 +104 @@ int main(void) { @autoreleasepool {
+@@ -34,3 +106 @@ int main(void) { @autoreleasepool {
 -    @autoreleasepool {
 -        ReviewRequire(MeshPoolStaticIndices(@[packed],device),@"Eligible groups were not pooled");
 -    }
 +    @autoreleasepool { CheckFloatSourcePool(device,packed,neighbor); }
-@@ -64 +132 @@ int main(void) { @autoreleasepool {
+@@ -64 +134 @@ int main(void) { @autoreleasepool {
 -    puts("PASS static shared indices, fallback, material and native UV queries");
 +    puts("PASS static shared indices and attributes, fallback, material and native UV queries");
 diff --git a/plugins/city/tests/StreetPropsReview.m b/plugins/city/tests/StreetPropsReview.m
@@ -6631,7 +6660,7 @@ index 5467dfe..6239340 100644
 +    ('courtTape', 'LCCityTileSource', 'city.roots,@"street-props/fabric.jpg"'),
 +], city_images
 diff --git a/plugins/city/tests/check-survey.py b/plugins/city/tests/check-survey.py
-index 1a518b5..947b60b 100644
+index 1a518b5..fff14ac 100644
 --- a/plugins/city/tests/check-survey.py
 +++ b/plugins/city/tests/check-survey.py
 @@ -21 +21 @@ class SurveyChecks(unittest.TestCase):
@@ -6640,13 +6669,27 @@ index 1a518b5..947b60b 100644
 @@ -25 +25 @@ class SurveyChecks(unittest.TestCase):
 -        record = struct.Struct("<64sHHII")
 +        record = struct.Struct("<64sHHIII")
-@@ -28 +28,2 @@ class SurveyChecks(unittest.TestCase):
+@@ -26,0 +27 @@ class SurveyChecks(unittest.TestCase):
++        codecs = set()
+@@ -28 +29,3 @@ class SurveyChecks(unittest.TestCase):
 -            name, w, h, offset, length = record.unpack_from(data, 8 + i * record.size)
 +            name, w, h, offset, length, codec = record.unpack_from(data, 8 + i * record.size)
 +            self.assertIn(codec, (1, 7))
-@@ -34 +35 @@ class SurveyChecks(unittest.TestCase):
++            codecs.add(codec)
+@@ -34 +37 @@ class SurveyChecks(unittest.TestCase):
 -                size += ((w + 3) // 4) * ((h + 3) // 4) * 8
 +                size += ((w + 3) // 4) * ((h + 3) // 4) * (8 if codec == 1 else 16)
+@@ -40,0 +44 @@ class SurveyChecks(unittest.TestCase):
++        self.assertEqual(codecs, {1, 7})
+@@ -86,0 +91,8 @@ class SurveyChecks(unittest.TestCase):
++    @patch.object(survey.subprocess, "run")
++    def test_photo_dependencies(self, probe):
++        probe.return_value.returncode = 0
++        requirements = survey.TOOLS / "photo-requirements.txt"
++        self.assertNotIn(requirements, survey.cook_command(survey.BUILD))
++        self.assertIn(requirements, survey.cook_command(survey.BUILD, "photo_blocks.py"))
++        self.assertIn(requirements, probe.call_args.args[0])
++
 diff --git a/plugins/city/tools/photo-requirements.txt b/plugins/city/tools/photo-requirements.txt
 new file mode 100644
 index 0000000..931bc6a
@@ -6779,11 +6822,11 @@ index 01c9326..ac369f8 100644
 +static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
 +    return MeshCompactTriangleElementInPool(indices,vertexCount,nil);
 diff --git a/plugins/mesh/MeshPickableAttributes.h b/plugins/mesh/MeshPickableAttributes.h
-index 3c55bc7..1421e92 100644
+index 3c55bc7..f7fec18 100644
 --- a/plugins/mesh/MeshPickableAttributes.h
 +++ b/plugins/mesh/MeshPickableAttributes.h
 @@ -24,0 +25,2 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
-+// Returns the shared render-only static vertex allocation for pooled geometry.
++// The render LOD exposes the shared vertex allocation. CPU roots hold views of it.
 +id<MTLBuffer> MeshStaticVertexBuffer(SCNGeometry *geometry);
 @@ -27,3 +29,6 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
 -// default primitive range. Only call before attaching unmodified geometries
@@ -6796,10 +6839,13 @@ index 3c55bc7..1421e92 100644
 +// animation, custom bounds or material replacement. Failure leaves input nodes
 +// unchanged.
 diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
-index 98cd4f7..dbcf784 100644
+index 98cd4f7..5d87545 100644
 --- a/plugins/mesh/MeshPickableAttributes.m
 +++ b/plugins/mesh/MeshPickableAttributes.m
-@@ -35,0 +36,103 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+@@ -9 +9 @@ const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,N
+-    id<MTLBuffer> bytes=MeshAttributeBuffer(geometry,source);
++    id<MTLBuffer> bytes=MeshAttributeBuffer(geometry,source) ?: MeshStaticVertexBuffer(geometry);
+@@ -35,0 +36,104 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
 +static char MeshStaticVertexOwnerKey;
 +id<MTLBuffer> MeshStaticVertexBuffer(SCNGeometry *geometry) {
 +    return objc_getAssociatedObject(geometry,&MeshStaticVertexOwnerKey);
@@ -6827,11 +6873,12 @@ index 98cd4f7..dbcf784 100644
 +    NSUInteger total=0;
 +    for(SCNNode *part in parts){
 +        SCNGeometry *geometry=part.geometry;
-+        if(geometry.geometrySources.count>NSUIntegerMax/sizeof(MeshStaticSourceRange))return nil;
-+        NSMutableData *one=[NSMutableData dataWithLength:geometry.geometrySources.count*sizeof(MeshStaticSourceRange)];
++        NSArray<SCNGeometrySource *> *sources=geometry.geometrySources;
++        if(sources.count>NSUIntegerMax/sizeof(MeshStaticSourceRange))return nil;
++        NSMutableData *one=[NSMutableData dataWithLength:sources.count*sizeof(MeshStaticSourceRange)];
 +        MeshStaticSourceRange *ranges=one.mutableBytes;
-+        for(NSUInteger i=0;i<geometry.geometrySources.count;++i){
-+            SCNGeometrySource *source=geometry.geometrySources[i];
++        for(NSUInteger i=0;i<sources.count;++i){
++            SCNGeometrySource *source=sources[i];
 +            NSData *data=source.data;
 +            if(!data){
 +                // Compact normal/color streams already own a shared shading
@@ -6860,9 +6907,9 @@ index 98cd4f7..dbcf784 100644
 +                                   components==3?MTLVertexFormatFloat3:MTLVertexFormatFloat4;
 +            ranges[i]=(MeshStaticSourceRange){blob,offset,count,stride,format};
 +        }
-+        [layouts addObject:one.copy];
++        [layouts addObject:one];
 +    }
-+    if(!total)return nil;
++    if(!total || total>device.maxBufferLength)return nil;
 +    id<MTLBuffer> buffer=[device newBufferWithLength:total options:MTLResourceStorageModeShared];
 +    if(!buffer||!buffer.contents)return nil;
 +    buffer.label=@"Static cell vertex attributes";
@@ -6878,12 +6925,12 @@ index 98cd4f7..dbcf784 100644
 +    NSMutableArray *cpuParts=[NSMutableArray arrayWithCapacity:parts.count];
 +    NSMutableArray *gpuParts=[NSMutableArray arrayWithCapacity:parts.count];
 +    for(NSUInteger partIndex=0;partIndex<parts.count;++partIndex){
-+        SCNGeometry *geometry=parts[partIndex].geometry;
++        NSArray<SCNGeometrySource *> *sources=parts[partIndex].geometry.geometrySources;
 +        const MeshStaticSourceRange *ranges=layouts[partIndex].bytes;
-+        NSMutableArray *cpu=[NSMutableArray arrayWithCapacity:geometry.geometrySources.count];
-+        NSMutableArray *gpu=[NSMutableArray arrayWithCapacity:geometry.geometrySources.count];
-+        for(NSUInteger i=0;i<geometry.geometrySources.count;++i){
-+            SCNGeometrySource *original=geometry.geometrySources[i];
++        NSMutableArray *cpu=[NSMutableArray arrayWithCapacity:sources.count];
++        NSMutableArray *gpu=[NSMutableArray arrayWithCapacity:sources.count];
++        for(NSUInteger i=0;i<sources.count;++i){
++            SCNGeometrySource *original=sources[i];
 +            MeshStaticSourceRange range=ranges[i];
 +            if(range.blob==MeshStaticPassthrough){[cpu addObject:original];[gpu addObject:original];continue;}
 +            NSUInteger base=offsets[range.blob].unsignedIntegerValue;
@@ -6896,28 +6943,28 @@ index 98cd4f7..dbcf784 100644
 +            if(!query||!render)return nil;
 +            [cpu addObject:query];[gpu addObject:render];
 +        }
-+        [cpuParts addObject:cpu.copy];[gpuParts addObject:gpu.copy];
++        [cpuParts addObject:cpu];[gpuParts addObject:gpu];
 +    }
 +    if(owner)*owner=buffer;
 +    if(cpuSources)*cpuSources=cpuParts.copy;
 +    return gpuParts.copy;
 +}
 +
-@@ -44,2 +147,3 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+@@ -44,2 +148,3 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
 -// per element. A single cell owns the heap, so unloading it retires all of
 -// the allocations together. Never change buffers after publication.
 +// per element. The index heap and shared render-attribute buffer follow the
 +// cell owner; the CPU root keeps its authored sources for lossless hit tests.
 +// Never change buffers after publication.
-@@ -72,0 +177,3 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -72,0 +178,3 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
 +    id<MTLBuffer> vertexOwner=nil;
 +    NSArray<NSArray<SCNGeometrySource *> *> *querySources=nil;
 +    NSArray<NSArray<SCNGeometrySource *> *> *vertexSources=MeshPoolVertexSources(parts,device,&vertexOwner,&querySources);
-@@ -74 +181,2 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -74 +182,2 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
 -    for (SCNNode *part in parts) {
 +    for (NSUInteger partIndex=0;partIndex<parts.count;++partIndex) {
 +        SCNNode *part=parts[partIndex];
-@@ -99,2 +207,13 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
+@@ -99,2 +208,13 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
 -        SCNGeometry *cpu=[SCNGeometry geometryWithSources:g.geometrySources elements:pick];
 -        SCNGeometry *gpu=[SCNGeometry geometryWithSources:g.geometrySources elements:draw];
 +        NSArray<SCNGeometrySource *> *cpuSourceSet=querySources ? querySources[partIndex] : g.geometrySources;
