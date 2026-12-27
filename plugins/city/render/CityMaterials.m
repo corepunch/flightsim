@@ -367,18 +367,20 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
     return CFBridgingRelease(image);
 }
 
-SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+static SCNMaterial *ArchitecturePhoto(NSString *name,BOOL tiled,id<MTLTexture> blocks) {
     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
     NSURL *url = LCBuildingTextureFile(path);
     SCNMaterial *material = [SCNMaterial material];
     material.name = url.path;
     material.lightingModelName = SCNLightingModelLambert;
     material.locksAmbientWithDiffuse = YES;
-    if (tiled) {
+    if (blocks) {
+        material.diffuse.contents=blocks;
+    } else if (tiled) {
         material.diffuse.contents = ArchitectureImage(path,256,NO);
         LCSurfaceTile(material,(simd_float2){1,1});
     } else {
-        // Keep full-size photos file-backed until a streamed block uses them.
+        // The uncooked fallback retains the original SceneKit URL semantics.
         if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
             [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
         material.diffuse.contents = url;
@@ -386,6 +388,10 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
     material.diffuse.mipFilter = SCNFilterModeLinear;
     material.diffuse.maxAnisotropy = 8;
     return material;
+}
+
+SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+    return ArchitecturePhoto(name,tiled,nil);
 }
 
 static SCNMaterial *Iron(SCNMaterial *steel,BOOL bars) {
@@ -493,8 +499,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 
 @interface LCPhotoBlocks : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device roots:(NSArray<NSURL *> *)roots;
-- (void)bind:(SCNMaterial *)material;
-- (void)bind:(SCNMaterial *)material named:(NSString *)name;
+- (id<MTLTexture>)textureNamed:(NSString *)name;
 @end
 
 @implementation LCPhotoBlocks {
@@ -553,24 +558,19 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
     return left ? nil : texture;
 }
 
-- (void)bind:(SCNMaterial *)material {
-    NSURL *url=material.diffuse.contents;
-    if (![url isKindOfClass:NSURL.class]) return;
-    [self bind:material named:url.lastPathComponent];
-}
-- (void)bind:(SCNMaterial *)material named:(NSString *)name {
+- (id<MTLTexture>)textureNamed:(NSString *)name {
     NSNumber *slot=_entries[name];
-    if (!slot) return;
+    if (!slot) return nil;
     @synchronized (_live) {
         id<MTLTexture> texture=[_live objectForKey:name];
         if (!texture) {
             const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
             texture=[self texture:records[slot.unsignedIntegerValue]];
-            if (!texture) return;
+            if (!texture) return nil;
             texture.label=name;
             [_live setObject:texture forKey:name];
         }
-        material.diffuse.contents=texture;
+        return texture;
     }
 }
 @end
@@ -581,7 +581,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 #if TARGET_OS_OSX
 @property(nonatomic,strong) LCPhotoBlocks *photos;
 #endif
-- (void)bindPhoto:(SCNMaterial *)material;
+- (SCNMaterial *)photoNamed:(NSString *)name;
 @property(nonatomic,strong) LCCityMap *city;
 @property(nonatomic,strong) LCStreetFinishes *street;
 @property(nonatomic,strong) LCNightWindowMasks *masks;
@@ -591,10 +591,14 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
     SCNMaterial *_cast,*_deck,*_plaster,*_steel,*_letters;
     SCNMaterialProperty *_panes;
 }
-- (void)bindPhoto:(SCNMaterial *)material {
+- (SCNMaterial *)photoNamed:(NSString *)name {
+    // Setting an NSURL on the property can decode a full image immediately.
+    // Replacing it later leaves the raster alive until the scene commits.
+    id<MTLTexture> blocks=nil;
 #if TARGET_OS_OSX
-    [_photos bind:material];
+    blocks=[_photos textureNamed:[name stringByAppendingPathExtension:@"jpg"]];
 #endif
+    return ArchitecturePhoto(name,NO,blocks);
 }
 - (SCNMaterial *)cast { return _cast ?: (_cast=LCArchitecturePhoto(@"concrete_wall_006",YES)); }
 - (SCNMaterial *)deck { return _deck ?: (_deck=LCArchitecturePhoto(@"concrete_floor_02",YES)); }
@@ -735,8 +739,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
     LCPaint *warm = [LCPaint colorWithRed:.94 green:.92 blue:.87 alpha:1];
     if (LCMeshIsFittedFacade(slot)) {
         NSDictionary *fit=LCFittedFacades()[slot-LCMeshFittedFacadeStart];
-        SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
-        [library bindPhoto:wall];
+        SCNMaterial *wall = [library photoNamed:fit[@"name"]];
         wall.multiply.contents = warm;
         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
         ApplyPhotoNight(masks,wall,nil,fit);
@@ -760,8 +763,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
     }
     if (LCMeshIsStorefront(slot)) {
         NSDictionary *bay=LCArchitectureCatalog()[@"bays"][slot-LCMeshBayStart()];
-        SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
-        [library bindPhoto:material];
+        SCNMaterial *material = [library photoNamed:bay[@"name"]];
         material.multiply.contents = warm;
         ApplyPhotoNight(masks,material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
         return material;
@@ -769,8 +771,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
     if (slot<LCMeshWeatheredPlaster()) {
         NSDictionary *panel=LCArchitectureCatalog()[@"panels"][slot-LCMeshPanelStart()];
         NSString *name = panel[@"name"];
-        SCNMaterial *material = LCArchitecturePhoto(name,NO);
-        [library bindPhoto:material];
+        SCNMaterial *material = [library photoNamed:name];
         material.multiply.contents = warm;
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
         float tileMeters = [panel[@"finish"] isEqualToString:@"residential"] ? [panel[@"tileMeters"] floatValue] : 2.f;
@@ -832,8 +833,10 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
             // Only untouched source photos qualify for the cooked mip chain.
             // Repaired backdrops, transformed thumbnails and missing entries
             // retain the same calibrated raster and sampler as before.
-            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS"))
-                [library.photos bind:material named:source.record.path.lastPathComponent];
+            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS")) {
+                id<MTLTexture> blocks=[library.photos textureNamed:source.record.path.lastPathComponent];
+                if(blocks)material.diffuse.contents=blocks;
+            }
 #endif
         }
         ApplyPhotoNight(masks,material,source.record,nil);
