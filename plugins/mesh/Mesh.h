@@ -96,10 +96,17 @@ static inline NSData * _Nullable MeshCompactTriangleIndices(NSData *indices, NSU
     return fits ? narrow : indices;
 }
 
-static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
+static inline SCNGeometryElement * _Nullable MeshCompactTriangleElementInPool(
+        NSData *indices, NSUInteger vertexCount, NSHashTable<NSData *> * _Nullable pool) {
     NSUInteger width;
     NSData *data = MeshCompactTriangleIndices(indices, vertexCount, &width);
-    return data ? MeshTriangles(data, width) : nil;
+    if (!data) return nil;
+    if (pool && width==sizeof(uint16_t)) return MeshPooledTriangleElement16(pool,data);
+    return MeshTriangles(data,width);
+}
+
+static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
+    return MeshCompactTriangleElementInPool(indices,vertexCount,nil);
 }
 
 // MARK: - Wheel profiles

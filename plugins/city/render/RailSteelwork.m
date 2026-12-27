@@ -154,7 +154,7 @@ static NSUInteger RailShadingCount(const RailMember *members,NSUInteger count) {
 }
 
 static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
-                                id<MTLBuffer> shading,NSUInteger first) {
+                                id<MTLBuffer> shading,NSUInteger first,NSHashTable<NSData *> *pool) {
     NSUInteger count=mesh.vertices.length/LCMeshStride;
     if (!shading || !count || mesh.vertices.length%LCMeshStride || mesh.colors.length!=count*sizeof(simd_float4) ||
         first>shading.length/sizeof(MeshShadingVertex) || count>shading.length/sizeof(MeshShadingVertex)-first) return nil;
@@ -178,7 +178,7 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
     NSMutableArray *elements=[NSMutableArray arrayWithCapacity:mesh.groups.count];
     NSMutableArray *materials=[NSMutableArray arrayWithCapacity:mesh.groups.count];
     for (LCMeshGroup *group in mesh.groups) {
-        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
+        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,count,pool);
         if (!element || group.slot<0 || (NSUInteger)group.slot>=palette.count) return nil;
         [elements addObject:element];
         [materials addObject:palette[group.slot]];
@@ -295,15 +295,16 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
                                                      options:MTLResourceStorageModeShared] : nil;
     shading.label=@"Rail steelwork: normals and sky visibility";
     NSUInteger first=0;
+    NSHashTable *indices=MeshCreateIndexPool16();
     for (NSData *section in sections.allValues) @autoreleasepool {
         LCMeshBatch *batch = [LCMeshBatch new];
         const RailMember *group = section.bytes;
         for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
         LCMesh *mesh = batch.mesh;
         if (!mesh) continue;
-        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
+        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
         if (node) first+=mesh.vertices.length/LCMeshStride;
-        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
+        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
     }
     return root;
 }

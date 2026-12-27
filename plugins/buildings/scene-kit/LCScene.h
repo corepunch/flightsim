@@ -4,6 +4,7 @@
 SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled);
 NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream);
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
+SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool);
 // Only immutable attribute and render-index data. Preparation does not touch SceneKit.
 @interface LCPreparedSceneMesh : NSObject
 @property(nonatomic, readonly) NSUInteger indexBytes, indexBytesSaved;

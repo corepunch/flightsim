@@ -98,6 +98,14 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
         // Both views use identical vertices, triangle order and materials.
         SCNGeometry *cpu=[SCNGeometry geometryWithSources:g.geometrySources elements:pick];
         SCNGeometry *gpu=[SCNGeometry geometryWithSources:g.geometrySources elements:draw];
+        // Compact normals and AO have a borrowed inspection API on both
+        // views. Keep the original allocation and its device identity.
+        id<MTLBuffer> shading=objc_getAssociatedObject(g,&MeshAttributeOwnerKey);
+        if (shading) {
+            if (shading.device!=device) return NO;
+            objc_setAssociatedObject(cpu,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(gpu,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         cpu.materials=g.materials;
         gpu.materials=g.materials;
         // A positive threshold lets SceneKit upload the query elements as
