@@ -17,8 +17,10 @@ static int HWalkPlaceCell(float value,float low,int limit) {
 typedef struct {simd_float2 center;float radius;} HLandingRoom;
 enum {HLandingRoomsPerNode=4,HLocalLandingRoomLimit=64};
 
-typedef struct { simd_float2 from,to; uint8_t result; } HWalkProof;
-enum {HWalkProofCount=32768};
+typedef struct {simd_float2 from,to;} HWalkProofKey;
+_Static_assert(sizeof(HWalkProofKey)==16,"Walk proof endpoint key layout");
+enum {HWalkProofCount=32768,HWalkCongestionMask=0x0f,HWalkClosedMask=0x80,HWalkCongestionUnits=8,
+      HWalkLastNodeUnits=2,HWalkPathNodeUnits=1};
 // Exact line/circle entrance distance; a trip may end beyond the active
 // neighborhood yet naturally walk through it. Never move an actor to create
 // local density. Only admit journeys that actually reach the area in time.
@@ -355,7 +357,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 
 
     NSMutableData *_proofs;
-    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
+    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchState,*_searchHeap;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
@@ -609,13 +611,14 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     }
     [self preparePlaceIndex];
     if([city respondsToSelector:@selector(staticWalkCollision)]&&[city staticWalkCollision])
-        _proofs=[NSMutableData dataWithLength:HWalkProofCount*sizeof(HWalkProof)];
+        // Exact endpoint keys (16 bytes) and results (one byte) share one
+        // allocation; keep the original direct-mapped capacity.
+        _proofs=[NSMutableData dataWithLength:HWalkProofCount*(sizeof(HWalkProofKey)+sizeof(uint8_t))];
     _searchDistance=[NSMutableData dataWithLength:n*sizeof(float)];
     _searchPrevious=[NSMutableData dataWithLength:n*sizeof(int)];
     // Store the chosen adjacency ordinal, not a second copy of each edge.
     _searchVia=[NSMutableData dataWithLength:n*sizeof(uint32_t)];
-    _searchClosed=[NSMutableData dataWithLength:n];
-    _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
+    _searchState=[NSMutableData dataWithLength:n];
     _searchHeap=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
     _seeds=seeds;_remote=[NSMutableDictionary dictionary];_appearances=[NSMutableDictionary dictionary];
     if(data[@"clothColors"]){
@@ -1061,13 +1064,14 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 // Only immutable survey geometry is memoized. Keep ordered, exact
 // float endpoints (even reversal can change the sample rounding).
 - (BOOL)verifiedWalkFrom:(simd_float2)a to:(simd_float2)b {
-    HWalkProof *proof=nil;
+    uint8_t *keys=NULL,*results=NULL;NSUInteger slot=0;
     if(_proofs) {
         uint32_t bits[4];memcpy(bits,&a,8);memcpy(bits+2,&b,8);
         uint32_t hash=Mix(bits[0]^Mix(bits[1])^Mix(bits[2]+0x9e3779b9u)^Mix(bits[3]+0x85ebca6bu));
-        proof=&((HWalkProof *)_proofs.mutableBytes)[hash&(HWalkProofCount-1)];
-        if(proof->result&&memcmp(&proof->from,&a,8)==0&&memcmp(&proof->to,&b,8)==0)
-            return proof->result==1;
+        slot=hash&(HWalkProofCount-1);keys=_proofs.mutableBytes;results=keys+HWalkProofCount*sizeof(HWalkProofKey);
+        HWalkProofKey *entry=(HWalkProofKey *)keys+slot;
+        if(results[slot]&&memcmp(&entry->from,&a,8)==0&&memcmp(&entry->to,&b,8)==0)
+            return results[slot]==1;
     }
     BOOL clear=YES;
     int count=MAX(1,(int)ceilf(simd_distance(a,b)/.22f));
@@ -1075,7 +1079,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         simd_float2 q=simd_mix(a,b,(float)j/count);
         if([_city blocks:q radius:.24f altitude:[_city surface:q from:nil] travelHeight:nil]){clear=NO;break;}
     }
-    if(proof)*proof=(HWalkProof){a,b,clear?1:2};
+    if(results){HWalkProofKey *entry=(HWalkProofKey *)keys+slot;entry->from=a;entry->to=b;results[slot]=clear?1:2;}
     return clear;
 }
 
@@ -1105,19 +1109,21 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     // Route searches are synchronous on this network's simulation thread.
     // Reuse immutable-sized workspaces rather than allocate ~0.9MB per A*.
     float *d=_searchDistance.mutableBytes;int *prev=_searchPrevious.mutableBytes;
-    uint32_t *via=_searchVia.mutableBytes;uint8_t *closed=_searchClosed.mutableBytes;
-    memset(closed,0,n);
+    uint32_t *via=_searchVia.mutableBytes;uint8_t *state=_searchState.mutableBytes;
+    memset(state,0,n);
     // Plan through less occupied sidewalk junctions rather than feed the
     // same narrow corner. These are penalties, never a new/blocked edge.
-    float *congestion=_searchCongestion.mutableBytes;
-    memset(congestion,0,n*sizeof(float));
     for(HPerson *walker in _activePeople) {
         HWalkAgenda *agenda=walker.agenda;HPatrol *path=walker.patrol;
         if(!agenda||!path||agenda.dwelling)continue;
-        if(agenda.lastNode>=0&&agenda.lastNode<n)congestion[agenda.lastNode]+=5;
+        // Contributions are exact multiples of 2.5; store those units and
+        // cap at eight (the existing 20-point search penalty cap).
+        if(agenda.lastNode>=0&&agenda.lastNode<n)
+            state[agenda.lastNode]=MIN(HWalkCongestionUnits,state[agenda.lastNode]+HWalkLastNodeUnits);
         for(int i=(int)path.next;i<MIN((NSInteger)path.route.count,path.next+18);++i) {
             NSNumber *node=agenda.nodesAt[@(i)];
-            if(node&&node.unsignedIntegerValue<(NSUInteger)n)congestion[node.unsignedIntegerValue]+=2.5f;
+            if(node&&node.unsignedIntegerValue<(NSUInteger)n)
+                state[node.unsignedIntegerValue]=MIN(HWalkCongestionUnits,state[node.unsignedIntegerValue]+HWalkPathNodeUnits);
         }
     }
     for(int i=0;i<n;i++)d[i]=INFINITY;
@@ -1126,11 +1132,11 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     Push(&heap,_searchHeap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
     NSUInteger expansions=0;
     while(heap.count&&expansions<3500) {
-        int a=Pop(&heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
+        int a=Pop(&heap).node; if(state[a]&HWalkClosedMask) continue;state[a]|=HWalkClosedMask;expansions++;
         if(a==goal)break;
         for(uint32_t j=off[a];j<off[a+1];j++) {
             HWalkEdge e=edges[j];int b=e.to;if((NSUInteger)b>=_ordinaryNodeCount&&b!=goal)continue;
-            float cost=d[a]+e.cost+fminf(20,congestion[b]);
+            float cost=d[a]+e.cost+2.5f*(state[b]&HWalkCongestionMask);
             if(e.crossing<0)cost+=e.cost*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>440)continue;
@@ -1138,7 +1144,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             Push(&heap,_searchHeap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
         }
     }
-    if(!closed[goal])return NO;
+    if(!(state[goal]&HWalkClosedMask))return NO;
     float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=edges[via[i]].cost;
     return !(routeCost>310);
 }

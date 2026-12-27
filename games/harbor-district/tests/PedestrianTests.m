@@ -1463,9 +1463,9 @@ static void CheckSearchActual(void) {
     __attribute__((objc_precise_lifetime)) NSData *liveEdges=OracleEdges(network);
     const HSearchOracleEdge *live=liveEdges.bytes;NSUInteger liveCount=liveEdges.length/sizeof(*live);
     const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
-    float *d=malloc(n*sizeof(*d));int *prev=malloc(n*sizeof(*prev));
+    float *d=malloc(n*sizeof(*d)),*oracleCongestion=malloc(n*sizeof(*oracleCongestion));int *prev=malloc(n*sizeof(*prev));
     HSearchOracleEdge *via=malloc(n*sizeof(*via));uint8_t *closed=malloc(n);
-    HCheck(d&&prev&&via&&closed);
+    HCheck(d&&oracleCongestion&&prev&&via&&closed);
     NSMutableArray<HPerson *> *people=[NSMutableArray array];
     [network setValue:people forKey:@"activePeople"];
     NSUInteger queries=0,failures=0,caps=0;uint64_t legacyWork=0,candidateWork=0;
@@ -1480,6 +1480,7 @@ static void CheckSearchActual(void) {
         // Actual adjacency and a valid current route index for all
         // sampled congestion locations. No city or live actor is moved.
         [people removeAllObjects];
+        memset(oracleCongestion,0,n*sizeof(*oracleCongestion));
         int a=from;
         for(int i=0;i<24;i++) {
             uint32_t count=off[a+1]-off[a];if(!count)break;
@@ -1490,16 +1491,17 @@ static void CheckSearchActual(void) {
             [agenda setValue:@{@1:@(b)} forKey:@"nodesAt"];
             walker.agenda=agenda;HPatrol *patrol=[HPatrol new];
             patrol.route=@[HBox(points[a]),HBox(points[b])];patrol.next=1;walker.patrol=patrol;
+            oracleCongestion[a]+=5;
+            oracleCongestion[b]+=2.5f;
             [people addObject:walker];a=b;
         }
         simd_int2 avoid=q%5==0?(simd_int2){from,(int)edges[off[from]].to}:(simd_int2){-1,-1};
         double start=CFAbsoluteTimeGetCurrent();
         BOOL found=[network searchFrom:from to:goal avoid:avoid];
         newTime+=CFAbsoluteTimeGetCurrent()-start;
-        NSData *congData=[network valueForKey:@"searchCongestion"],*actualDistance=[network valueForKey:@"searchDistance"],
-            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"],
-            *actualClosed=[network valueForKey:@"searchClosed"];
-        const float *congestion=congData.bytes;
+        NSData *actualState=[network valueForKey:@"searchState"],*actualDistance=[network valueForKey:@"searchDistance"],
+            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"];
+        HCheck(actualState.length>=n);
         start=CFAbsoluteTimeGetCurrent();
         memset(closed,0,n);for(int i=0;i<n;++i)d[i]=INFINITY;
         d[from]=0;prev[from]=-1;NSMutableData *heap=[NSMutableData data];
@@ -1509,7 +1511,7 @@ static void CheckSearchActual(void) {
             a=OraclePop(heap);if(closed[a])continue;closed[a]=1;expanded++;
             if(a==goal)break;
             for(uint32_t j=off[a];j<off[a+1];j++) {
-                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,congestion[b]);
+                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,oracleCongestion[b]);
                 if(e.crossing<0)cost+=e.cost*(e.lanes==0?.45f:e.lanes==3?0:.15f);
                 if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
                 if(cost>=d[b]||cost>440)continue;
@@ -1520,7 +1522,12 @@ static void CheckSearchActual(void) {
         BOOL expected=closed[goal]!=0;
         if(expected){float length=0;for(int i=goal;i!=from;i=prev[i])length+=via[i].cost;expected=!(length>310);}
         oldTime+=CFAbsoluteTimeGetCurrent()-start;
-        HCheck(expected==found&&!memcmp(closed,actualClosed.bytes,n)&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
+        HCheck(expected==found&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
+        const uint8_t *state=actualState.bytes;
+        for(int i=0;i<n;i++) {
+            HCheck(((state[i]&0x80)!=0)==(closed[i]!=0));
+            HCheck(2.5f*(state[i]&0x0f)==fminf(20,oracleCongestion[i]));
+        }
         const int *ap=actualPrev.bytes;const uint32_t *av=actualVia.bytes;
         HCheck(actualVia.length>=n*sizeof(*av));
         for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i])){
@@ -1533,7 +1540,7 @@ static void CheckSearchActual(void) {
     HCheck(queries>0);
     printf("Native exact A* oracle: %lu queries, %lu failed, %lu capped; old minimum work %llu vs %llu expansions; legacy single graph %.3fms, candidate graph+congestion %.3fms (not like-for-like).\n",
         (unsigned long)queries,(unsigned long)failures,(unsigned long)caps,(unsigned long long)legacyWork,(unsigned long long)candidateWork,oldTime*1000,newTime*1000);
-    free(d);free(prev);free(via);free(closed);
+    free(d);free(oracleCongestion);free(prev);free(via);free(closed);
     puts("PASS: native original A* exact graph costs, predecessor edges, queue tie/closed set and bounded failures retained.");
 }
 
