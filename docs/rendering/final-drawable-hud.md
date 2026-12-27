@@ -51,3 +51,16 @@ exercise missing library, preflight failure and encoder failure. Keep the
 shadow map, camera, entity count, timing and original input behavior. Isolate
 the savings from replacing two overlay attachments **on the same renderer**
 from any incidental difference between SCNView and the explicit scene host.
+
+## Harbor memory regression
+
+After a macOS build with `GAME=harbor-district ./build.sh`, run
+`make -j4 -f games/harbor-district/tests/Checks.mk first-display-memory`.
+This requires a compatible Mac GPU, the packaged HUD library and cooked
+stock tracks. The native review renders into a reusable sRGB color target
+with memoryless depth. Every frame checks that the HUD aliases that exact
+target and uses memoryless stencil. It fails if the old SceneKit overlay is
+also attached. The result is recorded in
+`build/HarborChecks/DisplayStartup/resident-stages.plist`. The existing
+`first-frame-memory` target keeps its historical SceneKit setup. Both
+reviews exclude the AppKit window and swap chain.
