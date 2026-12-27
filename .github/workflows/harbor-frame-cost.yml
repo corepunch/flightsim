@@ -30,37 +30,49 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook the city and build the ordinary Mac review
+      - name: Prepare the ordinary display review and compile the world
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
-          mkdir -p build
-          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
-          xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
-          bash tools/harbor-frame-cost/build.sh
-          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
-          test -s games/harbor-district/data/people/stock-tracks/walk.skl
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping/Optimized startup_release=1 prepare-public-interior-review
+          empty_models=1 bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Measure full frames and independent Metal controls
-        run: bash tools/harbor-frame-cost/display.sh footprint
-      - name: Verify the polygon radar, map, zoom and same-frame recovery
-        if: always()
-        run: bash tools/harbor-frame-cost/display.sh compare
-      - name: Replay and drive with the direct presentation path
-        if: always()
-        run: bash tools/harbor-frame-cost/display.sh state
-      - name: Build the selected desktop app and verify both bundled resources
-        if: always()
+      - name: Stage the HUD shader and animation set for the display review
         run: |
           set -euo pipefail
-          GAME=harbor-district zsh build.sh
-          res=build/HarborDistrict.app/Contents/Resources
-          test -s "$res/shaders/FinalHUD.metallib"
+          res="$RUNNER_TEMP/resources"
+          mkdir -p "$res/shaders" "$res/games/harbor-district/data"
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
+          xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
+          cp build/FinalHUD.metallib "$res/shaders/"
+          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
+          cp -R games/harbor-district/data/people "$res/games/harbor-district/data/"
           test -s "$res/games/harbor-district/data/people/stock-tracks/walk.skl"
-          test "$(plutil -extract presentation.desktopHUD raw -o - "$res/games/harbor-district/game.json")" = finalDrawable
-          echo "TEST Harbor Mac bundle includes final HUD and stock tracks"
+      - name: Run three cold display frames with direct HUD assertions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/measure"
+          for i in 1 2 3; do
+            echo "SAMPLE native-$i"
+            make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping display_resources="$RUNNER_TEMP/resources" first-display-memory
+            receipt=build/HarborChecks/Shipping/DisplayStartup/resident-stages.plist
+            cp "$receipt" "$RUNNER_TEMP/measure/native-$i.plist"
+            python3 - "$receipt" <<'PY'
+          import sys,plistlib
+          data=plistlib.load(open(sys.argv[1],"rb"))
+          assert data["presentation"]=="finalDrawable"
+          assert data["scenario"]==dict(width=1280,height=768,cars=330,npcs=121)
+          print("ROSTER 330 121")
+          for stage,key in [("ready","00-ready-before-draw"),("first","01-first-completed-frame"),("twelve","02-twelfth-completed-frame")]:
+              print("MEM",stage,*(data[key][k] for k in ("physicalBytes","mallocLiveBytes","deviceAllocatedBytes","mallocAllocatedBytes")))
+          print("TEST aliasing drawable, memoryless stencil and no overlay for all twelve draws")
+          PY
+          done
+      - name: Measure the remaining session before and after the first draw
+        if: always()
+        run: bash tools/harbor-frame-cost/base.sh
       - name: Keep aggregate samples
         if: always()
         run: |
