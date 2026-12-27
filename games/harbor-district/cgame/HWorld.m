@@ -1819,6 +1819,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     HIndexTraffic(trafficIndex,traffic,carLinks,walkerLinks);
     HPhysicsStreet *street = [HPhysicsStreet new];
     street.city = _city; street.driving = driver; street.level = _travelHeight; street.serviceVehicle=serviceCar.identifier;
+    street.playerPosition = _player.position; street.suspensionVehicle = parked; street.maxChassis = 12;
     NSValue *pedestrian = driver ? nil : HBox(_player.position);
     for (HGarageGate *gate in _gates) [gate updateCars:_fleet pedestrian:pedestrian dt:dt];
     [self.physics step:_fleet dt:dt driver:load street:street gates:_gates controls:^BOOL(HCar *c, HCarControls *out) {

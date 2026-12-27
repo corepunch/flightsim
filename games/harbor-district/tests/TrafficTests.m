@@ -128,6 +128,71 @@ static void CheckTrafficStreaming(void) {
     printf("PASS: latent through traffic activates on a distant fitted lane, physically drives beyond the retirement ring and reuses the same model, damage and ID on another real itinerary after travel and dwell.\n");
 }
 
+static void CheckBoundedChassis(void) {
+    HWorld *world = HTestWorld();
+    HCar *template = world.cars.firstObject;
+    HCheck(template && world.city);
+    const NSUInteger total = 24, limit = 12;
+    NSMutableArray<HCar *> *cars = [NSMutableArray arrayWithCapacity:total];
+    for (NSUInteger i = 0; i < total; ++i) {
+        HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"physics-budget-%02lu", (unsigned long)i]
+                                    position:world.player.position yaw:0 style:i model:template.model];
+        [cars addObject:car];
+    }
+    HPhysicsStreet *street = [HPhysicsStreet new];
+    street.city = world.city;
+    street.playerPosition = world.player.position;
+    street.maxChassis = limit;
+    HCarPhysics *physics = [HCarPhysics new];
+    street.playerPosition=world.player.position+(simd_float2){120,0};
+    [physics step:cars dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out) {
+        *out=HControls(0,0,0); return YES;
+    }];
+    HCheck(![physics valueForKey:@"scene"]);
+    street.playerPosition=world.player.position;
+    __block NSUInteger callbacks = 0;
+    [physics step:cars dt:1.f/30 driver:nil street:street gates:@[] controls:^BOOL(HCar *car, HCarControls *out) {
+        ++callbacks;
+        *out = HControls(0, 1.5f, 0);
+        return YES;
+    }];
+    NSUInteger physical = 0, logicalMoving = 0;
+    for (HCar *car in cars) {
+        if ([physics rideFor:car.identifier]) ++physical;
+        else if (car.speed > 0) ++logicalMoving;
+    }
+    HCheck(callbacks == total && physical == limit && logicalMoving == total-limit);
+    HCar *lead=cars.firstObject;
+    BOOL (^cruise)(HCar *,HCarControls *)=^BOOL(HCar *car,HCarControls *out) {
+        *out=HControls(.1f,1.5f,0); return YES;
+    };
+    // Warm resident stays active just outside the entry radius, then
+    // leaves through the wider exit radius. The remote car never teleports.
+    street.playerPosition=lead.position+(simd_float2){50,0};
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
+    HCheck([physics rideFor:lead.identifier]);
+    street.playerPosition=lead.position+(simd_float2){120,0};
+    lead.speed=6;
+    simd_float2 position=lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
+    HCheck(![physics rideFor:lead.identifier] && simd_distance(position,lead.position)>.09f &&
+           simd_distance(position,lead.position)<.11f);
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out){
+        *out=(HCarControls){0,0,7.5f,0}; return YES;
+    }];
+    HCheck(lead.speed==0);
+    position=lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out){
+        *out=HControls(0,0,7.5f); return YES;
+    }];
+    HCheck(lead.speed==0 && simd_equal(position,lead.position));
+    street.playerPosition=lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
+    HCheck([physics rideFor:lead.identifier] && simd_distance(position,lead.position)<.1f);
+    printf("PASS: bounded vehicle physics keeps %lu/%lu chassis near the player; remote traffic advances logically.\n",
+           (unsigned long)physical, (unsigned long)total);
+}
+
 static void CheckBus(HCar *car, float dt) {
     HCarPhysics *physics = [HCarPhysics new];
     HBusRun *run = car.bus;
@@ -633,6 +698,7 @@ static void CheckDrivenBodyProjection(void) {
 
 void HCheckTraffic(int shard, int count) {
     if (shard == 0) { CheckTrafficConflict();CheckTrafficBroadphase();CheckDrivenBodyProjection(); }
+    if (shard == 0) CheckBoundedChassis();
     HCarModel *sedan = [HCarModel sedan];
     if (shard == 0) {
         HCar *parked = TrafficCar(@"curb",0,0,2,sedan);

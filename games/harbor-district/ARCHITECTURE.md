@@ -133,12 +133,24 @@ Only the offline authoring tool evaluates JavaScript.
 
 ## Cars and street traffic
 
-[CarPhysics](cgame/HPhysics.m) owns one physics-only SceneKit scene.
-Each moving car has a dynamic chassis and four suspension rays. A headless
-`SCNRenderer` advances the scene on the mission clock. The car tests use
-the same path and require a Metal device, with no view or window.
-Each driver supplies steering, engine force and braking. SceneKit returns
-the position, heading and signed speed used by the world and missions.
+[CarPhysics](cgame/HPhysics.m) creates its SceneKit solver on the first
+local body request. It retires outgoing vehicles before admitting their
+replacements and skips empty simulation steps.
+The game admits at most 12 chassis with four suspension rays each. The driven
+vehicle and the vehicle used during a seat transition have first priority,
+followed by contacts on the same road level and then nearby traffic. The
+entry distance is 42 m plus half the vehicle length and 1.05 seconds of
+travel at up to 30 m/s. Existing bodies get 16 m of exit margin and a 3 m
+preference when the slots are full. A headless `SCNRenderer` advances
+this local scene on the mission clock.
+
+All drivers choose steering, engine force and braking from one snapshot.
+Outside the solver a bicycle model integrates speed, heading and distance,
+honoring the same stopping clearance. The route, stop schedule, damage,
+occupants and deck stay on the original car. Reentry seeds a new chassis
+from its current pose and velocity. Remote traffic uses lane conflicts and
+stopping distances without simulating suspension forces or impact impulses.
+The display still fits each mounted car to the four road contact points.
 The player car enters the solver when the driver's hips reach the driver's seat
 in [CarTransition](cgame/HTransition.m). A 120 kg driver brings
 the car from 1,450 to 1,570 kg. Each body's front door hinge and seat

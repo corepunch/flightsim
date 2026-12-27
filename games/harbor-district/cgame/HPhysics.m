@@ -282,20 +282,43 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 @interface HCarPhysics () <SCNSceneRendererDelegate, SCNPhysicsContactDelegate>
 @end
 
+// One compact controller snapshot per traffic participant. Selection uses
+// the same positions throughout the tick, before any remote car can move.
+typedef struct {
+    HCarControls input;
+    bool controlled, physical, colliding;
+} HPhysicsStep;
+typedef struct { NSUInteger index; float distance; unsigned priority; } HPhysicsCandidate;
+enum { HMaximumChassis=32 };
+
+static float ActivationRange(HCar *car,BOOL resident) {
+    // At traffic speed, allow about a second of approach before entering
+    // the inner 42 m. The outer 16 m absorb small reversals at the boundary.
+    return 42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y+(resident?16.f:0);
+}
+
 @implementation HCarPhysics {
     SCNScene *_scene;
     SCNRenderer *_renderer;
     NSMutableDictionary<NSString *, HChassis *> *_chassis;
     NSMutableDictionary<NSValue *, SCNNode *> *_barriers;
+    NSMutableData *_steps;
     double _time;
 }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
-    _scene = [SCNScene scene];
-    _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
     _chassis = [NSMutableDictionary dictionary];
     _barriers = [NSMutableDictionary dictionary];
+    _steps = [NSMutableData data];
+    return self;
+}
+
+// Walking through a quiet district only needs the route integrator. Never
+// advance an empty SceneKit world or charge it for elapsed idle time.
+- (void)startSolver {
+    _scene = [SCNScene scene];
+    _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
     _time = 1;
     SCNNode *road = [SCNNode nodeWithGeometry:[SCNFloor floor]];
     road.physicsBody = [SCNPhysicsBody staticBody];
@@ -308,7 +331,6 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     _renderer.playing = YES;
     [SCNTransaction flush];
     [_renderer updateAtTime:_time];
-    return self;
 }
 - (HCarRide *)rideFor:(NSString *)identifier { return [_chassis[identifier] ride]; }
 
@@ -330,23 +352,69 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     if (b.name) [_chassis[b.name] record:contact layer:a.physicsBody.categoryBitMask];
 }
 
-// The physics floor is flat, so only include nearby cars on the same road level.
-- (NSSet<NSString *> *)participants:(NSArray<HCar *> *)cars street:(HPhysicsStreet *)street {
-    NSMutableSet<NSString *> *ids = [NSMutableSet set];
-    for (HCar *car in cars) {
-        HChassis *active = _chassis[car.identifier];
-        if (![car.identifier isEqualToString:street.driving] && ![car.identifier isEqualToString:street.serviceVehicle] && active.settling <= 0) continue;
-        [ids addObject:car.identifier];
-        BOOL moving = fabsf(car.speed) > 0.05f || active.moving;
-        for (HCar *other in cars) {
-            if ([car.identifier isEqualToString:other.identifier] || (!moving && fabsf(other.speed) <= 0.05f)) continue;
-            if (![car overlaps:other margin:1.5f]) continue;
-            float road = [street.city surface:car.position from:[street referenceFor:car]];
-            float otherRoad = [street.city surface:other.position from:[street referenceFor:other]];
-            if (fabsf(road - otherRoad) < 2) [ids addObject:other.identifier];
+- (void)selectBodies:(NSArray<HCar *> *)cars steps:(HPhysicsStep *)steps street:(HPhysicsStreet *)street {
+    // The suspension solver has a flat floor. Only enable barrier/vehicle
+    // contact for the driver, nearby service work, impacts and their neighbors.
+    HPhysicsCandidate best[HMaximumChassis];
+    NSUInteger count=0,limit=MIN(street.maxChassis ?: 12,(NSUInteger)HMaximumChassis);
+    for(NSUInteger i=0;i<cars.count;i++) {
+        HCar *car=cars[i];
+        HChassis *body=_chassis[car.identifier];
+        BOOL driver=[car.identifier isEqual:street.driving];
+        BOOL service=[car.identifier isEqual:street.serviceVehicle];
+        if(!driver && !service && body.settling<=0)continue;
+        if(!driver && simd_distance(car.position,street.playerPosition)>ActivationRange(car,body!=nil))continue;
+        steps[i].colliding=YES;
+        BOOL moving=fabsf(car.speed)>.05f || body.moving;
+        for(NSUInteger j=0;j<cars.count;j++){
+            HCar *other=cars[j];
+            if(i==j || (!moving && fabsf(other.speed)<=.05f) || ![car overlaps:other margin:1.5f])continue;
+            float level=[street.city surface:car.position from:[street referenceFor:car]];
+            float otherLevel=[street.city surface:other.position from:[street referenceFor:other]];
+            if(fabsf(level-otherLevel)<2)steps[j].colliding=YES;
         }
     }
-    return ids;
+    for(NSUInteger i=0;i<cars.count;i++) {
+        if(!steps[i].controlled && !steps[i].colliding)continue;
+        HCar *car=cars[i];
+        HChassis *body=_chassis[car.identifier];
+        BOOL required=[car.identifier isEqual:street.driving] || [car.identifier isEqual:street.suspensionVehicle];
+        float distance=simd_distance(car.position,street.playerPosition);
+        if(!required && !steps[i].colliding && distance>ActivationRange(car,body!=nil))continue;
+        unsigned priority=required?0:steps[i].colliding?1:2;
+        // A small preference for residents limits swaps at the count cap.
+        if(body)distance-=3;
+        NSUInteger at=count;
+        while(at && (best[at-1].priority>priority ||
+                     (best[at-1].priority==priority && best[at-1].distance>distance)))at--;
+        if(at>=limit)continue;
+        if(count<limit)count++;
+        for(NSUInteger k=count-1;k>at;k--)best[k]=best[k-1];
+        best[at]=(HPhysicsCandidate){i,distance,priority};
+    }
+    for(NSUInteger k=0;k<count;k++)steps[best[k].index].physical=true;
+}
+
+- (void)advanceLogicalCar:(HCar *)car controls:(HCarControls)controls dt:(float)dt street:(HPhysicsStreet *)street {
+    // Remote traffic still consumes the same controller output and advances
+    // its route state, but it does not allocate a SceneKit body or four wheels.
+    float oldSpeed = car.speed;
+    float speed = fmaxf(0, oldSpeed + (controls.drive - controls.brake) * dt);
+    float wheelbase = fmaxf(.5f, car.model.wheelbase);
+    float yaw = car.yaw + speed * tanf(controls.steering) / wheelbase * dt;
+    simd_float2 direction = HForward(yaw);
+    float travel = (oldSpeed + speed) * .5f * dt;
+    if (isfinite(controls.clearance) && travel >= controls.clearance) {
+        travel=fmaxf(0,controls.clearance); speed=0;
+    }
+    simd_float2 next = car.position + direction * travel;
+    if (street.city && ![street.city contains:next margin:0]) {
+        car.speed = 0;
+        return;
+    }
+    car.position = next;
+    car.yaw = yaw;
+    car.speed = speed;
 }
 - (BOOL)updateBarriers:(NSSet<NSValue *> *)solids {
     BOOL changed = NO;
@@ -381,15 +449,45 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
     controls:(BOOL (^)(HCar *, HCarControls *))controls {
     _strike = nil;
     if (dt <= 0) return;
-    NSSet *nearby = street ? [self participants:cars street:street] : nil;
+    _steps.length=cars.count*sizeof(HPhysicsStep);
+    HPhysicsStep *steps=_steps.mutableBytes;
+    for(NSUInteger i=0;i<cars.count;i++){
+        steps[i]=(HPhysicsStep){0};
+        steps[i].controlled=controls(cars[i],&steps[i].input);
+        steps[i].physical=!street && steps[i].controlled;
+    }
+    if(street)[self selectBodies:cars steps:steps street:street];
+    // Retire outgoing bodies before allocating replacements. Even on a
+    // teleport the solver never needs both sets of wheels simultaneously.
+    BOOL changed=NO,hasBodies=NO;
+    for(NSUInteger i=0;i<cars.count;i++) {
+        HCar *car=cars[i];
+        if(steps[i].physical){
+            hasBodies=YES;
+            _chassis[car.identifier].index=i;
+        } else if(steps[i].controlled){
+            [self advanceLogicalCar:car controls:steps[i].input dt:dt street:street];
+        }
+    }
+    for(NSString *identifier in _chassis.allKeys) {
+        HChassis *chassis=_chassis[identifier];
+        if(chassis.index!=NSNotFound)continue;
+        [chassis removeFrom:_scene];
+        [_chassis removeObjectForKey:identifier];
+        changed=YES;
+    }
+    if(!hasBodies){
+        if(_barriers.count)[self updateBarriers:[NSSet set]];
+        if(changed)[SCNTransaction flush];
+        return;
+    }
+    if(!_scene)[self startSolver];
     NSMutableSet<NSValue *> *solids = [NSMutableSet set];
-    BOOL changed = NO;
     for (NSUInteger i = 0; i < cars.count; ++i) {
+        if(!steps[i].physical)continue;
         HCar *car = cars[i];
-        HCarControls input;
-        BOOL hasInput = controls(car, &input);
-        BOOL colliding = [nearby containsObject:car.identifier];
-        if (!hasInput && !colliding) continue;
+        HCarControls input=steps[i].input;
+        BOOL hasInput=steps[i].controlled, colliding=steps[i].colliding;
         if (colliding) {
             float ground = [street.city surface:car.position from:[street referenceFor:car]];
             [solids unionSet:[street.city barriersNear:car.position radius:6 level:ground]];
@@ -421,13 +519,6 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
         // The parking brake resists rolling but leaves struck cars free to move.
         chassis.controls = hasInput ? input : HControls(0, 0, fminf(4.5f, fabsf(car.speed) / dt));
         chassis.index = i;
-    }
-    for (NSString *identifier in _chassis.allKeys) {
-        HChassis *chassis = _chassis[identifier];
-        if (chassis.index != NSNotFound) continue;
-        [chassis removeFrom:_scene];
-        [_chassis removeObjectForKey:identifier];
-        changed = YES;
     }
     // Publish new bodies before the wheel rays run.
     if ([self updateBarriers:solids] || changed) [SCNTransaction flush];

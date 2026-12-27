@@ -422,6 +422,9 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @property(nonatomic, copy, nullable) NSString *driving;
 @property(nonatomic, copy, nullable) NSString *serviceVehicle; // additional bounded physical participation, not player input
 @property(nonatomic, strong, nullable) NSNumber *level;
+@property(nonatomic) simd_float2 playerPosition;
+@property(nonatomic,copy,nullable) NSString *suspensionVehicle;
+@property(nonatomic) NSUInteger maxChassis;
 @end
 
 @interface HPhysicsStrike : NSObject
