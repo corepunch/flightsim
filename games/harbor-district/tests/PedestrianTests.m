@@ -547,7 +547,7 @@ static SCNAnimationPlayer *Motion(HSkinnedPerson *actor, NSString *slot) {
     return player;
 }
 
-static void CheckCharacterPlayback(void) {
+void HCheckAuthoredPlayback(void) {
     HSkinnedPerson *actor = [HSkinnedPerson make:@"woman"];
     HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"woman");
     SCNAnimationPlayer *idle = Motion(actor, @"idle");
@@ -636,6 +636,7 @@ static void CheckCharacterPlayback(void) {
     person.swingAge = nil;
     [actor apply:person driverTake:nil progress:0 dt:.2];
     HCheck(Motion(actor, @"idle").blendFactor == 1);
+    puts("PASS: authored SceneKit playback clocks, outfit families, jumps and door clips.");
 }
 
 static void CheckCharacterModels(void) {
@@ -3030,7 +3031,6 @@ void HCheckPedestrians(void) {
     CheckPurposefulCrowd();
     CheckNeighborhoodArrivals();
     CheckCharacterModels();
-    CheckCharacterPlayback();
     CheckVisibility();
     CheckTurns();
     CheckThroughTraffic();
