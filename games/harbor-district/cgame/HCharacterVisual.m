@@ -21,6 +21,18 @@
 @end
 #endif
 
+NSArray<NSString *> *HPlayableMotionFamilies(NSString *appearance) {
+    NSString *family = HAppearanceFamily(appearance);
+    if (!family) return @[];
+    if (![appearance isEqualToString:@"player"]) return @[family];
+    NSMutableOrderedSet *families = [NSMutableOrderedSet orderedSetWithObject:family];
+    for (NSString *key in HCivilianCast()) {
+        NSString *candidate = HAppearanceFamily(key);
+        if (candidate) [families addObject:candidate];
+    }
+    return families.array;
+}
+
 void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharacterAction action,
                              NSString *identity, BOOL player, BOOL visible, float dt) {
     [visual setVisible:visible];
@@ -79,6 +91,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 - (NSArray<SCNMaterial *> *)materialInstances {return _character.materials;}
 - (BOOL)externalPack { return YES; }
 - (int)footContacts { return _character.footContacts; }
+- (float)presentationHeight { return (float)_character.height; }
 - (void)setVisible:(BOOL)visible { [_character setVisible:visible]; }
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
     (void)identity; (void)player;
@@ -107,11 +120,14 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
         BOOL valid=_pack && (!_pack.comparisonOnly || comparisonAllowed) &&
               [[NSSet setWithArray:_pack.appearanceKeys] isEqualToSet:[NSSet setWithArray:cast]];
         for (NSString *appearance in cast) {
-            NSString *family=HAppearanceFamily(appearance);
-            if (!valid || !family || ![_pack validateAppearance:appearance family:family
-                requiredClips:_pack.comparisonOnly?@[]:RequiredActions(appearance)]) {
-                valid=NO;
-                break;
+            if (!valid) break;
+            NSArray *required = _pack.comparisonOnly ? @[] : RequiredActions(appearance);
+            valid = NO;
+            for (NSString *family in HPlayableMotionFamilies(appearance)) {
+                if ([_pack validateAppearance:appearance family:family requiredClips:required]) {
+                    valid = YES;
+                    break;
+                }
             }
         }
         if (!valid) {
@@ -135,7 +151,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 #if TARGET_OS_OSX
     if (_localPackRequested)
         return [[HExternalCharacter alloc]initWithCharacter:
-            [_pack characterForAppearance:appearance variant:clothVariant identity:identity targetHeight:HAppearanceHeight(appearance)]];
+            [_pack characterForAppearance:appearance variant:clothVariant identity:identity]];
 #endif
     // Each imported character retains its rig, materials and playback.
     // Release temporary SceneKit and motion objects before the next import.
