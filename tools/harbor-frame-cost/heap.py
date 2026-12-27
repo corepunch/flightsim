@@ -20,17 +20,28 @@ child = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.
 pid = str(child.pid)
 stages = []
 for line in child.stdout:
+    if line.startswith("SOURCES "):
+        print(line.strip())
     if not line.startswith("HEAP "):
         continue
     stage = line.split()[1]
     stages.append(stage)
     print("HEAP", stage, flush=True)
-    classes = observe("heap", "-s", "-objc", "-noContent", pid)
+    classes = observe("heap", "-sortBySize", "-objc", "-noContent", pid)
+    if "CFString (Storage)" not in classes:
+        classes = observe("heap", "-s", "-objc", "-noContent", pid)
     for row in classes.splitlines():
-        if re.search(r"CFString \(Storage\)|SCNMTLRenderPipeline|C3DFXMetalProgram|MTLLibrary|MTLFunction|SCNMaterial\s|^\s*Class Name", row) and "0x" not in row:
+        if re.match(r"^\s*[\d,]+\s+[\d,]+\s+[\d,.]+\s+", row) and re.search(r"CFString \(Storage\)|SCNMTLRenderPipeline|C3DFXMetalProgram|MTLLibrary|MTLFunction|SCNMaterial\s|^\s*Class Name", row) and "0x" not in row:
             print(row.strip())
+    vm = observe("footprint", "-p", pid)
+    for row in vm.splitlines():
+        if re.fullmatch(r"[ a-zA-Z0-9_():%.,+-]+", row) and re.search(
+                r"Dirty|TOTAL|MALLOC|Malloc|IOKit|IOSurface|Metal|ImageIO|CoreGraphics|VM_ALLOCATE|Physical footprint|mapped file", row):
+            print("VM", row.strip())
     if stage == "first":
-        tree = observe("malloc_history", pid, "-callTree", "-invert", "-allBySize")
+        tree = observe("malloc_history", pid, "-callTree", "-invert")
+        if not tree:
+            tree = observe("malloc_history", pid, "-callTree")
         # No addresses, VM mappings, paths or string contents in the report.
         select = re.compile(r"SCNCommonProfileProgramGeneratorMetal|C3DFXMetalProgram|CFStringCreateMutable|__CFStringChangeSize|SCNMTLRenderPipeline|newLibraryWithSource")
         matches = [r for r in tree.splitlines() if select.search(r)]

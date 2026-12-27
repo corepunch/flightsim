@@ -1,3 +1,14 @@
+static NSHashTable *originalGeometry,*originalTextures,*originalMaterials;
+static NSHashTable *WeakObjects(void) {
+    return [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality|NSPointerFunctionsWeakMemory];
+}
+static void Survivors(const char *point) {
+    if (!originalGeometry) return;
+    @autoreleasepool {
+        printf("SURVIVORS %s geometries=%lu materials=%lu textures=%lu\n",point,
+               originalGeometry.allObjects.count,originalMaterials.allObjects.count,originalTextures.allObjects.count);
+    }
+}
 // Diagnostic substitutions only, after the stock world has reached readiness.
 // Retain the identity/sharing pattern of distinct images, including cube faces.
 static id SingleTexel(id source, NSMapTable *images) {
@@ -36,7 +47,7 @@ static id SingleTexel(id source, NSMapTable *images) {
         result=CFBridgingRelease(CGBitmapContextCreateImage(context));
         CGContextRelease(context);CGColorSpaceRelease(rgb);
     }
-    if (result) {[images setObject:result forKey:source];[images setObject:result forKey:result];}
+    if (result) {[originalTextures addObject:source];[images setObject:result forKey:source];[images setObject:result forKey:result];}
     return result;
 }
 
@@ -52,6 +63,16 @@ static SCNGeometry *Triangle(SCNGeometry *source,SCNGeometry *template) {
 static void Substitute(SCNScene *scene) {
     NSString *arm=NSProcessInfo.processInfo.environment[@"HARBOR_VARIANT"] ?: @"stock";
     if ([arm isEqual:@"stock"]) return;
+    if (getenv("HARBOR_LEDGER")) {
+        originalGeometry=WeakObjects();originalMaterials=WeakObjects();originalTextures=WeakObjects();
+    }
+    if ([arm isEqual:@"hidden"]) {
+        [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
+            if (n.geometry) n.hidden=YES;
+        }];
+        [SCNTransaction flush];
+        return;
+    }
     BOOL pixel=[arm isEqual:@"pixel"] || [arm isEqual:@"both"];
     BOOL triangle=[arm isEqual:@"triangle"] || [arm isEqual:@"both"];
     BOOL flat=[arm isEqual:@"flat"], plain=[arm isEqual:@"plain"];
@@ -92,6 +113,10 @@ static void Substitute(SCNScene *scene) {
             node.skinner=nil;node.morpher=nil;node.geometry=small;
         }
     }];
+    if (originalGeometry) {
+        for (id g in seen) [originalGeometry addObject:g];
+        for (id m in materials) [originalMaterials addObject:m];
+    }
     NSRegularExpression *texture=[NSRegularExpression regularExpressionWithPattern:@"texture(?:2d|3d|cube)\\s*<[^>]+>\\s+(\\w+)" options:0 error:NULL];
     for (SCNMaterial *m in materials) @autoreleasepool {
         if (plain) m.shaderModifiers=nil;
@@ -99,6 +124,9 @@ static void Substitute(SCNScene *scene) {
         for (SCNMaterialProperty *slot in @[m.diffuse,m.multiply,m.normal,m.emission,m.selfIllumination,
              m.ambient,m.specular,m.roughness,m.metalness,m.reflective,m.transparent,m.ambientOcclusion,m.displacement])
             [slots addObject:slot];
+        if ([m.program.fragmentFunctionName isEqual:@"horizonPixel"]) {
+            SCNMaterialProperty *tile=[m valueForKey:@"horizonTile"];HCheck(tile);[slots addObject:tile];
+        }
         for (NSString *code in m.shaderModifiers.allValues) {
             for (NSTextCheckingResult *match in [texture matchesInString:code options:0 range:NSMakeRange(0,code.length)]) {
                 NSString *key=[code substringWithRange:[match rangeAtIndex:1]];
@@ -130,5 +158,6 @@ static void Substitute(SCNScene *scene) {
     }
     printf("VARIANT %s nodes=%lu geometries=%lu materials=%lu bindings=%lu textures=%lu proxies=%lu\n",
            arm.UTF8String,nodes,seen.count,materials.count,changed,images.count/2,models.count);
+    Survivors("before-drain");
     [SCNTransaction flush];
 }

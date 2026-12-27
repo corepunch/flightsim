@@ -42,8 +42,8 @@ jobs:
             env "$@" "$review" "$map" "$dir/$key" | tee "$dir/$key.log" || errors=1
           }
           for round in 1 2 3; do
-            sample "stock-$round" HARBOR_TURNS=1 HARBOR_RELOAD=1
-            for arm in pixel triangle both plain flat inspect; do
+            sample "stock-$round" HARBOR_TURNS=1 HARBOR_RELOAD=1 HARBOR_DRIVE=1
+            for arm in pixel triangle both plain flat inspect hidden; do
               sample "$arm-$round" HARBOR_VARIANT="$arm"
             done
           done
@@ -51,8 +51,8 @@ jobs:
           for arm in pixel triangle both; do
             sample ledger-$arm HARBOR_LEDGER=1 HARBOR_VARIANT="$arm"
           done
-          for arm in stock plain; do
-            HARBOR_VARIANT="$arm" python3 -u tools/harbor-frame-cost/heap.py "$review" "$map" "$dir/heap-$arm" | tee "$dir/heap-$arm.log" || errors=1
+          for arm in stock plain flat; do
+            HARBOR_SOURCES=1 HARBOR_VARIANT="$arm" python3 -u tools/harbor-frame-cost/heap.py "$review" "$map" "$dir/heap-$arm" | tee "$dir/heap-$arm.log" || errors=1
           done
           exit "$errors"
       - name: Keep aggregate samples

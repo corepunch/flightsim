@@ -4,6 +4,7 @@
 #undef main
 #include "variants.inc"
 #include "ledger.inc"
+#include "shaders.inc"
 
 static __weak id weakSession,weakScene,weakRenderer,weakWorld;
 static void Measure(NSString *name) {
@@ -15,6 +16,7 @@ static void Measure(NSString *name) {
 }
 static void Milestone(const char *point) {
     LedgerReport(point);
+    CountSources(point);Survivors(point);
     if (getenv("HARBOR_HEAP") && strcmp(point,"second")) {
         printf("HEAP %s\n",point);fflush(stdout);HCheck(getchar()!=EOF);
     }
@@ -45,12 +47,13 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
     }
     HCheck([(id)presentation.renderer buildingsReady]);[SCNTransaction flush];
 }
+#include "drive.inc"
 static void Launch(NSURL *map,NSURL *out) {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
-    LedgerStart(device);PrepareResidentTarget(device);
+    StartSources(device);LedgerStart(device);PrepareResidentTarget(device);
     ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
     Measure(@"target");
     HSession *session=nil; @autoreleasepool {
@@ -83,6 +86,7 @@ static void Launch(NSURL *map,NSURL *out) {
             if (step==3 || step==7) LedgerReport(step==3?"turn1":"turn2");
         }
     }
+    if(getenv("HARBOR_DRIVE")) @autoreleasepool {Drive(session,presentation,renderer);}
     SaveResidentStages();
     weakSession=session;weakScene=scene;weakWorld=w;weakRenderer=renderer;
     renderer.overlaySKScene=nil;renderer.scene=nil;renderer.pointOfView=nil;
