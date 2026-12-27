@@ -1,13 +1,13 @@
 name: Harbor first-frame attribution 259
 on:
   push:
-    branches: [qa/harbor-frame-cost-259]
+    branches: [qa/harbor-compare-259]
 permissions:
   contents: read
 jobs:
   native-startup:
     runs-on: macos-15
-    timeout-minutes: 22
+    timeout-minutes: 35
     steps:
       - name: Checkout exact source
         run: |
@@ -19,51 +19,76 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
           "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
-      - name: Cook stock Harbor and build the release-mode witness
+      - name: Select Xcode and install Metal toolchain
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --find metal
+      - name: Cook Harbor and build control witness
         run: |
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
           bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Compare release launches and independent diagnostics
-        env:
-          HARBOR_FIXED_HOUR: 12
-          HEAP_ONLY: ${{ contains(github.event.head_commit.message, '[heap-only]') }}
+          review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview
+          mkdir -p "${review%/*}/Control"
+          cp -R "$review" "${review%/*}/Control/GrandMeridianReview"
+      - name: Apply candidate and build review
         run: |
           set -euo pipefail
-          review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review
-          map=games/harbor-district/data/maps/smena
-          dir="$RUNNER_TEMP/measure"
-          mkdir -p "$dir"
-          errors=0
-          sample() {
-            local key=$1
-            shift
-            echo "SAMPLE $key"
-            env "$@" "$review" "$map" "$dir/$key" | tee "$dir/$key.log" || errors=1
-          }
-          if [[ "$HEAP_ONLY" != true ]]; then
-            for round in 1 2 3; do
-              sample "stock-$round" HARBOR_TURNS=1 HARBOR_RELOAD=1 HARBOR_DRIVE=1
-              for arm in pixel triangle both plain flat inspect hidden; do
-                sample "$arm-$round" HARBOR_VARIANT="$arm"
-              done
-            done
-            sample ledger-stock HARBOR_LEDGER=1 HARBOR_TURNS=1
-            for arm in pixel triangle both; do
-              sample ledger-$arm HARBOR_LEDGER=1 HARBOR_VARIANT="$arm"
-            done
-          fi
-          for arm in stock pixel triangle both plain flat hidden; do
-            HARBOR_SOURCES=1 HARBOR_VARIANT="$arm" python3 -u tools/harbor-frame-cost/heap.py "$review" "$map" "$dir/heap-$arm" | tee "$dir/heap-$arm.log" || errors=1
-          done
-          HARBOR_STACKS=1 python3 -u tools/harbor-frame-cost/heap.py "$review" "$map" "$dir/stacks" | tee "$dir/stacks.log" || errors=1
-          exit "$errors"
+          git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
+          bash tools/harbor-frame-cost/build.sh
+          test -s build/HarborChecks/Optimized/Reviews/GrandMeridianReview/shaders/MeshSurface.metallib
+      - name: Run paired native measurements and view comparisons
+        run: bash tools/harbor-frame-cost/compare.sh
       - name: Keep aggregate samples
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/measure"
+          (cd "$RUNNER_TEMP" && zip -qr harbor-frame-cost.zip measure)
+      - name: Upload measurements
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: harbor-frame-cost
-          path: ${{ runner.temp }}/measure
+          path: ${{ runner.temp }}/harbor-frame-cost.zip
           retention-days: 7
           if-no-files-found: warn
+  static-index-and-texture-registry:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Select Xcode and apply candidate
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --find metal
+          git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
+      - name: Check static mesh indices
+        run: |
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=StaticIndexReview build/HarborChecks/Reviews/StaticIndexReview/review
+          build/HarborChecks/Reviews/StaticIndexReview/review
+      - name: Check city texture registry
+        run: |
+          make -f plugins/city/City.mk check-city-texture-registry
+          python3 -I tools/test_package_selection.py
+      - name: Check street prop recipes
+        run: |
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=StreetPropsReview build/HarborChecks/Reviews/StreetPropsReview/review
+          mkdir -p "$RUNNER_TEMP/props"
+          build/HarborChecks/Reviews/StreetPropsReview/review "$RUNNER_TEMP/props"

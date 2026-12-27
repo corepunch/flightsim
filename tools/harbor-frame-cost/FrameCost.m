@@ -7,6 +7,49 @@
 #include "shaders.inc"
 
 static __weak id weakSession,weakScene,weakRenderer,weakWorld;
+static NSMutableSet<NSString *> *PhotoViews;
+static void PhotoCheck(NSString *view) {
+    const char *mode=getenv("HARBOR_PHOTO_MODE"),*folder=getenv("HARBOR_PHOTO_DIR"),*hour=getenv("HARBOR_FIXED_HOUR");
+    if(!mode||!folder||!hour)return;
+    if(!PhotoViews)PhotoViews=[NSMutableSet set];
+    NSString *key=[NSString stringWithFormat:@"%s-%@",hour,view];
+    if([PhotoViews containsObject:key])return;
+    [PhotoViews addObject:key];
+    id<MTLTexture> texture=ReviewPass.colorAttachments[0].texture;
+    NSUInteger row=texture.width*4,size=row*texture.height;
+    id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
+    id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
+    [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
+               sourceSize:MTLSizeMake(texture.width,texture.height,1) toBuffer:data destinationOffset:0
+   destinationBytesPerRow:row destinationBytesPerImage:size];
+    [blit endEncoding];[commands commit];[commands waitUntilCompleted];
+    HCheck(data&&commands.status==MTLCommandBufferStatusCompleted);
+    NSString *path=[[NSString stringWithUTF8String:folder] stringByAppendingPathComponent:[key stringByAppendingString:@".rgba"]];
+    if(!strcmp(mode,"control")) {
+        HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:path atomically:YES]);
+        printf("PHOTOREF %s %s %s %lu\n",mode,hour,view.UTF8String,(unsigned long)size);
+        return;
+    }
+    NSData *reference=[NSData dataWithContentsOfFile:path];HCheck(reference.length==size);
+    const uint8_t *a=reference.bytes,*b=data.contents;
+    uint64_t changed=0,strong=0;unsigned worst=0;
+    for(NSUInteger p=0;p<size;p+=4) {
+        unsigned peak=0;
+        for(unsigned c=0;c<4;c++){unsigned delta=(unsigned)abs((int)a[p+c]-(int)b[p+c]);if(delta>peak)peak=delta;}
+        changed+=peak!=0;strong+=peak>8;if(peak>worst)worst=peak;
+    }
+    printf("PHOTODIFF %s %s %s pixels=%llu gt8=%llu max=%u\n",mode,hour,view.UTF8String,changed,strong,worst);
+}
+static NSUInteger MeshProgramNodes(SCNScene *scene) {
+    __block NSUInteger count=0;
+    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
+        for(SCNMaterial *material in node.geometry.materials) {
+            if([material.program.vertexFunctionName isEqualToString:@"meshSurfaceVertex"]){++count;break;}
+        }
+    }];
+    return count;
+}
 static void Measure(NSString *name) {
     SampleStartup(name);
     NSDictionary *r=ResidentStages[name];
@@ -72,6 +115,7 @@ static void Launch(NSURL *map,NSURL *out) {
         Measure(@"original");
         @autoreleasepool {Substitute(scene);}
         Measure(@"ready");Milestone("ready");
+        if(getenv("HARBOR_LEDGER")) printf("MESH_PROGRAM_NODES %lu\n",(unsigned long)MeshProgramNodes(scene));
         Draw(session,renderer,@"twelve",YES);
     }
     printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
@@ -83,6 +127,7 @@ static void Launch(NSURL *map,NSURL *out) {
             simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step%4],(simd_float3){0,1,0})));
             Settle(session,presentation,&pose);
             Draw(session,renderer,[NSString stringWithFormat:@"turn-%d",(step+1)*90],NO);
+            PhotoCheck([NSString stringWithFormat:@"turn-%d",(step%4+1)*90]);
             if (step==3 || step==7) LedgerReport(step==3?"turn1":"turn2");
         }
     }

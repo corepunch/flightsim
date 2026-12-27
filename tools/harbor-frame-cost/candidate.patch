@@ -1,0 +1,1054 @@
+diff --git a/build.sh b/build.sh
+index 5083d77..a929add 100755
+--- a/build.sh
++++ b/build.sh
+@@ -144,0 +145,7 @@ fi
++# Mesh has one shared, precompiled library for every Apple bundle target.
++# Source-only build hosts without Metal retain the existing runtime path.
++packages=$(tools/packages.py folders "$game_id")
++packages=(${=packages})
++if (( ${packages[(Ie)mesh]} )); then
++    tools/build-mesh-shader.sh "${platform:-macosx}" "$bundle_resources/shaders/MeshSurface.metallib"
++fi
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..d2f5ead 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -269,0 +270,5 @@ review_dir := $(root)/Reviews/$(review)
++ifneq ($(filter GrandMeridianReview StaticIndexReview,$(review)),)
++review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
++$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
++	@tools/build-mesh-shader.sh macosx "$@"
++endif
+@@ -293 +298 @@ review_objects := $(call objects,$(review_sources))
+-$(review_dir)/review: $(review_objects) $(support) $(libraries)
++$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
+diff --git a/plugins/city/City.mk b/plugins/city/City.mk
+index 8d528da..17fd9c7 100644
+--- a/plugins/city/City.mk
++++ b/plugins/city/City.mk
+@@ -3 +3 @@ city_src := $(wildcard $(city)/src/*.m) $(city)/native/CityNative.m
+-city_render := plugins/mesh/MeshPickableAttributes.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
++city_render := plugins/mesh/MeshPickableAttributes.m plugins/mesh/MeshSurface.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
+diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
+index 72dac0e..a95f9ab 100644
+--- a/plugins/city/native/CityPresentation.m
++++ b/plugins/city/native/CityPresentation.m
+@@ -190,0 +191 @@ static LCPaint *ClockColor(simd_float3 rgb) {
++    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 26b6b5b..a106bf7 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -201,87 +200,0 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+-@interface LCSignalBank : NSObject
+-@property(nonatomic) LCSignalCycle cycle;
+-@property(nonatomic) NSInteger stage, shown;
+-@property(nonatomic,strong) NSDictionary<NSNumber *,SCNMaterial *> *lamps;
+-@end
+-@implementation LCSignalBank
+-@end
+-
+-typedef struct { simd_float3 center,right,normal; } SignalFace;
+-
+-static void SignalPlate(LCMeshBatch *batch,SignalFace face,NSInteger slot,const simd_float2 *points,int count,float depth) {
+-    for (int i=2;i<count;++i) {
+-        const simd_float2 triangle[] = {points[0],points[i-1],points[i]};
+-        for (int j=0;j<3;++j) {
+-            simd_float2 q = triangle[j];
+-            simd_float3 p = face.center+face.right*q.x+face.normal*depth+(simd_float3){0,q.y,0};
+-            [batch vertex:p normal:face.normal uv:q light:1];
+-        }
+-        [batch triangle:slot];
+-    }
+-}
+-
+-static void SignalRect(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float w,float h,float depth) {
+-    simd_float2 points[] = {{x-w/2,y-h/2},{x+w/2,y-h/2},{x+w/2,y+h/2},{x-w/2,y+h/2}};
+-    SignalPlate(batch,face,slot,points,4,depth);
+-}
+-
+-static void SignalDisc(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float radius,float depth,int count) {
+-    simd_float2 points[12];
+-    for (int i=0;i<count;++i) {
+-        float t = (float)i*2*M_PI/count;
+-        points[i] = (simd_float2){x+radius*cosf(t),y+radius*sinf(t)};
+-    }
+-    SignalPlate(batch,face,slot,points,count,depth);
+-}
+-
+-static void SignalBody(LCMeshBatch *batch,SignalFace face,float w,float d,float h) {
+-    SignalRect(batch,face,41,0,0,w,h,d+.001f);
+-    SignalFace back = {face.center,-face.right,-face.normal};
+-    SignalRect(batch,back,41,0,0,w,h,d+.001f);
+-    simd_float2 corners[] = {{-w/2,d},{w/2,d},{w/2,-d},{-w/2,-d}};
+-    for (int i=0;i<4;++i) {
+-        simd_float2 a = corners[(i+3)%4], b = corners[i];
+-        simd_float3 n = simd_normalize(face.right*(a.y-b.y)+face.normal*(b.x-a.x));
+-        simd_float3 pa = face.center+face.right*a.x+face.normal*a.y, pb = face.center+face.right*b.x+face.normal*b.y;
+-        simd_float3 y = {0,h/2,0};
+-        [batch vertex:pa-y normal:n uv:(simd_float2){a.x,-h/2} light:1];
+-        [batch vertex:pb-y normal:n uv:(simd_float2){b.x,-h/2} light:1];
+-        [batch vertex:pb+y normal:n uv:(simd_float2){b.x,h/2} light:1];
+-        [batch vertex:pa+y normal:n uv:(simd_float2){a.x,h/2} light:1];
+-        [batch quad:41];
+-    }
+-}
+-
+-static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSInteger stage) {
+-    simd_float2 p = LCJSONRenderPoint(head[@"point"]), travel = LCJSONRenderPoint(head[@"travel"]);
+-    simd_float3 base = LCAtHeight(p,[city bed:p]), center = base+(simd_float3){0,stage<0 ? 2.15f : 3.25f,0};
+-    simd_float3 normal = LCAtHeight(-travel,0);
+-    SignalFace face = {center+normal*.25f,{-travel.y,0,travel.x},normal};
+-    LCRenderMember(batch,base-(simd_float3){0,.12f,0},center,.065f,11,NO);
+-    LCRenderMember(batch,center,center+normal*.18f,.055f,11,NO);
+-    if (stage<0) {
+-        SignalBody(batch,face,.66f,.125f,.54f);
+-        SignalRect(batch,face,LCMeshHand,-.13f,-.02f,.13f,.15f,.134f);
+-        for (int i=0;i<4;++i) SignalRect(batch,face,LCMeshHand,i*.034f-.18f,.11f,.023f,.12f,.134f);
+-        SignalDisc(batch,face,LCMeshWalk,.13f,.13f,.04f,.134f,8);
+-        SignalRect(batch,face,LCMeshWalk,.13f,.02f,.06f,.13f,.134f);
+-        for (int side=-1;side<=1;side+=2) {
+-            float x = .13f+.07f*side;
+-            const simd_float2 points[] = {{.11f,-.03f},{x-.02f,-.15f},{x+.02f,-.15f},{.15f,-.03f}};
+-            SignalPlate(batch,face,LCMeshWalk,points,4,.134f);
+-        }
+-    } else {
+-        SignalBody(batch,face,.46f,.13f,1.14f);
+-        for (int i=0;i<3;++i) {
+-            float y = .34f-i*.34f;
+-            SignalDisc(batch,face,42+i,0,y,.135f,.146f,12);
+-            const simd_float2 visor[] = {{-.15f,.14f},{-.15f,.32f},{.15f,.32f},{.15f,.14f}};
+-            for (int j=0;j<4;++j) {
+-                simd_float3 v = face.center+face.right*visor[j].x+face.normal*visor[j].y+(simd_float3){0,y+.15f,0};
+-                [batch vertex:v normal:(simd_float3){0,1,0} uv:visor[j] light:1];
+-            }
+-            [batch quad:41];
+-        }
+-    }
+-}
+-
+@@ -324 +236,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    NSMutableArray<LCSignalBank *> *_banks;
+@@ -369 +280,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    _banks = [NSMutableArray array];
+@@ -404 +315 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    [self installSignals];
++    _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:device];
+@@ -431,50 +342 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-- (void)installSignals {
+-    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
+-        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
+-        for (NSDictionary *head in junction[@"heads"]) {
+-            NSNumber *key = head[@"stage"];
+-            if (!headsByStage[key]) headsByStage[key] = [NSMutableArray array];
+-            [headsByStage[key] addObject:head];
+-        }
+-        [headsByStage enumerateKeysAndObjectsUsingBlock:^(NSNumber *stage, NSArray *heads,BOOL *stopStages) {
+-            LCMeshBatch *batch = [LCMeshBatch new];
+-            for (NSDictionary *head in heads) SignalHead(batch,self->_city,head,stage.integerValue);
+-            LCSignalBank *bank = [LCSignalBank new];
+-            bank.cycle = [self->_city signalCycle:index];
+-            bank.stage = stage.integerValue;
+-            bank.shown = -1;
+-            NSMutableDictionary *overrides=[NSMutableDictionary dictionary];
+-            NSMutableDictionary *lamps = [NSMutableDictionary dictionary];
+-            NSArray *slots = bank.stage<0 ? @[@(LCMeshHand),@(LCMeshWalk)] : @[@42,@43,@44];
+-            NSArray *aspects = bank.stage<0 ? @[@(LCSignalRed),@(LCSignalWalk)] : @[@(LCSignalRed),@(LCSignalAmber),@(LCSignalGreen)];
+-            for (NSUInteger i=0;i<slots.count;++i) {
+-                SCNMaterial *bulb = LCCityMaterial(0x343a3f,YES);
+-                overrides[slots[i]] = bulb;
+-                lamps[aspects[i]] = bulb;
+-            }
+-            NSArray *street=self->_streetPalette;
+-            LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:street.count resolve:^SCNMaterial *(NSArray *unused,NSUInteger i) {
+-                return overrides[@(i)] ?: street[i];
+-            }];
+-            bank.lamps = lamps;
+-            [self->_banks addObject:bank];
+-            LCMesh *mesh = batch.mesh;
+-            if (mesh) [self->_node addChildNode:LCSceneMeshNode(mesh,palette)];
+-        }];
+-    }];
+-    [self updateSignals:0];
+-}
+-
+-- (void)updateSignals:(float)time {
+-    static const uint32_t colors[] = {0xff2519,0xff9010,0x00ff79,0x36ff92};
+-    for (LCSignalBank *bank in _banks) {
+-        LCSignalAspect aspect = LCSignalAspectAt(bank.cycle,bank.stage,time);
+-        if (bank.shown==aspect) continue;
+-        bank.shown = aspect;
+-        [bank.lamps enumerateKeysAndObjectsUsingBlock:^(NSNumber *key,SCNMaterial *lens,BOOL *stop) {
+-            BOOL on = key.integerValue==aspect;
+-            lens.diffuse.contents = LCCityPaint(on ? colors[aspect] : 0x343a3f,1);
+-            lens.emission.contents = LCCityPaint(on ? colors[aspect] : 0,1);
+-        }];
+-    }
+-}
++- (void)updateSignals:(float)time { [_signals update:time]; }
+diff --git a/plugins/city/render/CityPropFile.m b/plugins/city/render/CityPropFile.m
+index cc14cb0..febabd4 100644
+--- a/plugins/city/render/CityPropFile.m
++++ b/plugins/city/render/CityPropFile.m
+@@ -36 +35,0 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
+-    for(SCNMaterial *material in finishes.allValues)LCUseVertexVisibility(material,NO);
+@@ -48,2 +47,4 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
+-            RequireProp(ix&&ix%3==0&&finishes[slot]&&ix<=(NSUIntegerMax-total),path);
+-            [counts addObject:@(ix)];[materials addObject:finishes[slot]];total+=ix;
++            SCNMaterial *material=finishes[slot];
++            RequireProp(ix&&ix%3==0&&material&&ix<=(NSUIntegerMax-total),path);
++            LCUseVertexVisibility(material,NO);
++            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
+diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
+index 1c0322a..8faaf3c 100644
+--- a/plugins/city/render/CityRender.h
++++ b/plugins/city/render/CityRender.h
+@@ -110,0 +111,8 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
++// MARK: - Signal presentation
++
++@interface LCSignalRenderer : NSObject
++- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street device:(id<MTLDevice>)device;
++- (void)update:(float)time;
++- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
++@end
++
+@@ -111,0 +120 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
++@property(nonatomic,readonly) LCSignalRenderer *signals;
+diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
+index 4adf046..56d2969 100644
+--- a/plugins/city/render/CityRender.m
++++ b/plugins/city/render/CityRender.m
+@@ -19,9 +19,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+-    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+-    if (!source) return NULL;
+-    CGImageRef image;
+-    if (tilePixels) {
+-        NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+-                                  (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
+-        image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+-    } else {
+-        image = CGImageSourceCreateImageAtIndex(source,0,NULL);
++    CGImageRef image = NULL;
++    @autoreleasepool {
++        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
++        if (!source) return NULL;
++        BOOL needsThumbnail=tilePixels>0;
++        if (needsThumbnail) {
++            NSDictionary *properties=(__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source,0,NULL);
++            NSUInteger width=[properties[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
++            NSUInteger height=[properties[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
++            // A max-pixel thumbnail cannot improve an image already inside
++            // the requested extent. Keep its original pixels and orientation.
++            NSUInteger orientation=[properties[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntegerValue];
++            needsThumbnail=!width || !height || orientation>1 || MAX(width,height)>tilePixels;
++        }
++        if (needsThumbnail) {
++            NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
++                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
++            image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
++        } else {
++            image = CGImageSourceCreateImageAtIndex(source,0,NULL);
++        }
++        CFRelease(source);
+@@ -29 +41,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+-    CFRelease(source);
+diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
+index 6ef40ad..0896298 100644
+--- a/plugins/city/render/RailSteelwork.m
++++ b/plugins/city/render/RailSteelwork.m
+@@ -307,0 +308 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++    if (device) MeshPoolStaticIndices(root.childNodes,device);
+diff --git a/plugins/city/render/SignalRenderer.m b/plugins/city/render/SignalRenderer.m
+new file mode 100644
+index 0000000..6caaa84
+--- /dev/null
++++ b/plugins/city/render/SignalRenderer.m
+@@ -0,0 +1,187 @@
++#import "CityRender.h"
++#import "../src/City.h"
++#import "../../buildings/scene-kit/LCScene.h"
++#import "../../mesh/Mesh.h"
++#import "../../mesh/MeshPickableAttributes.h"
++
++typedef struct { simd_float3 center,right,normal; NSUInteger first; } SignalFace;
++
++static void SignalPlate(LCMeshBatch *batch,SignalFace face,NSInteger slot,const simd_float2 *points,int count,float depth) {
++    simd_float4 color={1,1,1,1};
++    if (face.first!=NSNotFound && slot!=41) {
++        NSInteger offset=slot==LCMeshHand ? 0 : slot==LCMeshWalk ? 1 : slot-42;
++        color.w=(float)(face.first+offset);
++    }
++    for (int i=2;i<count;++i) {
++        const simd_float2 triangle[] = {points[0],points[i-1],points[i]};
++        for (int j=0;j<3;++j) {
++            simd_float2 q = triangle[j];
++            simd_float3 p = face.center+face.right*q.x+face.normal*depth+(simd_float3){0,q.y,0};
++            [batch vertex:p normal:face.normal uv:q color:color];
++        }
++        [batch triangle:slot];
++    }
++}
++
++static void SignalRect(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float w,float h,float depth) {
++    simd_float2 points[] = {{x-w/2,y-h/2},{x+w/2,y-h/2},{x+w/2,y+h/2},{x-w/2,y+h/2}};
++    SignalPlate(batch,face,slot,points,4,depth);
++}
++
++static void SignalDisc(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float radius,float depth,int count) {
++    simd_float2 points[12];
++    for (int i=0;i<count;++i) {
++        float t = (float)i*2*M_PI/count;
++        points[i] = (simd_float2){x+radius*cosf(t),y+radius*sinf(t)};
++    }
++    SignalPlate(batch,face,slot,points,count,depth);
++}
++
++static void SignalBody(LCMeshBatch *batch,SignalFace face,float w,float d,float h) {
++    SignalRect(batch,face,41,0,0,w,h,d+.001f);
++    SignalFace back = {face.center,-face.right,-face.normal,NSNotFound};
++    SignalRect(batch,back,41,0,0,w,h,d+.001f);
++    simd_float2 corners[] = {{-w/2,d},{w/2,d},{w/2,-d},{-w/2,-d}};
++    for (int i=0;i<4;++i) {
++        simd_float2 a = corners[(i+3)%4], b = corners[i];
++        simd_float3 n = simd_normalize(face.right*(a.y-b.y)+face.normal*(b.x-a.x));
++        simd_float3 pa = face.center+face.right*a.x+face.normal*a.y, pb = face.center+face.right*b.x+face.normal*b.y;
++        simd_float3 y = {0,h/2,0};
++        [batch vertex:pa-y normal:n uv:(simd_float2){a.x,-h/2} light:1];
++        [batch vertex:pb-y normal:n uv:(simd_float2){b.x,-h/2} light:1];
++        [batch vertex:pb+y normal:n uv:(simd_float2){b.x,h/2} light:1];
++        [batch vertex:pa+y normal:n uv:(simd_float2){a.x,h/2} light:1];
++        [batch quad:41];
++    }
++}
++
++static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSInteger stage,NSUInteger first) {
++    simd_float2 p = LCJSONRenderPoint(head[@"point"]), travel = LCJSONRenderPoint(head[@"travel"]);
++    simd_float3 base = LCAtHeight(p,[city bed:p]), center = base+(simd_float3){0,stage<0 ? 2.15f : 3.25f,0};
++    simd_float3 normal = LCAtHeight(-travel,0);
++    SignalFace face = {center+normal*.25f,{-travel.y,0,travel.x},normal,first};
++    LCRenderMember(batch,base-(simd_float3){0,.12f,0},center,.065f,11,NO);
++    LCRenderMember(batch,center,center+normal*.18f,.055f,11,NO);
++    if (stage<0) {
++        SignalBody(batch,face,.66f,.125f,.54f);
++        SignalRect(batch,face,LCMeshHand,-.13f,-.02f,.13f,.15f,.134f);
++        for (int i=0;i<4;++i) SignalRect(batch,face,LCMeshHand,i*.034f-.18f,.11f,.023f,.12f,.134f);
++        SignalDisc(batch,face,LCMeshWalk,.13f,.13f,.04f,.134f,8);
++        SignalRect(batch,face,LCMeshWalk,.13f,.02f,.06f,.13f,.134f);
++        for (int side=-1;side<=1;side+=2) {
++            float x = .13f+.07f*side;
++            const simd_float2 points[] = {{.11f,-.03f},{x-.02f,-.15f},{x+.02f,-.15f},{.15f,-.03f}};
++            SignalPlate(batch,face,LCMeshWalk,points,4,.134f);
++        }
++    } else {
++        SignalBody(batch,face,.46f,.13f,1.14f);
++        for (int i=0;i<3;++i) {
++            float y = .34f-i*.34f;
++            SignalDisc(batch,face,42+i,0,y,.135f,.146f,12);
++            const simd_float2 visor[] = {{-.15f,.14f},{-.15f,.32f},{.15f,.32f},{.15f,.14f}};
++            for (int j=0;j<4;++j) {
++                simd_float3 v = face.center+face.right*visor[j].x+face.normal*visor[j].y+(simd_float3){0,y+.15f,0};
++                [batch vertex:v normal:(simd_float3){0,1,0} uv:visor[j] light:1];
++            }
++            [batch quad:41];
++        }
++    }
++}
++
++// Both presentation paths consume the same signal cycle. Index rows in
++// one page or, on a host without the library, ordinary SceneKit materials.
++typedef struct {
++    LCSignalCycle cycle;
++    NSInteger stage;
++    NSUInteger page,first;
++    int shown;
++} SignalBank;
++
++static simd_float4 LinearPaint(uint32_t rgb) {
++    simd_float4 result={0,0,0,1};
++    for (int i=0;i<3;i++) {
++        float c=((rgb>>(16-8*i))&255)/255.f;
++        result[i]=c<=.04045f ? c/12.92f : powf((c+.055f)/1.055f,2.4f);
++    }
++    return result;
++}
++
++@implementation LCSignalRenderer {
++    NSMutableData *_banks;
++    NSMutableArray<MeshSurfacePalette *> *_pages;
++    NSMutableArray<SCNMaterial *> *_fallback;
++}
++- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street device:(id<MTLDevice>)device {
++    if (!(self=[super init])) return nil;
++    _banks=[NSMutableData data];
++    id<MTLLibrary> library=city.signals.count ? MeshSurfaceLibrary(device) : nil;
++    if (library) _pages=[NSMutableArray array];
++    else _fallback=[NSMutableArray array];
++    NSMutableArray *parts=[NSMutableArray array];
++    [city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
++        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage=[NSMutableDictionary dictionary];
++        for (NSDictionary *head in junction[@"heads"]) {
++            NSNumber *key=head[@"stage"];
++            if (!headsByStage[key]) headsByStage[key]=[NSMutableArray array];
++            [headsByStage[key] addObject:head];
++        }
++        for (NSNumber *key in headsByStage) {
++            NSInteger stage=key.integerValue;
++            NSUInteger count=stage<0 ? 2 : 3;
++            MeshSurfacePalette *page=self->_pages.lastObject;
++            NSUInteger first=page ? [page reserveRows:count] : NSNotFound;
++            if (library && first==NSNotFound) {
++                page=[[MeshSurfacePalette alloc] initWithLibrary:library];
++                [self->_pages addObject:page];
++                first=[page reserveRows:count];
++            }
++            SignalBank bank={[city signalCycle:index],stage,page ? self->_pages.count-1 : NSNotFound,
++                             page ? first : self->_fallback.count,-1};
++            [self->_banks appendBytes:&bank length:sizeof(bank)];
++            LCMeshBatch *batch=[LCMeshBatch new];
++            for (NSDictionary *head in headsByStage[key]) SignalHead(batch,city,head,stage,first);
++            for (NSUInteger i=0;!page && i<count;i++) [self->_fallback addObject:LCCityMaterial(0x343a3f,YES)];
++            NSUInteger start=stage<0 ? LCMeshHand : 42;
++            LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:street.count resolve:^SCNMaterial *(NSArray *unused,NSUInteger i) {
++                if (i<start || i>=start+count) return street[i];
++                return page ? page.material : self->_fallback[bank.first+i-start];
++            }];
++            LCMesh *mesh=batch.mesh;
++            if (mesh) [parts addObject:LCSceneMeshNode(mesh,palette)];
++        }
++    }];
++    MeshPoolStaticIndices(parts,device);
++    for (SCNNode *part in parts) [parent addChildNode:part];
++    [self update:0];
++    return self;
++}
++
++- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent {
++    for (MeshSurfacePalette *page in _pages) [page setFogStart:start end:end exponent:exponent];
++}
++
++- (void)update:(float)time {
++    static const uint32_t colors[]={0xff2519,0xff9010,0x00ff79,0x36ff92};
++    SignalBank *banks=_banks.mutableBytes;
++    for (NSUInteger i=0;i<_banks.length/sizeof(SignalBank);i++) {
++        SignalBank *bank=&banks[i];
++        LCSignalAspect aspect=LCSignalAspectAt(bank->cycle,bank->stage,time);
++        if (bank->shown==aspect) continue;
++        bank->shown=(int)aspect;
++        NSUInteger count=bank->stage<0 ? 2 : 3;
++        MeshSurfaceRecord rows[3];
++        for (NSUInteger j=0;j<count;j++) {
++            LCSignalAspect lens=bank->stage<0 && j==1 ? LCSignalWalk : (LCSignalAspect)j;
++            BOOL on=aspect==lens;
++            uint32_t base=on ? colors[lens] : 0x343a3f, emission=on ? colors[lens] : 0;
++            if (_pages) rows[j]=(MeshSurfaceRecord){LinearPaint(base),LinearPaint(emission)};
++            else {
++                SCNMaterial *material=_fallback[bank->first+j];
++                material.diffuse.contents=LCCityPaint(base,1);
++                material.emission.contents=LCCityPaint(emission,1);
++            }
++        }
++        if (_pages) [_pages[bank->page] setRows:rows range:NSMakeRange(bank->first,count)];
++    }
++}
++@end
+diff --git a/plugins/city/render/StreetPropRenderer.m b/plugins/city/render/StreetPropRenderer.m
+index d4d7ee8..aba48bc 100644
+--- a/plugins/city/render/StreetPropRenderer.m
++++ b/plugins/city/render/StreetPropRenderer.m
+@@ -27 +27 @@ static SCNMaterial *InMetres(SCNMaterial *material,float repeats) {
+-static SCNMaterial *TintedPhoto(NSMutableDictionary<NSString *,SCNMaterial *> *photos,
++static SCNMaterial *TintedPhoto(NSMapTable<NSString *,SCNMaterial *> *photos,
+@@ -29,2 +29,2 @@ static SCNMaterial *TintedPhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    SCNMaterial *base=photos[tile];
+-    if(!base){base=LCArchitecturePhoto(tile,YES);photos[tile]=base;}
++    SCNMaterial *base=[photos objectForKey:tile];
++    if(!base){base=LCArchitecturePhoto(tile,YES);[photos setObject:base forKey:tile];}
+@@ -36 +36 @@ static SCNMaterial *TintedPhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *photos,
++static SCNMaterial *SquarePhoto(NSMapTable<NSString *,SCNMaterial *> *photos,
+@@ -40,0 +41,30 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
++typedef SCNMaterial *(^LCPropMaterialRecipe)(NSNumber *slot);
++@interface LCPropFinishMap : NSDictionary<NSNumber *,SCNMaterial *>
++- (instancetype)initWithKeys:(NSArray<NSNumber *> *)keys resolve:(LCPropMaterialRecipe)resolve;
++@end
++@implementation LCPropFinishMap {
++    NSArray<NSNumber *> *_keys;
++    LCPropMaterialRecipe _resolve;
++    NSMapTable<NSNumber *,SCNMaterial *> *_live;
++}
++- (instancetype)initWithKeys:(NSArray<NSNumber *> *)keys resolve:(LCPropMaterialRecipe)resolve {
++    if ((self=[super init])) {
++        _keys=[keys copy];_resolve=[resolve copy];
++        _live=[NSMapTable strongToWeakObjectsMapTable];
++    }
++    return self;
++}
++- (NSUInteger)count { return _keys.count; }
++- (NSEnumerator *)keyEnumerator { return _keys.objectEnumerator; }
++- (SCNMaterial *)objectForKey:(NSNumber *)key {
++    if (![_keys containsObject:key]) return nil;
++    SCNMaterial *material=[_live objectForKey:key];
++    if (!material) { material=_resolve(key);if(material)[_live setObject:material forKey:key]; }
++    return material;
++}
++@end
++
++static NSDictionary<NSNumber *,SCNMaterial *> *PropFinishMap(NSArray<NSNumber *> *keys,LCPropMaterialRecipe resolve) {
++    return [[LCPropFinishMap alloc] initWithKeys:keys resolve:resolve];
++}
++
+@@ -44,2 +74,2 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    NSMutableDictionary<NSString *,SCNGeometry *> *_models;
+-    NSMutableDictionary<NSString *,SCNMaterial *> *_photos;
++    NSMapTable<NSString *,SCNGeometry *> *_models;
++    NSMapTable<NSString *,SCNMaterial *> *_photos;
+@@ -47 +76,0 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    NSMutableDictionary<NSString *,NSDictionary *> *_industrial;
+@@ -48,0 +78 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
++    NSMutableDictionary<NSString *,NSDictionary *> *_industrial;
+@@ -50 +80 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    SCNMaterial *_lampLens;
++    __weak SCNMaterial *_lampLens;
+@@ -56,2 +86,3 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    _device=device;_roots=[roots copy];_models=[NSMutableDictionary dictionary];
+-    _photos=[NSMutableDictionary dictionary];_lensIntensity=.55f;
++    _device=device;_roots=[roots copy];_models=[NSMapTable strongToWeakObjectsMapTable];
++    _photos=[NSMapTable strongToWeakObjectsMapTable];_port=[NSMutableDictionary dictionary];
++    _industrial=[NSMutableDictionary dictionary];_lensIntensity=.55f;
+@@ -69 +100,3 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    if(!_port)_port=[NSMutableDictionary dictionary];
++    uint32_t paint=paints[color];
++    NSString *key=[NSString stringWithFormat:@"port-%lu",(unsigned long)color];
++    NSMapTable *photos=_photos;
+@@ -71,3 +104 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    if (!palette) {
+-        uint32_t paint=paints[color];
+-        NSString *key=[NSString stringWithFormat:@"port-%lu",(unsigned long)color];
++    if(!palette)palette=PropFinishMap(@[@0,@1,@2,@3,@4],^SCNMaterial *(NSNumber *slot) {
+@@ -77,9 +108,9 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-        palette=@{
+-            @0:TintedPhoto(_photos,@"photo_corrugated",[key stringByAppendingString:@"-panel"],paint,1/4.2f,1/3.2f),
+-            @1:TintedPhoto(_photos,@"metal_plate_02",[key stringByAppendingString:@"-frame"],paint,.5f,.5f),
+-            @2:TintedPhoto(_photos,@"photo_corrugated",[key stringByAppendingString:@"-fitting"],0xcfd4d9,.5f,.5f),
+-            @3:TintedPhoto(_photos,@"metal_plate_02",[key stringByAppendingString:@"-rubber"],0x46484a,.65f,.65f),
+-            @4:TintedPhoto(_photos,@"metal_plate_02",[key stringByAppendingString:@"-cab"],0x557c9c,.45f,.45f),
+-        };
+-        _port[@(color)]=palette;
+-    }
++        switch(slot.integerValue){
++            case 0:return TintedPhoto(photos,@"photo_corrugated",[key stringByAppendingString:@"-panel"],paint,1/4.2f,1/3.2f);
++            case 1:return TintedPhoto(photos,@"metal_plate_02",[key stringByAppendingString:@"-frame"],paint,.5f,.5f);
++            case 2:return TintedPhoto(photos,@"photo_corrugated",[key stringByAppendingString:@"-fitting"],0xcfd4d9,.5f,.5f);
++            case 3:return TintedPhoto(photos,@"metal_plate_02",[key stringByAppendingString:@"-rubber"],0x46484a,.65f,.65f);
++            default:return TintedPhoto(photos,@"metal_plate_02",[key stringByAppendingString:@"-cab"],0x557c9c,.45f,.45f);
++        }
++    });
++    if(!_port[@(color)])_port[@(color)]=palette;
+@@ -94 +125,3 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    if(!_waste){
++    BOOL household=[name isEqualToString:@"wheelieBin"];
++    NSMapTable *photos=_photos;
++    if(!_waste)_waste=PropFinishMap(@[@5,@6,@7,@10,@11,@14],^SCNMaterial *(NSNumber *slot) {
+@@ -99,14 +132,15 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-        _waste = @{
+-            @5:TintedPhoto(_photos,@"metal_plate_02",@"waste-iron",0xd1d2cd,.4f,.4f),
+-            @6:TintedPhoto(_photos,@"photo_corrugated",@"waste-steel",0xd3dadf,.5f,.5f),
+-            @7:TintedPhoto(_photos,@"metal_plate_02",@"waste-lid-hardware",0x8c9196,.2f,.2f),
+-            @10:TintedPhoto(_photos,@"photo_corrugated",@"waste-cream",0xffffff,.25f,.25f),
+-            @11:TintedPhoto(_photos,@"photo_corrugated",@"waste-green",0x78bda9,.5f,.5f),
+-            @14:TintedPhoto(_photos,@"photo_corrugated",@"waste-blue",0x72aef2,.5f,.5f),
+-        };
+-        // A domestic bin has a smooth moulded shell, not ribbed steel.
+-        // Reuse the flat weathered-metal photograph as subtle matte grain;
+-        // no new bitmap or UV atlas. The Lambert material remains matte.
+-        NSMutableDictionary *household=[_waste mutableCopy];
+-        household[@11]=TintedPhoto(_photos,@"metal_plate_02",@"waste-household-green",0x8cffbb,.4f,.4f);
+-        _household=household.copy;
++        switch(slot.integerValue){
++            case 5:return TintedPhoto(photos,@"metal_plate_02",@"waste-iron",0xd1d2cd,.4f,.4f);
++            case 6:return TintedPhoto(photos,@"photo_corrugated",@"waste-steel",0xd3dadf,.5f,.5f);
++            case 7:return TintedPhoto(photos,@"metal_plate_02",@"waste-lid-hardware",0x8c9196,.2f,.2f);
++            case 10:return TintedPhoto(photos,@"photo_corrugated",@"waste-cream",0xffffff,.25f,.25f);
++            case 11:return TintedPhoto(photos,@"photo_corrugated",@"waste-green",0x78bda9,.5f,.5f);
++            default:return TintedPhoto(photos,@"photo_corrugated",@"waste-blue",0x72aef2,.5f,.5f);
++        }
++    });
++    if(household&&!_household){
++        NSDictionary *base=_waste;
++        _household=PropFinishMap(@[@5,@6,@7,@10,@11,@14],^SCNMaterial *(NSNumber *slot) {
++            if(slot.integerValue==11)return TintedPhoto(photos,@"metal_plate_02",@"waste-household-green",0x8cffbb,.4f,.4f);
++            return base[slot];
++        });
+@@ -114 +148 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    NSDictionary *finishes=[name isEqualToString:@"wheelieBin"] ? _household : _waste;
++    NSDictionary *finishes=household?_household:_waste;
+@@ -122,20 +155,0 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    if(!_publicBase){
+-        SCNMaterial *canvas=PropFinish(_roots,@"coast/canvas.jpg",@"public-space-canopy",YES);
+-        // HPR5 uses 160px/m charts (0.625 repeats/m at 256px);
+-        // the canopy is visible material, not the untextured roof of a box.
+-        canvas.diffuse.contentsTransform=SCNMatrix4MakeScale(1.6f,1.6f,1);
+-        _publicBase=@{
+-            @0:SquarePhoto(_photos,@"bungalow-siding",@"public-weathered-wood",0xfff8ef,.51f),
+-            @1:SquarePhoto(_photos,@"painted-weatherboard",@"public-painted-wood",0xffffff,.445f),
+-            @3:canvas,
+-            @5:SquarePhoto(_photos,@"metal_plate_02",@"public-iron",0x697b77,.4f),
+-            @6:SquarePhoto(_photos,@"metal_plate_02",@"public-steel",0xf1f1eb,.4f),
+-            @7:SquarePhoto(_photos,@"metal_plate_02",@"public-dark-matte",0x454947,.2f),
+-            @10:SquarePhoto(_photos,@"photo_concrete",@"public-mineral-foot",0xe7e2d7,.2f),
+-            @11:SquarePhoto(_photos,@"metal_plate_02",@"public-green",0x86b9aa,.4f),
+-            @12:SquarePhoto(_photos,@"metal_plate_02",@"public-ochre",0xffcf56,.4f),
+-            @13:SquarePhoto(_photos,@"metal_plate_02",@"public-red",0xff694c,.4f),
+-            @14:SquarePhoto(_photos,@"metal_plate_02",@"public-blue",0x77b5e3,.4f),
+-            @15:SquarePhoto(_photos,@"metal_plate_02",@"public-coating",0x798a89,.4f),
+-        };
+-    }
+@@ -142,0 +157,17 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
++    NSMapTable *photos=_photos;NSArray<NSURL *> *roots=_roots;
++    if(!_publicBase)_publicBase=PropFinishMap(@[@0,@1,@3,@5,@6,@7,@10,@11,@12,@13,@14,@15],^SCNMaterial *(NSNumber *slot) {
++        switch(slot.integerValue){
++            case 0:return SquarePhoto(photos,@"bungalow-siding",@"public-weathered-wood",0xfff8ef,.51f);
++            case 1:return SquarePhoto(photos,@"painted-weatherboard",@"public-painted-wood",0xffffff,.445f);
++            case 3:{SCNMaterial *canvas=PropFinish(roots,@"coast/canvas.jpg",@"public-space-canopy",YES);canvas.diffuse.contentsTransform=SCNMatrix4MakeScale(1.6f,1.6f,1);return canvas;}
++            case 5:return SquarePhoto(photos,@"metal_plate_02",@"public-iron",0x697b77,.4f);
++            case 6:return SquarePhoto(photos,@"metal_plate_02",@"public-steel",0xf1f1eb,.4f);
++            case 7:return SquarePhoto(photos,@"metal_plate_02",@"public-dark-matte",0x454947,.2f);
++            case 10:return SquarePhoto(photos,@"photo_concrete",@"public-mineral-foot",0xe7e2d7,.2f);
++            case 11:return SquarePhoto(photos,@"metal_plate_02",@"public-green",0x86b9aa,.4f);
++            case 12:return SquarePhoto(photos,@"metal_plate_02",@"public-ochre",0xffcf56,.4f);
++            case 13:return SquarePhoto(photos,@"metal_plate_02",@"public-red",0xff694c,.4f);
++            case 14:return SquarePhoto(photos,@"metal_plate_02",@"public-blue",0x77b5e3,.4f);
++            default:return SquarePhoto(photos,@"metal_plate_02",@"public-coating",0x798a89,.4f);
++        }
++    });
+@@ -144,3 +175,5 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-        NSMutableDictionary *finish=[_publicBase mutableCopy];
+-        finish[@10]=SquarePhoto(_photos,@"metal_plate_02",@"public-pale-painted-sheet",0xf7f0e2,.2f);
+-        _publicPaint=finish.copy;
++        NSDictionary *base=_publicBase;
++        _publicPaint=PropFinishMap(@[@0,@1,@3,@5,@6,@7,@10,@11,@12,@13,@14,@15],^SCNMaterial *(NSNumber *slot) {
++            if(slot.integerValue==10)return SquarePhoto(photos,@"metal_plate_02",@"public-pale-painted-sheet",0xf7f0e2,.2f);
++            return base[slot];
++        });
+@@ -162,15 +195 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    if(!_industrialCommon){
+-        _industrial=[NSMutableDictionary dictionary];
+-        SCNMaterial *roof=SquarePhoto(_photos,@"metal_plate_02",@"industrial-roof-steel",0xc7c5b9,.35f);
+-        roof.diffuse.intensity=1.68f;
+-        SCNMaterial *ladder=SquarePhoto(_photos,@"metal_plate_02",@"industrial-guard-painted-steel",0xf2cc81,.60f);
+-        ladder.diffuse.intensity=1.60f;
+-        _industrialCommon=@{
+-            @5:SquarePhoto(_photos,@"metal_plate_02",@"industrial-pipe-iron",0x9ca49f,.55f),
+-            @7:SquarePhoto(_photos,@"metal_plate_02",@"industrial-gasket",0x404547,.55f),
+-            @10:SquarePhoto(_photos,@"photo_concrete",@"industrial-foundation",0xd8d3c7,.25f),
+-            @12:ladder,
+-            @13:SquarePhoto(_photos,@"metal_plate_02",@"industrial-oxide-band",0xd58b6d,.42f),
+-            @15:roof,
+-        };
+-    }
++    NSMapTable *photos=_photos;
+@@ -178 +197,13 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    if (!palette) {
++    if(!_industrialCommon)_industrialCommon=PropFinishMap(@[@5,@7,@10,@12,@13,@15],^SCNMaterial *(NSNumber *slot) {
++        switch(slot.integerValue){
++            case 5:return SquarePhoto(photos,@"metal_plate_02",@"industrial-pipe-iron",0x9ca49f,.55f);
++            case 7:return SquarePhoto(photos,@"metal_plate_02",@"industrial-gasket",0x404547,.55f);
++            case 10:return SquarePhoto(photos,@"photo_concrete",@"industrial-foundation",0xd8d3c7,.25f);
++            case 12:{SCNMaterial *ladder=SquarePhoto(photos,@"metal_plate_02",@"industrial-guard-painted-steel",0xf2cc81,.60f);ladder.diffuse.intensity=1.60f;return ladder;}
++            case 13:return SquarePhoto(photos,@"metal_plate_02",@"industrial-oxide-band",0xd58b6d,.42f);
++            default:{SCNMaterial *roof=SquarePhoto(photos,@"metal_plate_02",@"industrial-roof-steel",0xc7c5b9,.35f);roof.diffuse.intensity=1.68f;return roof;}
++        }
++    });
++    NSDictionary *common=_industrialCommon;
++    if(!palette)palette=PropFinishMap(@[@5,@6,@7,@10,@12,@13,@15],^SCNMaterial *(NSNumber *slot) {
++        if(slot.integerValue!=6)return common[slot];
+@@ -180 +211 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-        SCNMaterial *body=SquarePhoto(_photos,silo ? @"photo_concrete" : @"metal_plate_02",key,
++        SCNMaterial *body=SquarePhoto(photos,silo ? @"photo_concrete" : @"metal_plate_02",key,
+@@ -182,4 +213,3 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-        body.diffuse.intensity=silo ? 1.23f : tall ? 1.85f : 2.20f;
+-        NSMutableDictionary *set=[_industrialCommon mutableCopy];set[@6]=body;
+-        palette=set.copy;_industrial[name]=palette;
+-    }
++        body.diffuse.intensity=silo ? 1.23f : tall ? 1.85f : 2.20f;return body;
++    });
++    if(!_industrial[name])_industrial[name]=palette;
+@@ -202,20 +232,30 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-        NSMutableDictionary *finishes = [NSMutableDictionary dictionary];
+-        [names enumerateKeysAndObjectsUsingBlock:^(NSNumber *slot,NSString *tile,BOOL *stop) {
+-            finishes[slot] = PropFinish(_roots,[NSString stringWithFormat:@"street-props/%@.jpg",tile],
+-                                        tile,![tile isEqualToString:@"signs"]);
+-        }];
+-        NSMutableDictionary *lamps = [finishes mutableCopy];
+-        SCNMaterial *lens = [lamps[@10] copy];
+-        lens.name = @"lampLens";
+-        lens.emission.contents = lens.diffuse.contents;
+-        lens.emission.wrapS = lens.emission.wrapT = SCNWrapModeRepeat;
+-        lens.emission.mipFilter = SCNFilterModeLinear;
+-        _lampLens=lens;lens.emission.intensity=_lensIntensity;
+-        lamps[@10] = lens;
+-        SCNMaterial *canvas = PropFinish(_roots,@"coast/canvas.jpg",@"beachCanvas",YES);
+-        canvas.doubleSided = YES;
+-        SCNMaterial *deck = PropFinish(_roots,@"rail/deck.jpg",@"pierDeck",YES);
+-        // The pier and umbrella mast projections contain metres; the
+-        // original street kit UVs already encode their repeat density.
+-        _street = @[finishes,lamps,@{@0:InMetres(finishes[@6],1.25f),@1:canvas},
+-                @{@0:InMetres(deck,.5f),@1:InMetres(finishes[@0],1.25f),@2:InMetres(finishes[@10],2.5f)}];
++        NSArray *slots=[names.allKeys sortedArrayUsingSelector:@selector(compare:)];
++        NSArray<NSURL *> *roots=_roots;
++        NSDictionary *finishes=PropFinishMap(slots,^SCNMaterial *(NSNumber *slot) {
++            NSString *tile=names[slot];
++            return PropFinish(roots,[NSString stringWithFormat:@"street-props/%@.jpg",tile],
++                              tile,![tile isEqualToString:@"signs"]);
++        });
++        __weak typeof(self) weakSelf=self;
++        NSDictionary *lamps=PropFinishMap(slots,^SCNMaterial *(NSNumber *slot) {
++            SCNMaterial *base=finishes[slot];
++            if(slot.integerValue!=10)return base;
++            SCNMaterial *lens=[base copy];lens.name=@"lampLens";
++            lens.emission.contents=lens.diffuse.contents;
++            lens.emission.wrapS=lens.emission.wrapT=SCNWrapModeRepeat;
++            lens.emission.mipFilter=SCNFilterModeLinear;
++            typeof(self) owner=weakSelf;
++            if(owner){owner->_lampLens=lens;lens.emission.intensity=owner->_lensIntensity;}
++            return lens;
++        });
++        NSDictionary *coast=PropFinishMap(@[@0,@1],^SCNMaterial *(NSNumber *slot) {
++            if(slot.integerValue==0)return InMetres(finishes[@6],1.25f);
++            SCNMaterial *canvas=PropFinish(roots,@"coast/canvas.jpg",@"beachCanvas",YES);
++            canvas.doubleSided=YES;return canvas;
++        });
++        NSDictionary *pier=PropFinishMap(@[@0,@1,@2],^SCNMaterial *(NSNumber *slot) {
++            if(slot.integerValue==0){SCNMaterial *deck=PropFinish(roots,@"rail/deck.jpg",@"pierDeck",YES);return InMetres(deck,.5f);}
++            if(slot.integerValue==1)return InMetres(finishes[@0],1.25f);
++            return InMetres(finishes[@10],2.5f);
++        });
++        _street = @[finishes,lamps,coast,pier];
+@@ -236,2 +276,2 @@ static SCNMaterial *SquarePhoto(NSMutableDictionary<NSString *,SCNMaterial *> *p
+-    SCNGeometry *g=_models[name];
+-    if(!g){g=[self loadNamed:name];if(g)_models[name]=g;}
++    SCNGeometry *g=[_models objectForKey:name];
++    if(!g){g=[self loadNamed:name];if(g)[_models setObject:g forKey:name];}
+diff --git a/plugins/city/tests/StaticIndexReview.m b/plugins/city/tests/StaticIndexReview.m
+index f2d33b4..b052b74 100644
+--- a/plugins/city/tests/StaticIndexReview.m
++++ b/plugins/city/tests/StaticIndexReview.m
+@@ -2,0 +3 @@
++#import "../../mesh/Mesh.h"
+@@ -26,0 +28,37 @@ static SCNRenderer *Prepare(id<MTLDevice> device,SCNNode *panel) {
++static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
++    MeshPickableVertex vertices[3]={{{0,0,0},{0,0}},{{1,0,0},{1,0}},{{0,1,0},{0,1}}};
++    MeshShadingVertex normals[3]={{{0,0,127},125},{{0,0,127},150},{{0,0,127},255}};
++    id<MTLBuffer> shading=[device newBufferWithBytes:normals length:sizeof(normals) options:MTLResourceStorageModeShared];
++    uint16_t triangle[]={0,1,2};
++    NSData *indices=[NSData dataWithBytes:triangle length:sizeof(triangle)];
++    NSMutableArray *groups=[NSMutableArray array];
++    for (NSUInteger i=0;i<palette.count;i++) [groups addObject:MeshTriangleElement16(indices)];
++    SCNGeometry *g=MeshPickableGeometry([NSData dataWithBytes:vertices length:sizeof(vertices)],shading,0,3,groups);
++    g.materials=palette;
++    SCNNode *node=[SCNNode nodeWithGeometry:g];
++    ReviewRequire(MeshPoolStaticIndices(@[node],device),@"Compact mesh rejected");
++    for (SCNGeometry *view in @[node.geometry,node.geometry.levelsOfDetail.firstObject.geometry]) {
++        SCNGeometrySource *n=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
++        SCNGeometrySource *c=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
++        ReviewRequire(MeshAttributeBuffer(view,n)==shading && MeshAttributeBuffer(view,c)==shading,
++                      @"Index pooling lost the original compact shading buffer");
++    }
++}
++
++static void CheckSurfaceTable(id<MTLDevice> device) {
++    ReviewRequire(!MeshSurfaceLibrary(nil),@"Unexpected shader without a device");
++    NSURL *bin=NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent;
++    if (![NSFileManager.defaultManager fileExistsAtPath:[bin URLByAppendingPathComponent:@"shaders/MeshSurface.metallib"].path]) return;
++    id<MTLLibrary> library=MeshSurfaceLibrary(device);
++    ReviewRequire(library!=nil,@"Cannot open compiled surface functions");
++    MeshSurfacePalette *page=[[MeshSurfacePalette alloc] initWithLibrary:library];
++    ReviewRequire([page reserveRows:0]==NSNotFound && [page reserveRows:2]==0 &&
++                  [page reserveRows:MeshSurfaceCapacity]==NSNotFound &&
++                  [page reserveRows:MeshSurfaceCapacity-2]==2 && [page reserveRows:1]==NSNotFound,
++                  @"Row allocation crossed a page boundary");
++    MeshSurfaceRecord row={{1,1,1,1},{0,0,0,1}};
++    [page setRows:&row range:NSMakeRange(MeshSurfaceCapacity-1,1)];
++    ReviewRequire(page.material.program.opaque && page.material.writesToDepthBuffer &&
++                  page.material.blendMode==SCNBlendModeReplace,@"Incorrect opaque surface state");
++}
++
+@@ -30,0 +69,2 @@ int main(void) { @autoreleasepool {
++    CheckCompactSources(device,palette);
++    CheckSurfaceTable(device);
+diff --git a/plugins/city/tests/StreetPropsReview.m b/plugins/city/tests/StreetPropsReview.m
+index 0cbb502..faa85eb 100644
+--- a/plugins/city/tests/StreetPropsReview.m
++++ b/plugins/city/tests/StreetPropsReview.m
+@@ -3,0 +4,55 @@
++@interface DemandFinishMap : NSDictionary<NSNumber *,SCNMaterial *>
++@property(nonatomic,readonly) NSSet<NSNumber *> *requested;
++@property(nonatomic,readonly) NSUInteger resolutions;
++@end
++@implementation DemandFinishMap {
++    NSMutableSet<NSNumber *> *_resolved;
++    NSMutableDictionary<NSNumber *,SCNMaterial *> *_materials;
++    NSUInteger _lookups;
++}
++- (instancetype)init {
++    if((self=[super init])){_resolved=[NSMutableSet set];_materials=[NSMutableDictionary dictionary];}
++    return self;
++}
++- (NSUInteger)count { return 19; }
++- (NSEnumerator *)keyEnumerator { return [[NSSet setWithArray:@[@0,@1,@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@12,@13,@14,@15,@16,@17,@18]] objectEnumerator]; }
++- (SCNMaterial *)objectForKey:(NSNumber *)key {
++    if(key.integerValue<0||key.integerValue>=19)return nil;
++    _lookups++;
++    [_resolved addObject:key];
++    SCNMaterial *material=_materials[key];
++    if(!material){material=LCCityMaterial((uint32_t)(0x405060+key.integerValue*0x010101),NO);_materials[key]=material;}
++    return material;
++}
++- (NSSet<NSNumber *> *)requested { return _resolved.copy; }
++- (NSUInteger)resolutions { return _lookups; }
++@end
++
++static uint32_t ReviewWord(const uint8_t *bytes,NSUInteger length,NSUInteger *cursor) {
++    NSCAssert(*cursor<=length&&length-*cursor>=4,@"Truncated prop fixture");
++    uint32_t word;memcpy(&word,bytes+*cursor,4);*cursor+=4;return word;
++}
++
++static void CheckPropMaterialDemand(LCCityMap *city,id<MTLDevice> device) {
++    NSURL *url=nil;
++    for(NSURL *root in city.roots){NSURL *candidate=[root URLByAppendingPathComponent:@"street-props/bench.hprop"];
++        if([NSFileManager.defaultManager fileExistsAtPath:candidate.path]){url=candidate;break;}}
++    NSCAssert(url,@"Missing bench HPR regression fixture");
++    NSData *data=[NSData dataWithContentsOfURL:url];const uint8_t *bytes=data.bytes;NSUInteger cursor=4;
++    NSCAssert(data.length>=4&&!memcmp(bytes,"HPR5",4),@"Invalid bench HPR fixture");
++    NSMutableSet<NSNumber *> *used=[NSMutableSet set];NSUInteger groupCount=0;
++    while(cursor<data.length){
++        NSUInteger vertices=ReviewWord(bytes,data.length,&cursor),groups=ReviewWord(bytes,data.length,&cursor),indices=0;
++        groupCount+=groups;
++        for(NSUInteger i=0;i<groups;i++){NSNumber *slot=@(ReviewWord(bytes,data.length,&cursor));NSUInteger count=ReviewWord(bytes,data.length,&cursor);[used addObject:slot];indices+=count;}
++        NSCAssert(vertices<=(data.length-cursor)/32,@"Truncated bench vertices");cursor+=vertices*32;
++        NSCAssert(indices<=(data.length-cursor)/2,@"Truncated bench indices");cursor+=indices*2;
++        NSCAssert(vertices<=data.length-cursor,@"Truncated bench visibility");cursor+=vertices;
++        cursor=(cursor+3)&~(NSUInteger)3;
++    }
++    DemandFinishMap *finishes=[DemandFinishMap new];
++    NSArray<SCNGeometry *> *models=LCPropModelsOnDevice(city.roots,@"street-props/bench",finishes,device);
++    NSCAssert(models.count&&[finishes.requested isEqualToSet:used]&&finishes.resolutions==groupCount,
++              @"HPR must resolve exactly its referenced finish slots");
++}
++
+@@ -288,0 +344,3 @@ int main(int argc,const char *argv[]) {
++        SCNGeometry *liveBench=[props geometryNamed:@"bench"];
++        NSCAssert(liveBench&&[props geometryNamed:@"bench"]==liveBench,@"A live model must not be reloaded from its HPR file");
++        CheckPropMaterialDemand(city,worldScene.device);
+diff --git a/plugins/mesh/Mesh.h b/plugins/mesh/Mesh.h
+index 01c9326..da35064 100644
+--- a/plugins/mesh/Mesh.h
++++ b/plugins/mesh/Mesh.h
+@@ -3,0 +4 @@
++#import <Metal/Metal.h>
+@@ -8,0 +10,16 @@ NS_ASSUME_NONNULL_BEGIN
++// MARK: - Opaque constant surfaces
++
++// A page shares one material across immutable geometry. Vertex color.xyz
++// supplies the baked tint and color.w is an exact row index (float4 only).
++// Reserve contiguous rows on the publication thread, then update in place.
++enum { MeshSurfaceCapacity = 120 };
++typedef struct { simd_float4 base, emission; } MeshSurfaceRecord;
++id<MTLLibrary> _Nullable MeshSurfaceLibrary(id<MTLDevice> _Nullable device);
++@interface MeshSurfacePalette : NSObject
++@property(nonatomic,readonly) SCNMaterial *material;
++- (instancetype)initWithLibrary:(id<MTLLibrary>)library;
++- (NSUInteger)reserveRows:(NSUInteger)count; // NSNotFound on overflow
++- (void)setRows:(const MeshSurfaceRecord *)rows range:(NSRange)range;
++- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
++@end
++
+diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
+index 98cd4f7..2a04518 100644
+--- a/plugins/mesh/MeshPickableAttributes.m
++++ b/plugins/mesh/MeshPickableAttributes.m
+@@ -100,0 +101,8 @@ BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device) {
++        // Compact normals and AO have a borrowed inspection API on both
++        // views. Keep the original allocation and its device identity.
++        id<MTLBuffer> shading=objc_getAssociatedObject(g,&MeshAttributeOwnerKey);
++        if (shading) {
++            if (shading.device!=device) return NO;
++            objc_setAssociatedObject(cpu,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++            objc_setAssociatedObject(gpu,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++        }
+diff --git a/plugins/mesh/MeshSurface.m b/plugins/mesh/MeshSurface.m
+new file mode 100644
+index 0000000..14e6f42
+--- /dev/null
++++ b/plugins/mesh/MeshSurface.m
+@@ -0,0 +1,73 @@
++#import "Mesh.h"
++
++id<MTLLibrary> MeshSurfaceLibrary(id<MTLDevice> device) {
++    if (!device) return nil;
++    NSBundle *bundle=NSBundle.mainBundle;
++    NSURL *url=[bundle URLForResource:@"MeshSurface" withExtension:@"metallib" subdirectory:@"shaders"];
++    if (!url) {
++        NSURL *bin=bundle.executableURL.URLByDeletingLastPathComponent;
++        url=[bin URLByAppendingPathComponent:@"shaders/MeshSurface.metallib"];
++        if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) return nil;
++    }
++    id<MTLLibrary> library=[device newLibraryWithURL:url error:NULL];
++    if (![library.functionNames containsObject:@"meshSurfaceVertex"] ||
++        ![library.functionNames containsObject:@"meshSurfacePixel"]) return nil;
++    return library;
++}
++
++// The binding can outlive the scene. Retain only the fixed table, never
++// the palette, program or scene, and let SceneKit own each in-flight copy.
++typedef struct { simd_float4 fog; MeshSurfaceRecord rows[MeshSurfaceCapacity]; } MeshSurfaceTable;
++_Static_assert(sizeof(MeshSurfaceTable)==3856, "MeshSurface.metal table ABI");
++@interface MeshSurfaceStorage : NSObject {
++    @public MeshSurfaceTable table;
++}
++@end
++@implementation MeshSurfaceStorage
++@end
++
++@implementation MeshSurfacePalette {
++    MeshSurfaceStorage *_storage;
++    NSUInteger _count;
++}
++
++- (instancetype)initWithLibrary:(id<MTLLibrary>)library {
++    if (!library || !(self=[super init])) return nil;
++    MeshSurfaceStorage *storage=_storage=[MeshSurfaceStorage new];
++    SCNProgram *program=[SCNProgram program];
++    program.library=library;
++    program.vertexFunctionName=@"meshSurfaceVertex";
++    program.fragmentFunctionName=@"meshSurfacePixel";
++    program.opaque=YES;
++    [program handleBindingOfBufferNamed:@"surfaceTable" frequency:SCNBufferFrequencyPerFrame
++                             usingBlock:^(id<SCNBufferStream> stream,SCNNode *node,id<SCNShadable> object,SCNRenderer *renderer) {
++        MeshSurfaceTable snapshot;
++        @synchronized(storage) { snapshot=storage->table; }
++        [stream writeBytes:&snapshot length:sizeof(snapshot)];
++    }];
++    _material=[SCNMaterial material];
++    _material.program=program;
++    _material.blendMode=SCNBlendModeReplace;
++    _material.readsFromDepthBuffer=YES;
++    _material.writesToDepthBuffer=YES;
++    return self;
++}
++
++- (NSUInteger)reserveRows:(NSUInteger)count {
++    if (!count || count>MeshSurfaceCapacity-_count) return NSNotFound;
++    NSUInteger first=_count;
++    _count+=count;
++    return first;
++}
++
++- (void)setRows:(const MeshSurfaceRecord *)rows range:(NSRange)range {
++    NSParameterAssert(range.location<=_count && range.length<=_count-range.location);
++    @synchronized(_storage) {
++        memcpy(_storage->table.rows+range.location,rows,range.length*sizeof(*rows));
++    }
++}
++
++- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent {
++    @synchronized(_storage) { _storage->table.fog=(simd_float4){start,end,exponent,0}; }
++}
++@end
+diff --git a/plugins/mesh/shaders/MeshSurface.metal b/plugins/mesh/shaders/MeshSurface.metal
+new file mode 100644
+index 0000000..1b0c62f
+--- /dev/null
++++ b/plugins/mesh/shaders/MeshSurface.metal
+@@ -0,0 +1,35 @@
++#include <metal_stdlib>
++using namespace metal;
++#include <SceneKit/scn_metal>
++
++// Shared with MeshSurface.m. Opaque, vertex-tinted constant surfaces only.
++// All three vertices of a triangle select the same row via the fourth float.
++struct Surface { float4 base, emission; };
++struct Table { float4 fog; Surface rows[120]; };
++struct Node { float4x4 modelViewTransform, modelViewProjectionTransform; };
++struct Vertex {
++    float3 position [[attribute(SCNVertexSemanticPosition)]];
++    float4 color [[attribute(SCNVertexSemanticColor)]];
++};
++struct Raster {
++    float4 position [[position]];
++    float3 view, radiance;
++    float3 fog [[flat]];
++};
++vertex Raster meshSurfaceVertex(Vertex in [[stage_in]], constant Node &scn_node [[buffer(1)]],
++                                constant Table &surfaceTable [[buffer(2)]]) {
++    Raster out;
++    float4 p = float4(in.position, 1);
++    out.position = scn_node.modelViewProjectionTransform * p;
++    out.view = (scn_node.modelViewTransform * p).xyz;
++    Surface row = surfaceTable.rows[uint(in.color.w)];
++    out.radiance = in.color.rgb * row.base.rgb + row.emission.rgb;
++    out.fog = surfaceTable.fog.xyz;
++    return out;
++}
++
++fragment half4 meshSurfacePixel(Raster in [[stage_in]], constant SCNSceneBuffer &scn_frame [[buffer(0)]]) {
++    float t = in.fog.y > in.fog.x ? saturate((length(in.view) - in.fog.x) / (in.fog.y - in.fog.x)) : 0;
++    float fog = t > 0 ? pow(t, in.fog.z) : 0;
++    return half4(half3(mix(in.radiance, scn_frame.fogColor.rgb, fog)), 1.0h);
++}
+diff --git a/tools/build-mesh-shader.sh b/tools/build-mesh-shader.sh
+new file mode 100755
+index 0000000..ac9e971
+--- /dev/null
++++ b/tools/build-mesh-shader.sh
+@@ -0,0 +1,31 @@
++#!/bin/zsh
++# Build the shared Mesh shader library for one Apple SDK.
++set -e
++cd "${0:A:h:h}"
++
++sdk=${1:?Expected an Apple SDK name}
++output=${2:?Expected a metallib output path}
++source=plugins/mesh/shaders/MeshSurface.metal
++
++# The shared source is part of the build contract. Only the toolchain is
++# optional on source-only CI hosts.
++if [[ ! -s $source ]]; then
++    print -u2 "Missing shared Mesh shader source: $source"
++    exit 1
++fi
++if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --find metal >/dev/null 2>&1; then
++    # Remove any stale result so callers naturally take their legacy path.
++    rm -f -- "$output"
++    exit 0
++fi
++
++if [[ -s $output && ! $source -nt $output ]]; then
++    exit 0
++fi
++
++mkdir -p "${output:h}"
++scratch=$(mktemp -d "${output:h}/.MeshSurface.XXXXXXXX")
++trap 'rm -rf -- "$scratch"' EXIT
++xcrun --sdk "$sdk" metal -std=metal3.0 -c "$source" -o "$scratch/MeshSurface.air"
++xcrun --sdk "$sdk" metallib "$scratch/MeshSurface.air" -o "$scratch/MeshSurface.metallib"
++mv -f -- "$scratch/MeshSurface.metallib" "$output"
+diff --git a/tools/flight-packs.sh b/tools/flight-packs.sh
+index daedd26..c3a2d81 100644
+--- a/tools/flight-packs.sh
++++ b/tools/flight-packs.sh
+@@ -30 +30 @@ bundle_package_shaders() {
+-        if (( ! ${active[(Ie)$package]} )); then
++        if [[ $package == mesh ]] || (( ! ${active[(Ie)$package]} )); then
+@@ -36 +36,2 @@ bundle_package_shaders() {
+-        if [[ -d plugins/$package/shaders ]]; then
++        # MeshSurface is shipped exclusively as an SDK-specific metallib.
++        if [[ $package != mesh && -d plugins/$package/shaders ]]; then
+diff --git a/tools/test_package_selection.py b/tools/test_package_selection.py
+index 3c84149..917c36d 100644
+--- a/tools/test_package_selection.py
++++ b/tools/test_package_selection.py
+@@ -347,0 +348,2 @@ class ProductSelection(unittest.TestCase):
++                    if game == "HarborDistrict":
++                        self.assertIn("mesh", packages)
