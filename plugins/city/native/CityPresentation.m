@@ -13,7 +13,7 @@
 @end
 
 static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
-    if (HReviewEmptyModels()) return [LCCityPresentationResources new];
+    if (HReviewSkip(HReviewCity)) return [LCCityPresentationResources new];
     static char resourceKey;
     @synchronized (city) {
         LCCityPresentationResources *resources = objc_getAssociatedObject(city,&resourceKey);
@@ -96,7 +96,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     _scene=scene;
     HorizonSkyColors colors={0};
     NSURL *tile=nil;
-    if (!HReviewEmptyModels()) {
+    if (!HReviewSkip(HReviewCity)) {
         tile=CitySkyTile(&colors);
         if (!tile) return nil;
     }
@@ -108,7 +108,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.background.contents=horizonColor;
     scene.fogColor=horizonColor;
     _dayFog=horizonColor;
-    if (HReviewEmptyModels()) {
+    if (HReviewSkip(HReviewCity)) {
         SCNNode *sky=[SCNNode node];sky.name=@"Empty:sky";
         [parent addChildNode:sky];
     } else {
@@ -128,7 +128,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.fogDensityExponent = 2.4;
     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
     worldScene.renderer = _scenery;
-    if (HReviewEmptyModels()) {
+    if (HReviewSkip(HReviewCity)) {
         for (NSUInteger i=0;i<MIN(city.garages.count,gates.count);++i) {
             SCNNode *bay=[SCNNode node];bay.name=@"Empty:garage";
             [parent addChildNode:bay];
@@ -174,7 +174,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
     // CityMap owns the same clock used by ambient gameplay.
-    if (!HReviewEmptyModels()) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
+    if (!HReviewSkip(HReviewCity)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
     [self updateClock:0 initial:YES];
     return self;
 }
