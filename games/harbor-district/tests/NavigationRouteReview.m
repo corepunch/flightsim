@@ -3,6 +3,19 @@ static NSArray *P(int x,int z,int y){return @[@(x),@(z),@(y)];}
 static NSDictionary *E(NSString *name,float speed,NSArray *points,NSArray *next){return @{@"name":name,@"speed":@(speed),@"points":points,@"next":next};}
 static LCCityNavigation *Map(NSArray *edges){return [[LCCityNavigation alloc]initWithJSON:@{@"version":@1,@"edges":edges,@"districts":@[@{@"name":@"Harbor",@"bounds":@[@-100,@-100,@100,@100]}]} limit:(simd_float2){1000,1000} error:nil];}
 static HNavigationRoute *Route(LCCityNavigation *map,simd_float3 a,simd_float3 b){return [map routeFrom:a yaw:nil to:b allowOtherDestinationLevel:NO];}
+static void IndexLimits(void) {
+    // The first edge can reach the last representable edge in this survey.
+    // The intermediate edges are too far from both projections.
+    NSMutableArray *edges=[NSMutableArray arrayWithObject:E(@"start",10,@[P(-80,0,0),P(-1,0,0)],@[@[@15999,@0]])];
+    NSDictionary *other=E(@"other",10,@[P(0,600,0),P(10,600,0)],@[]);
+    while (edges.count<15999) [edges addObject:other];
+    [edges addObject:E(@"end",10,@[P(1,0,0),P(80,0,0)],@[])];
+    HNavigationRoute *route=Route(Map(edges),(simd_float3){-75,0,0},(simd_float3){75,0,0});
+    HCheck([route.road isEqual:@"end"] && fabsf(route.metres-150)<.001f);
+    [edges addObject:other];
+    HCheck(!Map(edges));
+}
+
 static void Grade(void){
     // Unrelated perpendicular roads overlap in X/Z, but never share a node.
     LCCityNavigation *map=Map(@[E(@"ground",10,@[P(-80,0,0),P(0,0,0),P(80,0,0)],@[]),
@@ -120,4 +133,4 @@ static void VisibleTargetHeight(void) {
     HCheck(isnan(([world heightForVisibleTarget:(simd_float2){-60,-124.7}])));
     puts("PASS: visible objective car uses its actual deck; hidden search provides no navigation altitude.");
 }
-int main(void){@autoreleasepool{Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
+int main(void){@autoreleasepool{IndexLimits();Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
