@@ -1,5 +1,6 @@
 #import "Review.h"
 #import "../../mesh/MeshPickableAttributes.h"
+#import "../../mesh/Mesh.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
 // Put each triangle in a different material group. Separate regions make
@@ -24,10 +25,31 @@ static SCNRenderer *Prepare(id<MTLDevice> device,SCNNode *panel) {
     return r;
 }
 
+static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
+    MeshPickableVertex vertices[3]={{{0,0,0},{0,0}},{{1,0,0},{1,0}},{{0,1,0},{0,1}}};
+    MeshShadingVertex normals[3]={{{0,0,127},125},{{0,0,127},150},{{0,0,127},255}};
+    id<MTLBuffer> shading=[device newBufferWithBytes:normals length:sizeof(normals) options:MTLResourceStorageModeShared];
+    uint16_t triangle[]={0,1,2};
+    NSData *indices=[NSData dataWithBytes:triangle length:sizeof(triangle)];
+    NSMutableArray *groups=[NSMutableArray array];
+    for (NSUInteger i=0;i<palette.count;i++) [groups addObject:MeshTriangleElement16(indices)];
+    SCNGeometry *g=MeshPickableGeometry([NSData dataWithBytes:vertices length:sizeof(vertices)],shading,0,3,groups);
+    g.materials=palette;
+    SCNNode *node=[SCNNode nodeWithGeometry:g];
+    ReviewRequire(MeshPoolStaticIndices(@[node],device),@"Compact mesh rejected");
+    for (SCNGeometry *view in @[node.geometry,node.geometry.levelsOfDetail.firstObject.geometry]) {
+        SCNGeometrySource *n=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        SCNGeometrySource *c=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+        ReviewRequire(MeshAttributeBuffer(view,n)==shading && MeshAttributeBuffer(view,c)==shading,
+                      @"Index pooling lost the original compact shading buffer");
+    }
+}
+
 int main(void) { @autoreleasepool {
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Native Metal required");
     NSArray *palette=@[SCNMaterial.material,SCNMaterial.material,SCNMaterial.material,SCNMaterial.material];
+    CheckCompactSources(device,palette);
     SCNNode *original=Panel(palette),*packed=Panel(palette);
     SCNGeometry *untouched=packed.geometry;
     ReviewRequire(!MeshPoolStaticIndices(@[packed],nil) && untouched==packed.geometry,@"Nil-device fallback changed geometry");

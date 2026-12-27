@@ -96,12 +96,12 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
     return LCSceneNode(LCSceneAttributes(vertices, colors), elements, materials);
 }
 @end
-static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
+static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette,NSHashTable<NSData *> *pool) {
     if(!groups.count)return nil;
     NSUInteger vertexCount=sources.firstObject.vectorCount;
     NSMutableArray *elements=[NSMutableArray array],*materials=[NSMutableArray array];
     for(LCMeshGroup *group in groups) {
-        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,vertexCount);
+        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,vertexCount,pool);
         if(!element || group.slot<0 || (NSUInteger)group.slot>=palette.count)
             [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld",(long)group.slot];
         [elements addObject:element];
@@ -110,8 +110,11 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
     return LCSceneNode(sources, elements, materials);
 }
 SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
+    return LCSceneMeshNodeWithIndexPool(mesh,palette,nil);
+}
+SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool) {
     if(!mesh)return nil;
-    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette);
+    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette,pool);
 }
 
 SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled) {
@@ -176,7 +179,7 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
     __block int previous=-1;
     LCInstallParts(output,root,materials,^(LCMesh *mesh,int i,NSArray *groups,NSArray *palette) {
         if (previous!=i) { sources=LCSceneSources(mesh); previous=i; }
-        return LCSceneGroups(groups,sources,palette);
+        return LCSceneGroups(groups,sources,palette,nil);
     });
 }
 
@@ -335,7 +338,7 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
     const LCStreamRange *parts=ranges;
     LCInstallParts(output,root,palette,^(LCMesh *unused,int i,NSArray *groups,NSArray *materials) {
         (void)unused;
-        SCNNode *node=LCSceneGroups(groups,streams[i],materials);
+        SCNNode *node=LCSceneGroups(groups,streams[i],materials,nil);
         LCStreamRange r=parts[i];
         if (!node || !r.count) return node;
         if (r.stride==sizeof(MeshTiledBuildingVertex)) {
