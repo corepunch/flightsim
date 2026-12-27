@@ -699,19 +699,20 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                 if(v>215||v>=d[e.to])continue;d[e.to]=v;Push(&heap,heapStorage,(HWalkQueue){(int)e.to,v});
             }
         }
-        NSMutableData *packed=[NSMutableData dataWithLength:n*sizeof(uint16_t)];uint16_t *cm=packed.mutableBytes;
-        for(NSUInteger i=0;i<n;++i)cm[i]=isfinite(d[i])?(uint16_t)ceilf(d[i]*100.f):UINT16_MAX;
+        NSMutableData *packed=[NSMutableData dataWithLength:HWalkAccessBytes(d,n)];
+        HWalkStoreAccess(packed.mutableBytes,packed.length,d,n);
         NSMutableArray *entrances=[NSMutableArray array];
         for(NSUInteger i=0;i<_places.length/sizeof(*places);++i){int u=places[i].node;
-            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&cm[u]!=UINT16_MAX)[entrances addObject:@(u)];
+            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&isfinite(d[u]))[entrances addObject:@(u)];
         }
         maps[stop]=packed;jobs[stop]=entrances.copy;
     }
     _commuteAccess=maps.copy;_jobsNearStop=jobs.copy;
 }
 - (float)accessCost:(NSInteger)node station:(NSNumber *)station {
-    NSData *m=_commuteAccess[station];if(!m||node<0||(NSUInteger)node>=m.length/sizeof(uint16_t))return INFINITY;
-    uint16_t c=((const uint16_t *)m.bytes)[node];return c==UINT16_MAX?INFINITY:(float)c*.01f;
+    NSData *m=_commuteAccess[station];
+    uint16_t c=HWalkAccessAt(m.bytes,m.length,_ordinaryNodeCount,(NSUInteger)node);
+    return c==UINT16_MAX?INFINITY:(float)c*.01f;
 }
 - (NSInteger)newWorkFor:(HWalkAgenda *)a identity:(uint32_t)identity {
     // Same location-derived resident and role as the ordinary agenda. Only a
