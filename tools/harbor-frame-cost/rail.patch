@@ -1,8 +1,22 @@
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 58da55b..0411446 100644
+index 58da55b..225c8bd 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
-@@ -620,9 +620,19 @@ builds one optional `data/city-photos.bin` for all districts, independently
+@@ -465 +465 @@ triangles; neither terrain nor collision is replaced.
+-each curb. The 64-cell physics cache keeps immutable triangles and a local
++each curb. The 32-cell physics cache keeps immutable triangles and a local
+@@ -510,0 +511,10 @@ and the player start. The first stall in `activity.json` belongs to the starter
++Route parsing, collision solids and fixtures release temporary objects
++before loading the next store. Local crossing validation reads the packed
++route points directly and drains surface probes after each crossing.
++
++[HWalkNetwork](cgame/HPedestrians.m) computes walking distances to each
++served bus stop up to 215 m. It retains reachable costs rounded up to
++centimetres. A mask per 32 nodes and the index of its first cost allow
++constant-time reads with a population count. Dense rows keep one 16-bit
++cost per node when that takes less space or ties. Both layouts use the
++same unreachable marker at lookup and leave the cooked graph unchanged.
+@@ -620,9 +630,25 @@ builds one optional `data/city-photos.bin` for all districts, independently
 -of terrain cooking. Each BC1 entry retains its original resolution and a
 -linear-light mip chain. The cooker rejects alpha, profile and orientation
 -changes, RMS RGB byte error above 10, or more than 1% of channels with error
@@ -31,6 +45,12 @@ index 58da55b..0411446 100644
 +backdrop before using a cooked chain. Repaired photos keep the processed
 +raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
 +their small pixel region independently of the source photograph.
++
++When the first terrain window is ready on macOS, the city renderer asks
++malloc to release idle builder pages with a 16 MiB target. The
++request is process-wide and the allocator decides how much to return.
++The same request runs between disjoint windows. Ordinary turns and
++overlapping streaming updates leave the allocator alone.
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
 index b659507..b140c94 100644
 --- a/games/harbor-district/cgame/HPedestrians.m
@@ -134,6 +154,19 @@ index 178c4ee..6977a52 100644
 +$(build)/walk-access: $(tests)/WalkAccessTest.c $(game)/cgame/HWalkEdge.h
 +	@mkdir -p $(@D)
 +	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
+diff --git a/games/harbor-district/tests/TerrainFrameTests.m b/games/harbor-district/tests/TerrainFrameTests.m
+index 21e5409..0b08833 100644
+--- a/games/harbor-district/tests/TerrainFrameTests.m
++++ b/games/harbor-district/tests/TerrainFrameTests.m
+@@ -126,0 +127,3 @@ static void CheckContactOwnership(void) {
++        HCheck(contacts.count==(NSUInteger)MIN(i+1,32));
++        if (i==31) HCheck(contacts[@0]);
++        if (i==32) HCheck(!contacts[@0] && contacts[@1]);
+@@ -128,2 +131,2 @@ static void CheckContactOwnership(void) {
+-    HCheck(contacts.count==64 && !contacts[@0]);
+-    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==64);
++    HCheck(contacts.count==32 && !contacts[@0]);
++    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==32);
 diff --git a/games/harbor-district/tests/WalkAccessTest.c b/games/harbor-district/tests/WalkAccessTest.c
 new file mode 100644
 index 0000000..9e545f5
@@ -187,6 +220,43 @@ index 15e0845..fc52da1 100644
 @@ -10,2 +9,0 @@ static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
 -    const char *enabled=getenv("CITY_DETACHED_MASONRY");
 -    if(!enabled || strcmp(enabled,"1"))return crop;
+diff --git a/plugins/buildings/tests/Specifications.m b/plugins/buildings/tests/Specifications.m
+index 6cdbdf0..00746a6 100644
+--- a/plugins/buildings/tests/Specifications.m
++++ b/plugins/buildings/tests/Specifications.m
+@@ -83,6 +82,0 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+-    const char *key="CITY_DETACHED_MASONRY";
+-    const char *previous=getenv(key);
+-    NSString *saved=previous ? [NSString stringWithUTF8String:previous] : nil;
+-    unsetenv(key);
+-    SCNMaterial *legacy=LCMasonrySwatch(path,name,box);
+-    setenv(key,"1",1);
+@@ -90,2 +83,0 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+-    if(saved)setenv(key,saved.UTF8String,1);
+-    else unsetenv(key);
+@@ -93,6 +85,2 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+-    NSData *expected=PhotoPixels(reference);
+-    for(SCNMaterial *candidate in @[legacy,material]) {
+-        CGImageRef image=RequirePhotoRaster(candidate);
+-        assert(CGImageGetWidth(image)==CGImageGetWidth(reference) && CGImageGetHeight(image)==CGImageGetHeight(reference));
+-        assert([PhotoPixels(image) isEqualToData:expected]);
+-    }
++    assert(CGImageGetWidth(actual)==CGImageGetWidth(reference) && CGImageGetHeight(actual)==CGImageGetHeight(reference));
++    assert([PhotoPixels(actual) isEqualToData:PhotoPixels(reference)]);
+diff --git a/plugins/city/README.md b/plugins/city/README.md
+index 6d78a1d..0c99e31 100644
+--- a/plugins/city/README.md
++++ b/plugins/city/README.md
+@@ -73,4 +73,5 @@ water/cut exclusions, closest-edge fallback, and contact at bin and tile
+-boundaries keep their existing behavior. Both the render cache and hot
+-physics cache hold complete patches; a contact query keeps the patch alive
+-until it has finished reading its immutable buffers, even if it is evicted
+-concurrently. No render distance, LOD, mesh or collision thresholds change.
++boundaries keep their existing behavior. The render cache holds up to eight
++decoded patches. The separate 32-cell physics cache retains just the
++immutable face array, origin and contact index for each queried tile.
++An active query keeps its contact data alive across concurrent eviction.
++No render distance, LOD, mesh or collision thresholds change.
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
 index 6c2f594..0ff186b 100644
 --- a/plugins/city/render/CityMapRenderer.m
@@ -308,6 +378,18 @@ index e358181..854c971 100644
 -                simd_float2 from=HVec(line[i]),v=HVec(line[i+1])-from;float d=simd_length(v);
 +                simd_float2 from=HRoutePointAt(line,i),v=HRoutePointAt(line,i+1)-from;
 +                float d=simd_length(v);
+diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
+index f32375d..7eacdd7 100644
+--- a/plugins/city/src/TerrainPlan.m
++++ b/plugins/city/src/TerrainPlan.m
+@@ -9,0 +10 @@ typedef struct { simd_float2 left, along, inward; float width; int columns; } Ar
++enum { TerrainContactCapacity = 32 };
+@@ -110 +111 @@ static inline const GroundFace *ContactFace(LCGroundContacts *tile,NSUInteger po
+-    // own 64-cell working set, independent of render queue churn.
++    // own bounded working set, independent of render queue churn.
+@@ -299 +300 @@ static int GroundBinForPoint(LCGroundContacts *tile,simd_float2 point) {
+-            if (_patchOrder.count==64) {
++            if (_patchOrder.count==TerrainContactCapacity) {
 diff --git a/plugins/city/tests/check-survey.py b/plugins/city/tests/check-survey.py
 index 1a518b5..fff14ac 100644
 --- a/plugins/city/tests/check-survey.py

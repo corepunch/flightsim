@@ -127,7 +127,7 @@ index c304e7e..a367280 100644
 +window and system swap chain. The older `first-frame-memory` target keeps
 +its historical SceneKit setup.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..0411446 100644
+index 6218a0e..225c8bd 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -25 +25 @@ flight server, loopback connection, snapshots or client prediction.
@@ -250,14 +250,25 @@ index 6218a0e..0411446 100644
 +geometry and coverage.
 @@ -386 +465,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-+each curb. The 64-cell physics cache keeps immutable triangles and a local
++each curb. The 32-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
 +queries build the index. Quay walls use the same height lookup with temporary
 +indices local to one mesh job, so coastal streaming cannot evict physics
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -535,6 +620,19 @@ builds one optional `data/city-photos.bin` for all districts, independently
+@@ -425,0 +511,10 @@ and the player start. The first stall in `activity.json` belongs to the starter
++Route parsing, collision solids and fixtures release temporary objects
++before loading the next store. Local crossing validation reads the packed
++route points directly and drains surface probes after each crossing.
++
++[HWalkNetwork](cgame/HPedestrians.m) computes walking distances to each
++served bus stop up to 215 m. It retains reachable costs rounded up to
++centimetres. A mask per 32 nodes and the index of its first cost allow
++constant-time reads with a population count. Dense rows keep one 16-bit
++cost per node when that takes less space or ties. Both layouts use the
++same unreachable marker at lookup and leave the cooked graph unchanged.
+@@ -535,6 +630,25 @@ builds one optional `data/city-photos.bin` for all districts, independently
 -of terrain cooking. Each BC1 entry retains its original resolution and a
 -linear-light mip chain. The cooker rejects alpha, profile and orientation
 -changes, RMS RGB byte error above 10, or more than 1% of channels with error
@@ -283,10 +294,16 @@ index 6218a0e..0411446 100644
 +backdrop before using a cooked chain. Repaired photos keep the processed
 +raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
 +their small pixel region independently of the source photograph.
-@@ -654 +752 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
++
++When the first terrain window is ready on macOS, the city renderer asks
++malloc to release idle builder pages with a 16 MiB target. The
++request is process-wide and the allocator decides how much to return.
++The same request runs between disjoint windows. Ordinary turns and
++overlapping streaming updates leave the allocator alone.
+@@ -654 +768 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 -| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 +| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
-@@ -695,2 +793,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -695,2 +809,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -298,7 +315,7 @@ index 6218a0e..0411446 100644
 +paint changes and independent skeletons for every civilian appearance.
 +
 +Each city palette generates one glyph sheet on first use for garage markers and street signs.
-@@ -760,3 +865,4 @@ railings and steps before the renderer computes local shadows and camera clearan
+@@ -760,3 +881,4 @@ railings and steps before the renderer computes local shadows and camera clearan
 -to the steelwork independently of map material indices. On Metal, all steelwork
 -sections share one immutable buffer of 8-bit normals and sky visibility. Each
 -keeps local float positions, UVs and triangle groups for native hit testing.
@@ -2120,10 +2137,10 @@ index 579b378..e9538fc 100644
 @@ -76,0 +94 @@ int main(int argc,char **argv){@autoreleasepool{
 +    Sample(argv[2],"unloaded");
 diff --git a/games/harbor-district/tests/TerrainFrameTests.m b/games/harbor-district/tests/TerrainFrameTests.m
-index dc8ddfb..21e5409 100644
+index dc8ddfb..0b08833 100644
 --- a/games/harbor-district/tests/TerrainFrameTests.m
 +++ b/games/harbor-district/tests/TerrainFrameTests.m
-@@ -105,0 +106,27 @@ static void CheckGroundLightSeam(void) {
+@@ -105,0 +106,30 @@ static void CheckGroundLightSeam(void) {
 +// Render-only requests must not displace contact data. Conversely, a
 +// contact must not keep lighting, signs or road markings alive.
 +static void CheckContactOwnership(void) {
@@ -2145,13 +2162,16 @@ index dc8ddfb..21e5409 100644
 +    for (int i=1;i<=64;++i) @autoreleasepool {
 +        simd_float2 q=point+(simd_float2){100*(i%10),100*(i/10)};
 +        HCheck(fabsf([p bed:q]-2.7f)<.001f);
++        HCheck(contacts.count==(NSUInteger)MIN(i+1,32));
++        if (i==31) HCheck(contacts[@0]);
++        if (i==32) HCheck(!contacts[@0] && contacts[@1]);
 +    }
-+    HCheck(contacts.count==64 && !contacts[@0]);
-+    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==64);
++    HCheck(contacts.count==32 && !contacts[@0]);
++    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==32);
 +    puts("PASS: terrain contacts survive visual eviction and rebuild from the same survey.");
 +}
 +
-@@ -106,0 +134 @@ void HCheckTerrainFrames(void) {
+@@ -106,0 +137 @@ void HCheckTerrainFrames(void) {
 +    CheckContactOwnership();
 diff --git a/games/harbor-district/tests/TrafficTests.m b/games/harbor-district/tests/TrafficTests.m
 index 7f5ce79..8de45eb 100644
@@ -2475,6 +2495,29 @@ index aa573bb..e6d9890 100644
 +            _imageAspect = self.pixelSize.x / self.pixelSize.y;
 +        return;
 +    }
+diff --git a/plugins/buildings/tests/Specifications.m b/plugins/buildings/tests/Specifications.m
+index 6cdbdf0..00746a6 100644
+--- a/plugins/buildings/tests/Specifications.m
++++ b/plugins/buildings/tests/Specifications.m
+@@ -83,6 +82,0 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+-    const char *key="CITY_DETACHED_MASONRY";
+-    const char *previous=getenv(key);
+-    NSString *saved=previous ? [NSString stringWithUTF8String:previous] : nil;
+-    unsetenv(key);
+-    SCNMaterial *legacy=LCMasonrySwatch(path,name,box);
+-    setenv(key,"1",1);
+@@ -90,2 +83,0 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+-    if(saved)setenv(key,saved.UTF8String,1);
+-    else unsetenv(key);
+@@ -93,6 +85,2 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
+-    NSData *expected=PhotoPixels(reference);
+-    for(SCNMaterial *candidate in @[legacy,material]) {
+-        CGImageRef image=RequirePhotoRaster(candidate);
+-        assert(CGImageGetWidth(image)==CGImageGetWidth(reference) && CGImageGetHeight(image)==CGImageGetHeight(reference));
+-        assert([PhotoPixels(image) isEqualToData:expected]);
+-    }
++    assert(CGImageGetWidth(actual)==CGImageGetWidth(reference) && CGImageGetHeight(actual)==CGImageGetHeight(reference));
++    assert([PhotoPixels(actual) isEqualToData:PhotoPixels(reference)]);
 diff --git a/plugins/city/City.mk b/plugins/city/City.mk
 index 8d528da..d5db00c 100644
 --- a/plugins/city/City.mk
@@ -2485,6 +2528,20 @@ index 8d528da..d5db00c 100644
 @@ -6 +6 @@ city_headers := $(city)/src/City.h $(city)/src/CitySolid.h $(city)/render/CityRe
 -city_engine := $(city_src) $(city)/native/CityPresentation.m
 +city_engine := $(city_src) $(city)/native/CityPresentation.m $(city)/native/CityChartTriangles.m
+diff --git a/plugins/city/README.md b/plugins/city/README.md
+index 6d78a1d..0c99e31 100644
+--- a/plugins/city/README.md
++++ b/plugins/city/README.md
+@@ -73,4 +73,5 @@ water/cut exclusions, closest-edge fallback, and contact at bin and tile
+-boundaries keep their existing behavior. Both the render cache and hot
+-physics cache hold complete patches; a contact query keeps the patch alive
+-until it has finished reading its immutable buffers, even if it is evicted
+-concurrently. No render distance, LOD, mesh or collision thresholds change.
++boundaries keep their existing behavior. The render cache holds up to eight
++decoded patches. The separate 32-cell physics cache retains just the
++immutable face array, origin and contact index for each queried tile.
++An active query keeps its contact data alive across concurrent eviction.
++No render distance, LOD, mesh or collision thresholds change.
 diff --git a/plugins/city/native/CityChartTriangles.m b/plugins/city/native/CityChartTriangles.m
 new file mode 100644
 index 0000000..db6ba5d
@@ -5781,17 +5838,18 @@ index b204bfc..083a5bf 100644
 -    return inside;
 +    return LCSolidRecordBlocks(_pointStore,_slice,_low,_high,p,radius);
 diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
-index 87b9aea..f32375d 100644
+index 87b9aea..7eacdd7 100644
 --- a/plugins/city/src/TerrainPlan.m
 +++ b/plugins/city/src/TerrainPlan.m
 @@ -2 +2 @@
 -#include <errno.h>
 +#import "../../../sources/render/ReviewModels.h"
-@@ -10 +10,2 @@ typedef struct { simd_float2 left, along, inward; float width; int columns; } Ar
+@@ -10 +10,3 @@ typedef struct { simd_float2 left, along, inward; float width; int columns; } Ar
 -enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in the five-bit bake
++enum { TerrainContactCapacity = 32 };
 +enum { TerrainCut = 250 }; // Survey bed retained, hidden by a layered road.
 +enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
-@@ -15,7 +15,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -15,7 +16,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -    NSUInteger binOffsets[GroundBins+1];
 -    // Views into immutable, patch-owned buffers. Do not fetch Objective-C
 -    // properties and autorelease their values for every physics contact.
@@ -5799,15 +5857,15 @@ index 87b9aea..f32375d 100644
 -    const uint32_t *binFaces;
 -@private
 -    NSData *_binData; // owns the storage referenced by binFaces
-@@ -23 +17,2 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -23 +18,2 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -@property(nonatomic,strong,readonly) NSData *faces;
 +// After decode the mesh and physics paths share the immutable triangles.
 +@property(nonatomic,copy) NSData *faces;
-@@ -25 +19,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -25 +20,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -@property(nonatomic) NSData *nonGround; // uint32_t indices of water/hidden survey-cut faces
-@@ -30 +23,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -30 +24,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -- (void)installFaces:(NSData *)faces binData:(NSData *)binData;
-@@ -33,6 +26,13 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -33,6 +27,13 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -- (void)installFaces:(NSData *)faces binData:(NSData *)binData {
 -    NSAssert(!_faces && !_binData,@"Ground geometry is frozen when installed");
 -    // Growable face builder capacity is useful during decode, not during
@@ -5827,9 +5885,9 @@ index 87b9aea..f32375d 100644
 +    LCGroundIndex bins;
 +@private
 +    NSData *_faces;
-@@ -39,0 +40 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -39,0 +41 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 +- (instancetype)initWithPatch:(LCGroundPatch *)patch;
-@@ -40,0 +42,18 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -40,0 +43,18 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 +@implementation LCGroundContacts
 +- (instancetype)initWithPatch:(LCGroundPatch *)patch {
 +    if (!(self=[super init]) || !patch) return nil;
@@ -5848,18 +5906,18 @@ index 87b9aea..f32375d 100644
 +    const LCGroundIndex *bins=&tile->bins;
 +    return tile->groundFaces + LCGroundLoadIndex(bins->entries,bins->width,position);
 +}
-@@ -48 +67 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -48 +68 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -    NSMutableDictionary<NSNumber *, LCGroundPatch *> *_patches;
 +    NSMutableDictionary<NSNumber *, LCGroundContacts *> *_patches;
-@@ -89 +108,4 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -89 +109,4 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -    _tiles.countLimit = 64;
 +    // A short decode cache covers adjacent base/detail and sign requests
 +    // from the two mesh workers and the foreground. Contacts have their
-+    // own 64-cell working set, independent of render queue churn.
++    // own bounded working set, independent of render queue churn.
 +    _tiles.countLimit = 8;
-@@ -112 +133,0 @@ BOOL LCTerrainRaised(uint8_t slot) {
+@@ -112 +134,0 @@ BOOL LCTerrainRaised(uint8_t slot) {
 -enum { TerrainCut = 250 }; // Survey bed retained, hidden by a layered road.
-@@ -151,9 +172,2 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
+@@ -151,9 +173,2 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
 -typedef struct { int x0,z0,x1,z1; } LCGroundBins;
 -static LCGroundBins GroundBinsForFace(const GroundFace *f) {
 -    uint16_t lx=MIN(f->p[0].x,MIN(f->p[1].x,f->p[2].x)),hx=MAX(f->p[0].x,MAX(f->p[1].x,f->p[2].x));
@@ -5871,7 +5929,7 @@ index 87b9aea..f32375d 100644
 -    simd_float2 offset=point-tile.origin;
 +static int GroundBinForPoint(LCGroundContacts *tile,simd_float2 point) {
 +    simd_float2 offset=point-tile->origin;
-@@ -250,16 +264 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+@@ -250,16 +265 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
 -    // Keep one canonical triangle in the face array. Each covered 5 m
 -    // bin stores its index, not another 48-byte copy of the triangle.
 -    // Two passes give a single compact immutable allocation and preserve
@@ -5889,7 +5947,7 @@ index 87b9aea..f32375d 100644
 -        for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) ++counts[z*20+x];
 -    }
 +    if (faces.length/sizeof(GroundFace)>UINT32_MAX) { LCCityCorrupt(error); return nil; }
-@@ -267,20 +266 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+@@ -267,20 +267 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
 -    for(int i=0;i<GroundBins;++i){
 -        tile->binOffsets[i+1]=tile->binOffsets[i]+counts[i];
 -        counts[i]=tile->binOffsets[i]; // next unused index in each bin
@@ -5911,7 +5969,7 @@ index 87b9aea..f32375d 100644
 -    [tile installFaces:faces binData:binData];
 -    tile.nonGround=nonGround;
 +    tile.faces=faces;
-@@ -310,0 +291,20 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+@@ -310,0 +292,20 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
 +- (LCGroundContacts *)contactsAt:(simd_float2)p {
 +    simd_int2 cell=[self cell:p];
 +    NSNumber *key=@(cell.y*_grid.columns+cell.x);
@@ -5920,7 +5978,7 @@ index 87b9aea..f32375d 100644
 +    if (!tile) {
 +        tile=[[LCGroundContacts alloc] initWithPatch:[self tile:key.integerValue error:NULL]];
 +        if (tile) {
-+            if (_patchOrder.count==64) {
++            if (_patchOrder.count==TerrainContactCapacity) {
 +                [_patches removeObjectForKey:_patchOrder.firstObject];
 +                [_patchOrder removeObjectAtIndex:0];
 +            }
@@ -5932,7 +5990,7 @@ index 87b9aea..f32375d 100644
 +    return tile;
 +}
 +
-@@ -335,7 +335,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -335,7 +336,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    simd_int2 cell=[self cell:p];NSNumber *key=@(cell.y*_grid.columns+cell.x);
 -    [_contactLock lock];
 -    // Hold the patch until the last use of its interior buffers even when
@@ -5942,22 +6000,22 @@ index 87b9aea..f32375d 100644
 -    if(!tile)return nil;
 +    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
 +    if (!tile) return nil;
-@@ -343,2 +338 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -343,2 +339 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    const uint32_t *indices=tile->binFaces;
 -    const GroundFace *ground=tile->groundFaces;simd_float2 origin=tile.origin;
 +    simd_float2 origin=tile->origin;
-@@ -346,2 +340,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -346,2 +341,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    for(NSUInteger i=tile->binOffsets[bin];i<tile->binOffsets[bin+1];++i){
 -        height=PlayableContactHeight(LCGroundCellTriangle(ground+indices[i],origin),p);if(isfinite(height))break;
 +    for(NSUInteger i=tile->bins.offsets[bin];i<tile->bins.offsets[bin+1];++i){
 +        height=PlayableContactHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p);if(isfinite(height))break;
-@@ -350,3 +344,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -350,3 +345,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    const uint32_t *excluded=tile.nonGround.bytes;
 -    for(NSUInteger i=0;i<tile.nonGround.length/sizeof(*excluded);i++)
 -        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ground+excluded[i],origin),p)))return nil;
 +    for(NSUInteger i=tile->bins.offsets[LCGroundBinCount];i<tile->bins.count;i++)
 +        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p)))return nil;
-@@ -356,19 +349,3 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -356,19 +350,3 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -- (float)bed:(simd_float2)point {
 -    simd_float2 p = simd_clamp(point,_low,_high);
 -    simd_int2 cell = [self cell:p];
@@ -5980,40 +6038,40 @@ index 87b9aea..f32375d 100644
 +// Keep first-hit and nearest-edge behavior identical for physics and quay walls.
 +static float GroundBed(LCTerrainPlan *plan,LCGroundContacts *tile,simd_float2 p) {
 +    if (!tile) return [plan relief:p];
-@@ -377,3 +354,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -377,3 +355,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    const uint32_t *indices=tile->binFaces;
 -    const GroundFace *faces=tile->groundFaces;simd_float2 origin=tile.origin;
 -    NSUInteger begin=tile->binOffsets[bin],end=tile->binOffsets[bin+1];
 +    simd_float2 origin=tile->origin;
 +    NSUInteger begin=tile->bins.offsets[bin],end=tile->bins.offsets[bin+1];
-@@ -381 +357 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -381 +358 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -        float height=LCTriangleHeight(LCGroundCellTriangle(faces+indices[i],origin),p);
 +        float height=LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p);
-@@ -384 +360 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -384 +361 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    float best = INFINITY, height = [self relief:p];
 +    float best = INFINITY, height = [plan relief:p];
-@@ -386 +362 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -386 +363 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -        LCCityTriangle face=LCGroundCellTriangle(faces+indices[i],origin);
 +        LCCityTriangle face=LCGroundCellTriangle(ContactFace(tile,i),origin);
-@@ -400,0 +377,6 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -400,0 +378,6 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 +- (float)bed:(simd_float2)point {
 +    simd_float2 p = simd_clamp(point,_low,_high);
 +    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
 +    return GroundBed(self,tile,p);
 +}
 +
-@@ -691 +673 @@ static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
+@@ -691 +674 @@ static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
 -    return (LCGroundFaceView){.packed=tile->groundFaces,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
 +    return (LCGroundFaceView){.packed=tile.faces.bytes,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
-@@ -752 +734 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
+@@ -752 +735 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
 -static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *batch) {
 +static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *tile,LCMeshBatch *batch) {
-@@ -772,0 +755,4 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -772,0 +756,4 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 +    if (!edges.count) return;
 +    // A coastline can sample both sides of a cell border. Keep those queries
 +    // local to this mesh job so streaming never evicts physics contacts.
 +    NSMutableDictionary<NSNumber *, LCGroundContacts *> *shore=[NSMutableDictionary dictionary];
-@@ -778 +764,11 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -778 +765,11 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 -        if (!LCInside(q,plan.low,plan.high) || [plan bed:q]<.05f) continue;
 +        if (!LCInside(q,plan.low,plan.high)) continue;
 +        simd_int2 cell=[plan cell:q];
@@ -6026,28 +6084,28 @@ index 87b9aea..f32375d 100644
 +            if (contact) shore[key]=contact;
 +        }
 +        if (GroundBed(plan,contact,q)<.05f) continue;
-@@ -790,0 +787,5 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -790,0 +788,5 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 +static BOOL ReviewRoadSurface(uint8_t slot) {
 +    return slot==1 || slot==9 || slot==10 || slot==LCMeshCycleway || slot==LCMeshBikeLane ||
 +        slot==LCMeshYellowPaint || slot==LCMeshWarning || slot==LCMeshAsphaltLot ||
 +        LCFootwaySlot(slot) || slot==LCMeshVerge;
 +}
-@@ -791,0 +793,2 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -791,0 +794,2 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 +    BOOL skipRoads=HReviewSkip(HReviewRoads), skipGround=HReviewSkip(HReviewGround);
 +    if ((skipRoads && skipGround) || (detail && skipRoads)) return nil;
-@@ -806,0 +810 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -806,0 +811 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 +            if (skipGround && !ReviewRoadSurface(surface)) continue;
-@@ -834 +837,0 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -834 +838,0 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 -    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
-@@ -837,0 +841,2 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -837,0 +842,2 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 +        BOOL road=(skipRoads || skipGround) && ReviewRoadSurface(slot);
 +        if ((skipRoads && road) || (skipGround && !road)) continue;
-@@ -872 +877,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -872 +878,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 -                    for (int j = 0; j < 3; ++j) [junctions addIndex:indices[j]];
 +                    // Shared vertices keep the junction flag even if a later
 +                    // triangle on a continuous strip reuses the same index.
 +                    for (int j = 0; j < 3; ++j) [batch setColorW:0 atVertex:indices[j]];
-@@ -881,9 +888,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -881,9 +889,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 -    DrawTerrainCurbs(self,tile,walks,banks,batch);
 -    DrawCoastEdges(self,tile,batch);
 -    LCMesh *mesh = [batch mesh];
