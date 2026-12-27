@@ -508,6 +508,16 @@ roof triangles and finish independently of the storefronts.
 and the player start. The first stall in `activity.json` belongs to the starter car.
 [HWorld population](cgame/HWorld.m) streams walkers and cars near the player.
 [LCCityMap](../../plugins/city/src/CityMap.m) loads collision geometry and routes.
+Route parsing, collision solids and fixtures release temporary objects
+before loading the next store. Local crossing validation reads the packed
+route points directly and drains surface probes after each crossing.
+
+[HWalkNetwork](cgame/HPedestrians.m) computes walking distances to each
+served bus stop up to 215 m. It retains reachable costs rounded up to
+centimetres. A mask per 32 nodes and the index of its first cost allow
+constant-time reads with a population count. Dense rows keep one 16-bit
+cost per node when that takes less space or ties. Both layouts use the
+same unreachable marker at lookup and leave the cooked graph unchanged.
 
 [Navigation graph](../../plugins/city/tools/city/traffic/navigation.py) is an
 optional compact key in that same `routes.json`: directed ordinary street
@@ -617,15 +627,31 @@ resolves [building textures](../../plugins/buildings/textures), including the si
 faces used by [WindowGlass](../../plugins/city/render/CityMaterials.m).
 On macOS, [the city photo cooker](../../plugins/city/tools/photo_blocks.py)
 builds one optional `data/city-photos.bin` for all districts, independently
-of terrain cooking. Each BC1 entry retains its original resolution and a
-linear-light mip chain. The cooker rejects alpha, profile and orientation
-changes, RMS RGB byte error above 10, or more than 1% of channels with error
-above 40 at full size. The palette maps the file read-only and shares a live
-texture by name. It selects the final binding before touching the material
-property. Assigning a temporary JPEG URL can decode a whole image and keep
-its pages live until the scene commits, even if a BC1 chain immediately
-replaces it. Unsupported devices, missing entries and malformed ranges
-keep the JPEG binding. The source photos still supply CPU crops and masks.
+of terrain cooking. The little-endian BCP2 directory adds a 32-bit codec
+number to each BCP1 record. The loader also accepts the original BC1-only
+directory. Each entry keeps its original resolution and a linear-light mip
+chain. Only upright, opaque, unprofiled RGB sources up to 512 pixels with
+block-aligned dimensions are eligible.
+
+BC1 admits a full-size RMS error of at most 10 RGB byte values, with at
+most 1% of channels off by more than 40. For photos that fail this test,
+the cooker tries opaque BC7 partitions. The full-size BC7 limits are 5
+and 0.1%, and every smaller mip must pass the 10 and 1% limits. The
+cooker verifies opaque alpha throughout. Unsupported devices, rejected
+photos and invalid ranges use the original image path.
+
+The palette maps the file read-only and shares a live Metal texture by
+name. Fitted photos bind the selected texture directly to avoid eager
+JPEG decoding. Calibrated elevations still validate the source raster and
+backdrop before using a cooked chain. Repaired photos keep the processed
+raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
+their small pixel region independently of the source photograph.
+
+When the first terrain window is ready on macOS, the city renderer asks
+malloc to release idle builder pages with a 16 MiB target. The
+request is process-wide and the allocator decides how much to return.
+The same request runs between disjoint windows. Ordinary turns and
+overlapping streaming updates leave the allocator alone.
 
 Run `tests/check.sh assets` to verify the photographs, measured marks, sheet
 padding and seams. See [building sheets](FACADES.md#harbor-district-building-sheets).
