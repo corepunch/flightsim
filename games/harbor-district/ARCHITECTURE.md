@@ -29,6 +29,13 @@ flight server, loopback connection, snapshots or client prediction.
    error and leaves play controls disabled. On macOS an optional validated
    [quest pack](QUESTS.md) can prepend missions before the first tick.
 
+The `review-session-startup` target runs the numerical and display sessions
+in separate processes and compares 240 physics ticks byte for byte.
+`SESSION_MEMORY` reports physical footprint and malloc bytes before startup,
+after construction, after draining startup temporaries, after the ticks and
+after release. Neither arm draws a frame. Use `first-frame-memory` for the
+completed GPU frame.
+
 ## One frame
 
 ```text

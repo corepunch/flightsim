@@ -3,8 +3,6 @@
 #import "Checks.h"
 #import "../cgame/HInterior.h"
 #import "../../../plugins/bsp/BSP.h"
-#import <mach/mach.h>
-#import <malloc/malloc.h>
 #import "TextureImages.h"
 #import "Common.h"
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
@@ -55,19 +53,14 @@ static MTLRenderPassDescriptor *ReviewPass;
 static NSMutableDictionary *ResidentStages;
 static NSURL *ResidentReceiptURL;
 
-static uint64_t Footprint(void) {
-    task_vm_info_data_t info={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
-    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)==KERN_SUCCESS);
-    return info.phys_footprint;
-}
 static NSDictionary *Residency(SCNScene *scene) {
     // Sample charged memory before the diagnostic traversal touches material slots.
-    uint64_t physical=Footprint(), deviceBytes=ReviewDevice.currentAllocatedSize;
-    malloc_statistics_t stats={0};malloc_zone_statistics(NULL,&stats);
+    HReviewMemory bytes=HReviewProcessMemory();
+    uint64_t deviceBytes=ReviewDevice.currentAllocatedSize;
     // Reading every material property can create lazy SceneKit objects.
     // Sample startup without touching any slots until the first GPU draw.
-    if (!scene) return @{@"physicalBytes":@(physical),@"deviceAllocatedBytes":@(deviceBytes),
-        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated)};
+    if (!scene) return @{@"physicalBytes":@(bytes.physical),@"deviceAllocatedBytes":@(deviceBytes),
+        @"mallocLiveBytes":@(bytes.live),@"mallocAllocatedBytes":@(bytes.allocated)};
     __block uint64_t cgBytes=0,mtlBytes=0,nodes=0;
     NSUInteger cgCount=0,mtlCount=0,imageCount=0;
     // SceneKit returns autoreleased source and material arrays. Census
@@ -97,8 +90,8 @@ static NSDictionary *Residency(SCNScene *scene) {
         cgCount=cg.count;mtlCount=mtl.count;imageCount=images.count;
     }
     // These are independent owner metrics, NOT additive physical charges.
-    return @{@"physicalBytes":@(physical),@"deviceAllocatedBytes":@(deviceBytes),
-        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated),
+    return @{@"physicalBytes":@(bytes.physical),@"deviceAllocatedBytes":@(deviceBytes),
+        @"mallocLiveBytes":@(bytes.live),@"mallocAllocatedBytes":@(bytes.allocated),
         @"sceneNodes":@(nodes),@"attachedCGIdentities":@(cgCount),@"attachedCGNominalBytes":@(cgBytes),
         @"attachedExplicitMetalIdentities":@(mtlCount),@"attachedExplicitMetalBytes":@(mtlBytes),@"attachedPlatformImages":@(imageCount)};
 }
@@ -403,7 +396,7 @@ int main(int argc,char **argv){@autoreleasepool {
     if(![portal allowsEntry:w]) NSLog(@"Public door rejected: %@, stance %.2f/%.2f, player %.2f/%.2f, ground %@ base %.3f",portal.identifier,portal.stance.x,portal.stance.y,w.player.position.x,w.player.position.y,[w.city groundSurfaceAt:w.player.position],w.playerBase);
     HCheck([portal allowsEntry:w]);
     Shot(session,presentation,renderer,out,@"01-actual-public-door");
-    NSData *before=Trace(w);uint64_t exteriorRAM=Footprint();
+    NSData *before=Trace(w);uint64_t exteriorRAM=HReviewProcessMemory().physical;
     __weak id<WorldRenderer> outside=nil;__weak HRenderer *outsideView=nil;__weak SCNNode *outsideRoot=nil;
     NSUInteger beforeEntryCamera=presentation.delivered;
     @autoreleasepool {
@@ -426,7 +419,7 @@ int main(int argc,char **argv){@autoreleasepool {
             ResidentStages[@"02-retired-outdoor-owner-after-draw"]=@{@"HRendererAlive":@(outsideView!=nil),@"rootAlive":@(outsideRoot!=nil),@"WorldRendererAlive":@(outside!=nil)};
         }SaveResidentStages();HCheck(!outsideView);
     }else HCheck(!outsideView&&!outsideRoot&&!outside);
-    uint64_t interiorRAM=Footprint();
+    uint64_t interiorRAM=HReviewProcessMemory().physical;
     HInterior *inside=nil;@autoreleasepool {inside=[session valueForKey:@"interior"];}HCheck(inside);
     HCheck(simd_distance(inside.position.xz,(simd_float2){0,cathedral?-3.72f:-1.15f})<.05f);
     const float entryCameraDistance=simd_distance(cam.simdWorldPosition,inside.position+(simd_float3){0,1.35f,0});
@@ -505,7 +498,7 @@ int main(int argc,char **argv){@autoreleasepool {
             ResidentStages[@"09-retired-world-owners-after-draw"]=@{@"HInteriorAlive":@(retired!=nil),@"lobbyRootsAlive":@(lobbyActors!=nil),@"lobbyWorldRendererAlive":@(lobby!=nil),@"outsideRootAlive":@(outsideRoot!=nil),@"outsideWorldRendererAlive":@(outside!=nil)};
         }SaveResidentStages();HCheck(!retired);
     }else HCheck(!retired&&!lobbyActors&&!lobby);
-    uint64_t restoredRAM=Footprint();
+    uint64_t restoredRAM=HReviewProcessMemory().physical;
     // Outdoor world resumes ordinary simulation on the subsequent tick.
     [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];HCheck(![Trace(w) isEqual:before]);
     if(ResidentMode){

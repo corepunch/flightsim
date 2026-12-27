@@ -34,6 +34,9 @@ void HCheckCivilianVehicles(void);
 void HCheckTraffic(int shard, int count);
 
 // MARK: - Reviews
+typedef struct { uint64_t physical, live, allocated; } HReviewMemory;
+// Sample the process without opening a Metal device or walking the scene.
+HReviewMemory HReviewProcessMemory(void);
 // Hold one native full-city memory slot until process exit, including when
 // independent test runners or direct review executables overlap.
 void HTestAcquireReviewSlot(void);
