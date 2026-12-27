@@ -887,6 +887,7 @@ BOOL LCMeshIsElevation(NSInteger slot);
 @property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
 /// Return an independent wall material and let its live original feed a pier crop.
 - (SCNMaterial *)makeElevationMaterial;
+- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL * _Nullable)original;
 @property(nonatomic, readonly) SCNMaterial *masonryMaterial;
 @property(nonatomic, readonly) float aspect;
 @end
