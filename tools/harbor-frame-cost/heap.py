@@ -1,13 +1,14 @@
-"""Only publish aggregate class totals and a filtered allocation call tree."""
+"""Report only aggregate macOS class, VM and stack statistics."""
 import os
 import re
 import subprocess
 import sys
 
+
 def observe(tool, *args):
     try:
-        p = subprocess.run(["/usr/bin/" + tool, *args], capture_output=True,
-                           text=True, errors="replace", timeout=85)
+        p = subprocess.run(["/usr/bin/" + tool, *args], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors="replace", timeout=90)
         if p.returncode == 0:
             return p.stdout
         print(tool, "exit", p.returncode)
@@ -15,39 +16,77 @@ def observe(tool, *args):
         print(tool, "timed out")
     return ""
 
+
+def heap(pid):
+    classes = observe("heap", "-sortBySize", pid)
+    if "CFString (Storage)" not in classes:
+        classes = observe("heap", pid)
+    names = (r"CFString \(Storage\)|SCNMTLRenderPipeline|C3DFXMetalProgram|\w*MTLLibrary\w*|"
+             r"\w*MTLFunction\w*|SCNMaterial|SCNMaterialProperty|SCNGeometry|NSConcreteValue|"
+             r"NSNumber|C3DKeyframedAnimation|C3DAnimationNode|NSConcreteData|NSConcreteMutableData")
+    pattern = re.compile(r"\s*([\d,]+)\s+([\d,]+)\s+[\d,.]+\s+(" + names + r")(?:\s|$)")
+    found = False
+    for row in classes.splitlines():
+        m = pattern.match(row)
+        if m:
+            print("CLASS", *m.groups())
+            found |= m[3] == "CFString (Storage)"
+    return found
+
+
+def vmmap(pid):
+    vm = observe("vmmap", "-summary", pid)
+    names = r"CG image|CG raster data|Foundation|IOAccelerator \(graphics\)|IOSurface|MALLOC\w*|VM_ALLOCATE|ImageIO|TOTAL"
+    pattern = re.compile(r"\s*(" + names + r")\s+([\d.KMGT]+)\s+([\d.KMGT]+)\s+([\d.KMGT]+)")
+    for row in vm.splitlines():
+        m = pattern.match(row)
+        if m:
+            print("VM virtual resident dirty", *m.groups())
+
+
+def history(pid):
+    # Only emit counts, sizes and selected function names. The general
+    # allocator call tree includes non-string allocations on these paths.
+    symbols = re.compile(r"SCNCommonProfileProgramGeneratorMetal|C3DFXMetalProgram|CFStringCreateMutable|__CFStringChangeSize|SCNMTLRenderPipeline|newLibraryWithSource")
+    for option in ("-callTree", "-allBySize"):
+        tree = observe("malloc_history", pid, option)
+        count = 0
+        for row in tree.splitlines():
+            match = symbols.search(row)
+            if not match:
+                continue
+            count += 1
+            if count <= 30:
+                numbers = re.findall(r"(?<![\w.])[\d,]+(?:\.\d+)?(?:\s*(?:bytes|B|KB|MB))?(?!\w)", row[:match.start()])
+                print("STACK", option, *numbers[:3], match[0])
+        print("STACK_ROWS", option, len(tree.splitlines()), count)
+        if count:
+            break
+
+
+env = dict(os.environ, HARBOR_HEAP="1")
+stacks = env.get("HARBOR_STACKS") == "1"
+if stacks:
+    env["MallocStackLogging"] = "1"
 child = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         text=True, env=dict(os.environ, HARBOR_HEAP="1", MallocStackLogging="1"))
+                         text=True, env=env)
 pid = str(child.pid)
 stages = []
+seen = []
 for line in child.stdout:
-    if line.startswith("SOURCES "):
+    if line.startswith(("SOURCES ", "MEM ", "VARIANT ")):
         print(line.strip())
     if not line.startswith("HEAP "):
         continue
     stage = line.split()[1]
     stages.append(stage)
     print("HEAP", stage, flush=True)
-    classes = observe("heap", "-sortBySize", "-objc", "-noContent", pid)
-    if "CFString (Storage)" not in classes:
-        classes = observe("heap", "-s", "-objc", "-noContent", pid)
-    for row in classes.splitlines():
-        if re.match(r"^\s*[\d,]+\s+[\d,]+\s+[\d,.]+\s+", row) and re.search(r"CFString \(Storage\)|SCNMTLRenderPipeline|C3DFXMetalProgram|MTLLibrary|MTLFunction|SCNMaterial\s|^\s*Class Name", row) and "0x" not in row:
-            print(row.strip())
-    vm = observe("footprint", "-p", pid)
-    for row in vm.splitlines():
-        if re.fullmatch(r"[ a-zA-Z0-9_():%.,+-]+", row) and re.search(
-                r"Dirty|TOTAL|MALLOC|Malloc|IOKit|IOSurface|Metal|ImageIO|CoreGraphics|VM_ALLOCATE|Physical footprint|mapped file", row):
-            print("VM", row.strip())
-    if stage == "first":
-        tree = observe("malloc_history", pid, "-callTree", "-invert")
-        if not tree:
-            tree = observe("malloc_history", pid, "-callTree")
-        # No addresses, VM mappings, paths or string contents in the report.
-        select = re.compile(r"SCNCommonProfileProgramGeneratorMetal|C3DFXMetalProgram|CFStringCreateMutable|__CFStringChangeSize|SCNMTLRenderPipeline|newLibraryWithSource")
-        matches = [r for r in tree.splitlines() if select.search(r)]
-        print("CALLTREE_ROWS", len(tree.splitlines()), "matched", len(matches))
-        for row in matches[:60]:
-            print(re.sub(r"0x[0-9a-fA-F]+", "", row.split(" /")[0])[:240])
+    if not stacks:
+        seen.append(heap(pid))
+        vmmap(pid)
+    elif stage == "first":
+        history(pid)
     child.stdin.write("\n")
     child.stdin.flush()
-assert child.wait() == 0 and stages == ["ready","first","twelve","unloaded"]
+assert child.wait() == 0 and stages == ["ready", "first", "twelve", "unloaded"]
+assert all(seen), "Missing aggregate CFString storage row"
