@@ -649,7 +649,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 #if TARGET_OS_OSX
     // A wholly disjoint window is a scene transition. Let malloc return
     // idle builder pages before staging another district. Never scan the
-    // allocator during ordinary motion, turns or an initial load.
+    // allocator during ordinary motion or turns.
     if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);
 #endif
     // Preserve the original ordered demand/prefetch requests. The synchronous
@@ -764,6 +764,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         [_streetJobs removeObjectForKey:key];
     }
     [_streetRequests removeAllObjects];
+#if TARGET_OS_OSX
+    // Builders for the initial window have drained their temporary storage.
+    // Return idle pages once, before the first frame allocates render resources.
+    if (!hadTerrain && _loaded.count && !_emptyModels)
+        malloc_zone_pressure_relief(NULL,16u*1024*1024);
+#endif
 }
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
