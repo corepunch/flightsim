@@ -62,6 +62,24 @@ jobs:
         if: always()
         run: |
           HARBOR_TEST_MAP=games/harbor-district/data/maps/smena make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 pedestrian-traffic
+      - name: Exercise terrain contacts and both index widths
+        if: always()
+        run: |
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Independent startup_release=1 geometry compact-mesh
+      - name: Check startup parity and process lifetime
+        if: always()
+        run: |
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Independent startup_release=1 review-session-startup
+      - name: Measure the ordinary first-frame target independently
+        if: always()
+        run: |
+          set -euo pipefail
+          root=build/HarborChecks/Independent
+          mkdir -p "$RUNNER_TEMP/measure"
+          for launch in 1 2 3; do
+            make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" first-frame-memory
+            cp "$root/Startup/resident-stages.plist" "$RUNNER_TEMP/measure/startup-$launch.plist"
+          done
       - name: Keep aggregate samples
         if: always()
         run: |

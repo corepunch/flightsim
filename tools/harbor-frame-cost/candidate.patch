@@ -15,32 +15,61 @@ index 5083d77..f53bb3e 100755
 @@ -144 +144 @@ fi
 -/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
 +/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
+diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
+index 6218a0e..7183329 100644
+--- a/games/harbor-district/ARCHITECTURE.md
++++ b/games/harbor-district/ARCHITECTURE.md
+@@ -31,0 +32,7 @@ flight server, loopback connection, snapshots or client prediction.
++The `review-session-startup` target runs the numerical and display sessions
++in separate processes and compares 240 physics ticks byte for byte.
++`SESSION_MEMORY` reports physical footprint and malloc bytes before startup,
++after construction, after draining startup temporaries, after the ticks and
++after release. Neither arm draws a frame. Use `first-frame-memory` for the
++completed GPU frame.
++
+@@ -368,4 +375,4 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
+-Street workers store prefetched vertex and color streams with lossless LZ4
+-when smaller. Mounting restores the exact float data. Boundary cells keep the
+-original mesh for coastal extensions. The startup receipt records the stored
+-size separately from the decoded size.
++Street workers compress prefetched vertex, color and compact index streams
++with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
++Boundary cells keep the original mesh for coastal extensions. The startup
++receipt records the stored size separately from the decoded size.
+@@ -386 +393,5 @@ triangles; neither terrain nor collision is replaced.
+-each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
++each curb. The 64-cell physics cache keeps immutable triangles and a local
++contact index with one, two or four bytes per face reference. Only contact
++queries build the index. The eight-entry decode cache shares triangles with
++physics and supplies lighting, road signs and markings to mesh workers.
++[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
-index 4624c39..987e80d 100644
+index 4624c39..b659507 100644
 --- a/games/harbor-district/cgame/HPedestrians.m
 +++ b/games/harbor-district/cgame/HPedestrians.m
-@@ -20,2 +20,3 @@ enum {HLandingRoomsPerNode=4,HLocalLandingRoomLimit=64};
+@@ -20,2 +20,4 @@ enum {HLandingRoomsPerNode=4,HLocalLandingRoomLimit=64};
 -typedef struct { simd_float2 from,to; uint8_t result; } HWalkProof;
 -enum {HWalkProofCount=32768};
 +typedef struct {simd_float2 from,to;} HWalkProofKey;
 +_Static_assert(sizeof(HWalkProofKey)==16,"Walk proof endpoint key layout");
-+enum {HWalkProofCount=32768,HWalkCongestionMask=0x0f,HWalkClosedMask=0x80,HWalkCongestionUnits=8};
-@@ -358 +359 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
++enum {HWalkProofCount=32768,HWalkCongestionMask=0x0f,HWalkClosedMask=0x80,HWalkCongestionUnits=8,
++      HWalkLastNodeUnits=2,HWalkPathNodeUnits=1};
+@@ -358 +360 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchClosed,*_searchCongestion,*_searchHeap;
 +    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchState,*_searchHeap;
-@@ -612 +613,3 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -612 +614,3 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        _proofs=[NSMutableData dataWithLength:HWalkProofCount*sizeof(HWalkProof)];
 +        // Exact endpoint keys (16 bytes) and results (one byte) share one
 +        // allocation; keep the original direct-mapped capacity.
 +        _proofs=[NSMutableData dataWithLength:HWalkProofCount*(sizeof(HWalkProofKey)+sizeof(uint8_t))];
-@@ -617,2 +620 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -617,2 +621 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    _searchClosed=[NSMutableData dataWithLength:n];
 -    _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
 +    _searchState=[NSMutableData dataWithLength:n];
-@@ -1064 +1066 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1064 +1067 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    HWalkProof *proof=nil;
 +    uint8_t *keys=NULL,*results=NULL;NSUInteger slot=0;
-@@ -1068,3 +1070,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1068,3 +1071,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        proof=&((HWalkProof *)_proofs.mutableBytes)[hash&(HWalkProofCount-1)];
 -        if(proof->result&&memcmp(&proof->from,&a,8)==0&&memcmp(&proof->to,&b,8)==0)
 -            return proof->result==1;
@@ -48,32 +77,44 @@ index 4624c39..987e80d 100644
 +        HWalkProofKey *entry=(HWalkProofKey *)keys+slot;
 +        if(results[slot]&&memcmp(&entry->from,&a,8)==0&&memcmp(&entry->to,&b,8)==0)
 +            return results[slot]==1;
-@@ -1078 +1081 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1078 +1082 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    if(proof)*proof=(HWalkProof){a,b,clear?1:2};
 +    if(results){HWalkProofKey *entry=(HWalkProofKey *)keys+slot;entry->from=a;entry->to=b;results[slot]=clear?1:2;}
-@@ -1108,2 +1111,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1108,2 +1112,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    uint32_t *via=_searchVia.mutableBytes;uint8_t *closed=_searchClosed.mutableBytes;
 -    memset(closed,0,n);
 +    uint32_t *via=_searchVia.mutableBytes;uint8_t *state=_searchState.mutableBytes;
 +    memset(state,0,n);
-@@ -1112,2 +1114,0 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1112,2 +1115,0 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    float *congestion=_searchCongestion.mutableBytes;
 -    memset(congestion,0,n*sizeof(float));
-@@ -1117 +1118 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1117 +1119,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        if(agenda.lastNode>=0&&agenda.lastNode<n)congestion[agenda.lastNode]+=5;
-+        if(agenda.lastNode>=0&&agenda.lastNode<n)state[agenda.lastNode]=MIN(HWalkCongestionUnits,state[agenda.lastNode]+2);
-@@ -1120 +1121 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
++        // Contributions are exact multiples of 2.5; store those units and
++        // cap at eight (the existing 20-point search penalty cap).
++        if(agenda.lastNode>=0&&agenda.lastNode<n)
++            state[agenda.lastNode]=MIN(HWalkCongestionUnits,state[agenda.lastNode]+HWalkLastNodeUnits);
+@@ -1120 +1125,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -            if(node&&node.unsignedIntegerValue<(NSUInteger)n)congestion[node.unsignedIntegerValue]+=2.5f;
-+            if(node&&node.unsignedIntegerValue<(NSUInteger)n)state[node.unsignedIntegerValue]=MIN(HWalkCongestionUnits,state[node.unsignedIntegerValue]+1);
-@@ -1129 +1130 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
++            if(node&&node.unsignedIntegerValue<(NSUInteger)n)
++                state[node.unsignedIntegerValue]=MIN(HWalkCongestionUnits,state[node.unsignedIntegerValue]+HWalkPathNodeUnits);
+@@ -1129 +1135 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        int a=Pop(&heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
 +        int a=Pop(&heap).node; if(state[a]&HWalkClosedMask) continue;state[a]|=HWalkClosedMask;expansions++;
-@@ -1133 +1134 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1133 +1139 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -            float cost=d[a]+e.cost+fminf(20,congestion[b]);
 +            float cost=d[a]+e.cost+2.5f*(state[b]&HWalkCongestionMask);
-@@ -1141 +1142 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1141 +1147 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
+diff --git a/games/harbor-district/tests/Checks.h b/games/harbor-district/tests/Checks.h
+index 327c176..1b873c7 100644
+--- a/games/harbor-district/tests/Checks.h
++++ b/games/harbor-district/tests/Checks.h
+@@ -36,0 +37,3 @@ void HCheckTraffic(int shard, int count);
++typedef struct { uint64_t physical, live, allocated; } HReviewMemory;
++// Sample the process without opening a Metal device or walking the scene.
++HReviewMemory HReviewProcessMemory(void);
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
 index 932a0af..5097c0e 100644
 --- a/games/harbor-district/tests/Checks.mk
@@ -87,6 +128,56 @@ index 932a0af..5097c0e 100644
 @@ -293 +298 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 4db3ee6..db3d531 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -6,2 +5,0 @@
+-#import <mach/mach.h>
+-#import <malloc/malloc.h>
+@@ -58,5 +55,0 @@ static NSURL *ResidentReceiptURL;
+-static uint64_t Footprint(void) {
+-    task_vm_info_data_t info={0};mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+-    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)==KERN_SUCCESS);
+-    return info.phys_footprint;
+-}
+@@ -65,2 +58,2 @@ static NSDictionary *Residency(SCNScene *scene) {
+-    uint64_t physical=Footprint(), deviceBytes=ReviewDevice.currentAllocatedSize;
+-    malloc_statistics_t stats={0};malloc_zone_statistics(NULL,&stats);
++    HReviewMemory bytes=HReviewProcessMemory();
++    uint64_t deviceBytes=ReviewDevice.currentAllocatedSize;
+@@ -69,2 +62,2 @@ static NSDictionary *Residency(SCNScene *scene) {
+-    if (!scene) return @{@"physicalBytes":@(physical),@"deviceAllocatedBytes":@(deviceBytes),
+-        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated)};
++    if (!scene) return @{@"physicalBytes":@(bytes.physical),@"deviceAllocatedBytes":@(deviceBytes),
++        @"mallocLiveBytes":@(bytes.live),@"mallocAllocatedBytes":@(bytes.allocated)};
+@@ -100,2 +93,2 @@ static NSDictionary *Residency(SCNScene *scene) {
+-    return @{@"physicalBytes":@(physical),@"deviceAllocatedBytes":@(deviceBytes),
+-        @"mallocLiveBytes":@(stats.size_in_use),@"mallocAllocatedBytes":@(stats.size_allocated),
++    return @{@"physicalBytes":@(bytes.physical),@"deviceAllocatedBytes":@(deviceBytes),
++        @"mallocLiveBytes":@(bytes.live),@"mallocAllocatedBytes":@(bytes.allocated),
+@@ -216 +209 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+-    NSUInteger storedAttributeBytes = 0;
++    NSUInteger storedAttributeBytes = 0, storedIndexBytes = 0;
+@@ -230,0 +224 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
++        storedIndexBytes += mesh.storedIndexBytes;
+@@ -234 +228,3 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+-    HCheck(storedAttributeBytes <= attributeBytes);
++    HCheck(storedAttributeBytes <= attributeBytes && storedIndexBytes <= indexBytes);
++    printf("Street prefetch indices: %lu compact bytes, %lu stored bytes\n",
++           (unsigned long)indexBytes,(unsigned long)storedIndexBytes);
+@@ -242 +238 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+-        @"logicalIndexBytes":@(indexBytes),
++        @"logicalIndexBytes":@(indexBytes),@"storedIndexBytes":@(storedIndexBytes),
+@@ -403 +399 @@ int main(int argc,char **argv){@autoreleasepool {
+-    NSData *before=Trace(w);uint64_t exteriorRAM=Footprint();
++    NSData *before=Trace(w);uint64_t exteriorRAM=HReviewProcessMemory().physical;
+@@ -426 +422 @@ int main(int argc,char **argv){@autoreleasepool {
+-    uint64_t interiorRAM=Footprint();
++    uint64_t interiorRAM=HReviewProcessMemory().physical;
+@@ -505 +501 @@ int main(int argc,char **argv){@autoreleasepool {
+-    uint64_t restoredRAM=Footprint();
++    uint64_t restoredRAM=HReviewProcessMemory().physical;
 diff --git a/games/harbor-district/tests/NavigationRouteReview.m b/games/harbor-district/tests/NavigationRouteReview.m
 index 5ca7020..321dfb4 100644
 --- a/games/harbor-district/tests/NavigationRouteReview.m
@@ -145,35 +236,181 @@ index 885bb1e..2cf5194 100644
 @@ -1536 +1543 @@ static void CheckSearchActual(void) {
 -    free(d);free(prev);free(via);free(closed);
 +    free(d);free(oracleCongestion);free(prev);free(via);free(closed);
+diff --git a/games/harbor-district/tests/Review.m b/games/harbor-district/tests/Review.m
+index 7003011..6debd38 100644
+--- a/games/harbor-district/tests/Review.m
++++ b/games/harbor-district/tests/Review.m
+@@ -2,0 +3,2 @@
++#import <mach/mach.h>
++#import <malloc/malloc.h>
+@@ -8,0 +11,10 @@
++HReviewMemory HReviewProcessMemory(void) {
++    task_vm_info_data_t vm={0};
++    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
++    kern_return_t result=task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n);
++    HCheck(result==KERN_SUCCESS);
++    malloc_statistics_t stats={0};
++    malloc_zone_statistics(NULL,&stats);
++    return (HReviewMemory){vm.phys_footprint,stats.size_in_use,stats.size_allocated};
++}
++
+diff --git a/games/harbor-district/tests/SessionStartupReview.m b/games/harbor-district/tests/SessionStartupReview.m
+index 579b378..e9538fc 100644
+--- a/games/harbor-district/tests/SessionStartupReview.m
++++ b/games/harbor-district/tests/SessionStartupReview.m
+@@ -42,0 +43,10 @@ static void Trace(HWorld *w,NSFileHandle *file) {
++// The display trial assembles the ordinary presentation but never submits
++// a GPU frame. The matched numerical trial does not open a Metal device.
++static void Sample(const char *mode,const char *stage) {
++    HReviewMemory bytes=HReviewProcessMemory();
++    printf("SESSION_MEMORY %s %s physical_B=%llu malloc_live_B=%llu malloc_allocated_B=%llu\n",
++           mode,stage,(unsigned long long)bytes.physical,(unsigned long long)bytes.live,
++           (unsigned long long)bytes.allocated);
++    fflush(stdout);
++}
++
+@@ -53,0 +64 @@ int main(int argc,char **argv){@autoreleasepool{
++    Sample(argv[2],"empty");
+@@ -55,7 +66,12 @@ int main(int argc,char **argv){@autoreleasepool{
+-        HSession *session;
+-        if(full){
+-            HCheck(MTLCreateSystemDefaultDevice());
+-            SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+-            WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
+-            session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+-        }else session=[[HSession alloc]initSimulationWithMapDirectory:map];
++        __attribute__((objc_precise_lifetime)) HSession *session;
++        @autoreleasepool {
++            if(full){
++                HCheck(MTLCreateSystemDefaultDevice());
++                SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
++                WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
++                session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
++            }else session=[[HSession alloc]initSimulationWithMapDirectory:map];
++            HCheck(session);
++            Sample(argv[2],"created");
++        }
++        Sample(argv[2],"drained");
+@@ -66 +82 @@ int main(int argc,char **argv){@autoreleasepool{
+-        Trace(world,file);
++        @autoreleasepool { Trace(world,file); }
+@@ -71,0 +88 @@ int main(int argc,char **argv){@autoreleasepool{
++        Sample(argv[2],"ticks240");
+@@ -76,0 +94 @@ int main(int argc,char **argv){@autoreleasepool{
++    Sample(argv[2],"unloaded");
+diff --git a/games/harbor-district/tests/TerrainFrameTests.m b/games/harbor-district/tests/TerrainFrameTests.m
+index dc8ddfb..21e5409 100644
+--- a/games/harbor-district/tests/TerrainFrameTests.m
++++ b/games/harbor-district/tests/TerrainFrameTests.m
+@@ -105,0 +106,27 @@ static void CheckGroundLightSeam(void) {
++// Render-only requests must not displace contact data. Conversely, a
++// contact must not keep lighting, signs or road markings alive.
++static void CheckContactOwnership(void) {
++    NSError *error=nil;
++    LCTerrainPlan *p=[[LCTerrainPlan alloc] initWithData:CoastalFixture(1000,NO) error:&error];
++    NSCache *decode=[p valueForKey:@"tiles"];
++    NSDictionary *contacts=[p valueForKey:@"patches"];
++    HCheck(p && !error && decode && contacts);
++    simd_float2 point=p.low+(simd_float2){25,25};
++    __weak id visual;
++    @autoreleasepool {
++        HCheck([p mesh:0 detail:NO error:&error] && !error && !contacts.count);
++        HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==1);
++        visual=[decode objectForKey:@0];
++        [decode removeAllObjects];
++    }
++    HCheck(!visual);
++    HCheck(fabsf([p playableGroundAt:point].floatValue-2.7f)<.001f && ![decode objectForKey:@0]);
++    for (int i=1;i<=64;++i) @autoreleasepool {
++        simd_float2 q=point+(simd_float2){100*(i%10),100*(i/10)};
++        HCheck(fabsf([p bed:q]-2.7f)<.001f);
++    }
++    HCheck(contacts.count==64 && !contacts[@0]);
++    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==64);
++    puts("PASS: terrain contacts survive visual eviction and rebuild from the same survey.");
++}
++
+@@ -106,0 +134 @@ void HCheckTerrainFrames(void) {
++    CheckContactOwnership();
 diff --git a/plugins/buildings/scene-kit/LCScene.h b/plugins/buildings/scene-kit/LCScene.h
-index dd31b6e..ce27d06 100644
+index dd31b6e..67db61c 100644
 --- a/plugins/buildings/scene-kit/LCScene.h
 +++ b/plugins/buildings/scene-kit/LCScene.h
 @@ -6,0 +7 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
 +SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool);
+@@ -9 +10 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
+-@property(nonatomic, readonly) NSUInteger indexBytes, indexBytesSaved;
++@property(nonatomic, readonly) NSUInteger indexBytes, indexBytesSaved, storedIndexBytes;
 diff --git a/plugins/buildings/scene-kit/LCSceneMesh.m b/plugins/buildings/scene-kit/LCSceneMesh.m
-index 28ade2d..a1e8cb3 100644
+index 28ade2d..fca415d 100644
 --- a/plugins/buildings/scene-kit/LCSceneMesh.m
 +++ b/plugins/buildings/scene-kit/LCSceneMesh.m
-@@ -99 +99 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+@@ -32,0 +33 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
++@property(nonatomic) NSUInteger uncompressedLength;
+@@ -40 +41 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
+-static NSData *LCStoreAttributes(NSData *stream) {
++static NSData *LCStoreStream(NSData *stream) {
+@@ -46 +47 @@ static NSData *LCStoreAttributes(NSData *stream) {
+-static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
++static NSData *LCReadStream(NSData *stream,NSUInteger length) {
+@@ -64,2 +65,2 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+-    _vertices = LCStoreAttributes(mesh.vertices);
+-    _colors = LCStoreAttributes(mesh.colors);
++    _vertices = LCStoreStream(mesh.vertices);
++    _colors = LCStoreStream(mesh.colors);
+@@ -75 +76,3 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+-        group.indices = data;
++        group.uncompressedLength = data.length;
++        group.indices = LCStoreStream(data);
++        _storedIndexBytes += group.indices.length;
+@@ -85,2 +88,2 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+-    NSData *vertices=LCReadAttributes(_vertices,_vertexBytes);
+-    NSData *colors=LCReadAttributes(_colors,_attributeBytes-_vertexBytes);
++    NSData *vertices=LCReadStream(_vertices,_vertexBytes);
++    NSData *colors=LCReadStream(_colors,_attributeBytes-_vertexBytes);
+@@ -93 +96,3 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+-        [elements addObject:MeshTriangles(group.indices, group.width)];
++        NSData *indices = LCReadStream(group.indices, group.uncompressedLength);
++        if (!indices) return nil;
++        [elements addObject:MeshTriangles(indices, group.width)];
+@@ -99 +104 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
 -static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
 +static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette,NSHashTable<NSData *> *pool) {
-@@ -104 +104 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
+@@ -104 +109 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
 -        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,vertexCount);
 +        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,vertexCount,pool);
-@@ -112,0 +113,3 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
+@@ -112,0 +118,3 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
 +    return LCSceneMeshNodeWithIndexPool(mesh,palette,nil);
 +}
 +SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool) {
-@@ -114 +117 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
+@@ -114 +122 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
 -    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette);
 +    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette,pool);
-@@ -179 +182 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
+@@ -179 +187 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
 -        return LCSceneGroups(groups,sources,palette);
 +        return LCSceneGroups(groups,sources,palette,nil);
-@@ -338 +341 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
+@@ -338 +346 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
 -        SCNNode *node=LCSceneGroups(groups,streams[i],materials);
 +        SCNNode *node=LCSceneGroups(groups,streams[i],materials,nil);
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index 4ba4152..6a6f040 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -612,0 +613,2 @@ enum {
++// Edit the semantic fourth color channel before taking an immutable snapshot.
++- (void)setColorW:(float)value atVertex:(uint32_t)index;
+diff --git a/plugins/buildings/src/LCMesh.m b/plugins/buildings/src/LCMesh.m
+index dbf52e6..a21d46c 100644
+--- a/plugins/buildings/src/LCMesh.m
++++ b/plugins/buildings/src/LCMesh.m
+@@ -174,0 +175,7 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
++- (void)setColorW:(float)value atVertex:(uint32_t)index {
++    if (index >= self.vertexCount)
++        [NSException raise:NSRangeException format:@"Color vertex %u is outside the mesh batch",index];
++    vector_float4 *colors = _colors.mutableBytes;
++    colors[index].w = value;
++}
++
 diff --git a/plugins/city/City.mk b/plugins/city/City.mk
 index 8d528da..17fd9c7 100644
 --- a/plugins/city/City.mk
@@ -1118,6 +1355,86 @@ index d4d7ee8..6d12840 100644
 -    if(!g){g=[self loadNamed:name];if(g)_models[name]=g;}
 +    SCNGeometry *g=[_models objectForKey:name];
 +    if(!g){g=[self loadNamed:name];if(g)[_models setObject:g forKey:name];}
+diff --git a/plugins/city/src/CityGroundStorage.h b/plugins/city/src/CityGroundStorage.h
+index 89e3f8e..31d2652 100644
+--- a/plugins/city/src/CityGroundStorage.h
++++ b/plugins/city/src/CityGroundStorage.h
+@@ -4,0 +5,2 @@
++#include <stddef.h>
++#include <stdlib.h>
+@@ -28,0 +31,72 @@ static inline bool LCGroundCellEncode(float x,float y,float z,float ox,float oz,
++
++// Bin and exclusion entries address faces local to one cell. The number
++// of references may exceed the number of faces, so offsets stay size_t.
++static inline uint8_t LCGroundIndexWidth(size_t faces) {
++    return faces <= UINT8_MAX + 1U ? 1 : faces <= UINT16_MAX + 1U ? 2 : 4;
++}
++static inline void LCGroundStoreIndex(void *data,uint8_t width,size_t position,uint32_t face) {
++    if (width==1) ((uint8_t *)data)[position]=(uint8_t)face;
++    else if (width==2) ((uint16_t *)data)[position]=(uint16_t)face;
++    else ((uint32_t *)data)[position]=face;
++}
++static inline uint32_t LCGroundLoadIndex(const void *data,uint8_t width,size_t position) {
++    if (width==1) return ((const uint8_t *)data)[position];
++    if (width==2) return ((const uint16_t *)data)[position];
++    return ((const uint32_t *)data)[position];
++}
++
++enum { LCGroundBinCount = 20*20 };
++typedef struct {
++    size_t offsets[LCGroundBinCount+1], count;
++    void *entries;
++    uint8_t width;
++} LCGroundIndex;
++
++typedef struct { int x0,z0,x1,z1; } LCGroundSpan;
++static inline LCGroundSpan LCGroundFaceSpan(const LCGroundCellFace *face) {
++    uint16_t lx=face->p[0].x,hx=lx,lz=face->p[0].z,hz=lz;
++    for (int i=1;i<3;i++) {
++        uint16_t x=face->p[i].x,z=face->p[i].z;
++        if (x<lx) lx=x;
++        if (x>hx) hx=x;
++        if (z<lz) lz=z;
++        if (z>hz) hz=z;
++    }
++    int x0=LCGroundCellLowerBin(lx),z0=LCGroundCellLowerBin(lz);
++    int x1=LCGroundCellUpperBin(hx),z1=LCGroundCellUpperBin(hz);
++    return (LCGroundSpan){x0,z0,x1<x0?x0:x1,z1<z0?z0:z1};
++}
++
++// Preserve the encounter order in each bin. All water and cut faces also
++// appear after the last bin for inclusive tests on their outer edges.
++// The caller owns the single entries allocation on success.
++static inline bool LCGroundBuildIndex(LCGroundIndex *out,const LCGroundCellFace *faces,
++                                      size_t count,uint8_t water,uint8_t cut) {
++    if (count>UINT32_MAX || (count && !faces)) return false;
++    size_t next[LCGroundBinCount]={0},excluded=0;
++    for (size_t i=0;i<count;++i) {
++        if (faces[i].slot==water || faces[i].slot==cut) ++excluded;
++        LCGroundSpan span=LCGroundFaceSpan(faces+i);
++        for (int z=span.z0;z<=span.z1;++z) for (int x=span.x0;x<=span.x1;++x) ++next[z*20+x];
++    }
++    out->offsets[0]=0;
++    for (int i=0;i<LCGroundBinCount;++i) {
++        if (next[i]>SIZE_MAX-out->offsets[i]) return false;
++        out->offsets[i+1]=out->offsets[i]+next[i];
++        next[i]=out->offsets[i];
++    }
++    size_t tail=out->offsets[LCGroundBinCount];
++    out->width=LCGroundIndexWidth(count);
++    if (excluded>SIZE_MAX-tail || tail+excluded>SIZE_MAX/out->width) return false;
++    out->count=tail+excluded;
++    out->entries=out->count?malloc(out->count*out->width):NULL;
++    if (out->count && !out->entries) return false;
++    for (size_t i=0;i<count;++i) {
++        if (faces[i].slot==water || faces[i].slot==cut)
++            LCGroundStoreIndex(out->entries,out->width,tail++,(uint32_t)i);
++        LCGroundSpan span=LCGroundFaceSpan(faces+i);
++        for (int z=span.z0;z<=span.z1;++z) for (int x=span.x0;x<=span.x1;++x)
++            LCGroundStoreIndex(out->entries,out->width,next[z*20+x]++,(uint32_t)i);
++    }
++    return true;
++}
 diff --git a/plugins/city/src/CityNavigation.m b/plugins/city/src/CityNavigation.m
 index 8e259a0..a271acd 100644
 --- a/plugins/city/src/CityNavigation.m
@@ -1279,6 +1596,275 @@ index 8e259a0..a271acd 100644
 -    route.goalLevelDelta=b.point.y-destination.y;
 +    route.startAccess=simd_distance(NavXZ(start),NavXZ(startPoint));route.goalAccess=simd_distance(NavXZ(destination),NavXZ(goalPoint));route.road=_roads[b.edge];
 +    route.goalLevelDelta=goalPoint.y-destination.y;
+diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
+index 87b9aea..3954e47 100644
+--- a/plugins/city/src/TerrainPlan.m
++++ b/plugins/city/src/TerrainPlan.m
+@@ -2 +1,0 @@
+-#include <errno.h>
+@@ -10 +9,2 @@ typedef struct { simd_float2 left, along, inward; float width; int columns; } Ar
+-enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in the five-bit bake
++enum { TerrainCut = 250 }; // Survey bed retained, hidden by a layered road.
++enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
+@@ -15,7 +14,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-    NSUInteger binOffsets[GroundBins+1];
+-    // Views into immutable, patch-owned buffers. Do not fetch Objective-C
+-    // properties and autorelease their values for every physics contact.
+-    const GroundFace *groundFaces;
+-    const uint32_t *binFaces;
+-@private
+-    NSData *_binData; // owns the storage referenced by binFaces
+@@ -23 +16,2 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-@property(nonatomic,strong,readonly) NSData *faces;
++// After decode the mesh and physics paths share the immutable triangles.
++@property(nonatomic,copy) NSData *faces;
+@@ -25 +18,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-@property(nonatomic) NSData *nonGround; // uint32_t indices of water/hidden survey-cut faces
+@@ -30 +22,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-- (void)installFaces:(NSData *)faces binData:(NSData *)binData;
+@@ -33,6 +25,27 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-- (void)installFaces:(NSData *)faces binData:(NSData *)binData {
+-    NSAssert(!_faces && !_binData,@"Ground geometry is frozen when installed");
+-    // Growable face builder capacity is useful during decode, not during
+-    // residency. Freeze the final bytes once; the bin buffer is already exact.
+-    _faces=[faces copy];_binData=binData;
+-    groundFaces=_faces.bytes;binFaces=_binData.bytes;
++@end
++
++// MARK: - Contact geometry
++
++// Physics keeps the query data, without retaining a visual patch, its
++// lighting grid, road signs, stamps or ramps. Render-only tiles need no bins.
++@interface LCGroundContacts : NSObject {
++@public
++    simd_float2 origin;
++    const GroundFace *groundFaces;
++    LCGroundIndex bins;
++@private
++    NSData *_faces;
++}
++- (instancetype)initWithPatch:(LCGroundPatch *)patch;
++@end
++@implementation LCGroundContacts
++- (instancetype)initWithPatch:(LCGroundPatch *)patch {
++    if (!(self=[super init]) || !patch) return nil;
++    _faces=patch.faces;
++    groundFaces=_faces.bytes;
++    origin=patch.origin;
++    if (!LCGroundBuildIndex(&bins,groundFaces,_faces.length/sizeof(GroundFace),LCMeshWater,TerrainCut)) return nil;
++    return self;
++}
++- (void)dealloc {
++    free(bins.entries);
+@@ -41,0 +55,5 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
++static inline const GroundFace *ContactFace(LCGroundContacts *tile,NSUInteger position) {
++    const LCGroundIndex *bins=&tile->bins;
++    return tile->groundFaces + LCGroundLoadIndex(bins->entries,bins->width,position);
++}
++
+@@ -48 +66 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-    NSMutableDictionary<NSNumber *, LCGroundPatch *> *_patches;
++    NSMutableDictionary<NSNumber *, LCGroundContacts *> *_patches;
+@@ -89 +107,4 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+-    _tiles.countLimit = 64;
++    // A short decode cache covers adjacent base/detail and sign requests
++    // from the two mesh workers and the foreground. Contacts have their
++    // own 64-cell working set, independent of render queue churn.
++    _tiles.countLimit = 8;
+@@ -112 +132,0 @@ BOOL LCTerrainRaised(uint8_t slot) {
+-enum { TerrainCut = 250 }; // Survey bed retained, hidden by a layered road.
+@@ -151,9 +171,2 @@ static int GroundBin(float coordinate) { return MIN(19,MAX(0,(int)(coordinate/5)
+-typedef struct { int x0,z0,x1,z1; } LCGroundBins;
+-static LCGroundBins GroundBinsForFace(const GroundFace *f) {
+-    uint16_t lx=MIN(f->p[0].x,MIN(f->p[1].x,f->p[2].x)),hx=MAX(f->p[0].x,MAX(f->p[1].x,f->p[2].x));
+-    uint16_t lz=MIN(f->p[0].z,MIN(f->p[1].z,f->p[2].z)),hz=MAX(f->p[0].z,MAX(f->p[1].z,f->p[2].z));
+-    int x0=LCGroundCellLowerBin(lx),z0=LCGroundCellLowerBin(lz);
+-    return (LCGroundBins){x0,z0,MAX(x0,LCGroundCellUpperBin(hx)),MAX(z0,LCGroundCellUpperBin(hz))};
+-}
+-static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+-    simd_float2 offset=point-tile.origin;
++static int GroundBinForPoint(LCGroundContacts *tile,simd_float2 point) {
++    simd_float2 offset=point-tile->origin;
+@@ -250,16 +263 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+-    // Keep one canonical triangle in the face array. Each covered 5 m
+-    // bin stores its index, not another 48-byte copy of the triangle.
+-    // Two passes give a single compact immutable allocation and preserve
+-    // the original face iteration order, including overlapping/border hits.
+-    NSMutableData *nonGround=[NSMutableData data];
+-    NSUInteger counts[GroundBins]={0};
+-    const GroundFace *ground=faces.bytes;
+-    NSUInteger faceCount=faces.length/sizeof(*ground);
+-    if(faceCount>UINT32_MAX){LCCityCorrupt(error);return nil;}
+-    for(NSUInteger i=0;i<faceCount;++i){
+-        if(ground[i].slot==TerrainCut||ground[i].slot==LCMeshWater){
+-            uint32_t index=(uint32_t)i;[nonGround appendBytes:&index length:sizeof(index)];
+-        }
+-        LCGroundBins span=GroundBinsForFace(ground+i);
+-        for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) ++counts[z*20+x];
+-    }
++    if (faces.length/sizeof(GroundFace)>UINT32_MAX) { LCCityCorrupt(error); return nil; }
+@@ -267,20 +265 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
+-    for(int i=0;i<GroundBins;++i){
+-        tile->binOffsets[i+1]=tile->binOffsets[i]+counts[i];
+-        counts[i]=tile->binOffsets[i]; // next unused index in each bin
+-    }
+-    NSUInteger total=tile->binOffsets[GroundBins];
+-    if(total>SIZE_MAX/sizeof(uint32_t)){LCCityCorrupt(error);return nil;}
+-    NSUInteger indexBytes=total*sizeof(uint32_t);
+-    uint32_t *indices=indexBytes?malloc(indexBytes):NULL;
+-    if(indexBytes && !indices){
+-        if(error)*error=[NSError errorWithDomain:NSPOSIXErrorDomain code:ENOMEM userInfo:nil];
+-        return nil;
+-    }
+-    for(NSUInteger i=0;i<faceCount;++i){
+-        LCGroundBins span=GroundBinsForFace(ground+i);
+-        for(int z=span.z0;z<=span.z1;++z) for(int x=span.x0;x<=span.x1;++x) indices[counts[z*20+x]++]=(uint32_t)i;
+-    }
+-    for(int i=0;i<GroundBins;++i)NSAssert(counts[i]==tile->binOffsets[i+1],@"Incomplete bin");
+-    NSData *binData=indexBytes?[NSData dataWithBytesNoCopy:indices length:indexBytes freeWhenDone:YES]:[NSData data];
+-    [tile installFaces:faces binData:binData];
+-    tile.nonGround=nonGround;
++    tile.faces=faces;
+@@ -310,0 +290,20 @@ static int GroundBinForPoint(LCGroundPatch *tile,simd_float2 point) {
++- (LCGroundContacts *)contactsAt:(simd_float2)p {
++    simd_int2 cell=[self cell:p];
++    NSNumber *key=@(cell.y*_grid.columns+cell.x);
++    [_contactLock lock];
++    LCGroundContacts *tile=_patches[key];
++    if (!tile) {
++        tile=[[LCGroundContacts alloc] initWithPatch:[self tile:key.integerValue error:NULL]];
++        if (tile) {
++            if (_patchOrder.count==64) {
++                [_patches removeObjectForKey:_patchOrder.firstObject];
++                [_patchOrder removeObjectAtIndex:0];
++            }
++            [_patchOrder addObject:key];
++            _patches[key]=tile;
++        }
++    }
++    [_contactLock unlock];
++    return tile;
++}
++
+@@ -335,7 +334,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    simd_int2 cell=[self cell:p];NSNumber *key=@(cell.y*_grid.columns+cell.x);
+-    [_contactLock lock];
+-    // Hold the patch until the last use of its interior buffers even when
+-    // other threads evict both caches after the lock is released.
+-    __attribute__((objc_precise_lifetime)) LCGroundPatch *tile=_patches[key]?:[self tile:key.integerValue error:NULL];
+-    [_contactLock unlock];
+-    if(!tile)return nil;
++    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
++    if (!tile) return nil;
+@@ -343,2 +337 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    const uint32_t *indices=tile->binFaces;
+-    const GroundFace *ground=tile->groundFaces;simd_float2 origin=tile.origin;
++    simd_float2 origin=tile->origin;
+@@ -346,2 +339,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    for(NSUInteger i=tile->binOffsets[bin];i<tile->binOffsets[bin+1];++i){
+-        height=PlayableContactHeight(LCGroundCellTriangle(ground+indices[i],origin),p);if(isfinite(height))break;
++    for(NSUInteger i=tile->bins.offsets[bin];i<tile->bins.offsets[bin+1];++i){
++        height=PlayableContactHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p);if(isfinite(height))break;
+@@ -350,3 +343,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    const uint32_t *excluded=tile.nonGround.bytes;
+-    for(NSUInteger i=0;i<tile.nonGround.length/sizeof(*excluded);i++)
+-        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ground+excluded[i],origin),p)))return nil;
++    for(NSUInteger i=tile->bins.offsets[LCGroundBinCount];i<tile->bins.count;i++)
++        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p)))return nil;
+@@ -358,16 +350 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    simd_int2 cell = [self cell:p];
+-    NSNumber *key = @(cell.y*_grid.columns+cell.x);
+-    [_contactLock lock];
+-    __attribute__((objc_precise_lifetime)) LCGroundPatch *tile = _patches[key];
+-    if (!tile) {
+-        tile = [self tile:key.integerValue error:NULL];
+-        if (tile) {
+-            if (_patchOrder.count == 64) {
+-                [_patches removeObjectForKey:_patchOrder.firstObject];
+-                [_patchOrder removeObjectAtIndex:0];
+-            }
+-            [_patchOrder addObject:key];
+-            _patches[key] = tile;
+-        }
+-    }
+-    [_contactLock unlock];
++    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
+@@ -377,3 +354,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    const uint32_t *indices=tile->binFaces;
+-    const GroundFace *faces=tile->groundFaces;simd_float2 origin=tile.origin;
+-    NSUInteger begin=tile->binOffsets[bin],end=tile->binOffsets[bin+1];
++    simd_float2 origin=tile->origin;
++    NSUInteger begin=tile->bins.offsets[bin],end=tile->bins.offsets[bin+1];
+@@ -381 +357 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-        float height=LCTriangleHeight(LCGroundCellTriangle(faces+indices[i],origin),p);
++        float height=LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p);
+@@ -386 +362 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-        LCCityTriangle face=LCGroundCellTriangle(faces+indices[i],origin);
++        LCCityTriangle face=LCGroundCellTriangle(ContactFace(tile,i),origin);
+@@ -691 +667 @@ static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
+-    return (LCGroundFaceView){.packed=tile->groundFaces,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
++    return (LCGroundFaceView){.packed=tile.faces.bytes,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
+@@ -834 +809,0 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+-    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
+@@ -872 +847,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+-                    for (int j = 0; j < 3; ++j) [junctions addIndex:indices[j]];
++                    // Shared vertices keep the junction flag even if a later
++                    // triangle on a continuous strip reuses the same index.
++                    for (int j = 0; j < 3; ++j) [batch setColorW:0 atVertex:indices[j]];
+@@ -883,7 +860 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+-    LCMesh *mesh = [batch mesh];
+-    if (!mesh || !junctions.count) return mesh;
+-    // The same index may belong to a continuous strip and the adjoining junction.
+-    NSMutableData *colors = [mesh.colors mutableCopy];
+-    simd_float4 *values = colors.mutableBytes;
+-    [junctions enumerateIndexesUsingBlock:^(NSUInteger index, __unused BOOL *stop) { values[index].w = 0; }];
+-    return [[LCMesh alloc] initWithVertices:mesh.vertices colors:colors groups:mesh.groups];
++    return [batch mesh];
+diff --git a/plugins/city/tests/CompactMeshReview.m b/plugins/city/tests/CompactMeshReview.m
+index 3a33f86..8571350 100644
+--- a/plugins/city/tests/CompactMeshReview.m
++++ b/plugins/city/tests/CompactMeshReview.m
+@@ -29 +29 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
+-    CHECK(prepared.storedAttributeBytes<=prepared.attributeBytes);
++    CHECK(prepared.storedAttributeBytes<=prepared.attributeBytes && prepared.storedIndexBytes<=prepared.indexBytes);
+@@ -205,2 +205,19 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
+-// Exercise the exact shared adapter's boundary and fail-closed invalid index
+-// without needing an artificially large city building.
++static void CheckColorSnapshot(void) {
++    LCMeshBatch *batch=[LCMeshBatch new];
++    for (int i=0;i<3;i++)
++        [batch vertex:(simd_float3){i,0,0} normal:(simd_float3){0,1,0}
++                   uv:(simd_float2){i,0} color:(simd_float4){.25f,4,.5f,1}];
++    [batch triangle:0];
++    LCMesh *before=batch.mesh;
++    [batch setColorW:0 atVertex:1];
++    [batch setColorW:0 atVertex:1];
++    LCMesh *after=batch.mesh;
++    CHECK([before.vertices isEqual:after.vertices] && [before.groups[0].indices isEqual:after.groups[0].indices]);
++    const simd_float4 *a=before.colors.bytes,*b=after.colors.bytes;
++    for (int i=0;i<3;i++) {
++        CHECK(a[i].w==1 && b[i].w==(i==1?0:1));
++        CHECK(simd_all(a[i].xyz==b[i].xyz) && b[i].y==4);
++    }
++}
++
++// Exercise wide and invalid indices without an artificially large city building.
+@@ -210,0 +228,12 @@ static void WideBoundary(void){@autoreleasepool{
++    // Force both index widths past the worker compression threshold.
++    NSMutableData *large=[NSMutableData data];
++    for(int i=0;i<1024;i++) [large appendBytes:ids length:sizeof(ids)];
++    for(int wide=1;wide>=0;--wide) {
++        LCMeshGroup *repeated=[[LCMeshGroup alloc]initWithSlot:0 indices:large.copy];
++        LCMesh *source=[[LCMesh alloc]initWithVertices:v colors:c groups:@[repeated]];
++        LCPreparedSceneMesh *prepared=[[LCPreparedSceneMesh alloc]initWithMesh:source];
++        CHECK(prepared.storedIndexBytes<prepared.indexBytes);
++        CHECK(prepared.indexBytes==(wide?large.length:large.length/2));
++        AuditMesh(source,palette,YES,&a);
++        for(NSUInteger i=2;i<large.length/sizeof(uint32_t);i+=3) ((uint32_t *)large.mutableBytes)[i]=1;
++    }
+@@ -216 +245 @@ int main(int argc,const char *argv[]){@autoreleasepool{
+-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact)WideBoundary();return 0;
++    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckColorSnapshot();WideBoundary();}return 0;
 diff --git a/plugins/city/tests/FoliageReview.m b/plugins/city/tests/FoliageReview.m
 index c1f06cf..5e5e24e 100644
 --- a/plugins/city/tests/FoliageReview.m
@@ -1305,6 +1891,48 @@ index c1f06cf..5e5e24e 100644
 @@ -82 +94 @@ int main(void) {
 -        CheckShadow(LCStreetTree(city.roots,3).materials.lastObject);
 +        CheckShadow([plants plant:3 bush:NO].materials.lastObject);
+diff --git a/plugins/city/tests/GroundCellStorageTest.c b/plugins/city/tests/GroundCellStorageTest.c
+index 44af315..8badec7 100644
+--- a/plugins/city/tests/GroundCellStorageTest.c
++++ b/plugins/city/tests/GroundCellStorageTest.c
+@@ -5,0 +6,28 @@
++// All three widths must preserve shared faces, encounter order, the
++// exclusive upper bound of a bin and the full water/cut exclusion list.
++static void CheckContacts(size_t count,uint8_t width) {
++    LCGroundCellFace *faces=calloc(count,sizeof(*faces));
++    assert(faces);
++    for(size_t i=0;i<count;++i) {
++        faces[i].p[1].x=1280;
++        faces[i].p[2].z=1280;
++    }
++    faces[1].slot=73;
++    faces[count-1].slot=250;
++    faces[count-1].p[1].x=25600;
++    faces[count-1].p[2].z=25600;
++    LCGroundIndex bins={0};
++    assert(LCGroundBuildIndex(&bins,faces,count,73,250));
++    assert(bins.width==width && bins.offsets[0]==0 && bins.offsets[1]==count);
++    assert(bins.offsets[400]==count+399 && bins.count==count+401);
++    for (size_t i=0;i<count;++i) assert(LCGroundLoadIndex(bins.entries,width,i)==i);
++    for (int i=1;i<400;++i) {
++        assert(bins.offsets[i+1]==bins.offsets[i]+1);
++        assert(LCGroundLoadIndex(bins.entries,width,bins.offsets[i])==count-1);
++    }
++    assert(LCGroundLoadIndex(bins.entries,width,bins.count-2)==1);
++    assert(LCGroundLoadIndex(bins.entries,width,bins.count-1)==count-1);
++    free(bins.entries);
++    free(faces);
++}
++
+@@ -8,0 +37,8 @@ int main(void) {
++    LCGroundIndex empty={0};
++    assert(LCGroundBuildIndex(&empty,NULL,0,73,250) && !empty.entries && !empty.count);
++    assert(!LCGroundBuildIndex(&empty,NULL,1,73,250));
++    CheckContacts(256,1);
++    CheckContacts(257,2);
++    CheckContacts(65536,2);
++    CheckContacts(65537,4);
++    puts("cell-contacts: exact ordered bins and exclusions across all three widths");
 diff --git a/plugins/city/tests/LandHorizonReview.m b/plugins/city/tests/LandHorizonReview.m
 index ee74965..34b0120 100644
 --- a/plugins/city/tests/LandHorizonReview.m
