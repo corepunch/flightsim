@@ -170,10 +170,15 @@ static void WalkStation(HWorld *world,LCCityMap *city,NSDictionary *station,NSDi
 
 // Keep the two fixtures in separate 40 m sections with distinct finishes.
 static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> device) {
-    LCRailSteelwork *source=[LCRailSteelwork new];
-    for (int i=0;i<2;++i)
-        [source box:(simd_float3){20+80*i,3,20} along:(simd_float3){0,0,1} size:(simd_float3){2,2,2}
-               slot:(i?LCRailGirder:LCRailConcrete) divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
+    LCRailAssembly *stream=[[LCRailAssembly alloc] initStreaming:YES];
+    LCRailAssembly *full=[[LCRailAssembly alloc] initStreaming:NO];
+    for(LCRailAssembly *assembly in @[stream,full])
+        [assembly sweepFrom:0 to:2 step:1 build:^(LCRailSteelwork *steel,float i) {
+            [steel box:(simd_float3){20+80*i,3,20} along:(simd_float3){0,0,1} size:(simd_float3){2,2,2}
+                  slot:(i?LCRailGirder:LCRailConcrete) divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
+        }];
+    [stream finish];
+    LCRailSteelwork *source=[full finish];
     SCNNode *legacy=[source nodeWithPalette:palette],*packed=[source nodeWithPalette:palette device:device];
     ReviewRequire(legacy.childNodes.count==2 && packed.childNodes.count==2,@"Lost rail sections");
     id<MTLBuffer> shared=nil;
@@ -223,7 +228,7 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
     // Bring it back from the other side, then cross the line a second time.
     for(int pass=0;pass<3;++pass) {
         simd_float2 eye={pass==1?220:-100,20};
-        [source mountAround:eye distance:100 parent:local palette:palette device:device];
+        [stream mountAround:eye distance:100 parent:local palette:palette device:device];
         SCNGeometry *g=local.childNodes.firstObject.geometry;
         ReviewRequire(local.childNodes.count==1 && g.firstMaterial==palette[pass==1?LCRailGirder:LCRailConcrete],
                       @"The rail window must retire the opposite section");
@@ -246,27 +251,80 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
     // Test the same isolated top face in each section, away from its seam.
     NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO,
                             SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
-    SCNRenderer *renderers[2];
-    for (int i=0;i<2;++i) {
+    [stream mountAround:(simd_float2){60,20} distance:100 parent:local palette:palette device:device];
+    SCNRenderer *renderers[3];
+    NSArray *roots=@[legacy,packed,local];
+    for (int i=0;i<3;++i) {
         SCNRenderer *renderer=renderers[i]=[SCNRenderer rendererWithDevice:device options:nil];
         renderer.scene=[SCNScene scene];
-        [renderer.scene.rootNode addChildNode:i ? packed : legacy];
+        [renderer.scene.rootNode addChildNode:roots[i]];
         ReviewRequire([renderer prepareObject:renderer.scene shouldAbortBlock:nil],@"Could not prepare rail test scene");
     }
     for (int i=0;i<2;++i) {
         SCNVector3 from=SCNVector3Make(20.3f+80*i,4.2f,20),to=SCNVector3Make(from.x,3.8f,20);
-        SCNHitTestResult *hits[2];
-        for (int j=0;j<2;++j) {
-            hits[j]=[renderers[j].scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
-            ReviewRequire(hits[j]!=nil,j ? @"Missing packed rail hit" : @"Missing original rail hit");
+        SCNHitTestResult *reference=nil;
+        for (int j=0;j<3;++j) {
+            SCNHitTestResult *hit=[renderers[j].scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to
+                                                                               options:options].firstObject;
+            ReviewRequire(hit!=nil,@"Missing rail hit");
+            if(!reference) { reference=hit; continue; }
+            ReviewRequire(reference.geometryIndex==hit.geometryIndex && reference.faceIndex==hit.faceIndex,
+                          @"Rail triangle changed");
+            ReviewRequire(simd_distance(SCNVector3ToFloat3(reference.worldCoordinates),
+                                        SCNVector3ToFloat3(hit.worldCoordinates))<.00001f,@"Rail hit point changed");
+            CGPoint a=[reference textureCoordinatesWithMappingChannel:0],b=[hit textureCoordinatesWithMappingChannel:0];
+            ReviewRequire(fabs(a.x-b.x)<.00001 && fabs(a.y-b.y)<.00001,@"Rail hit UVs changed");
         }
-        ReviewRequire(hits[0].geometryIndex==hits[1].geometryIndex && hits[0].faceIndex==hits[1].faceIndex,
-                      @"Rail triangle changed");
-        ReviewRequire(simd_distance(SCNVector3ToFloat3(hits[0].worldCoordinates),
-                                    SCNVector3ToFloat3(hits[1].worldCoordinates))<.00001f,@"Rail hit point changed");
-        CGPoint a=[hits[0] textureCoordinatesWithMappingChannel:0],b=[hits[1] textureCoordinatesWithMappingChannel:0];
-        ReviewRequire(fabs(a.x-b.x)<.00001 && fabs(a.y-b.y)<.00001,@"Rail hit UVs changed");
     }
+}
+
+// Match by the whole interleaved position/UV stream. Dictionary enumeration
+// order and the physical location of a section in a Metal buffer may differ.
+static void CheckSurveyInstances(NSDictionary *survey,float gauge,NSData *coverage,SCNNode *full,
+                                 NSArray<SCNMaterial *> *palette,id<MTLDevice> device) {
+    NSMutableArray *paths=[NSMutableArray array];
+    for(NSDictionary *track in survey[@"tracks"])
+        [paths addObject:[[LCRailTrack alloc] initWithPoints:track[@"points"] halfGauge:gauge]];
+    LCRailAssembly *assembly=[[LCRailAssembly alloc] initStreaming:YES];
+    LCRailBuildSurvey(assembly,survey,paths,nil);
+    NSData *covers=[assembly finish].covers;
+    ReviewRequire(covers.length==coverage.length && covers.length,@"Wrong rail coverage count");
+    const LCRailCover *a=covers.bytes,*b=coverage.bytes;
+    for(NSUInteger i=0;i<covers.length/sizeof(*a);++i)
+        ReviewRequire(simd_equal(a[i].center,b[i].center) && simd_equal(a[i].along,b[i].along) &&
+                      simd_equal(a[i].half,b[i].half) && a[i].underside==b[i].underside,@"Rail coverage changed");
+    NSMutableDictionary<NSData *,SCNGeometry *> *expected=[NSMutableDictionary dictionary];
+    for(SCNNode *node in full.childNodes) {
+        SCNGeometry *g=node.geometry;
+        NSData *surface=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.data;
+        ReviewRequire(surface.length && !expected[surface],@"Duplicate or empty rail section");
+        expected[surface]=g;
+    }
+    SCNNode *root=[SCNNode node];
+    [assembly mountAround:(simd_float2){0,0} distance:1e6f parent:root palette:palette device:device];
+    NSUInteger vertices=0;
+    for(SCNNode *node in root.childNodes) {
+        SCNGeometry *g=node.geometry;
+        NSData *surface=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.data;
+        SCNGeometry *ref=expected[surface];
+        ReviewRequire(ref && g.geometryElements.count==ref.geometryElements.count,@"Rail section geometry changed");
+        [expected removeObjectForKey:surface];
+        for(NSUInteger j=0;j<g.geometryElements.count;++j) {
+            SCNGeometryElement *e=g.geometryElements[j],*original=ref.geometryElements[j];
+            ReviewRequire(e.bytesPerIndex==original.bytesPerIndex && [e.data isEqual:original.data],
+                          @"Rail section triangle order changed");
+        }
+        SCNGeometrySource *n=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        SCNGeometrySource *r=[ref geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        const uint8_t *actual=MeshAttributeBytes(g,n,NULL),*original=MeshAttributeBytes(ref,r,NULL);
+        ReviewRequire(actual && original && n.vectorCount==r.vectorCount && n.dataStride==sizeof(MeshShadingVertex)
+                      && r.dataStride==n.dataStride && !memcmp(actual+n.dataOffset,original+r.dataOffset,
+                      n.vectorCount*n.dataStride),@"Rail curve normals or ambient visibility changed");
+        vertices+=n.vectorCount;
+    }
+    ReviewRequire(!expected.count && vertices,@"Some rail sections were never replayed");
+    printf("PASS full rail survey sections=%lu vertices=%lu covers=%lu including UV, indices, normals and AO\n",
+           (unsigned long)root.childNodes.count,(unsigned long)vertices,(unsigned long)(covers.length/sizeof(*a)));
 }
 
 int main(int argc,const char *argv[]) {
@@ -295,6 +353,20 @@ int main(int argc,const char *argv[]) {
         LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach device:MTLCreateSystemDefaultDevice()];
         SCNNode *steel=[scene.root childNodeWithName:@"Elevated steelwork" recursively:YES];
         ReviewRequire(steel!=nil,@"Cannot inspect actual generated portal, tracks and station geometry");
+        @autoreleasepool {
+            id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+            CheckSurveyInstances(rail,coach.halfGauge,scene.covers,steel,steelPalette,device);
+            // Smena has straight tracks. Exercise tangent changes, mitred deck
+            // seams and the end of a partial run on an independent bend.
+            NSArray *points=@[@[@-78,@-24],@[@-13,@-24],@[@19,@-10],@[@40,@20],@[@45,@65]];
+            NSDictionary *bend=@{@"tracks":@[@{@"points":points}],@"height":@6.7};
+            LCRailTrack *path=[[LCRailTrack alloc] initWithPoints:points halfGauge:coach.halfGauge];
+            LCRailAssembly *eager=[[LCRailAssembly alloc] initStreaming:NO];
+            LCRailBuildSurvey(eager,bend,@[path],nil);
+            LCRailSteelwork *model=[eager finish];
+            CheckSurveyInstances(bend,coach.halfGauge,model.covers,[model nodeWithPalette:steelPalette device:device],
+                                 steelPalette,device);
+        }
         for(NSDictionary *station in stations){
         NSDictionary *a=station[@"sideAccess"];ReviewRequire(a!=nil,@"No stairs on this station");
         simd_float2 along=LCJSONRenderPoint(station[@"along"]);

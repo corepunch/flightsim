@@ -13,7 +13,7 @@ typedef struct {
 static const float HarborRailContactRadius = 0.94f;
 
 static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
-                                         const HarborRailOccluder * _Nullable members, int count) {
+                                         const HarborRailOccluder *members,const uint32_t *indices,NSUInteger count) {
     static const simd_float3 samples[] = {
         { .22361f,  .00000f, .97468f}, {-.28558f,  .26162f, .92195f},
         { .04371f, -.49809f, .86603f}, { .35996f,  .46950f, .80623f},
@@ -35,8 +35,8 @@ static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
         reach[j] = rays[j].y < -.0001f
             ? fminf(radius, fmaxf(.001f,-origin.y/rays[j].y)) : radius;
     }
-    for (int i=0; i<count; ++i) {
-        const HarborRailOccluder box = members[i];
+    for (NSUInteger i=0; i<count; ++i) {
+        const HarborRailOccluder box = members[indices[i]];
         simd_float3 offset = simd_mul(box.worldToMember,origin-box.center);
         simd_float3 separation = simd_max(simd_max(offset,-offset)-box.half,(simd_float3){0,0,0});
         if (simd_length_squared(separation)>=radius*radius) continue;
@@ -84,7 +84,32 @@ static NSNumber *RailSection(int x,int z) {
     return @((int64_t)z*INT64_C(0x100000000)+(uint32_t)x);
 }
 
-static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,NSData *> *neighbors) {
+static NSNumber *MemberSection(RailMember m) {
+    return RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
+}
+
+// A long girder touches hundreds of 2 m bins. Store its transform once
+// per build and place only a 32-bit reference in each occupied bin.
+@interface LCRailOcclusion : NSObject {
+@public
+    NSMutableData *boxes;
+    NSMutableDictionary<NSNumber *,NSMutableData *> *bins;
+    simd_float2 minimum,maximum;
+}
+@end
+@implementation LCRailOcclusion
+- (instancetype)init {
+    if(!(self=[super init]))return nil;
+    boxes=[NSMutableData new];
+    bins=[NSMutableDictionary dictionary];
+    minimum=(simd_float2){-INFINITY,-INFINITY};
+    maximum=-minimum;
+    return self;
+}
+@end
+
+static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+    const HarborRailOccluder *boxes=grid->boxes.bytes;
     simd_float3 x = m.axes.columns[0], y = m.axes.columns[1], z = m.axes.columns[2];
     simd_float3 size = m.size;
     simd_int3 d = m.divisions;
@@ -121,8 +146,8 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
                 } else if (slot==LCRailTile && fabsf(side)>.99f) {
                     uv = (simd_float2){b,a};
                 }
-                NSData *boxes = neighbors[RailSection(floorf(p.x/2),floorf(p.z/2))];
-                float light = HarborRailVisibility(p,f.normal,boxes.bytes,(int)(boxes.length/sizeof(HarborRailOccluder)));
+                NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
+                float light=HarborRailVisibility(p,f.normal,boxes,ids.bytes,ids.length/sizeof(uint32_t));
                 [batch vertex:p normal:f.normal uv:uv light:light];
             }
         }
@@ -194,37 +219,27 @@ static simd_float3 RailExtent(RailMember m) {
             simd_abs(m.axes.columns[2])*m.size.z)/2;
 }
 
-static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors) {
+static void RailIndexOccluder(RailMember m,LCRailOcclusion *grid) {
     simd_float3 extent=RailExtent(m)+HarborRailContactRadius;
     simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
+    low=simd_max(low,grid->minimum);
+    high=simd_min(high,grid->maximum);
+    if(simd_any(low>high))return;
     HarborRailOccluder box = {m.center,m.size/2,simd_transpose(m.axes)};
+    uint32_t index=(uint32_t)(grid->boxes.length/sizeof(box));
+    [grid->boxes appendBytes:&box length:sizeof(box)];
     for (int x=low.x;x<=high.x;++x) {
         for (int z=low.y;z<=high.y;++z) {
             NSNumber *key = RailSection(x,z);
-            NSMutableData *bin = neighbors[key];
-            if (!bin) neighbors[key] = bin = [NSMutableData data];
-            [bin appendBytes:&box length:sizeof(box)];
+            NSMutableData *bin = grid->bins[key];
+            if (!bin) grid->bins[key] = bin = [NSMutableData data];
+            [bin appendBytes:&index length:sizeof(index)];
         }
     }
 }
 
-// The small section index owns offsets into the original member array. It
-// never retains generated positions or normals for an unmounted section.
-@interface LCRailSection : NSObject {
-@public
-    simd_float2 low,high;
-    NSMutableData *indices;
-    SCNNode *node;
-}
-@end
-@implementation LCRailSection
-@end
-
 @implementation LCRailSteelwork {
     NSMutableData *_members,*_covers;
-    NSArray<LCRailSection *> *_sections;
-    simd_float2 _lastEye;
-    float _lastDistance;
 }
 
 - (instancetype)init {
@@ -265,7 +280,7 @@ static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMuta
     simd_float3 x = simd_normalize(simd_cross((simd_float3){0,1,0},z));
     RailMember m = {.center=center,.size=size,.axes={x,simd_cross(z,x),z},.divisions=divisions,.slot=slot,.capped=capped};
     [_members appendBytes:&m length:sizeof(m)];
-    if (overhead) {
+    if (overhead && _covers) {
         LCRailCover cover = {center.xz,z.xz,size.xz/2,center.y-size.y/2};
         [_covers appendBytes:&cover length:sizeof(cover)];
     }
@@ -287,7 +302,7 @@ static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMuta
     RailMember m = {.center=(a+b)/2,.size={width,depth,length},.startAcross=startAcross,.endAcross=endAcross,
                     .axes={x,y,z},.divisions={1,1,1},.slot=LCRailGirder,.mitred=YES};
     [_members appendBytes:&m length:sizeof(m)];
-    if (overhead) {
+    if (overhead && _covers) {
         float side = fmaxf(fabsf(simd_dot(x,startAcross)),fabsf(simd_dot(x,endAcross)));
         float end = fmaxf(fabsf(simd_dot(z,startAcross)),fabsf(simd_dot(z,endAcross)));
         LCRailCover cover = {(a.xz+b.xz)/2,z.xz,{side*width/2,(length+end*width)/2},a.y-depth/2};
@@ -295,43 +310,205 @@ static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMuta
     }
 }
 
-- (void)indexSections {
-    NSMutableDictionary *groups=[NSMutableDictionary dictionary];
-    const RailMember *members=_members.bytes;
-    for(NSUInteger i=0;i<_members.length/sizeof(RailMember);++i) {
+- (NSMutableData *)members { return _members; }
+
+// The initial pass already supplied every clearance volume.
+- (instancetype)initForReplay {
+    if(!(self=[self init]))return nil;
+    _covers=nil;
+    return self;
+}
+
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
+    return [self nodeWithPalette:palette device:nil];
+}
+
+- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
+    LCRailOcclusion *neighbors=[LCRailOcclusion new];
+    NSMutableDictionary<NSNumber *,NSMutableData *> *sections = [NSMutableDictionary dictionary];
+    const RailMember *members = _members.bytes;
+    for (NSUInteger i=0;i<_members.length/sizeof(*members);++i) {
+        RailMember m = members[i];
+        RailIndexOccluder(m,neighbors);
+        NSNumber *key = MemberSection(m);
+        NSMutableData *section = sections[key];
+        if (!section) sections[key] = section = [NSMutableData data];
+        uint32_t index=(uint32_t)i;
+        [section appendBytes:&index length:sizeof(index)];
+    }
+    SCNNode *root = [SCNNode node];
+    root.name = @"Elevated steelwork";
+    NSUInteger total=device ? RailShadingCount(members,_members.length/sizeof(*members)) : 0;
+    id<MTLBuffer> shading=total ? [device newBufferWithLength:total*sizeof(MeshShadingVertex)
+                                                     options:MTLResourceStorageModeShared] : nil;
+    shading.label=@"Rail steelwork: normals and sky visibility";
+    NSUInteger first=0;
+    NSHashTable *indices=MeshCreateIndexPool16();
+    for (NSData *section in sections.allValues) @autoreleasepool {
+        LCMeshBatch *batch = [LCMeshBatch new];
+        const uint32_t *group = section.bytes;
+        for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(members[group[i]],batch,neighbors);
+        LCMesh *mesh = batch.mesh;
+        if (!mesh) continue;
+        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
+        if (node) first+=mesh.vertices.length/LCMeshStride;
+        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
+    }
+    return root;
+}
+@end
+
+// MARK: - Repeated steelwork
+
+// Checkpoint the actual float accumulator. Replacing it by start+i*step
+// displaces sleepers on long curves and changes both light and section IDs.
+typedef struct {
+    float first,step;
+    uint32_t pattern,count;
+} RailRun;
+_Static_assert(sizeof(RailRun)==16,"Unexpected rail run layout");
+
+@interface LCRailSection : NSObject {
+@public
+    simd_float2 low,high;
+    NSMutableIndexSet *runs;
+    NSMutableData *members; // scratch for this mount only
+    SCNNode *node;
+}
+@end
+@implementation LCRailSection
+@end
+
+static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder) {
+    float sample=run.first;
+    for(uint32_t i=0;i<run.count;++i,sample+=run.step)pattern(builder,sample);
+}
+
+@implementation LCRailAssembly {
+    LCRailSteelwork *_builder;
+    NSMutableArray<LCRailPattern> *_patterns;
+    NSMutableData *_runs;
+    NSMutableDictionary<NSNumber *,LCRailSection *> *_groups;
+    NSArray<LCRailSection *> *_sections;
+    simd_float2 _lastEye;
+    float _lastDistance;
+}
+
+- (instancetype)initStreaming:(BOOL)streaming {
+    if(!(self=[super init]))return nil;
+    _builder=[LCRailSteelwork new];
+    if(streaming) {
+        _patterns=[NSMutableArray array];
+        _runs=[NSMutableData data];
+        _groups=[NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+// One run may touch several sections. Keep it once and record its ID in
+// each affected section, including parts whose centres cross a cell edge.
+- (void)indexRun:(RailRun)run {
+    NSUInteger index=_runs.length/sizeof(run);
+    [_runs appendBytes:&run length:sizeof(run)];
+    NSMutableData *scratch=_builder.members;
+    const RailMember *members=scratch.bytes;
+    for(NSUInteger i=0;i<scratch.length/sizeof(*members);++i) {
         RailMember m=members[i];
-        NSNumber *key=RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
-        LCRailSection *section=groups[key];
+        NSNumber *key=MemberSection(m);
+        LCRailSection *section=_groups[key];
         if(!section) {
-            groups[key]=section=[LCRailSection new];
+            _groups[key]=section=[LCRailSection new];
             section->low=section->high=m.center.xz;
-            section->indices=[NSMutableData data];
+            section->runs=[NSMutableIndexSet indexSet];
         }
         simd_float2 extent=RailExtent(m).xz;
         if(m.mitred)extent+=simd_max(simd_abs(m.startAcross.xz),simd_abs(m.endAcross.xz))*m.size.x*.5f;
         section->low=simd_min(section->low,m.center.xz-extent);
         section->high=simd_max(section->high,m.center.xz+extent);
-        uint32_t index=(uint32_t)i;
-        [section->indices appendBytes:&index length:sizeof(index)];
+        [section->runs addIndex:index];
     }
-    _sections=groups.allValues;
+    scratch.length=0;
 }
 
-// Preserve ambient occlusion across section edges by indexing the original
-// neighbors, including unloaded members in the surrounding two-metre bins.
+- (void)sweepFrom:(float)start to:(float)limit step:(float)step build:(LCRailPattern)pattern {
+    NSParameterAssert(_builder && pattern);
+    if(!(start<limit))return;
+    // Both endpoints must admit a forward step in float precision.
+    if(!isfinite(start) || !isfinite(limit) || !isfinite(step) || !(start+step>start && limit+step>limit))
+        [NSException raise:NSInvalidArgumentException format:@"Invalid rail sample range"];
+    if(!_patterns) {
+        for(float d=start;d<limit;d+=step)pattern(_builder,d);
+        return;
+    }
+    uint32_t identifier=(uint32_t)_patterns.count;
+    [_patterns addObject:[pattern copy]];
+    for(float d=start;d<limit;) @autoreleasepool {
+        RailRun run={d,step,identifier,0};
+        // Bound both the scratch space and the extra work at a section edge.
+        while(d<limit && run.count<16) {
+            ++run.count;
+            d+=step;
+        }
+        EmitRun(run,pattern,_builder);
+        [self indexRun:run];
+    }
+}
+
+- (LCRailSteelwork *)finish {
+    _sections=_groups.allValues;
+    LCRailSteelwork *result=_builder;
+    _builder=nil;
+    return result;
+}
+
+static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+    const float pad=2+HarborRailContactRadius;
+    return !simd_any(other->low>section->high+pad) && !simd_any(other->high<section->low-pad);
+}
+
+// Expand the union once, in survey order. An unloaded neighbor can still
+// cast contact shadows. Its members live only until the batch is shaded.
+- (void)expandFor:(NSArray<LCRailSection *> *)pending {
+    NSMutableIndexSet *needed=[NSMutableIndexSet indexSet];
+    for(LCRailSection *section in pending) {
+        for(LCRailSection *other in _sections) {
+            if(other->members || !RailNeighbors(section,other))continue;
+            other->members=[NSMutableData new];
+            [needed addIndexes:other->runs];
+        }
+    }
+    const RailRun *runs=_runs.bytes;
+    LCRailSteelwork *scratch=[[LCRailSteelwork alloc] initForReplay];
+    [needed enumerateIndexesUsingBlock:^(NSUInteger i,BOOL *stop) {
+        @autoreleasepool {
+            EmitRun(runs[i],self->_patterns[runs[i].pattern],scratch);
+            NSMutableData *data=scratch.members;
+            const RailMember *members=data.bytes;
+            for(NSUInteger j=0;j<data.length/sizeof(*members);++j) {
+                LCRailSection *section=self->_groups[MemberSection(members[j])];
+                NSAssert(section,@"Rail replay moved a member to a new section");
+                if(section && section->members)[section->members appendBytes:members+j length:sizeof(*members)];
+            }
+            data.length=0;
+        }
+    }];
+}
+
 - (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
                    device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
-    const RailMember *members=_members.bytes;
-    NSMutableDictionary *neighbors=[NSMutableDictionary dictionary];
-    const float pad=2+HarborRailContactRadius;
+    LCRailOcclusion *neighbors=[LCRailOcclusion new];
+    // Clip only the bin writes. Keep the actual beam and all its rays
+    // intact, with a bin of slack for rounding at a section boundary.
+    neighbors->minimum=LCFloor2(section->low/2)-1;
+    neighbors->maximum=LCFloor2(section->high/2)+1;
     for(LCRailSection *other in _sections){
-        if(simd_any(other->low>section->high+pad)||simd_any(other->high<section->low-pad))continue;
-        const uint32_t *ids=other->indices.bytes;
-        for(NSUInteger i=0;i<other->indices.length/sizeof(*ids);++i)RailIndexOccluder(members[ids[i]],neighbors);
+        if(!RailNeighbors(section,other))continue;
+        const RailMember *members=other->members.bytes;
+        for(NSUInteger i=0;i<other->members.length/sizeof(*members);++i)RailIndexOccluder(members[i],neighbors);
     }
     LCMeshBatch *batch=[LCMeshBatch new];
-    const uint32_t *ids=section->indices.bytes;
-    for(NSUInteger i=0;i<section->indices.length/sizeof(*ids);++i)DrawMember(members[ids[i]],batch,neighbors);
+    const RailMember *members=section->members.bytes;
+    for(NSUInteger i=0;i<section->members.length/sizeof(*members);++i)DrawMember(members[i],batch,neighbors);
     LCMesh *mesh=batch.mesh;
     if(!mesh)return nil;
     NSUInteger count=mesh.vertices.length/LCMeshStride;
@@ -342,7 +519,7 @@ static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMuta
 
 - (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
             palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
-    if(!_sections)[self indexSections];
+    NSAssert(_sections,@"Finish a streaming assembly before mounting");
     if(_lastDistance==distance && simd_distance_squared(eye,_lastEye)<8*8)return;
     _lastEye=eye;
     _lastDistance=distance;
@@ -355,48 +532,17 @@ static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMuta
             section->node=nil;
         }
     }
+    NSMutableArray *pending=[NSMutableArray array];
+    for(LCRailSection *section in _sections)
+        if(!section->node && simd_distance(eye,simd_clamp(eye,section->low,section->high))<=enter)
+            [pending addObject:section];
+    if(!pending.count)return;
+    [self expandFor:pending];
     NSHashTable *pool=MeshCreateIndexPool16();
-    for(LCRailSection *section in _sections) @autoreleasepool {
-        if(section->node || simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter)continue;
+    for(LCRailSection *section in pending) @autoreleasepool {
         section->node=[self buildSection:section palette:palette device:device pool:pool];
         if(section->node)[root addChildNode:section->node];
     }
-}
-
-- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
-    return [self nodeWithPalette:palette device:nil];
-}
-
-- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
-    NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSNumber *,NSMutableData *> *sections = [NSMutableDictionary dictionary];
-    const RailMember *members = _members.bytes;
-    for (NSUInteger i=0;i<_members.length/sizeof(*members);++i) {
-        RailMember m = members[i];
-        RailIndexOccluder(m,neighbors);
-        NSNumber *key = RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
-        NSMutableData *section = sections[key];
-        if (!section) sections[key] = section = [NSMutableData data];
-        [section appendBytes:&m length:sizeof(m)];
-    }
-    SCNNode *root = [SCNNode node];
-    root.name = @"Elevated steelwork";
-    NSUInteger total=device ? RailShadingCount(members,_members.length/sizeof(*members)) : 0;
-    id<MTLBuffer> shading=total ? [device newBufferWithLength:total*sizeof(MeshShadingVertex)
-                                                     options:MTLResourceStorageModeShared] : nil;
-    shading.label=@"Rail steelwork: normals and sky visibility";
-    NSUInteger first=0;
-    NSHashTable *indices=MeshCreateIndexPool16();
-    for (NSData *section in sections.allValues) @autoreleasepool {
-        LCMeshBatch *batch = [LCMeshBatch new];
-        const RailMember *group = section.bytes;
-        for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
-        LCMesh *mesh = batch.mesh;
-        if (!mesh) continue;
-        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
-        if (node) first+=mesh.vertices.length/LCMeshStride;
-        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
-    }
-    return root;
+    for(LCRailSection *section in _sections)section->members=nil;
 }
 @end
