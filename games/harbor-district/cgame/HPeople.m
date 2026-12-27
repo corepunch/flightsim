@@ -2,9 +2,10 @@
 #import "SkeletalSceneMotion.h"
 #import "HCharacterVisual.h"
 #import "HCharacterAnimation.h"
+#import "../../../sources/render/ReviewModels.h"
 
 @interface HStockMotionTakes : NSObject
-- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family;
+- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family skipMotion:(BOOL)skipMotion;
 - (SkeletalSceneTake *)takeForSemantic:(NSString *)semantic;
 @property(nonatomic, copy) NSDictionary<NSNumber *, SkeletalClip *> *typedClips;
 @end
@@ -14,6 +15,7 @@
 @property(nonatomic, strong) SCNNode *clothMesh;
 @property(nonatomic, strong) SCNGeometry *clothGeometry;
 @property(nonatomic, strong) HStockMotionTakes *motionTakes;
+@property(nonatomic) BOOL motionSkipped;
 @property(nonatomic) float scale;
 @property(nonatomic) NSUInteger clothVariant;
 @end
@@ -96,20 +98,23 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
     HBenchMotion *_bench;
     NSMutableDictionary<NSString *, SkeletalSceneTake *> *_takes;
     NSMutableSet<NSString *> *_failedTakes;
+    BOOL _skipMotion;
 }
 
-- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family {
+- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family skipMotion:(BOOL)skipMotion {
     if ((self = [super init])) {
         _directory = directory;
         _appearance = [appearance copy];
         _family = family;
         _bench = HBenchMotionForAppearance(appearance);
         _takes = [NSMutableDictionary dictionary];
+        _skipMotion = skipMotion;
     }
     return self;
 }
 
 - (SkeletalSceneTake *)takeForSemantic:(NSString *)semantic {
+    if (_skipMotion) return nil;
     NSUInteger slot = [HClipSlots() indexOfObject:semantic];
     if (slot == NSNotFound || ([semantic isEqualToString:@"jump"] && ![_appearance isEqualToString:@"player"]) ||
         ([semantic isEqualToString:@"bench"] && !_bench)) return nil;
@@ -180,8 +185,9 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     HMotionSet *family=[motions motionForAppearance:appearance];
     float height=[motions heightForAppearance:appearance];
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
-    SkeletalClipLibrary *typedLibrary=HStockClipLibrary(YES);
-    NSDictionary<NSNumber *,SkeletalClip *> *clips=HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
+    BOOL skipMotion=HReviewSkip(HReviewMotions);
+    SkeletalClipLibrary *typedLibrary=skipMotion?nil:HStockClipLibrary(YES);
+    NSDictionary<NSNumber *,SkeletalClip *> *clips=skipMotion?nil:HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
     BOOL typed=clips!=nil;
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
@@ -194,7 +200,8 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     if (typed && !SkeletalStockClipsFitArmature(clips.allValues,rig)) typed=NO;
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;
-    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
+    recipe.motionSkipped=skipMotion;
+    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family skipMotion:skipMotion];
     if (typed) recipe.motionTakes.typedClips=clips;
     recipe.scale = height / 1.88f;
     return recipe;
@@ -296,7 +303,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     [material setValue:levels[1] forKey:@"dyePantsBase"];
     mesh.materials=@[material];
     HPersonRecipe *recipe=[HPersonRecipe new];
-    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;
+    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;
     recipe.clothMesh=body;recipe.clothGeometry=mesh;
     recipe.scale=base.scale;recipe.clothVariant=variant;
     return recipe;
@@ -397,7 +404,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         } preloadedClips:takes.typedClips ?: @{} scale:recipe.scale];
         if (!_motion) return nil;
         _clothVariant=recipe.clothVariant;
-        if (![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
+        if (!_recipe.motionSkipped && ![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
     }
     return self;
 }
@@ -408,7 +415,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
         ? SkeletalCloneRigWithMeshGeometry(_recipe.templateNode,_recipe.clothMesh,_recipe.clothGeometry)
         : SkeletalCloneRig(_recipe.templateNode);
     SCNNode *skeleton = [node childNodeWithName:@"Armature" recursively:YES];
-    if (!skeleton || ![_motion resumePresentationOnArmature:skeleton]) return NO;
+    if (!skeleton || (!_recipe.motionSkipped && ![_motion resumePresentationOnArmature:skeleton])) return NO;
     _node = node;
     _skeleton = skeleton;
     node.simdScale = (simd_float3){_recipe.scale, _recipe.scale, _recipe.scale};
@@ -419,7 +426,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 }
 
 - (BOOL)suspendPresentation {
-    if (![_motion suspendPresentation]) return NO;
+    if (!_recipe.motionSkipped && ![_motion suspendPresentation]) return NO;
     [_node removeFromParentNode];
     _node = nil;
     _skeleton = nil;
@@ -438,6 +445,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
     _footContacts=0;
+    if (_recipe.motionSkipped) return YES;
     BOOL applied=[_motion applyRequest:HCharacterRequest(action) identity:identity deltaTime:dt];
     if (applied && player) _footContacts=(int)_motion.footContacts;
     return applied;

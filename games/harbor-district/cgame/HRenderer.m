@@ -263,7 +263,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _offscreenPeople=[NSMutableDictionary dictionary];
         _occupants = [NSMutableDictionary dictionary];
         _vehicles = [NSMutableDictionary dictionary];
-        _vehicleArt = HReviewSkip(HReviewActors) ? nil : [HVehicleArtLibrary new];
+        _vehicleArt = HReviewSkip(HReviewCars) ? nil : [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
         if (!_district) return nil;
@@ -338,7 +338,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 // One reusable pair lights the road from the player's actual headlamp
 // sockets. NPCs use their textured emissive lenses, never their own lights.
 - (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
-    if(HReviewSkip(HReviewActors)) return;
+    if(HReviewSkip(HReviewCars)) return;
     SCNNode *root=vehicle.root;
     simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
     if (!root || amount<.005f || anchor.x<=0) {

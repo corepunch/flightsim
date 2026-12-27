@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../../../sources/render/ReviewModels.h"
 #import <ImageIO/ImageIO.h>
 #import <CoreText/CoreText.h>
 #import "../../../plugins/buildings/src/LCBuilding.h"
@@ -693,6 +694,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
 }
 
 static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+    if (HReviewSkip(HReviewTextures)) return [SCNMaterialProperty materialPropertyWithContents:HReviewWhitePixel()];
     NSString *name = @"concrete_wall_006.jpg";
     NSURL *data = directory.URLByDeletingLastPathComponent;
     // A vehicle pack may override the shared material.

@@ -34,7 +34,7 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
             }
             CGImageRelease(image);
         }
-        if (city.elevatedRail) {
+        if (city.elevatedRail && !HReviewSkip(HReviewRail)) {
             NSError *error;
             resources.coach = [[LCRailCoach alloc] initWithRoots:city.roots error:&error];
             if (!resources.coach) {
@@ -96,7 +96,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     _scene=scene;
     HorizonSkyColors colors={0};
     NSURL *tile=nil;
-    if (!HReviewSkip(HReviewCity)) {
+    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewSky)) {
         tile=CitySkyTile(&colors);
         if (!tile) return nil;
     }
@@ -108,7 +108,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.background.contents=horizonColor;
     scene.fogColor=horizonColor;
     _dayFog=horizonColor;
-    if (HReviewSkip(HReviewCity)) {
+    if (HReviewSkip(HReviewCity) || HReviewSkip(HReviewSky)) {
         SCNNode *sky=[SCNNode node];sky.name=@"Empty:sky";
         [parent addChildNode:sky];
     } else {
@@ -128,18 +128,19 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.fogDensityExponent = 2.4;
     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
     worldScene.renderer = _scenery;
-    if (HReviewSkip(HReviewCity)) {
+    if (HReviewSkip(HReviewCity) || HReviewSkip(HReviewHouses)) {
         for (NSUInteger i=0;i<MIN(city.garages.count,gates.count);++i) {
             SCNNode *bay=[SCNNode node];bay.name=@"Empty:garage";
             [parent addChildNode:bay];
         }
-        if (city.elevatedRail) {
-            SCNNode *rail=[SCNNode node];rail.name=@"Empty:rail";
-            [parent addChildNode:rail];
-        }
-    } else {
-        SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
-        NSUInteger count = MIN(city.garages.count,gates.count);
+    }
+    if (city.elevatedRail && (HReviewSkip(HReviewCity) || HReviewSkip(HReviewRail))) {
+        SCNNode *rail=[SCNNode node];rail.name=@"Empty:rail";
+        [parent addChildNode:rail];
+    }
+    if (!HReviewSkip(HReviewCity)) {
+        SCNMaterial *letter = HReviewSkip(HReviewHouses) ? nil : LCParkingLetter(_scenery.palette[LCMeshLetters]);
+        NSUInteger count = HReviewSkip(HReviewHouses) ? 0 : MIN(city.garages.count,gates.count);
         NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
         for (NSUInteger i=0;i<count;++i) {
             LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
@@ -147,7 +148,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
             [garages addObject:garage];
         }
         _garages = garages;
-        if (city.elevatedRail) {
+        if (city.elevatedRail && !HReviewSkip(HReviewRail)) {
             _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
             [_scenery.vehicleOcclusion shadeRail:_rail.covers];
             [parent addChildNode:_rail.root];
@@ -174,7 +175,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
     // CityMap owns the same clock used by ambient gameplay.
-    if (!HReviewSkip(HReviewCity)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
+    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
     [self updateClock:0 initial:YES];
     return self;
 }

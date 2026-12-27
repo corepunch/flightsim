@@ -1,4 +1,5 @@
 #import "City.h"
+#import "../../../sources/render/ReviewModels.h"
 #include "../../../sources/shared/WordIndex.h"
 
 typedef LCGroundCellFace GroundFace;
@@ -783,7 +784,14 @@ static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *
         [batch quad:8];
     }
 }
+static BOOL ReviewRoadSurface(uint8_t slot) {
+    return slot==1 || slot==9 || slot==10 || slot==LCMeshCycleway || slot==LCMeshBikeLane ||
+        slot==LCMeshYellowPaint || slot==LCMeshWarning || slot==LCMeshAsphaltLot ||
+        LCFootwaySlot(slot) || slot==LCMeshVerge;
+}
 - (LCMesh *)mesh:(NSInteger)key detail:(BOOL)detail error:(NSError **)error {
+    BOOL skipRoads=HReviewSkip(HReviewRoads), skipGround=HReviewSkip(HReviewGround);
+    if ((skipRoads && skipGround) || (detail && skipRoads)) return nil;
     __attribute__((objc_precise_lifetime)) LCGroundPatch *tile = [self tile:key error:error];
     if (!tile) return nil;
     LCMeshBatch *batch = [LCMeshBatch new];
@@ -799,6 +807,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *
         for(NSUInteger j=0;j<stampCount;++j)if(LCRoadStampIsYard(stamps[j].slot)){yardDetails=YES;break;}
         for (NSUInteger i = 0; i < faceCount; ++i) {
             uint8_t surface=faces[i].slot;
+            if (skipGround && !ReviewRoadSurface(surface)) continue;
             if (!LCRoadStampApplies(surface) && !(yardDetails&&
                 (surface==LCMeshAsphaltLot || surface==LCMeshGroundConcrete))) continue;
             LCCityTriangle face = LCGroundCellTriangle(faces+i,origin);
@@ -829,6 +838,8 @@ static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *
     for (NSUInteger i = 0; i < faceCount; ++i) {
         LCCityTriangle face = LCGroundCellTriangle(faces+i,origin);
         uint8_t slot = faces[i].slot;
+        BOOL road=(skipRoads || skipGround) && ReviewRoadSurface(slot);
+        if ((skipRoads && road) || (skipGround && !road)) continue;
         if (slot==TerrainCut) continue;
         if ([trails containsIndex:i]) {
             [strip draw:face emit:^(LCTrailVertex a,LCTrailVertex b,LCTrailVertex c,simd_float2 heading,BOOL trail) {
@@ -874,8 +885,8 @@ static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *
             }];
         } else DrawSurfaceFace(self,tile,walks,batch,vertices,walkVertices,face,slot);
     }
-    DrawTerrainCurbs(self,tile,walks,banks,batch);
-    DrawCoastEdges(self,key,tile,batch);
+    if (!skipRoads) DrawTerrainCurbs(self,tile,walks,banks,batch);
+    if (!skipGround) DrawCoastEdges(self,key,tile,batch);
     return [batch mesh];
 }
 @end
