@@ -48,7 +48,8 @@ jobs:
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
           test -s games/harbor-district/data/people/stock-tracks/walk.skl
           python3 tools/harbor-frame-cost/rail_counts.py
+          python3 tools/harbor-frame-cost/layers.py
           empty_models=1 HARBOR_BUILD_ROOT=build/HarborChecks/After bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Attribute full-turn memory on Mac and test cache residency
-        run: bash tools/harbor-frame-cost/turn.sh
+      - name: Build the full city from a blank Metal target layer by layer
+        run: bash tools/harbor-frame-cost/layers.sh

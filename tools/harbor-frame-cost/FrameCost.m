@@ -157,14 +157,25 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
 static void Launch(NSURL *map,NSURL *out) {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     ResidentStages=[NSMutableDictionary dictionary];Measure(@"boot");
-    SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
-    id device=MTLCreateSystemDefaultDevice();HCheck(device);
-    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
-    if(getenv("HARBOR_WHITE")) EarlyStart(device);
-    StartSources(device);LedgerStart(device);PrepareResidentTarget(device,
-        getenv("HUD_DIRECT") || getenv("HUD_SRGB"),getenv("HUD_TILE_DEPTH")!=NULL,getenv("HUD_DIRECT")!=NULL);
-    ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+    id device=MTLCreateSystemDefaultDevice();HCheck(device);ReviewDevice=device;
+    Measure(@"metal");
+    StartSources(device);LedgerStart(device);
+    PrepareResidentTarget(device,YES,YES,NO);
     Measure(@"target");
+    if(getenv("QA_CLEAR")){
+        for(int i=0;i<12;i++)@autoreleasepool{
+            id<MTLCommandBuffer> cb=[ReviewQueue commandBuffer];
+            id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:ReviewPass];
+            [enc endEncoding];[cb commit];[cb waitUntilCompleted];HCheck(cb.status==MTLCommandBufferStatusCompleted);
+            if(!i)Measure(@"first");
+        }
+        Measure(@"twelve");return;
+    }
+    SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+    Measure(@"graph");
+    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
+    Measure(@"presentation");
+    ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
     if(getenv("HUD_CONTROL")){RenderControl(device,scene,cam);return;}
     HSession *session=nil; @autoreleasepool {
         session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:getenv("HUD_TRIANGLES")?HPolygonHUD.class:HHUD.class];
@@ -220,6 +231,12 @@ static void Launch(NSURL *map,NSURL *out) {
     printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
     HCheck(w.cars.count==330 && w.npcs.count==121);
     AuditEmpty(scene,session,presentation,"drawn");
+    __block NSUInteger nodes=0,meshes=0,skins=0,lights=0;
+    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+        ++nodes;meshes+=n.geometry!=nil;skins+=n.skinner!=nil;lights+=n.light!=nil;
+    }];
+    printf("COUNT nodes=%lu meshes=%lu skins=%lu lights=%lu hud=%d\n",nodes,meshes,skins,lights,!!session.hudController);
+    if(getenv("QA_BLANK"))HCheck(!meshes && !skins);
     if(getenv("RAIL_STATIONS")) @autoreleasepool {
         LCCityMap *city=(LCCityMap *)w.city;
         NSArray *stations=city.elevatedRail[@"stations"];
