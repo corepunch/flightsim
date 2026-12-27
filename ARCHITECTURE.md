@@ -368,7 +368,9 @@ if 6 at bottom_left 20 50 num 6 endif
   and either `destroyed` or `respawn`. Each native widget appears at most once.
 - A layout accepts up to 1,024 ASCII bytes and 16 text draws. The client
   owns fonts, localization, safe areas and drawing. [Harbor](games/harbor-district/cgame/HHUD.m)
-  supplies a local layout and its own widgets to the same compiler.
+  uses this compiler for its legacy overlay. On macOS its
+  [triangle HUD](docs/rendering/final-drawable-hud.md) submits the instrument
+  panel and chart directly to the display drawable through `FXHUDCanvas`.
 
 ### Screen trees
 

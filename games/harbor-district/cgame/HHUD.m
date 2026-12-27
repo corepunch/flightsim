@@ -426,6 +426,7 @@ static NSString *const HarborLayout =
     }
 }
 
+- (void)setEvidenceImage:(id)image { self.evidence=[SKTexture textureWithImage:image]; }
 - (BOOL)mapOpen {return _mapOpen;}
 - (void)setMapOpen:(BOOL)mapOpen {
     if(_mapOpen==mapOpen)return;

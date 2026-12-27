@@ -19,3 +19,12 @@
                       buffer:(id<MTLCommandBuffer>)buffer output:(id<MTLTexture>)output;
 @end
 #endif
+
+#if TARGET_OS_OSX
+@protocol FXPolygonHUD;
+@interface FXTriangleHUD : NSObject
+- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library;
+- (BOOL)encodeHUD:(id<FXPolygonHUD>)hud buffer:(id<MTLCommandBuffer>)buffer output:(id<MTLTexture>)output;
+@property(nonatomic,readonly) NSUInteger vertexCount, batchCount;
+@end
+#endif

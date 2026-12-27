@@ -223,6 +223,8 @@ static inline HShadow HShadowValue(NSValue *value) {
 @end
 id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
 NSData * _Nullable HCityChartData(id<HCity> map);
+BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
+                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^ _Nullable draw)(uint32_t rgb, CGPathRef path));
 BOOL HCityReadChart(id<HCity> map, void (^ _Nullable draw)(uint32_t rgb, CGPathRef path));
 NS_ASSUME_NONNULL_END

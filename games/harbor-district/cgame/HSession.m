@@ -11,7 +11,7 @@
     HWorld *_game;
     HCharacterVisualLibrary *_characters;
     HRenderer *_renderer;
-    HHUD *_overlay;
+    id<HGameplayHUD> _overlay;
     SCNScene *_scene;
     SCNNode *_camera;
     HarborInput _pending;
@@ -41,6 +41,12 @@
 - (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    return [self initWithMapDirectory:map questPack:pack checkpoints:enabled checkpointDirectory:checkpointDirectory
+                                scene:scene camera:camera parent:parent worldScene:worldScene hudClass:HHUD.class];
+}
+- (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass {
     if (!(self = [self initSimulationWithMapDirectory:map questPack:pack checkpoints:enabled
                                   checkpointDirectory:checkpointDirectory])) return nil;
     _scene = scene;
@@ -56,7 +62,7 @@
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
     _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
     if (!HReviewSkip(HReviewHUD)) {
-        _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+        _overlay = [[hudClass alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
         if (!_overlay) return nil;
     }
     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
@@ -180,7 +186,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
 - (HWorld *)world { return _game; }
 - (HCharacterVisualLibrary *)characterLibrary { return _characters; }
-- (SKScene *)hud { return _overlay; }
+- (SKScene *)hud { return [_overlay isKindOfClass:SKScene.class] ? (SKScene *)_overlay : nil; }
+- (id<HGameplayHUD>)hudController { return _overlay; }
 - (void)setSoundEnabled:(BOOL)enabled {
     _soundEnabled=enabled;
     if(enabled&&!_sound)_sound=[HAudio new];
@@ -371,7 +378,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     renderer.pointOfView = _camera;
     id image = [renderer snapshotAtTime:_game.elapsed withSize:CGSizeMake(960, 540)
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
-    if (evidence && image) _overlay.evidence = [SKTexture textureWithImage:image];
+    if (evidence && image) [_overlay setEvidenceImage:image];
 #if TARGET_OS_OSX
     NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]];
     NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];

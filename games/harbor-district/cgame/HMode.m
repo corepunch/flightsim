@@ -4,7 +4,23 @@
 #import "Render.h"
 #import "Common.h"
 
+#if TARGET_OS_OSX
+@interface HPolygonProblem : NSObject <FXPolygonHUD,ScreenInput>
+@end
+@implementation HPolygonProblem
+- (CGSize)size { return CGSizeMake(1280,720); }
+- (void)drawOn:(FXHUDCanvas *)canvas {
+    NSString *message=L10n(@"harbor.load_failed");
+    [canvas fill:(CGRect){CGPointZero,self.size} color:0x09252aff];
+    [canvas text:message at:CGPointMake(640-[canvas widthOf:message size:24]*.5,372) size:24 color:0xf9efd5ff];
+}
+@end
+#endif
+
 @interface HMode : NSObject <LocalGameMode>
+#if TARGET_OS_OSX
+@property(nonatomic,readonly) id<FXPolygonHUD,ScreenInput> polygonHUD;
+#endif
 @property (nonatomic, readonly) SKScene<ScreenInput> *overlay;
 @end
 
@@ -41,6 +57,14 @@ static NSData *HarborReadQuestPack(void) {
 }
 
 - (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
+    return [self initWithRefresh:refresh size:size hudClass:HHUD.class];
+}
+#if TARGET_OS_OSX
+- (instancetype)initWithPolygonRefresh:(SceneKitRefresh *)refresh size:(CGSize)size {
+    return [self initWithRefresh:refresh size:size hudClass:HPolygonHUD.class];
+}
+#endif
+- (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size hudClass:(Class)hudClass {
     if (!(self = [super init])) return nil;
     _refresh = refresh;
     NSString *path = [Cvar get:@"cl_harborMap" defaultValue:@"" flags:0
@@ -51,9 +75,12 @@ static NSData *HarborReadQuestPack(void) {
     pack=HarborReadQuestPack();
 #endif
     _session = [[HSession alloc] initWithMapDirectory:map questPack:pack checkpoints:YES checkpointDirectory:nil
-        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene];
+        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene hudClass:hudClass];
     if (!_session) {
         NSLog(@"HarborDistrict: could not initialize HSession from %@", map ?: @"Smena");
+#if TARGET_OS_OSX
+        if(hudClass==HPolygonHUD.class){ _polygonHUD=[HPolygonProblem new]; return self; }
+#endif
         SKScene *problem = [[SKScene alloc] initWithSize:size];
         problem.backgroundColor = SKColor.blackColor;
         SKLabelNode *message = [SKLabelNode labelNodeWithText:L10n(@"harbor.load_failed")];
@@ -65,12 +92,15 @@ static NSData *HarborReadQuestPack(void) {
 
     _sound=[Cvar get:@"cl_harborAudio" defaultValue:@"1" flags:CVAR_ARCHIVE help:@"Harbor District sound effects"];
     [_session setSoundEnabled:_sound.boolValue];
+#if TARGET_OS_OSX
+    if(hudClass==HPolygonHUD.class)_polygonHUD=(HPolygonHUD *)_session.hudController;
+#endif
     _overlay = (SKScene<ScreenInput> *)_session.hud;
     NSLog(@"HarborDistrict: running in FlightSim local mode");
     return self;
 }
 
-- (BOOL)requiresPlayControls { return _session&& !((HHUD *)_session.hud).mapOpen; }
+- (BOOL)requiresPlayControls { return _session&& !_session.hudController.mapOpen; }
 #if TARGET_OS_OSX
 - (BOOL)usesRelativeMouseLook { return [self requiresPlayControls]; }
 #endif
@@ -83,7 +113,7 @@ static NSData *HarborReadQuestPack(void) {
 - (void)step:(float)dt controls:(ControlState)controls actions:(InputAction)actions {
     if (!_session) return;
     [_session setSoundEnabled:_sound.boolValue];
-    HHUD *hud=(HHUD *)_session.hud;
+    id<HGameplayHUD> hud=_session.hudController;
     BOOL changed=hud.mapOpen!=_wasMapOpen;
     BOOL mapToggle=HInputToggleMap(controls,actions,hud.mapOpen);
     if(mapToggle&&!changed){hud.mapOpen=!hud.mapOpen;changed=YES;}

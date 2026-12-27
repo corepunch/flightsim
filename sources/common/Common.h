@@ -555,3 +555,49 @@ enum {
     FlightHUDCount
 };
 BOOL FlightHUDCompile(NSString *source, HUDProgram *out);
+
+#if TARGET_OS_OSX
+// MARK: - Triangle HUD
+@class NSImage, FXHUDCanvas;
+@protocol MTLDevice, MTLBuffer;
+@protocol FXPolygonHUD <NSObject>
+@property(nonatomic,readonly) CGSize size;
+- (void)drawOn:(FXHUDCanvas *)canvas;
+@end
+
+typedef struct { CGRect uv, bounds; CGFloat advance; } FXHUDGlyph;
+@interface FXHUDGlyphs : NSObject
+- (NSData *)takePixels;
+- (FXHUDGlyph)glyph:(unichar)c;
+@end
+
+// UV.x 65535 is untextured, bit 15 otherwise selects the thumbnail.
+typedef struct { float x,y; uint16_t u,v; uint32_t rgba; } FXHUDVertex;
+typedef struct {
+    CGRect clip;
+    NSUInteger start,count;
+    uint32_t mesh,color;
+    CGAffineTransform transform;
+} FXHUDRun;
+@interface FXHUDCanvas : NSObject
+- (instancetype)initWithGlyphs:(FXHUDGlyphs *)glyphs device:(id<MTLDevice>)device;
+- (id<MTLBuffer>)uploadPoints:(NSData *)points;
+- (void)mesh:(id<MTLBuffer>)mesh first:(NSUInteger)first count:(NSUInteger)n transform:(CGAffineTransform)xf color:(uint32_t)color;
+- (id<MTLBuffer>)meshForRun:(FXHUDRun)run;
+@property(nonatomic,readonly) CGSize size;
+@property(nonatomic,readonly) NSData *vertices, *runs;
+@property(nonatomic,readonly) NSImage *thumbnail;
+- (void)beginFrame:(CGSize)size;
+- (void)fill:(CGRect)rect color:(uint32_t)color;
+- (void)line:(CGPoint)a to:(CGPoint)b width:(CGFloat)w color:(uint32_t)c;
+- (void)disc:(CGPoint)p radius:(CGFloat)radius color:(uint32_t)c;
+- (void)triangle:(CGPoint)a b:(CGPoint)b c:(CGPoint)c color:(uint32_t)rgba;
+- (void)triangles:(const simd_float2 *)points count:(NSUInteger)n transform:(CGAffineTransform)xf color:(uint32_t)color;
+- (CGFloat)widthOf:(NSString *)text size:(CGFloat)size;
+- (void)text:(NSString *)text at:(CGPoint)topLeft size:(CGFloat)size color:(uint32_t)color;
+- (CGFloat)paragraph:(NSString *)text in:(CGRect)box size:(CGFloat)size color:(uint32_t)color;
+- (void)image:(NSImage *)thumbnail in:(CGRect)rect;
+- (void)clip:(CGRect)rect;
+- (void)resetClip;
+@end
+#endif
