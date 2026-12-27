@@ -3,9 +3,9 @@
 
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
-@property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
-@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
+@property(nonatomic) int8_t lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic) BOOL backrest;
+@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
 @property(nonatomic) simd_float3 position;
 @property(nonatomic) simd_float2 canopy;
 @property(nonatomic) float yaw, scale;
@@ -25,7 +25,9 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
 @interface LCCityBlock : NSObject
 @property(nonatomic) NSMutableArray<LCCitySolid *> *solids;
 @property(nonatomic) NSMutableArray<LCFixture *> *fixtures;
-@property(nonatomic) NSMutableData *decks, *rails, *underways;
+// Only populated cells own backing. Unoccupied layers return zero length
+// without allocating on a collision query.
+@property(nonatomic, nullable) NSMutableData *decks, *rails, *underways;
 @property(nonatomic) NSMutableArray<LCRailWalkway *> *walkways;
 @property(nonatomic) NSMutableArray<LCLocalZebraCrossing *> *localZebras;
 @end
@@ -34,9 +36,6 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
     if ((self = [super init])) {
         _solids = [NSMutableArray array];
         _fixtures = [NSMutableArray array];
-        _decks = [NSMutableData data];
-        _rails = [NSMutableData data];
-        _underways = [NSMutableData data];
     }
     return self;
 }
@@ -412,12 +411,14 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     float reach = RailRadius(rail);
     simd_float2 a = LCXZ(rail.a), b = LCXZ(rail.b);
     [self indexFrom:simd_min(a,b)-reach to:simd_max(a,b)+reach add:^(LCCityBlock *block) {
+        if (!block.rails) block.rails = [NSMutableData data];
         [block.rails appendBytes:&rail length:sizeof(rail)];
     }];
 }
 - (void)indexDeck:(LCCityTriangle)triangle {
     simd_float2 a = LCXZ(triangle.a), b = LCXZ(triangle.b), c = LCXZ(triangle.c);
     [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
+        if (!block.decks) block.decks = [NSMutableData data];
         [block.decks appendBytes:&triangle length:sizeof(triangle)];
     }];
 }
@@ -508,6 +509,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
 - (void)indexUnderway:(LCCityTriangle)t {
     simd_float2 a=LCXZ(t.a), b=LCXZ(t.b), c=LCXZ(t.c);
     [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
+        if (!block.underways) block.underways = [NSMutableData data];
         [block.underways appendBytes:&t length:sizeof(t)];
     }];
 }
@@ -769,7 +771,7 @@ static NSString *TransitSite(float x,float z) {
         ((IsPier(kind) || kind==LCFixtureContainer || kind==LCFixtureGantry) && scale!=1) || (kind>=LCFixtureParasol && !(fabsf(y)<10000)) || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
         !(kind == LCFixtureTree ? scale >= 0.01f && scale <= 12 : scale >= 0.5f && scale <= 4)) return NO;
     LCFixture *fixture = [LCFixture new];
-    fixture.kind = kind;
+    fixture.kind = (LCFixtureKind)kind;
     if (kind == LCFixturePalm) fixture.treeModel = _allFixtures.count%3;
     fixture.position = (simd_float3){x,y,z};
     fixture.yaw = yaw;
