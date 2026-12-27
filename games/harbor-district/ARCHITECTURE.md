@@ -621,7 +621,10 @@ of terrain cooking. Each BC1 entry retains its original resolution and a
 linear-light mip chain. The cooker rejects alpha, profile and orientation
 changes, RMS RGB byte error above 10, or more than 1% of channels with error
 above 40 at full size. The palette maps the file read-only and shares a live
-texture by name. Unsupported devices, missing entries and malformed ranges
+texture by name. It selects the final binding before touching the material
+property. Assigning a temporary JPEG URL can decode a whole image and keep
+its pages live until the scene commits, even if a BC1 chain immediately
+replaces it. Unsupported devices, missing entries and malformed ranges
 keep the JPEG binding. The source photos still supply CPU crops and masks.
 
 Run `tests/check.sh assets` to verify the photographs, measured marks, sheet
