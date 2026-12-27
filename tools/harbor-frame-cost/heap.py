@@ -91,5 +91,5 @@ for line in child.stdout:
         history(pid)
     child.stdin.write("\n")
     child.stdin.flush()
-assert child.wait() == 0 and stages == ["ready", "first", "twelve", "unloaded"]
+assert child.wait() == 0 and stages in (["ready", "first", "twelve", "unloaded"], ["ready", "first", "twelve", "panorama", "unloaded"])
 assert all(seen), "Missing aggregate CFString storage row"

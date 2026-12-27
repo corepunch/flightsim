@@ -50,26 +50,3 @@ if 'malloc_zone_pressure_relief' in s:
         size_t relieved=malloc_zone_pressure_relief(NULL,16u*1024*1024);
         printf("RAIL relief=%zu ms=%.3f\n",relieved,(CFAbsoluteTimeGetCurrent()-before)*1000);
     }'''))
-s=city.read_text()
-start=s.index('        CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();',s.index('if(hadTerrain && !_loaded.count)'))
-end=s.index('    }',start)
-city.write_text('#import <mach/mach.h>\n'+s[:start]+r'''        BOOL skip=getenv("QA_KEEP_PAGES")!=NULL;
-        task_vm_info_data_t a={0}, b={0};
-        mach_msg_type_number_t na=TASK_VM_INFO_COUNT,nb=TASK_VM_INFO_COUNT;
-        if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&a,&na)!=KERN_SUCCESS)abort();
-        CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
-        size_t relieved=skip ? 0 : malloc_zone_pressure_relief(NULL,16u*1024*1024);
-        double ms=1000*(CFAbsoluteTimeGetCurrent()-before);
-        if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&b,&nb)!=KERN_SUCCESS)abort();
-        printf("RAIL relief=%zu ms=%.3f skip=%d before=%llu after=%llu reusableBefore=%llu reusableAfter=%llu internalBefore=%llu internalAfter=%llu\n",
-            relieved,ms,skip,(unsigned long long)a.phys_footprint,(unsigned long long)b.phys_footprint,
-            (unsigned long long)a.reusable,(unsigned long long)b.reusable,
-            (unsigned long long)a.internal,(unsigned long long)b.internal);
-''' + s[end:])
-s=p.read_text()
-assert '_instances=device ?' in s
-p.write_text(s.replace('_instances=device ?', '_instances=device && !getenv("QA_CPU_RAIL") ?'))
-cover=Path('plugins/city/render/VehicleOcclusion.m')
-s=cover.read_text()
-assert '&& LCRailDrawCovers(' in s
-cover.write_text(s.replace('&& LCRailDrawCovers(', '&& !getenv("QA_CPU_RAIL") && LCRailDrawCovers('))

@@ -3,6 +3,7 @@
 #import "../../games/harbor-district/tests/GrandMeridianReview.m"
 #undef main
 #import <mach/mach.h>
+#include <malloc/malloc.h>
 #include "variants.inc"
 #include "ledger.inc"
 #include "shaders.inc"
@@ -94,6 +95,10 @@ static void Milestone(const char *point) {
 }
 static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL first) {
     BOOL returning=[name isEqualToString:@"rail-return"];
+    if (getenv("QA_TRIM")) {
+        @autoreleasepool { malloc_zone_pressure_relief(NULL,0); }
+        RailPhase("preframe");
+    }
     double gpu=0;
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
@@ -122,6 +127,7 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
         if (first && frame==1) Milestone("second");
     }
     Measure(name);
+    if([name isEqual:@"turn-360"] && getenv("HARBOR_HEAP")) Milestone("panorama");
     if (!first && LedgerOn) { LedgerReport(name.UTF8String);CountSources(name.UTF8String); }
     if(!first){
         NSUInteger n=0;
