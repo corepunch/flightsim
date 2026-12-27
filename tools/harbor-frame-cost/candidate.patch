@@ -151,7 +151,7 @@ index 4624c39..b659507 100644
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
 diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
-index c57d742..fd12471 100644
+index c57d742..aca4b46 100644
 --- a/games/harbor-district/cgame/HPeople.m
 +++ b/games/harbor-district/cgame/HPeople.m
 @@ -4,0 +5 @@
@@ -161,79 +161,98 @@ index c57d742..fd12471 100644
 +- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family skipMotion:(BOOL)skipMotion;
 @@ -16,0 +18 @@
 +@property(nonatomic) BOOL motionSkipped;
-@@ -98,0 +101 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -26,0 +29,5 @@ static NSError *HCharacterError(NSInteger code) {
++static void HStripTemplateAnimations(SCNNode *node) {
++    for (NSString *key in node.animationKeys.copy) [node removeAnimationForKey:key];
++    for (SCNNode *child in node.childNodes) HStripTemplateAnimations(child);
++}
++
+@@ -98,0 +106 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 +    BOOL _skipMotion;
-@@ -101 +104 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -101 +109 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 -- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family {
 +- (instancetype)initWithDirectory:(NSURL *)directory appearance:(NSString *)appearance family:(HMotionSet *)family skipMotion:(BOOL)skipMotion {
-@@ -107,0 +111 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -107,0 +116 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 +        _skipMotion = skipMotion;
-@@ -112,0 +117 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
+@@ -112,0 +122 @@ static NSDictionary<NSNumber *,SkeletalClip *> *HLoadStockClips(SkeletalClipLibr
 +    if (_skipMotion) return nil;
-@@ -183,2 +188,3 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -183,2 +193,3 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 -    SkeletalClipLibrary *typedLibrary=HStockClipLibrary(YES);
 -    NSDictionary<NSNumber *,SkeletalClip *> *clips=HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
 +    BOOL skipMotion=HReviewSkip(HReviewMotions);
 +    SkeletalClipLibrary *typedLibrary=skipMotion?nil:HStockClipLibrary(YES);
 +    NSDictionary<NSNumber *,SkeletalClip *> *clips=skipMotion?nil:HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
-@@ -197 +203,2 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -187 +198,5 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+-    SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
++    BOOL lean = HReviewExperiment("HARBOR_LEAN_RIG");
++    NSDictionary *options = lean
++        ? @{SCNSceneSourceAnimationImportPolicyKey: SCNSceneSourceAnimationImportPolicyDoNotPlay}
++        : nil;
++    SCNNode *templateNode = [SCNScene sceneWithURL:model options:options error:error].rootNode;
+@@ -188,0 +204 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
++    if (lean) HStripTemplateAnimations(templateNode);
+@@ -197 +213,2 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 -    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
 +    recipe.motionSkipped=skipMotion;
 +    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family skipMotion:skipMotion];
-@@ -299 +306 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -299 +316 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;
 +    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;
-@@ -400 +407 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -400 +417 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -        if (![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
 +        if (!_recipe.motionSkipped && ![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
-@@ -411 +418 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -411 +428 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    if (!skeleton || ![_motion resumePresentationOnArmature:skeleton]) return NO;
 +    if (!skeleton || (!_recipe.motionSkipped && ![_motion resumePresentationOnArmature:skeleton])) return NO;
-@@ -422 +429 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -422 +439 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    if (![_motion suspendPresentation]) return NO;
 +    if (!_recipe.motionSkipped && ![_motion suspendPresentation]) return NO;
-@@ -440,0 +448 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -440,0 +458 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 +    if (_recipe.motionSkipped) return YES;
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
-index ad8b63a..75ea9bf 100644
+index ad8b63a..c5dc27a 100644
 --- a/games/harbor-district/cgame/HRenderer.m
 +++ b/games/harbor-district/cgame/HRenderer.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -169 +170 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+@@ -169 +170,3 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -        _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
-+        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
-@@ -175 +176 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
++        BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
++                    !car.flow && !car.bus && car.civilianDriver == nil;
++        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
+@@ -175 +178 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -    return _mounted.near.simdWorldTransform;
 +    return _mounted ? _mounted.near.simdWorldTransform : _root.simdWorldTransform;
-@@ -178,0 +180 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+@@ -178,0 +182 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 +    if (!_mounted) return;
-@@ -206 +208 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+@@ -180,0 +185 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
++    if (!next) [_art ensureNear:_mounted];
+@@ -206 +211 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -    if (!RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
 +    if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
-@@ -264 +266 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+@@ -264 +269 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -        _vehicleArt = [HVehicleArtLibrary new];
 +        _vehicleArt = HReviewSkip(HReviewCars) ? nil : [HVehicleArtLibrary new];
-@@ -293,2 +295,2 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+@@ -293,2 +298,2 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:[_vehicleArt required:actor.model]];
 -    [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
 +    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:_vehicleArt ? [_vehicleArt required:actor.model] : nil];
 +    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
-@@ -338,0 +341 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+@@ -338,0 +344 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 +    if(HReviewSkip(HReviewCars)) return;
-@@ -500 +503 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -500 +506 @@ static int HSeatCompare(const void *a,const void *b) {
 -        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
 +        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
-@@ -559 +562 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -559 +565 @@ static int HSeatCompare(const void *a,const void *b) {
 -        if (!_exchangeEnvelope) {
 +        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
-@@ -577 +580 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -577 +583 @@ static int HSeatCompare(const void *a,const void *b) {
 -    if (previous && (door != previous || panel != _openPanel)) {
 +    if (previous && previous.art && (door != previous || panel != _openPanel)) {
-@@ -582 +585 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -582 +588 @@ static int HSeatCompare(const void *a,const void *b) {
 -    [door.art setOpening:opening forPanel:panel on:door.mounted];
 +    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
-@@ -613,0 +617 @@ static int HSeatCompare(const void *a,const void *b) {
+@@ -613,0 +620 @@ static int HSeatCompare(const void *a,const void *b) {
 +        if (!vehicle.art) continue;
 diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
 index 111f380..ebcbb5b 100644
@@ -254,13 +273,57 @@ index 111f380..ebcbb5b 100644
 -    NSAssert((_renderer||_interior)&&_overlay,@"Simulation-only sessions tick their world, not a display frame");
 +    NSAssert((_renderer||_interior)&&(_overlay||HReviewSkip(HReviewHUD)),@"Simulation-only sessions tick their world, not a display frame");
 diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
-index 0d7d417..e0681bf 100644
+index 0d7d417..ace8dd7 100644
 --- a/games/harbor-district/cgame/HVehicleArt.m
 +++ b/games/harbor-district/cgame/HVehicleArt.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -695,0 +697 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+@@ -487,0 +489 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
++@property(nonatomic) BOOL nearDeferred;
+@@ -695,0 +698 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 +    if (HReviewSkip(HReviewTextures)) return [SCNMaterialProperty materialPropertyWithContents:HReviewWhitePixel()];
+@@ -1343,3 +1346 @@ static SCNGeometry *TransitSignGeometry(NSDictionary *face,HVehicleDent *dent) {
+-static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
+-    SCNNode *group = [SCNNode node];
+-    group.name = name;
++static void InstallParts(SCNNode *group, NSArray<SCNGeometry *> *geometries) {
+@@ -1354,0 +1356,5 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
++}
++static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
++    SCNNode *group = [SCNNode node];
++    group.name = name;
++    InstallParts(group,geometries);
+@@ -1361,0 +1368,3 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
++    return [self mountOn:root finish:finish lazyNear:NO];
++}
++- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear {
+@@ -1369 +1378,4 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
+-    m.near = Install(root,surfaces[0],@"Vehicle:near");
++    // Keep the transform node for suspension and occupants. Part nodes are
++    // mutable per car, but both sets of mesh recipes stay shared by finish.
++    m.nearDeferred = lazyNear;
++    m.near = Install(root,lazyNear ? @[] : surfaces[0],@"Vehicle:near");
+@@ -1387,0 +1400,7 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
++- (void)ensureNear:(HVehicleMounted *)mounted {
++    if (!mounted.nearDeferred) return;
++    InstallParts(mounted.near,[self surfaces:mounted.finish][0]);
++    if (!mounted.lampsPowered) for (SCNNode *node in mounted.near.childNodes)
++        node.geometry = [self geometry:node.geometry powered:NO];
++    mounted.nearDeferred = NO;
++}
+@@ -1469,0 +1489 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
++    [self ensureNear:mounted];
+@@ -1518,0 +1539 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
++    [self ensureNear:mounted];
+@@ -1525,0 +1547 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
++    [self ensureNear:mounted];
+diff --git a/games/harbor-district/cgame/Harbor.h b/games/harbor-district/cgame/Harbor.h
+index 534d1c1..c893d3a 100644
+--- a/games/harbor-district/cgame/Harbor.h
++++ b/games/harbor-district/cgame/Harbor.h
+@@ -692,0 +693,2 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
++- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear;
++- (void)ensureNear:(HVehicleMounted *)mounted;
 diff --git a/games/harbor-district/tests/Checks.h b/games/harbor-district/tests/Checks.h
 index 327c176..1b873c7 100644
 --- a/games/harbor-district/tests/Checks.h
@@ -789,7 +852,7 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..093234d 100644
+index 26b6b5b..12b13a1 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
@@ -890,10 +953,15 @@ index 26b6b5b..093234d 100644
 -    NSMutableDictionary<NSString *,SCNGeometry *> *_kit;
 @@ -337 +249,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
-@@ -341,0 +254,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -339,0 +252 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++    simd_float2 _lastStreamForward;
+@@ -341 +254,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    BOOL _hasLastEye,_hasLastCell;
++    BOOL _hasLastEye,_hasLastCell,_hasLastStreamForward;
 +    BOOL _emptyModels;
 +    BOOL _skipHouses, _skipRoads, _skipGround, _skipTrees, _skipProps;
-@@ -352,4 +266,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++    BOOL _directionalStream;
+@@ -352,4 +268,11 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
 -    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
 -    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
@@ -902,18 +970,19 @@ index 26b6b5b..093234d 100644
 +    _skipGround=HReviewSkip(HReviewGround); _skipTrees=HReviewSkip(HReviewTrees);
 +    _skipProps=HReviewSkip(HReviewProps);
 +    _emptyModels = HReviewSkip(HReviewCity);
++    _directionalStream=HReviewExperiment("CITY_DIRECTIONAL_STREAM");
 +    if (!_emptyModels) {
 +        NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
 +        _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
 +        _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 +        _garages = garages;
 +    }
-@@ -364,4 +283,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -364,4 +286,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _kit = [NSMutableDictionary dictionary];
 -    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 -    [_streetProps setLampIntensity:0];
 -    _foliageFinishes=[NSMutableDictionary dictionary];
-@@ -369 +285,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -369 +288,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _banks = [NSMutableArray array];
 +    _meshDevice = device;
 +    if (_emptyModels) {
@@ -922,15 +991,15 @@ index 26b6b5b..093234d 100644
 +    if (!_skipTrees) _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
 +    if (!_skipProps) _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 +    [_streetProps setLampIntensity:0];
-@@ -375 +296,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -375 +299,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _meshDevice = device;
-@@ -404 +325,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -404 +328,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self installSignals];
 +    // Keep custom programs opt-in until SceneKit's daytime shadow pass
 +    // matches the native materials in a complete outdoor frame.
 +    BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
 +    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
-@@ -431,50 +355 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -431,50 +358 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)installSignals {
 -    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
 -        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
@@ -982,11 +1051,11 @@ index 26b6b5b..093234d 100644
 -    }
 -}
 +- (void)updateSignals:(float)time { [_signals update:time]; }
-@@ -482,0 +358 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -482,0 +361 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return;
-@@ -497,0 +374 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -497,0 +377 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return nil;
-@@ -517,32 +393,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -517,32 +396,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -// Only the two photo leaf finishes receive the clock. Each scene shares
 -// its own materials across nine species/variants and both LODs, never
 -// mutating PlantKit's globally cached day art for other scenes.
@@ -1019,32 +1088,52 @@ index 26b6b5b..093234d 100644
 -    model.levelsOfDetail=levels;_kit[key]=model;return model;
 -}
 -
-@@ -552,0 +398 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -552,0 +401 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipProps) return;
-@@ -572,0 +419,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -572,0 +422,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +        BOOL tree=kind==LCFixtureTree || kind==LCFixturePalm || kind==LCFixtureBush;
 +        if ((tree && _skipTrees) || (!tree && _skipProps)) continue;
-@@ -589 +437 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -589 +440 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model=[self scenePlant:fixture.treeModel bush:YES];
 +            model=[_plants plant:fixture.treeModel bush:YES];
-@@ -591 +439 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -591 +442 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
 +            model = [_plants plant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
-@@ -604 +452 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -604 +455 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
 +        if (!_skipTrees && kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
-@@ -609 +457 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -609 +460 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
 +                SCNNode *plant=[SCNNode nodeWithGeometry:[_plants plant:(choice+i)%3 bush:YES]];
-@@ -631 +479 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -631 +482 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
 +    [_plants setNight:street];
-@@ -637,0 +486 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -637,0 +489 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipHouses) return;
-@@ -785 +634 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -731 +583 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-- (void)updateEye:(simd_float3)eye {
++- (void)updateEye:(simd_float3)eye forward:(simd_float2)forward {
+@@ -733 +585,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    if (_hasLastCell && simd_all(center==_lastCell)) return;
++    BOOL directionChanged=_directionalStream && (!_hasLastStreamForward ||
++        (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
++        (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
++    if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
+@@ -735,0 +591,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++    _lastStreamForward=forward;
++    _hasLastStreamForward=_directionalStream;
+@@ -743,0 +601,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++            // Trim only far rear base cells. Keep two full survey rings beyond
++            // detail demand, plus a wide angular margin, for the 84 m sun
++            // shadow range. Orthographic, wide-FOV and steep views disable it.
++            if(_directionalStream && (demand&LCStreamBase) && !(demand&LCStreamDetail)) {
++                simd_float2 delta={(float)(x-center.x),(float)(z-center.y)};
++                if(simd_length_squared(delta)>=25.0f && simd_dot(delta,forward)<-3.0f) continue;
++            }
+@@ -785 +649 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
 +                if(!_emptyModels && cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
-@@ -790,18 +639,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -790,18 +654,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
 -                LCMesh *base = nil;
 -                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
@@ -1077,7 +1166,7 @@ index 26b6b5b..093234d 100644
 +                        housing.key = key; housing.node = buildingRoot;
 +                        housing.plans = @[]; housing.levels = @[]; housing.requested = @[];
 +                        _housing[box] = housing;
-@@ -809,11 +654,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -809,11 +669,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                    // Explicit far-only broadleaf kit; all roots lie on
 -                    // the sampled visual extension beyond the actual map.
 -                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
@@ -1130,7 +1219,7 @@ index 26b6b5b..093234d 100644
 +                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
 +                            [terrain addChildNode:sheds];
 +                        }
-@@ -821,5 +696,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -821,5 +711,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
 -                    if (industry) {
 -                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
@@ -1142,14 +1231,14 @@ index 26b6b5b..093234d 100644
 +                        SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
 +                        spans.name = @"CityMap:bridges";
 +                        [terrain addChildNode:spans];
-@@ -826,0 +703,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -826,0 +718,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +                    LCMesh *landmark=_skipRoads ? nil : [_city landmarkBridgeGeometry:key detail:YES];
 +                    if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
 +                    [self industrialLandmarks:key parent:terrain];
 +                    [self loadHousing:box parent:terrain eye:eye];
 +                    [_node addChildNode:terrain];
 +                    _loaded[box] = terrain;
-@@ -828,13 +709,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -828,13 +724,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                terrain.castsShadow = NO;
 -                LCMesh *bridges = [_city bridgeGeometry:key];
 -                if (bridges) {
@@ -1163,10 +1252,10 @@ index 26b6b5b..093234d 100644
 -                [self loadHousing:box parent:terrain eye:eye];
 -                [_node addChildNode:terrain];
 -                _loaded[box] = terrain;
-@@ -843 +712 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -843 +727 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
 +                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
-@@ -848,4 +717,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -848,4 +732,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
 -                if (controls) {
 -                    MeshPoolStaticIndices(@[controls],_meshDevice);
@@ -1178,17 +1267,25 @@ index 26b6b5b..093234d 100644
 +                        [node addChildNode:controls];
 +                    }
 +                    [self fixtures:key parent:node];
-@@ -853 +724,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -853 +739,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                [self fixtures:key parent:node];
-@@ -870,2 +741,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -870,4 +756,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self updateTunnelLights:eye];
 -    [self updateGlass:(float)time];
+-    [self updateEye:eye];
+-    [self updateHousing:eye];
++    simd_float2 forward={0,0};
++    if(_directionalStream && camera.camera && !camera.camera.usesOrthographicProjection &&
++       camera.camera.fieldOfView>=30 && camera.camera.fieldOfView<=100) {
++        simd_float3 view=[_node simdConvertVector:(simd_float3){0,0,-1} fromNode:camera];
++        simd_float2 horizontal={view.x,view.z};
++        if(simd_length_squared(horizontal)>=.20f) forward=simd_normalize(horizontal);
++    }
 +    if (!_emptyModels) {
 +        if (!_skipProps) [self updateTunnelLights:eye];
 +        if (!_skipHouses) [self updateGlass:(float)time];
 +    }
-@@ -873 +746 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    [self updateHousing:eye];
++    [self updateEye:eye forward:forward];
 +    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];
 diff --git a/plugins/city/render/CityPropFile.m b/plugins/city/render/CityPropFile.m
 index cc14cb0..54ce71c 100644
@@ -2880,10 +2977,10 @@ index 0000000..1b0c62f
 +}
 diff --git a/sources/render/ReviewModels.h b/sources/render/ReviewModels.h
 new file mode 100644
-index 0000000..53b69d1
+index 0000000..bd05e73
 --- /dev/null
 +++ b/sources/render/ReviewModels.h
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,81 @@
 +// Cost controls for the native review. A mask is immutable during a launch.
 +// Production builds have no environment lookup or enabled exclusions.
 +#pragma once
@@ -2910,6 +3007,10 @@ index 0000000..53b69d1
 +#import <string.h>
 +#import <stdio.h>
 +#import <CoreGraphics/CoreGraphics.h>
++static inline BOOL HReviewExperiment(const char *name) {
++    const char *value=getenv(name);
++    return value && !strcmp(value,"1");
++}
 +static inline id HReviewWhitePixel(void) {
 +    static id image;
 +    static dispatch_once_t once;
@@ -2957,6 +3058,7 @@ index 0000000..53b69d1
 +}
 +static inline BOOL HReviewSkip(unsigned producer) { return (HReviewMask() & producer)!=0; }
 +#else
++static inline BOOL HReviewExperiment(const char *name) { (void)name;return NO; }
 +static inline id HReviewWhitePixel(void) { return nil; }
 +static inline BOOL HReviewSkip(unsigned producer) { (void)producer;return NO; }
 +#endif
