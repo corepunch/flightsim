@@ -24,14 +24,50 @@ s=s.replace("    }\n    for(LCRailSection *section in _sections)section->members
 s=s.replace("        if(section->node)[root addChildNode:section->node];\n    }\n}","        if(section->node)[root addChildNode:section->node];\n    }\n    if(CFAbsoluteTimeGetCurrent()-entered>.001)printf(\"RAIL mount_ms=%.3f\\n\",(CFAbsoluteTimeGetCurrent()-entered)*1000);\n}")
 p.write_text(s)
 
-# Report the actual Metal allocation and the bound pixel format.
-presentation=Path('plugins/city/native/CityPresentation.m')
-page=presentation.read_text()
-if 'CompactLandCover(' in page:
-    page=page.replace('        if(commands.status==MTLCommandBufferStatusCompleted)return texture;',r'''        if(commands.status==MTLCommandBufferStatusCompleted){
-            printf("RAIL cover_rg width=%lu height=%lu mips=%lu bytes=%lu pixel_format=%lu\n",
-                   (unsigned long)texture.width,(unsigned long)texture.height,(unsigned long)texture.mipmapLevelCount,
-                   (unsigned long)texture.allocatedSize,(unsigned long)texture.pixelFormat);
-            return texture;
-        }''')
-    presentation.write_text(page)
+# Both builds have the same coverage texture. In the new build only,
+# instrument the repeat trip in its own process. No scene queries or allocations.
+meter=r'''
+#import <mach/mach.h>
+#include <stdlib.h>
+#include <stdio.h>
+static void CityPhase(const char *name) {
+    if(!getenv("RAIL_REPEAT"))return;
+    task_vm_info_data_t vm={0};
+    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS)
+        printf("RAIL step=%s now=%llu peak=%lld\n",name,(unsigned long long)vm.phys_footprint,
+               (long long)vm.ledger_phys_footprint_peak);
+}
+'''
+def trace(path,flag,points):
+    file=Path(path)
+    body=file.read_text()
+    if flag not in body:return
+    for needle,name in points:
+        assert body.count(needle)==1,needle
+        body=body.replace(needle,needle+'\n    CityPhase("'+name+'");')
+    if 'retireOutside:' in body:
+        target='    [_streetRequests removeAllObjects];'
+        body=body.replace(target,r'''    if(getenv("RAIL_REPEAT")) {
+        NSUInteger expected=0;
+        for(NSUInteger i=0;i<count;++i) {
+            StreamCell check=cells[i];
+            if(!!_loaded[@(check.key)]!=!!(check.demand&LCStreamBase))abort();
+            if(!!_close[@(check.key)]!=!!(check.demand&LCStreamDetail))abort();
+            if(check.demand&LCStreamPrefetchBase) { expected++; if(!_streetJobs[@(2*check.key)])abort(); }
+            if(check.demand&LCStreamPrefetchDetail) { expected++; if(!_streetJobs[@(2*check.key+1)])abort(); }
+        }
+        if(_loaded.count!=visible.count || _close.count!=detailed.count || _streetJobs.count!=expected)abort();
+        printf("RAIL window=%lu detail=%lu jobs=%lu\n",_loaded.count,_close.count,expected);
+    }
+'''+target)
+    file.write_text(meter+body)
+trace('plugins/city/render/CityMapRenderer.m','retireOutside:',[
+    ('_hasLastStreamForward=_directionalStream;', 'begin-window'),
+    ('[self retireOutside:visible detailed:detailed usefulJobs:usefulJobs];\n    }','evicted'),
+    ('    // Start speculative builds only after foreground builders released their\n    // scratch. The order and extent of the one-cell prefetch halo stay intact.', 'foreground'),
+    ('    [_streetRequests removeAllObjects];','scheduled'),
+    ('    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];','housing')])
+trace('games/harbor-district/cgame/HRenderer.m','updateActors:',[
+    ('    @autoreleasepool { [self updateActors:world dt:dt eye:eye]; }','actors'),
+    ('    [SCNTransaction commit];','published')])
