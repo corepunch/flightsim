@@ -18,6 +18,17 @@ index 5083d77..f53bb3e 100755
 @@ -144 +144 @@ fi
 -/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
 +/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
+diff --git a/docs/rendering/final-drawable-hud.md b/docs/rendering/final-drawable-hud.md
+index c304e7e..f858abd 100644
+--- a/docs/rendering/final-drawable-hud.md
++++ b/docs/rendering/final-drawable-hud.md
+@@ -10,0 +11,6 @@ manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
++Harbor District opts in on macOS. Its radar and map share a single set of
++untextured polygon layers. Only the local chart window is tessellated while
++driving or walking. The first map request builds the overview controls and
++district labels, then reuses those nodes on later visits. Text and the small
++evidence photo still use SpriteKit’s glyph and image resources.
++
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
 index 6218a0e..0aef8de 100644
 --- a/games/harbor-district/ARCHITECTURE.md
@@ -117,6 +128,38 @@ index 44830ce..2c747d3 100644
 +        [parent addChildNode:_objective];[parent addChildNode:_zone];
 +        return self;
 +    }
+diff --git a/games/harbor-district/cgame/HMap.m b/games/harbor-district/cgame/HMap.m
+index c99ea3e..5303a68 100644
+--- a/games/harbor-district/cgame/HMap.m
++++ b/games/harbor-district/cgame/HMap.m
+@@ -152 +152 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
+-    NSString *_district;
++    NSString *_district,*_credit;
+@@ -160,0 +161,8 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
++    _chartRoot=[SKNode node];
++    _credit=[credit copy];
++    return self;
++}
++
++// The radar owns the live polygon layers until the first map request. Keep
++// navigation state, but defer the hidden legend, district labels and buttons.
++- (void)buildOverview {
+@@ -163 +171,2 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
+-    _subtitle=MapText(credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
++    _subtitle=MapText(_credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
++    _credit=nil;
+@@ -173 +182 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
+-    _chartRoot=[SKNode node];[_chart addChild:_chartRoot];
++    [_chart addChild:_chartRoot];
+@@ -213 +222,3 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
+-    return self;
++    [_roadRoute setRoadRoute:_route personal:_routePersonal];
++    [self setCheckpointResetAvailable:_restartAvailable];
++    if(_districts)[self setDistricts:_districts];
+@@ -215,0 +227 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
++    if(!_cartography){_districts=[districts copy];return;}
+@@ -252,0 +265 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
++    if(!_cartography)[self buildOverview];
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
 index 4624c39..b659507 100644
 --- a/games/harbor-district/cgame/HPedestrians.m
@@ -535,6 +578,13 @@ index 534d1c1..c893d3a 100644
 @@ -692,0 +693,2 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 +- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear;
 +- (void)ensureNear:(HVehicleMounted *)mounted;
+diff --git a/games/harbor-district/game.json b/games/harbor-district/game.json
+index 5662910..936c3b5 100644
+--- a/games/harbor-district/game.json
++++ b/games/harbor-district/game.json
+@@ -1 +1 @@
+-{"textureSets": ["ts_people_civilian"],"title":"Harbor District","mode":"local","packages":["buildings","city","mesh","vehicle","vehicle-damage","locomotion","sandbox","character-pack","bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"developmentOnly":true}
++{"textureSets": ["ts_people_civilian"],"title":"Harbor District","mode":"local","presentation":{"desktopHUD":"finalDrawable"},"packages":["buildings","city","mesh","vehicle","vehicle-damage","locomotion","sandbox","character-pack","bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"developmentOnly":true}
 diff --git a/games/harbor-district/tests/ActorSharingReview.m b/games/harbor-district/tests/ActorSharingReview.m
 new file mode 100644
 index 0000000..7cf4adf
@@ -706,6 +756,12 @@ index 4db3ee6..db3d531 100644
 @@ -505 +501 @@ int main(int argc,char **argv){@autoreleasepool {
 -    uint64_t restoredRAM=Footprint();
 +    uint64_t restoredRAM=HReviewProcessMemory().physical;
+diff --git a/games/harbor-district/tests/NavigationReview.m b/games/harbor-district/tests/NavigationReview.m
+index b346f4b..8e7de42 100644
+--- a/games/harbor-district/tests/NavigationReview.m
++++ b/games/harbor-district/tests/NavigationReview.m
+@@ -62,0 +63 @@ int main(int argc,const char *argv[]) {
++        HCheck(Named(hud,@"HarborMap").children.count==0);
 diff --git a/games/harbor-district/tests/NavigationRouteReview.m b/games/harbor-district/tests/NavigationRouteReview.m
 index 5ca7020..321dfb4 100644
 --- a/games/harbor-district/tests/NavigationRouteReview.m

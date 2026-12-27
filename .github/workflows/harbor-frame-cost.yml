@@ -30,7 +30,7 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook the city and build a matched HUD and rig witness
+      - name: Cook the city and build the ordinary Mac review
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
@@ -39,21 +39,28 @@ jobs:
           mkdir -p build
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
           xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
-          empty_models=1 bash tools/harbor-frame-cost/build.sh
+          bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
           test -s games/harbor-district/data/people/stock-tracks/walk.skl
           wait "$cook_pid"
-      - name: Measure HUD attachments with the same world and camera
-        run: bash tools/harbor-frame-cost/people.sh hud
-      - name: Track templates, bones, skinning, uniforms and texture sources
+      - name: Measure full frames and independent Metal controls
+        run: bash tools/harbor-frame-cost/display.sh footprint
+      - name: Verify the polygon radar, map, zoom and same-frame recovery
         if: always()
-        run: bash tools/harbor-frame-cost/people.sh people
-      - name: Record actual texture dimensions and allocated bytes
+        run: bash tools/harbor-frame-cost/display.sh compare
+      - name: Replay and drive with the direct presentation path
         if: always()
-        run: bash tools/harbor-frame-cost/people.sh ledger
-      - name: Attribute heap and VM on first draw
+        run: bash tools/harbor-frame-cost/display.sh state
+      - name: Build the selected desktop app and verify both bundled resources
         if: always()
-        run: bash tools/harbor-frame-cost/people.sh heap
+        run: |
+          set -euo pipefail
+          GAME=harbor-district zsh build.sh
+          res=build/HarborDistrict.app/Contents/Resources
+          test -s "$res/shaders/FinalHUD.metallib"
+          test -s "$res/games/harbor-district/data/people/stock-tracks/walk.skl"
+          test "$(plutil -extract presentation.desktopHUD raw -o - "$res/games/harbor-district/game.json")" = finalDrawable
+          echo "TEST Harbor Mac bundle includes final HUD and stock tracks"
       - name: Keep aggregate samples
         if: always()
         run: |

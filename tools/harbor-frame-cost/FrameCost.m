@@ -84,7 +84,12 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
                        commandBuffer:commands passDescriptor:ReviewPass];
             if (DirectHUD) {
                 MTLRenderPassDescriptor *pass=[DirectHUD prepareDrawable:ReviewPass.colorAttachments[0].texture];
-                HCheck(pass && [DirectHUD encodeScene:session.hud time:session.world.elapsed buffer:commands pass:pass]);
+                HCheck(pass && pass.colorAttachments[0].texture.parentTexture==ReviewPass.colorAttachments[0].texture);
+                HCheck(pass.stencilAttachment.texture.storageMode==MTLStorageModeMemoryless);
+                if (getenv("HUD_RECOVER")) {
+                    HCheck(![DirectHUD encodeScene:session.hud time:session.world.elapsed buffer:commands pass:nil]);
+                    HCheck([DirectHUD encodeFallbackScene:session.hud time:session.world.elapsed buffer:commands output:ReviewPass.colorAttachments[0].texture]);
+                } else HCheck([DirectHUD encodeScene:session.hud time:session.world.elapsed buffer:commands pass:pass]);
             }
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
             gpu+=commands.GPUEndTime-commands.GPUStartTime;
@@ -105,6 +110,7 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
     }
     HCheck([(id)presentation.renderer buildingsReady]);[SCNTransaction flush];
 }
+#include "hud.inc"
 #include "drive.inc"
 #include "empty.inc"
 #include "early.inc"
@@ -112,6 +118,7 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
 #include "sharing.inc"
 static void Launch(NSURL *map,NSURL *out) {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    ResidentStages=[NSMutableDictionary dictionary];Measure(@"boot");
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
@@ -124,7 +131,14 @@ static void Launch(NSURL *map,NSURL *out) {
         ReviewPass.colorAttachments[0].texture=[ReviewDevice newTextureWithDescriptor:d];
     }
     ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+    if(getenv("HUD_TILE_DEPTH")) @autoreleasepool {
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+            width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+        d.usage=MTLTextureUsageRenderTarget; d.storageMode=MTLStorageModeMemoryless;
+        ReviewPass.depthAttachment.texture=[ReviewDevice newTextureWithDescriptor:d];HCheck(ReviewPass.depthAttachment.texture);
+    }
     Measure(@"target");
+    if(getenv("HUD_CONTROL")){RenderControl(device,scene,cam);return;}
     HSession *session=nil; @autoreleasepool {
         session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
     }
@@ -146,7 +160,9 @@ static void Launch(NSURL *map,NSURL *out) {
         if(getenv("HUD_DIRECT")) {
             NSURL *url=[NSURL fileURLWithPath:@"build/FinalHUD.metallib"];
             id<MTLLibrary> lib=[ReviewDevice newLibraryWithURL:url error:NULL];
+            HCheck(![[FXFinalHUD alloc]initWithDevice:ReviewDevice library:nil]);
             DirectHUD=[[FXFinalHUD alloc] initWithDevice:ReviewDevice library:lib];HCheck(DirectHUD);
+            HCheck(![DirectHUD prepareDrawable:ReviewPass.depthAttachment.texture]);
         } else renderer.overlaySKScene=hud;
         [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
     }
@@ -169,6 +185,7 @@ static void Launch(NSURL *map,NSURL *out) {
         CompareTicks(session,cam,out);
         AuditEmpty(scene,session,presentation,"ticks240");
     }
+    if(getenv("HUD_MAP")) ExerciseMap(session,renderer);
     if(getenv("HARBOR_TURNS")) {
         simd_float4x4 initial=cam.simdTransform;
         const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
