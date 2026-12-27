@@ -284,9 +284,11 @@ assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
 # Only these two existing CC0 street-prop photos are deliberately shared
 # with city architecture: timber and the flush coastal sporting textile.
 # Other surface images must continue to resolve through the building catalog.
-city_images = re.findall(r'\b\w+\.diffuse\.contents\s*=\s*LCCityImage\([^;]+;', source)
-assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);',
-                       'courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);']
+city_images = re.findall(r'\b(\w+)\.diffuse\.contents\s*=\s*(LCCityImage|LCCityTileSource)\(([^;]+)\);', source)
+assert city_images == [
+    ('timber', 'LCCityTileSource', 'city.roots,@"street-props/wood2.jpg"'),
+    ('courtTape', 'LCCityTileSource', 'city.roots,@"street-props/fabric.jpg"'),
+], city_images
 cloth = plugin.parents[1]/'games/harbor-district/data/street-props/fabric.jpg'
 assert md5(cloth.read_bytes()).hexdigest() == '4ef81a3b67d9b7b14c0635c3f0c62c08'
 with Image.open(cloth) as photo: assert photo.size == (256,256)
