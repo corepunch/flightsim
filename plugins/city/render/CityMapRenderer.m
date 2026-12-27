@@ -249,10 +249,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     float _windowStrength,_reflectionStrength;
     float _foliageNight;
     simd_float3 _lastEye;
+    simd_float2 _lastStreamForward;
     simd_int2 _lastCell;
-    BOOL _hasLastEye,_hasLastCell;
+    BOOL _hasLastEye,_hasLastCell,_hasLastStreamForward;
     BOOL _emptyModels;
     BOOL _skipHouses, _skipRoads, _skipGround, _skipTrees, _skipProps;
+    BOOL _directionalStream;
     NSInteger _seenHits;
 }
 
@@ -267,6 +269,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _skipGround=HReviewSkip(HReviewGround); _skipTrees=HReviewSkip(HReviewTrees);
     _skipProps=HReviewSkip(HReviewProps);
     _emptyModels = HReviewSkip(HReviewCity);
+    _directionalStream=HReviewExperiment("CITY_DIRECTIONAL_STREAM");
     if (!_emptyModels) {
         NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
         _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
@@ -577,11 +580,16 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [_pending removeObjectsAtIndexes:finished];
 }
 
-- (void)updateEye:(simd_float3)eye {
+- (void)updateEye:(simd_float3)eye forward:(simd_float2)forward {
     simd_int2 center = [_city cell:eye.xz];
-    if (_hasLastCell && simd_all(center==_lastCell)) return;
+    BOOL directionChanged=_directionalStream && (!_hasLastStreamForward ||
+        (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
+        (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
+    if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
     _lastCell = center;
     _hasLastCell = YES;
+    _lastStreamForward=forward;
+    _hasLastStreamForward=_directionalStream;
     LCSurveyGrid grid = _city.grid;
     NSMutableSet *visible=[NSMutableSet set],*detailed=[NSMutableSet set],*usefulJobs=[NSMutableSet set];
     typedef struct { NSInteger key,x,z; LCCityStreamDemand demand; } StreamCell;
@@ -590,6 +598,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
             LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
             if(!demand)continue;
+            // Trim only far rear base cells. Keep two full survey rings beyond
+            // detail demand, plus a wide angular margin, for the 84 m sun
+            // shadow range. Orthographic, wide-FOV and steep views disable it.
+            if(_directionalStream && (demand&LCStreamBase) && !(demand&LCStreamDetail)) {
+                simd_float2 delta={(float)(x-center.x),(float)(z-center.y)};
+                if(simd_length_squared(delta)>=25.0f && simd_dot(delta,forward)<-3.0f) continue;
+            }
             NSInteger key=LCSurveyGridKey(grid,x,z);NSNumber *box=@(key);
             cells[count++]=(StreamCell){key,x,z,demand};
             if(demand&LCStreamBase)[visible addObject:box];
@@ -738,11 +753,18 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+    simd_float2 forward={0,0};
+    if(_directionalStream && camera.camera && !camera.camera.usesOrthographicProjection &&
+       camera.camera.fieldOfView>=30 && camera.camera.fieldOfView<=100) {
+        simd_float3 view=[_node simdConvertVector:(simd_float3){0,0,-1} fromNode:camera];
+        simd_float2 horizontal={view.x,view.z};
+        if(simd_length_squared(horizontal)>=.20f) forward=simd_normalize(horizontal);
+    }
     if (!_emptyModels) {
         if (!_skipProps) [self updateTunnelLights:eye];
         if (!_skipHouses) [self updateGlass:(float)time];
     }
-    [self updateEye:eye];
+    [self updateEye:eye forward:forward];
     if (!_emptyModels && !_skipHouses) [self updateHousing:eye];
 }
 

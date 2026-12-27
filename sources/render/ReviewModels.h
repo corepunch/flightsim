@@ -24,6 +24,10 @@ enum {
 #import <string.h>
 #import <stdio.h>
 #import <CoreGraphics/CoreGraphics.h>
+static inline BOOL HReviewExperiment(const char *name) {
+    const char *value=getenv(name);
+    return value && !strcmp(value,"1");
+}
 static inline id HReviewWhitePixel(void) {
     static id image;
     static dispatch_once_t once;
@@ -71,6 +75,7 @@ static inline unsigned HReviewMask(void) {
 }
 static inline BOOL HReviewSkip(unsigned producer) { return (HReviewMask() & producer)!=0; }
 #else
+static inline BOOL HReviewExperiment(const char *name) { (void)name;return NO; }
 static inline id HReviewWhitePixel(void) { return nil; }
 static inline BOOL HReviewSkip(unsigned producer) { (void)producer;return NO; }
 #endif
