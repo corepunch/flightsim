@@ -195,6 +195,31 @@ static void Launch(NSURL *map,NSURL *out) {
     printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
     HCheck(w.cars.count==330 && w.npcs.count==121);
     AuditEmpty(scene,session,presentation,"drawn");
+    if(getenv("RAIL_STATIONS")) @autoreleasepool {
+        LCCityMap *city=(LCCityMap *)w.city;
+        NSArray *stations=city.elevatedRail[@"stations"];
+        HCheck(stations.count>=3);
+        simd_float4x4 original=cam.simdTransform;
+        float railHeight=[city.elevatedRail[@"height"] floatValue];
+        for(NSUInteger i=0;i<3;i++) {
+            NSDictionary *station=stations[i];
+            NSArray *point=station[@"center"],*direction=station[@"along"];
+            simd_float2 center={(float)[point[0] doubleValue],(float)[point[1] doubleValue]};
+            simd_float2 along=simd_normalize((simd_float2){(float)[direction[0] doubleValue],(float)[direction[1] doubleValue]});
+            SCNNode *observer=SCNNode.node;
+            observer.simdPosition=(simd_float3){center.x-along.x*36,railHeight+9,center.y-along.y*36};
+            [observer simdLookAt:(simd_float3){center.x,railHeight+1.5f,center.y} up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
+            simd_float4x4 pose=observer.simdTransform;
+            Settle(session,presentation,&pose);
+            NSString *name=[NSString stringWithFormat:@"station-%lu",(unsigned long)i];
+            Draw(session,renderer,name,NO);
+            PhotoCheck(name);
+            printf("RAIL %s center=%.2f,%.2f height=%.2f\n",name.UTF8String,center.x,center.y,railHeight);fflush(stdout);
+        }
+        Settle(session,presentation,&original);
+        Draw(session,renderer,@"rail-return",NO);
+        printf("RAIL rail-return\n");fflush(stdout);
+    }
     if (getenv("HARBOR_COMPARE_TICKS")) {
         CompareTicks(session,cam,out);
         AuditEmpty(scene,session,presentation,"ticks240");

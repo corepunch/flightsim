@@ -3244,7 +3244,7 @@ index cc14cb0..54ce71c 100644
 +            LCUseVertexVisibility(material,NO);
 +            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
 diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index 1c0322a..de0fef5 100644
+index 1c0322a..c27f9d8 100644
 --- a/plugins/city/render/CityRender.h
 +++ b/plugins/city/render/CityRender.h
 @@ -17,0 +18,6 @@ typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } L
@@ -3301,11 +3301,24 @@ index 1c0322a..de0fef5 100644
 +@property(nonatomic,readonly) float viewDistance;
 +@property(nonatomic,readonly) LCSignalRenderer *signals;
 +@property(nonatomic,readonly) LCPlantCatalog *plants;
-@@ -155,0 +201,2 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
+@@ -159,0 +205,12 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
++// A pattern emits one sample of a track, support row or station. The
++// compact view keeps ranges of samples and evaluates them on section load.
++typedef void (^LCRailPattern)(LCRailSteelwork *steel,float sample);
++@interface LCRailAssembly : NSObject
++- (instancetype)initStreaming:(BOOL)streaming;
++- (void)sweepFrom:(float)start to:(float)limit step:(float)step build:(LCRailPattern)pattern;
++// Transfers the coverage and, in full view, the complete member list.
++- (LCRailSteelwork *)finish;
 +- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
 +            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
-@@ -178,0 +226 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
++@end
++
+@@ -178,0 +236 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 +- (void)update:(float)time eye:(simd_float2)eye;
+@@ -191,0 +250,2 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
++void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
++
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
 index 4adf046..514bfa0 100644
 --- a/plugins/city/render/CityRender.m
@@ -3382,28 +3395,139 @@ index 4adf046..514bfa0 100644
 @@ -85,0 +127 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
 +    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
 diff --git a/plugins/city/render/ElevatedRailRenderer.m b/plugins/city/render/ElevatedRailRenderer.m
-index 51f66e0..23f6107 100644
+index 51f66e0..b2dafd9 100644
 --- a/plugins/city/render/ElevatedRailRenderer.m
 +++ b/plugins/city/render/ElevatedRailRenderer.m
-@@ -254,0 +255,3 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
-+    LCRailSteelwork *_stream;
+@@ -128 +128 @@ static simd_float2 TrackOffset(LCRailTrack *path,float d,float x) {
+-static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
++static void DrawTrack(LCRailTrack *path,LCRailAssembly *assembly,float height) {
+@@ -131 +131,2 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
+-    for (NSUInteger i=1;i<count;++i) {
++    [assembly sweepFrom:1 to:count step:1 build:^(LCRailSteelwork *steel,float sample) {
++        NSUInteger i=(NSUInteger)sample;
+@@ -148,2 +149,2 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
+-    }
+-    for (float d=.35f;d<path.length;d+=.72f) {
++    }];
++    [assembly sweepFrom:.35f to:path.length step:.72f build:^(LCRailSteelwork *steel,float d) {
+@@ -153,2 +154,2 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
+-    }
+-    for (float d=1.44f;d<path.length-2.9f;d+=4.32f) {
++    }];
++    [assembly sweepFrom:1.44f to:path.length-2.9f step:4.32f build:^(LCRailSteelwork *steel,float d) {
+@@ -160 +161 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
+-    }
++    }];
+@@ -163 +164 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
+-static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelwork *steel,float height) {
++static void DrawDeck(LCRailTrack *path,NSArray<LCRailTrack *> *paths,LCRailAssembly *assembly,float height) {
+@@ -179,0 +181,4 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
++    // Find the outside edge once. Keep only the cross-sections and the
++    // side flags, without capturing train nodes or rescanning the other line.
++    NSMutableData *sideData=[NSMutableData dataWithLength:count-1];
++    int8_t *sides=sideData.mutableBytes;
+@@ -182,6 +186,0 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
+-        simd_float2 left = miter[i], right = miter[i+1];
+-        void (^plate)(float,float,float,float,BOOL) = ^(float offset,float y,float width,float depth,BOOL overhead) {
+-            [steel strip:LCAtHeight(a+left*offset,y) to:LCAtHeight(b+right*offset,y)
+-             startAcross:LCAtHeight(left,0) endAcross:LCAtHeight(right,0) width:width depth:depth overhead:overhead];
+-        };
+-        plate(0,height-.18f,2.88f,.12f,YES);
+@@ -190,4 +189,4 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
+-        for (LCRailLine *line in lines) {
+-            if (line.path==path) continue;
+-            const simd_float2 *neighbor = line.path.pointsData.bytes;
+-            NSUInteger total = line.path.pointsData.length/sizeof(*neighbor);
++        for (LCRailTrack *other in paths) {
++            if (other==path) continue;
++            const simd_float2 *neighbor = other.pointsData.bytes;
++            NSUInteger total = other.pointsData.length/sizeof(*neighbor);
+@@ -204,0 +204,14 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
++        sides[i]=(int8_t)inner;
++    }
++    [assembly sweepFrom:0 to:count-1 step:1 build:^(LCRailSteelwork *steel,float sample) {
++        NSUInteger i=(NSUInteger)sample;
++        const simd_float2 *points=path.pointsData.bytes, *miter=miterData.bytes;
++        const int8_t *sides=sideData.bytes;
++        int inner=sides[i];
++        simd_float2 a=points[i], b=points[i+1];
++        simd_float2 left = miter[i], right = miter[i+1];
++        void (^plate)(float,float,float,float,BOOL) = ^(float offset,float y,float width,float depth,BOOL overhead) {
++            [steel strip:LCAtHeight(a+left*offset,y) to:LCAtHeight(b+right*offset,y)
++             startAcross:LCAtHeight(left,0) endAcross:LCAtHeight(right,0) width:width depth:depth overhead:overhead];
++        };
++        plate(0,height-.18f,2.88f,.12f,YES);
+@@ -210 +223 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
+-    }
++    }];
+@@ -251,0 +265,22 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
++void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent) {
++    float height=[survey[@"height"] floatValue];
++    for (LCRailTrack *path in paths) {
++        DrawTrack(path,assembly,height);
++        DrawDeck(path,paths,assembly,height);
++    }
++    NSArray *portals=survey[@"portals"];
++    [assembly sweepFrom:0 to:portals.count step:1 build:^(LCRailSteelwork *steel,float sample) {
++        DrawPortal(portals[(NSUInteger)sample],steel,height);
++    }];
++    for (NSDictionary *station in survey[@"stations"]) {
++        // Nameplates have a separate material and are built just once.
++        __block LCMeshBatch *signs=parent ? [LCMeshBatch new] : nil;
++        [assembly sweepFrom:0 to:1 step:1 build:^(LCRailSteelwork *steel,float sample) {
++            LCRailStationBuild(station,height,steel,signs);
++        }];
++        LCMesh *mesh=signs.mesh;
++        signs=nil;
++        if (mesh) [parent addChildNode:LCSceneMeshNode(mesh,@[LCRailNameplate(station[@"name"])])];
++    }
++}
++
+@@ -254,0 +290,3 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
++    LCRailAssembly *_stream;
 +    NSArray<SCNMaterial *> *_finishes;
 +    id<MTLDevice> _device;
-@@ -286 +289,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+@@ -267,0 +306 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
++    NSMutableArray *paths = [NSMutableArray array];
+@@ -269 +308,3 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+-        [lines addObject:[[LCRailLine alloc] initWithTrack:track art:art parent:_root]];
++        LCRailLine *line=[[LCRailLine alloc] initWithTrack:track art:art parent:_root];
++        [lines addObject:line];
++        [paths addObject:line.path];
+@@ -272,13 +313,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+-    LCRailSteelwork *steel = [LCRailSteelwork new];
+-    for (LCRailLine *line in _lines) {
+-        DrawTrack(line.path,steel,_height);
+-        DrawDeck(line.path,_lines,steel,_height);
+-    }
+-    for (NSArray *portal in survey[@"portals"]) DrawPortal(portal,steel,_height);
+-    for (NSDictionary *station in survey[@"stations"]) {
+-        LCMeshBatch *signs = [LCMeshBatch new];
+-        LCRailStationBuild(station,_height,steel,signs);
+-        LCMesh *mesh = signs.mesh;
+-        if (mesh) [_root addChildNode:LCSceneMeshNode(mesh,@[LCRailNameplate(station[@"name"])])];
+-    }
+-    _covers = [steel.covers copy];
++    BOOL streaming=LCCompactView(LCCityViewDistance());
++    LCRailAssembly *assembly=[[LCRailAssembly alloc] initStreaming:streaming];
++    LCRailBuildSurvey(assembly,survey,paths,_root);
++    LCRailSteelwork *steel=[assembly finish];
++    _covers=steel.covers;
+@@ -286 +319,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
 -    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
-+    if(LCCompactView(LCCityViewDistance())){
-+        _stream=steel;
++    if(streaming){
++        _stream=assembly;
 +        _finishes=LCRailPalette(roots,palette);
 +        _device=device;
 +    } else [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
-@@ -289,0 +297,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+@@ -289,0 +327,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
 +- (void)update:(float)time eye:(simd_float2)eye {
 +    [_stream mountAround:eye distance:LCCityViewDistance() parent:_root palette:_finishes device:_device];
 +    [self update:time];
 +}
 +
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
-index 6ef40ad..c3296dc 100644
+index 6ef40ad..6e3bd0a 100644
 --- a/plugins/city/render/RailSteelwork.m
 +++ b/plugins/city/render/RailSteelwork.m
 @@ -157 +157 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
@@ -3412,7 +3536,7 @@ index 6ef40ad..c3296dc 100644
 @@ -181 +181 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
 +        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,count,pool);
-@@ -191,0 +192,31 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -191,0 +192,19 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +static simd_float3 RailExtent(RailMember m) {
 +    return (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
 +            simd_abs(m.axes.columns[2])*m.size.z)/2;
@@ -3432,92 +3556,23 @@ index 6ef40ad..c3296dc 100644
 +    }
 +}
 +
-+// The small section index owns offsets into the original member array. It
-+// never retains generated positions or normals for an unmounted section.
-+@interface LCRailSection : NSObject {
-+@public
-+    simd_float2 low,high;
-+    NSMutableData *indices;
-+    SCNNode *node;
-+}
-+@end
-+@implementation LCRailSection
-+@end
+@@ -234 +253 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-    if (overhead) {
++    if (overhead && _covers) {
+@@ -256 +275 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-    if (overhead) {
++    if (overhead && _covers) {
+@@ -263,0 +283,9 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++- (NSMutableData *)members { return _members; }
 +
-@@ -193,0 +225,3 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
-+    NSArray<LCRailSection *> *_sections;
-+    simd_float2 _lastEye;
-+    float _lastDistance;
-@@ -263,0 +298,68 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
-+- (void)indexSections {
-+    NSMutableDictionary *groups=[NSMutableDictionary dictionary];
-+    const RailMember *members=_members.bytes;
-+    for(NSUInteger i=0;i<_members.length/sizeof(RailMember);++i) {
-+        RailMember m=members[i];
-+        NSNumber *key=RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
-+        LCRailSection *section=groups[key];
-+        if(!section) {
-+            groups[key]=section=[LCRailSection new];
-+            section->low=section->high=m.center.xz;
-+            section->indices=[NSMutableData data];
-+        }
-+        simd_float2 extent=RailExtent(m).xz;
-+        if(m.mitred)extent+=simd_max(simd_abs(m.startAcross.xz),simd_abs(m.endAcross.xz))*m.size.x*.5f;
-+        section->low=simd_min(section->low,m.center.xz-extent);
-+        section->high=simd_max(section->high,m.center.xz+extent);
-+        uint32_t index=(uint32_t)i;
-+        [section->indices appendBytes:&index length:sizeof(index)];
-+    }
-+    _sections=groups.allValues;
++// The initial pass already supplied every clearance volume.
++- (instancetype)initForReplay {
++    if(!(self=[self init]))return nil;
++    _covers=nil;
++    return self;
 +}
 +
-+// Preserve ambient occlusion across section edges by indexing the original
-+// neighbors, including unloaded members in the surrounding two-metre bins.
-+- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
-+                   device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
-+    const RailMember *members=_members.bytes;
-+    NSMutableDictionary *neighbors=[NSMutableDictionary dictionary];
-+    const float pad=2+HarborRailContactRadius;
-+    for(LCRailSection *other in _sections){
-+        if(simd_any(other->low>section->high+pad)||simd_any(other->high<section->low-pad))continue;
-+        const uint32_t *ids=other->indices.bytes;
-+        for(NSUInteger i=0;i<other->indices.length/sizeof(*ids);++i)RailIndexOccluder(members[ids[i]],neighbors);
-+    }
-+    LCMeshBatch *batch=[LCMeshBatch new];
-+    const uint32_t *ids=section->indices.bytes;
-+    for(NSUInteger i=0;i<section->indices.length/sizeof(*ids);++i)DrawMember(members[ids[i]],batch,neighbors);
-+    LCMesh *mesh=batch.mesh;
-+    if(!mesh)return nil;
-+    NSUInteger count=mesh.vertices.length/LCMeshStride;
-+    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex) options:MTLResourceStorageModeShared];
-+    shading.label=@"Rail section normals and visibility";
-+    return RailSectionNode(mesh,palette,shading,0,indices) ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices);
-+}
-+
-+- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
-+            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
-+    if(!_sections)[self indexSections];
-+    if(_lastDistance==distance && simd_distance_squared(eye,_lastEye)<8*8)return;
-+    _lastEye=eye;
-+    _lastDistance=distance;
-+    // Leave room for both the next update and casters just outside the fog.
-+    // The wider exit margin avoids rebuilding when crossing a boundary twice.
-+    float enter=distance+8+42;
-+    for(LCRailSection *section in _sections) {
-+        if(section->node && simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter+40) {
-+            [section->node removeFromParentNode];
-+            section->node=nil;
-+        }
-+    }
-+    NSHashTable *pool=MeshCreateIndexPool16();
-+    for(LCRailSection *section in _sections) @autoreleasepool {
-+        if(section->node || simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter)continue;
-+        section->node=[self buildSection:section palette:palette device:device pool:pool];
-+        if(section->node)[root addChildNode:section->node];
-+    }
-+}
-+
-@@ -274,12 +376 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -274,12 +302 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        simd_float3 extent = (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
 -                              simd_abs(m.axes.columns[2])*m.size.z)/2+HarborRailContactRadius;
 -        simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
@@ -3531,14 +3586,198 @@ index 6ef40ad..c3296dc 100644
 -            }
 -        }
 +        RailIndexOccluder(m,neighbors);
-@@ -297,0 +389 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -297,0 +315 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +    NSHashTable *indices=MeshCreateIndexPool16();
-@@ -304 +396 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -304 +322 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
 +        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
-@@ -306 +398 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -306 +324 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
 +        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
+@@ -310,0 +329,183 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++
++// MARK: - Repeated steelwork
++
++// Checkpoint the actual float accumulator. Replacing it by start+i*step
++// displaces sleepers on long curves and changes both light and section IDs.
++typedef struct {
++    float first,step;
++    uint32_t pattern,count;
++} RailRun;
++
++@interface LCRailSection : NSObject {
++@public
++    simd_float2 low,high;
++    NSMutableIndexSet *runs;
++    NSMutableData *members; // scratch for this mount only
++    SCNNode *node;
++}
++@end
++@implementation LCRailSection
++@end
++
++static NSNumber *MemberSection(RailMember m) {
++    return RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
++}
++
++static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder) {
++    float sample=run.first;
++    for(uint32_t i=0;i<run.count;++i,sample+=run.step)pattern(builder,sample);
++}
++
++@implementation LCRailAssembly {
++    LCRailSteelwork *_builder;
++    NSMutableArray<LCRailPattern> *_patterns;
++    NSMutableData *_runs;
++    NSMutableDictionary<NSNumber *,LCRailSection *> *_groups;
++    NSArray<LCRailSection *> *_sections;
++    simd_float2 _lastEye;
++    float _lastDistance;
++}
++
++- (instancetype)initStreaming:(BOOL)streaming {
++    if(!(self=[super init]))return nil;
++    _builder=[LCRailSteelwork new];
++    if(streaming) {
++        _patterns=[NSMutableArray array];
++        _runs=[NSMutableData data];
++        _groups=[NSMutableDictionary dictionary];
++    }
++    return self;
++}
++
++// One run may touch several sections. Keep it once and record its ID in
++// each affected section, including parts whose centres cross a cell edge.
++- (void)indexRun:(RailRun)run {
++    NSUInteger index=_runs.length/sizeof(run);
++    [_runs appendBytes:&run length:sizeof(run)];
++    NSMutableData *scratch=_builder.members;
++    const RailMember *members=scratch.bytes;
++    for(NSUInteger i=0;i<scratch.length/sizeof(*members);++i) {
++        RailMember m=members[i];
++        NSNumber *key=MemberSection(m);
++        LCRailSection *section=_groups[key];
++        if(!section) {
++            _groups[key]=section=[LCRailSection new];
++            section->low=section->high=m.center.xz;
++            section->runs=[NSMutableIndexSet indexSet];
++        }
++        simd_float2 extent=RailExtent(m).xz;
++        if(m.mitred)extent+=simd_max(simd_abs(m.startAcross.xz),simd_abs(m.endAcross.xz))*m.size.x*.5f;
++        section->low=simd_min(section->low,m.center.xz-extent);
++        section->high=simd_max(section->high,m.center.xz+extent);
++        [section->runs addIndex:index];
++    }
++    scratch.length=0;
++}
++
++- (void)sweepFrom:(float)start to:(float)limit step:(float)step build:(LCRailPattern)pattern {
++    NSParameterAssert(_builder && step>0);
++    if(!_patterns) {
++        for(float d=start;d<limit;d+=step)pattern(_builder,d);
++        return;
++    }
++    uint32_t identifier=(uint32_t)_patterns.count;
++    [_patterns addObject:[pattern copy]];
++    for(float d=start;d<limit;) @autoreleasepool {
++        RailRun run={d,step,identifier,0};
++        // Bound both the scratch space and the extra work at a section edge.
++        while(d<limit && run.count<16) {
++            ++run.count;
++            d+=step;
++        }
++        EmitRun(run,pattern,_builder);
++        [self indexRun:run];
++    }
++}
++
++- (LCRailSteelwork *)finish {
++    _sections=_groups.allValues;
++    LCRailSteelwork *result=_builder;
++    _builder=nil;
++    return result;
++}
++
++static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
++    const float pad=2+HarborRailContactRadius;
++    return !simd_any(other->low>section->high+pad) && !simd_any(other->high<section->low-pad);
++}
++
++// Expand the union once, in survey order. An unloaded neighbor can still
++// cast contact shadows. Its members live only until the batch is shaded.
++- (void)expandFor:(NSArray<LCRailSection *> *)pending {
++    NSMutableIndexSet *needed=[NSMutableIndexSet indexSet];
++    for(LCRailSection *section in pending) {
++        for(LCRailSection *other in _sections) {
++            if(other->members || !RailNeighbors(section,other))continue;
++            other->members=[NSMutableData new];
++            [needed addIndexes:other->runs];
++        }
++    }
++    const RailRun *runs=_runs.bytes;
++    LCRailSteelwork *scratch=[[LCRailSteelwork alloc] initForReplay];
++    [needed enumerateIndexesUsingBlock:^(NSUInteger i,BOOL *stop) {
++        @autoreleasepool {
++        EmitRun(runs[i],self->_patterns[runs[i].pattern],scratch);
++        NSMutableData *data=scratch.members;
++        const RailMember *members=data.bytes;
++        for(NSUInteger j=0;j<data.length/sizeof(*members);++j) {
++            LCRailSection *section=self->_groups[MemberSection(members[j])];
++            [section->members appendBytes:members+j length:sizeof(*members)];
++        }
++        data.length=0;
++        }
++    }];
++}
++
++- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
++                   device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
++    NSMutableDictionary *neighbors=[NSMutableDictionary dictionary];
++    for(LCRailSection *other in _sections){
++        if(!RailNeighbors(section,other))continue;
++        const RailMember *members=other->members.bytes;
++        for(NSUInteger i=0;i<other->members.length/sizeof(*members);++i)RailIndexOccluder(members[i],neighbors);
++    }
++    LCMeshBatch *batch=[LCMeshBatch new];
++    const RailMember *members=section->members.bytes;
++    for(NSUInteger i=0;i<section->members.length/sizeof(*members);++i)DrawMember(members[i],batch,neighbors);
++    LCMesh *mesh=batch.mesh;
++    if(!mesh)return nil;
++    NSUInteger count=mesh.vertices.length/LCMeshStride;
++    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex) options:MTLResourceStorageModeShared];
++    shading.label=@"Rail section normals and visibility";
++    return RailSectionNode(mesh,palette,shading,0,indices) ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices);
++}
++
++- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
++            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
++    NSAssert(_sections,@"Finish a streaming assembly before mounting");
++    if(_lastDistance==distance && simd_distance_squared(eye,_lastEye)<8*8)return;
++    _lastEye=eye;
++    _lastDistance=distance;
++    // Leave room for both the next update and casters just outside the fog.
++    // The wider exit margin avoids rebuilding when crossing a boundary twice.
++    float enter=distance+8+42;
++    for(LCRailSection *section in _sections) {
++        if(section->node && simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter+40) {
++            [section->node removeFromParentNode];
++            section->node=nil;
++        }
++    }
++    NSMutableArray *pending=[NSMutableArray array];
++    for(LCRailSection *section in _sections)
++        if(!section->node && simd_distance(eye,simd_clamp(eye,section->low,section->high))<=enter)
++            [pending addObject:section];
++    if(!pending.count)return;
++    [self expandFor:pending];
++    NSHashTable *pool=MeshCreateIndexPool16();
++    for(LCRailSection *section in pending) @autoreleasepool {
++        section->node=[self buildSection:section palette:palette device:device pool:pool];
++        if(section->node)[root addChildNode:section->node];
++    }
++    for(LCRailSection *section in _sections)section->members=nil;
++}
++@end
 diff --git a/plugins/city/render/SignalRenderer.m b/plugins/city/render/SignalRenderer.m
 new file mode 100644
 index 0000000..b0c9f9c
@@ -5020,16 +5259,30 @@ index ee74965..34b0120 100644
 -                SCNGeometry *far=LCStreetTree(city.roots,i).levelsOfDetail.firstObject.geometry;
 +                SCNGeometry *far=[plants distantTree:i];
 diff --git a/plugins/city/tests/MarketRailAccessReview.m b/plugins/city/tests/MarketRailAccessReview.m
-index 9acc35b..e82bc4b 100644
+index 9acc35b..19631f4 100644
 --- a/plugins/city/tests/MarketRailAccessReview.m
 +++ b/plugins/city/tests/MarketRailAccessReview.m
-@@ -220,0 +221,24 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+@@ -173,4 +173,9 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
+-    LCRailSteelwork *source=[LCRailSteelwork new];
+-    for (int i=0;i<2;++i)
+-        [source box:(simd_float3){20+80*i,3,20} along:(simd_float3){0,0,1} size:(simd_float3){2,2,2}
+-               slot:(i?LCRailGirder:LCRailConcrete) divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
++    LCRailAssembly *stream=[[LCRailAssembly alloc] initStreaming:YES];
++    LCRailAssembly *full=[[LCRailAssembly alloc] initStreaming:NO];
++    for(LCRailAssembly *assembly in @[stream,full])
++        [assembly sweepFrom:0 to:2 step:1 build:^(LCRailSteelwork *steel,float i) {
++            [steel box:(simd_float3){20+80*i,3,20} along:(simd_float3){0,0,1} size:(simd_float3){2,2,2}
++                  slot:(i?LCRailGirder:LCRailConcrete) divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
++        }];
++    [stream finish];
++    LCRailSteelwork *source=[full finish];
+@@ -220,0 +226,24 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
 +    SCNNode *local=[SCNNode node];
 +    // The nearest part of the second box is 199 m from the first eye.
 +    // Bring it back from the other side, then cross the line a second time.
 +    for(int pass=0;pass<3;++pass) {
 +        simd_float2 eye={pass==1?220:-100,20};
-+        [source mountAround:eye distance:100 parent:local palette:palette device:device];
++        [stream mountAround:eye distance:100 parent:local palette:palette device:device];
 +        SCNGeometry *g=local.childNodes.firstObject.geometry;
 +        ReviewRequire(local.childNodes.count==1 && g.firstMaterial==palette[pass==1?LCRailGirder:LCRailConcrete],
 +                      @"The rail window must retire the opposite section");
@@ -5048,6 +5301,60 @@ index 9acc35b..e82bc4b 100644
 +        }
 +    }
 +    printf("PASS rail section mount, eviction, reload and packed attribute parity\n");
+@@ -247,0 +277,49 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
++// Match by the whole interleaved position/UV stream. Dictionary enumeration
++// order and the physical location of a section in a Metal buffer may differ.
++static void CheckSurveyInstances(NSDictionary *survey,float gauge,LCElevatedRail *scene,SCNNode *full,
++                                 NSArray<SCNMaterial *> *palette,id<MTLDevice> device) {
++    NSMutableArray *paths=[NSMutableArray array];
++    for(NSDictionary *track in survey[@"tracks"])
++        [paths addObject:[[LCRailTrack alloc] initWithPoints:track[@"points"] halfGauge:gauge]];
++    LCRailAssembly *assembly=[[LCRailAssembly alloc] initStreaming:YES];
++    LCRailBuildSurvey(assembly,survey,paths,nil);
++    NSData *covers=assembly.finish.covers;
++    ReviewRequire(covers.length==scene.covers.length && covers.length,@"Wrong rail coverage count");
++    const LCRailCover *a=covers.bytes,*b=scene.covers.bytes;
++    for(NSUInteger i=0;i<covers.length/sizeof(*a);++i)
++        ReviewRequire(simd_equal(a[i].center,b[i].center) && simd_equal(a[i].along,b[i].along) &&
++                      simd_equal(a[i].half,b[i].half) && a[i].underside==b[i].underside,@"Rail coverage changed");
++    NSMutableDictionary<NSData *,SCNGeometry *> *expected=[NSMutableDictionary dictionary];
++    for(SCNNode *node in full.childNodes) {
++        SCNGeometry *g=node.geometry;
++        NSData *surface=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.data;
++        ReviewRequire(surface.length && !expected[surface],@"Duplicate or empty rail section");
++        expected[surface]=g;
++    }
++    SCNNode *root=[SCNNode node];
++    [assembly mountAround:(simd_float2){0,0} distance:1e6f parent:root palette:palette device:device];
++    NSUInteger vertices=0;
++    for(SCNNode *node in root.childNodes) {
++        SCNGeometry *g=node.geometry;
++        NSData *surface=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.data;
++        SCNGeometry *ref=expected[surface];
++        ReviewRequire(ref && g.geometryElements.count==ref.geometryElements.count,@"Rail section geometry changed");
++        [expected removeObjectForKey:surface];
++        for(NSUInteger j=0;j<g.geometryElements.count;++j) {
++            SCNGeometryElement *e=g.geometryElements[j],*original=ref.geometryElements[j];
++            ReviewRequire(e.bytesPerIndex==original.bytesPerIndex && [e.data isEqual:original.data],
++                          @"Rail section triangle order changed");
++        }
++        SCNGeometrySource *n=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
++        SCNGeometrySource *r=[ref geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
++        const uint8_t *actual=MeshAttributeBytes(g,n,NULL),*original=MeshAttributeBytes(ref,r,NULL);
++        ReviewRequire(actual && original && n.vectorCount==r.vectorCount && n.dataStride==sizeof(MeshShadingVertex)
++                      && r.dataStride==n.dataStride && !memcmp(actual+n.dataOffset,original+r.dataOffset,
++                      n.vectorCount*n.dataStride),@"Rail curve normals or ambient visibility changed");
++        vertices+=n.vectorCount;
++    }
++    ReviewRequire(!expected.count && vertices,@"Some rail sections were never replayed");
++    printf("PASS full rail survey sections=%lu vertices=%lu covers=%lu including UV, indices, normals and AO\n",
++           (unsigned long)root.childNodes.count,(unsigned long)vertices,(unsigned long)(covers.length/sizeof(*a)));
++}
++
+@@ -273,0 +352,3 @@ int main(int argc,const char *argv[]) {
++        @autoreleasepool {
++            CheckSurveyInstances(rail,coach.halfGauge,scene,steel,steelPalette,MTLCreateSystemDefaultDevice());
++        }
 diff --git a/plugins/city/tests/ParkLandscapeReview.m b/plugins/city/tests/ParkLandscapeReview.m
 index ccb22b2..c092fe3 100644
 --- a/plugins/city/tests/ParkLandscapeReview.m
