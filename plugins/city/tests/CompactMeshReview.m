@@ -202,8 +202,25 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
     AuditPrint("all real terrain base/detail",terrain);AuditPrint("dense actual owner all 3 building LODs",building);CHECK(terrain.groups&&building.groups);printf("PASS exact float adapter attributes, palette and decoded indices.\n");
 }
 
-// Exercise the exact shared adapter's boundary and fail-closed invalid index
-// without needing an artificially large city building.
+static void CheckColorSnapshot(void) {
+    LCMeshBatch *batch=[LCMeshBatch new];
+    for (int i=0;i<3;i++)
+        [batch vertex:(simd_float3){i,0,0} normal:(simd_float3){0,1,0}
+                   uv:(simd_float2){i,0} color:(simd_float4){.25f,4,.5f,1}];
+    [batch triangle:0];
+    LCMesh *before=batch.mesh;
+    [batch setColorW:0 atVertex:1];
+    [batch setColorW:0 atVertex:1];
+    LCMesh *after=batch.mesh;
+    CHECK([before.vertices isEqual:after.vertices] && [before.groups[0].indices isEqual:after.groups[0].indices]);
+    const simd_float4 *a=before.colors.bytes,*b=after.colors.bytes;
+    for (int i=0;i<3;i++) {
+        CHECK(a[i].w==1 && b[i].w==(i==1?0:1));
+        CHECK(simd_all(a[i].xyz==b[i].xyz) && b[i].y==4);
+    }
+}
+
+// Exercise wide and invalid indices without an artificially large city building.
 static void WideBoundary(void){@autoreleasepool{
     const NSUInteger count=65537;NSMutableData *v=[NSMutableData dataWithLength:count*LCMeshStride],*c=[NSMutableData dataWithLength:count*16];
     uint32_t ids[]={0,65535,65536};NSData *indices=[NSData dataWithBytes:ids length:sizeof(ids)];NSArray *palette=@[SCNMaterial.material];
@@ -225,5 +242,5 @@ static void WideBoundary(void){@autoreleasepool{
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
 }}
 int main(int argc,const char *argv[]){@autoreleasepool{
-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact)WideBoundary();return 0;
+    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckColorSnapshot();WideBoundary();}return 0;
 }}

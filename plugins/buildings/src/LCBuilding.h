@@ -610,6 +610,8 @@ enum {
 @property(nonatomic, readonly) uint32_t vertexCount;
 - (uint32_t)vertex:(vector_float3)p normal:(vector_float3)n uv:(vector_float2)uv color:(vector_float4)color;
 - (uint32_t)vertex:(vector_float3)p normal:(vector_float3)n uv:(vector_float2)uv light:(float)light;
+// Edit the semantic fourth color channel before taking an immutable snapshot.
+- (void)setColorW:(float)value atVertex:(uint32_t)index;
 - (void)appendTriangles:(NSData *)triangles slot:(NSInteger)slot offset:(uint32_t)offset;
 - (void)triangle:(NSInteger)slot;
 - (void)triangle:(NSInteger)slot a:(uint32_t)a b:(uint32_t)b c:(uint32_t)c;

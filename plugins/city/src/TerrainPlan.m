@@ -807,7 +807,6 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     LCTrailStrip *strip = [[LCTrailStrip alloc] initWithBanks:banks];
     __attribute__((cleanup(WordIndexRelease))) WordIndex terrainIndex={.keyWords=4},walkIndex={.keyWords=7},trailIndex={.keyWords=7},axisIndex={.keyWords=4};
     WordIndex *vertices=&terrainIndex,*walkVertices=&walkIndex,*trailVertices=&trailIndex;
-    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
     for (NSUInteger i = 0; i < faceCount; ++i) {
         LCCityTriangle face = LCGroundCellTriangle(faces+i,origin);
         uint8_t slot = faces[i].slot;
@@ -845,7 +844,9 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
                 if (axis[0]<0 || axis[1]<0 || axis[2]<0 ||
                     !AxisContinues(axes[axis[0]],axes[axis[1]],center) ||
                     !AxisContinues(axes[axis[0]],axes[axis[2]],center)) {
-                    for (int j = 0; j < 3; ++j) [junctions addIndex:indices[j]];
+                    // Shared vertices keep the junction flag even if a later
+                    // triangle on a continuous strip reuses the same index.
+                    for (int j = 0; j < 3; ++j) [batch setColorW:0 atVertex:indices[j]];
                 }
             }
         } else if (LCFootwaySlot(slot) || slot==LCMeshVerge) {
@@ -856,13 +857,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     }
     DrawTerrainCurbs(self,tile,walks,banks,batch);
     DrawCoastEdges(self,tile,batch);
-    LCMesh *mesh = [batch mesh];
-    if (!mesh || !junctions.count) return mesh;
-    // The same index may belong to a continuous strip and the adjoining junction.
-    NSMutableData *colors = [mesh.colors mutableCopy];
-    simd_float4 *values = colors.mutableBytes;
-    [junctions enumerateIndexesUsingBlock:^(NSUInteger index, __unused BOOL *stop) { values[index].w = 0; }];
-    return [[LCMesh alloc] initWithVertices:mesh.vertices colors:colors groups:mesh.groups];
+    return [batch mesh];
 }
 @end
 
