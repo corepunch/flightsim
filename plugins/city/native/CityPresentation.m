@@ -7,20 +7,75 @@
 
 @interface LCCityPresentationResources : NSObject
 @property(nonatomic,strong) id landCover;
+@property(nonatomic,strong) id<MTLDevice> coverDevice;
 @property(nonatomic,strong) LCRailCoach *coach;
 @end
 @implementation LCCityPresentationResources
 @end
 
-static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+// The survey uses R for hardscape, G for soil wear and, on some maps,
+// B for shade. A missing blue channel samples as zero in Metal. Only
+// discard it after checking the entire raster, including opaque alpha.
+static id<MTLTexture> CompactLandCover(CGImageRef image,id<MTLDevice> device) {
+    if(!image || !device || !LCCompactView(LCCityViewDistance()))return nil;
+    if(@available(macOS 11.0,iOS 14.0,tvOS 14.0,*)) {
+        if(![device supportsFamily:MTLGPUFamilyApple1])return nil;
+        size_t w=CGImageGetWidth(image),h=CGImageGetHeight(image);
+        if(!w || !h || w>4096 || h>4096 || CGImageGetBitsPerComponent(image)!=8)return nil;
+        CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if(!space)return nil;
+        CGContextRef context=CGBitmapContextCreate(NULL,w,h,8,w*4,space,
+                            (CGBitmapInfo)kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
+        CGColorSpaceRelease(space);
+        if(!context)return nil;
+        CGContextSetBlendMode(context,kCGBlendModeCopy);
+        CGContextDrawImage(context,CGRectMake(0,0,w,h),image);
+        uint8_t *pixels=CGBitmapContextGetData(context);
+        for(size_t i=0;i<w*h;++i) {
+            if(pixels[4*i+2] || pixels[4*i+3]!=255) {
+                CGContextRelease(context);
+                return nil;
+            }
+            pixels[2*i]=pixels[4*i];
+            pixels[2*i+1]=pixels[4*i+1];
+        }
+        // Match SceneKit's sRGB conversion, row order and complete mip chain.
+        MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm_sRGB
+                                                                                    width:w height:h mipmapped:YES];
+        desc.storageMode=MTLStorageModeShared;
+        desc.usage=MTLTextureUsageShaderRead;
+        id<MTLTexture> texture=[device newTextureWithDescriptor:desc];
+        [texture replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels bytesPerRow:w*2];
+        CGContextRelease(context);
+        if(!texture)return nil;
+        texture.label=@"City land cover";
+        id<MTLCommandQueue> queue=[device newCommandQueue];
+        id<MTLCommandBuffer> commands=[queue commandBuffer];
+        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
+        if(!blit)return nil;
+        [blit generateMipmapsForTexture:texture];
+        [blit endEncoding];
+        [commands commit];
+        [commands waitUntilCompleted];
+        if(commands.status==MTLCommandBufferStatusCompleted)return texture;
+    }
+    return nil;
+}
+
+static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTLDevice> device) {
     if (HReviewSkip(HReviewCity)) return [LCCityPresentationResources new];
     static char resourceKey;
     @synchronized (city) {
         LCCityPresentationResources *resources = objc_getAssociatedObject(city,&resourceKey);
-        if (resources) return resources;
+        if (resources && resources.coverDevice==device) return resources;
         resources = [LCCityPresentationResources new];
         NSURL *cover = [city.directory URLByAppendingPathComponent:@"landcover.png"];
-        resources.landCover = CFBridgingRelease(LCCityImageAtURL(cover,0));
+        resources.coverDevice=device;
+        @autoreleasepool {
+            CGImageRef image=LCCityImageAtURL(cover,0);
+            resources.landCover=CompactLandCover(image,device) ?: (__bridge id)image;
+            if(image)CGImageRelease(image);
+        }
         if (!resources.landCover) {
             NSLog(@"City resources: invalid image at %@",cover.path);
             return nil;
@@ -327,7 +382,7 @@ BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^draw)(
 id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNNode *parent,
                                              WorldScene *worldScene,NSArray *gates) {
     LCCityMap *city = (LCCityMap *)map;
-    LCCityPresentationResources *resources = PresentationResources(city);
+    LCCityPresentationResources *resources = PresentationResources(city,worldScene.device);
     if (!resources) return nil;
     return [[LCNativePresentation alloc] initWithCity:city resources:resources scene:scene
                                               parent:parent worldScene:worldScene gates:gates];
