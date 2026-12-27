@@ -18,26 +18,30 @@ class SurveyChecks(unittest.TestCase):
     def test_photo_cache(self):
         data = (GAME / "data/city-photos.bin").read_bytes()
         magic, count = struct.unpack_from("<4sI", data)
-        self.assertEqual(magic, b"BCP1")
+        self.assertEqual(magic, b"BCP2")
         catalog = {photo.name for photo in survey.photos()}
         self.assertGreater(count, 0)
         self.assertLessEqual(count, len(catalog))
-        record = struct.Struct("<64sHHII")
+        record = struct.Struct("<64sHHIII")
         end = 8 + count * record.size
+        codecs = set()
         for i in range(count):
-            name, w, h, offset, length = record.unpack_from(data, 8 + i * record.size)
+            name, w, h, offset, length, codec = record.unpack_from(data, 8 + i * record.size)
+            self.assertIn(codec, (1, 7))
+            codecs.add(codec)
             catalog.remove(name.rstrip(b"\0").decode())
             self.assertTrue(0 < w <= 512 and 0 < h <= 512 and w % 4 == h % 4 == 0)
             self.assertGreaterEqual(offset, end)
             size = 0
             while True:
-                size += ((w + 3) // 4) * ((h + 3) // 4) * 8
+                size += ((w + 3) // 4) * ((h + 3) // 4) * (8 if codec == 1 else 16)
                 if max(w, h) == 1:
                     break
                 w, h = max(1, w // 2), max(1, h // 2)
             self.assertEqual(length, size)
             end = offset + length
         self.assertEqual(end, len(data))
+        self.assertEqual(codecs, {1, 7})
 
     def test_environment_images(self):
         self.assertEqual(survey.plans(GAME), [PLAN])
@@ -83,6 +87,14 @@ class SurveyChecks(unittest.TestCase):
                 self.assertNotIn(survey.TOOLS / "cook.py", args)
                 self.assertEqual("--offline" in command, status == 0)
                 self.assertEqual(command[-1], survey.TOOLS / "cook.py")
+
+    @patch.object(survey.subprocess, "run")
+    def test_photo_dependencies(self, probe):
+        probe.return_value.returncode = 0
+        requirements = survey.TOOLS / "photo-requirements.txt"
+        self.assertNotIn(requirements, survey.cook_command(survey.BUILD))
+        self.assertIn(requirements, survey.cook_command(survey.BUILD, "photo_blocks.py"))
+        self.assertIn(requirements, probe.call_args.args[0])
 
     @patch.object(survey, "cook_command", return_value=["cook"])
     def test_cache(self, command):

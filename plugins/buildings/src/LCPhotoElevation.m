@@ -7,8 +7,6 @@
 static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
     CGImageRef crop=source?CGImageCreateWithImageInRect(source,box):NULL;
     if(!crop)return NULL;
-    const char *enabled=getenv("CITY_DETACHED_MASONRY");
-    if(!enabled || strcmp(enabled,"1"))return crop;
     CGColorSpaceRef sourceSpace=CGImageGetColorSpace(crop);
     CFStringRef spaceName=sourceSpace?CGColorSpaceCopyName(sourceSpace):NULL;
     CGImageAlphaInfo alpha=CGImageGetAlphaInfo(crop);

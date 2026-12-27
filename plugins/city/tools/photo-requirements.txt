@@ -1,0 +1,2 @@
+ispc_texcomp==1.0.1
+texture2ddecoder==1.0.6

@@ -69,6 +69,8 @@ def inputs(plan):
 def cook_command(build, script="cook.py"):
     command = ["uv", "run", "--no-project", "--python", "3.12", "--cache-dir",
                build / "TerrainCache/python", "--with-requirements", TOOLS / "city/requirements.txt"]
+    if script == "photo_blocks.py":
+        command.extend(["--with-requirements", TOOLS / "photo-requirements.txt"])
     # Probe the pinned environment before allowing index access. Never retry
     # a failed city compilation.
     cached = command + ["--offline"]
@@ -84,6 +86,7 @@ def prepare_photos(game, build=BUILD):
 
     def recipe():
         sources = [TOOLS / "photo_blocks.py", TOOLS / "city/requirements.txt",
+                   TOOLS / "photo-requirements.txt",
                    ARCHITECTURE / "catalog.json", *photos()]
         return {str(p.relative_to(ROOT)): digest(p) for p in sources}
 
