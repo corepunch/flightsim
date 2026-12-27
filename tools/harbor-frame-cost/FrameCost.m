@@ -91,6 +91,7 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
     HCheck([(id)presentation.renderer buildingsReady]);[SCNTransaction flush];
 }
 #include "drive.inc"
+#include "empty.inc"
 static void Launch(NSURL *map,NSURL *out) {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
@@ -113,13 +114,21 @@ static void Launch(NSURL *map,NSURL *out) {
     @autoreleasepool {
         Settle(session,presentation,NULL);
         Measure(@"original");
-        @autoreleasepool {Substitute(scene);}
+        @autoreleasepool {
+            if (getenv("HARBOR_EMPTY_MODELS")) AuditEmpty(scene,session,presentation,"ready");
+            else Substitute(scene);
+        }
         Measure(@"ready");Milestone("ready");
         if(getenv("HARBOR_LEDGER")) printf("MESH_PROGRAM_NODES %lu\n",(unsigned long)MeshProgramNodes(scene));
         Draw(session,renderer,@"twelve",YES);
     }
     printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
     HCheck(w.cars.count==330 && w.npcs.count==121);
+    AuditEmpty(scene,session,presentation,"drawn");
+    if (getenv("HARBOR_COMPARE_TICKS")) {
+        CompareTicks(session,cam,out);
+        AuditEmpty(scene,session,presentation,"ticks240");
+    }
     if(getenv("HARBOR_TURNS")) {
         simd_float4x4 initial=cam.simdTransform;
         const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};

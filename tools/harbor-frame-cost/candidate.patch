@@ -43,6 +43,47 @@ index 6218a0e..7183329 100644
 +queries build the index. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
+diff --git a/games/harbor-district/cgame/HCharacterVisual.m b/games/harbor-district/cgame/HCharacterVisual.m
+index 8232d20..bb00085 100644
+--- a/games/harbor-district/cgame/HCharacterVisual.m
++++ b/games/harbor-district/cgame/HCharacterVisual.m
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -6,0 +8,16 @@
++#if defined(HARBOR_EMPTY_MODELS)
++@interface HEmptyCharacter : NSObject <HCharacterVisual>
++@property(nonatomic,readonly) SCNNode *node;
++@end
++@implementation HEmptyCharacter
++- (instancetype)init { if ((self=[super init])) _node=[SCNNode node]; return self; }
++- (int)footContacts { return 0; }
++- (BOOL)externalPack { return NO; }
++- (void)setVisible:(BOOL)visible { _node.hidden=!visible; }
++- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
++    (void)action;(void)identity;(void)player;(void)dt;return YES;
++}
++- (NSDictionary *)animationReceipt { return @{}; }
++@end
++#endif
++
+@@ -81,0 +99 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
++    if (HReviewEmptyModels()) return self;
+@@ -113,0 +132,3 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
++#if defined(HARBOR_EMPTY_MODELS)
++    if (HReviewEmptyModels()) return [HEmptyCharacter new];
++#endif
+diff --git a/games/harbor-district/cgame/HGuidance.m b/games/harbor-district/cgame/HGuidance.m
+index 44830ce..a59a9d8 100644
+--- a/games/harbor-district/cgame/HGuidance.m
++++ b/games/harbor-district/cgame/HGuidance.m
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -37,0 +39,5 @@ static SCNNode *HarborMarker(SCNGeometry *geometry, unsigned rgb) {
++    if (HReviewEmptyModels()) {
++        _objective=[SCNNode node];_zone=[SCNNode node];
++        [parent addChildNode:_objective];[parent addChildNode:_zone];
++        return self;
++    }
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
 index 4624c39..b659507 100644
 --- a/games/harbor-district/cgame/HPedestrians.m
@@ -107,6 +148,65 @@ index 4624c39..b659507 100644
 @@ -1141 +1147 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
+diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
+index ad8b63a..2a59d2e 100644
+--- a/games/harbor-district/cgame/HRenderer.m
++++ b/games/harbor-district/cgame/HRenderer.m
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -169 +170 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+-        _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
++        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
+@@ -175 +176 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+-    return _mounted.near.simdWorldTransform;
++    return _mounted ? _mounted.near.simdWorldTransform : _root.simdWorldTransform;
+@@ -178,0 +180 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
++    if (!_mounted) return;
+@@ -206 +208 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+-    if (!RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
++    if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
+@@ -264 +266 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+-        _vehicleArt = [HVehicleArtLibrary new];
++        _vehicleArt = HReviewEmptyModels() ? nil : [HVehicleArtLibrary new];
+@@ -293,2 +295,2 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+-    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:[_vehicleArt required:actor.model]];
+-    [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
++    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:_vehicleArt ? [_vehicleArt required:actor.model] : nil];
++    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
+@@ -338,0 +341 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
++    if(HReviewEmptyModels()) return;
+@@ -500 +503 @@ static int HSeatCompare(const void *a,const void *b) {
+-        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
++        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
+@@ -559 +562 @@ static int HSeatCompare(const void *a,const void *b) {
+-        if (!_exchangeEnvelope) {
++        if (!_exchangeEnvelope && !HReviewEmptyModels()) {
+@@ -577 +580 @@ static int HSeatCompare(const void *a,const void *b) {
+-    if (previous && (door != previous || panel != _openPanel)) {
++    if (previous && previous.art && (door != previous || panel != _openPanel)) {
+@@ -582 +585 @@ static int HSeatCompare(const void *a,const void *b) {
+-    [door.art setOpening:opening forPanel:panel on:door.mounted];
++    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
+@@ -613,0 +617 @@ static int HSeatCompare(const void *a,const void *b) {
++        if (!vehicle.art) continue;
+diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
+index 111f380..36b3ab4 100644
+--- a/games/harbor-district/cgame/HSession.m
++++ b/games/harbor-district/cgame/HSession.m
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -57,2 +58,4 @@
+-    _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+-    if (!_overlay) return nil;
++    if (!HReviewOmitHUD()) {
++        _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
++        if (!_overlay) return nil;
++    }
+@@ -195,0 +199 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
++    if (HReviewOmitHUD()) return;
+@@ -268 +272 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
+-    NSAssert((_renderer||_interior)&&_overlay,@"Simulation-only sessions tick their world, not a display frame");
++    NSAssert((_renderer||_interior)&&(_overlay||HReviewOmitHUD()),@"Simulation-only sessions tick their world, not a display frame");
 diff --git a/games/harbor-district/tests/Checks.h b/games/harbor-district/tests/Checks.h
 index 327c176..1b873c7 100644
 --- a/games/harbor-district/tests/Checks.h
@@ -116,9 +216,15 @@ index 327c176..1b873c7 100644
 +// Sample the process without opening a Metal device or walking the scene.
 +HReviewMemory HReviewProcessMemory(void);
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
-index 932a0af..5097c0e 100644
+index 932a0af..ed4f4ee 100644
 --- a/games/harbor-district/tests/Checks.mk
 +++ b/games/harbor-district/tests/Checks.mk
+@@ -184 +184 @@ $(build)/toolchain: FORCE
+-	@{ clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
++	@{ echo "empty_models=$(empty_models)" && clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
+@@ -189 +189 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+-	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
++	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 @@ -269,0 +270,5 @@ review_dir := $(root)/Reviews/$(review)
 +ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
 +review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
@@ -419,10 +525,82 @@ index 8d528da..17fd9c7 100644
 -city_render := plugins/mesh/MeshPickableAttributes.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
 +city_render := plugins/mesh/MeshPickableAttributes.m plugins/mesh/MeshSurface.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..a95f9ab 100644
+index 72dac0e..340a2e7 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
-@@ -190,0 +191 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -14,0 +16 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
++    if (HReviewEmptyModels()) return [LCCityPresentationResources new];
+@@ -95,3 +97,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    HorizonSkyColors colors;
+-    NSURL *tile=CitySkyTile(&colors);
+-    if (!tile) return nil;
++    HorizonSkyColors colors={0};
++    NSURL *tile=nil;
++    if (!HReviewEmptyModels()) {
++        tile=CitySkyTile(&colors);
++        if (!tile) return nil;
++    }
+@@ -106,5 +111,10 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    NSError *skyError=nil;
+-    _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
+-    if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
+-    [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
+-    [parent addChildNode:_tileSky.node];
++    if (HReviewEmptyModels()) {
++        SCNNode *sky=[SCNNode node];sky.name=@"Empty:sky";
++        [parent addChildNode:sky];
++    } else {
++        NSError *skyError=nil;
++        _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
++        if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
++        [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
++        [parent addChildNode:_tileSky.node];
++    }
+@@ -120,9 +129,0 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
+-    NSUInteger count = MIN(city.garages.count,gates.count);
+-    NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
+-    for (NSUInteger i=0;i<count;++i) {
+-        LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
+-        [parent addChildNode:garage.root];
+-        [garages addObject:garage];
+-    }
+-    _garages = garages;
+@@ -130,4 +131,24 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    if (city.elevatedRail) {
+-        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
+-        [_scenery.vehicleOcclusion shadeRail:_rail.covers];
+-        [parent addChildNode:_rail.root];
++    if (HReviewEmptyModels()) {
++        for (NSUInteger i=0;i<MIN(city.garages.count,gates.count);++i) {
++            SCNNode *bay=[SCNNode node];bay.name=@"Empty:garage";
++            [parent addChildNode:bay];
++        }
++        if (city.elevatedRail) {
++            SCNNode *rail=[SCNNode node];rail.name=@"Empty:rail";
++            [parent addChildNode:rail];
++        }
++    } else {
++        SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
++        NSUInteger count = MIN(city.garages.count,gates.count);
++        NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
++        for (NSUInteger i=0;i<count;++i) {
++            LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
++            [parent addChildNode:garage.root];
++            [garages addObject:garage];
++        }
++        _garages = garages;
++        if (city.elevatedRail) {
++            _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
++            [_scenery.vehicleOcclusion shadeRail:_rail.covers];
++            [parent addChildNode:_rail.root];
++        }
+@@ -156 +177 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
++    if (!HReviewEmptyModels()) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
+@@ -190,0 +212 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
 index 6a0f3f9..e26caa8 100644
@@ -530,10 +708,14 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..65922da 100644
+index 26b6b5b..06a3b45 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
-@@ -201,87 +200,0 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -4,0 +6 @@
++#include <stdlib.h>
+@@ -201,87 +202,0 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 -@interface LCSignalBank : NSObject
 -@property(nonatomic) LCSignalCycle cycle;
 -@property(nonatomic) NSInteger stage, shown;
@@ -621,26 +803,47 @@ index 26b6b5b..65922da 100644
 -    }
 -}
 -
-@@ -324 +236,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -324 +238,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableArray<LCSignalBank *> *_banks;
-@@ -330 +241,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -330 +243,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableDictionary<NSString *,SCNGeometry *> *_kit;
-@@ -337 +247,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -337 +249,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
-@@ -364 +274 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -341,0 +254 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++    BOOL _emptyModels;
+@@ -352,4 +265,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
+-    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
+-    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
+-    _garages = garages;
++    _emptyModels = HReviewEmptyModels();
++    if (!_emptyModels) {
++        NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
++        _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
++        _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
++        _garages = garages;
++    }
+@@ -364 +280,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _kit = [NSMutableDictionary dictionary];
++    _pending = [NSMutableArray array];
++    _meshDevice = device;
++    if (_emptyModels) {
++        return self;
++    }
 +    _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
-@@ -367 +276,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -367,3 +287,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _foliageFinishes=[NSMutableDictionary dictionary];
-@@ -369 +277,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    _pending = [NSMutableArray array];
 -    _banks = [NSMutableArray array];
-@@ -404 +312,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -375 +292,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    _meshDevice = device;
+@@ -404 +321,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self installSignals];
 +    // Keep custom programs opt-in until SceneKit's daytime shadow pass
 +    // matches the native materials in a complete outdoor frame.
 +    BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
 +    _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
-@@ -431,50 +342 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -431,50 +351 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)installSignals {
 -    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
 -        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
@@ -692,7 +895,7 @@ index 26b6b5b..65922da 100644
 -    }
 -}
 +- (void)updateSignals:(float)time { [_signals update:time]; }
-@@ -517,32 +378,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -517,32 +387,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -// Only the two photo leaf finishes receive the clock. Each scene shares
 -// its own materials across nine species/variants and both LODs, never
 -// mutating PlantKit's globally cached day art for other scenes.
@@ -725,21 +928,166 @@ index 26b6b5b..65922da 100644
 -    model.levelsOfDetail=levels;_kit[key]=model;return model;
 -}
 -
-@@ -589 +419 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -589 +428 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model=[self scenePlant:fixture.treeModel bush:YES];
 +            model=[_plants plant:fixture.treeModel bush:YES];
-@@ -591 +421 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -591 +430 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
 +            model = [_plants plant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
-@@ -609 +439 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -609 +448 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
 +                SCNNode *plant=[SCNNode nodeWithGeometry:[_plants plant:(choice+i)%3 bush:YES]];
-@@ -631 +461 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -631 +470 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
 +    [_plants setNight:street];
-@@ -812 +642 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -785 +624 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
++                if(!_emptyModels && cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
+@@ -790,30 +629,54 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
+-                LCMesh *base = nil;
+-                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
+-                NSAssert(terrain,@"Missing ground geometry for cell %@",box);
+-                terrain.name = @"CityMap:terrain";
+-                if (terrain) MeshPoolStaticIndices(@[terrain],_meshDevice);
+-                if (boundary) {
+-                    LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
+-                    if (horizon) {
+-                        SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
+-                        sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
+-                        [terrain addChildNode:sea];
+-                    }
+-                    LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
+-                    if (land) {
+-                        SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
+-                        outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
+-                        [terrain addChildNode:outside];
+-                    }
+-                    // Explicit far-only broadleaf kit; all roots lie on
+-                    // the sampled visual extension beyond the actual map.
+-                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
 -                        SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
-+                        SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
+-                        if(!far)continue;
+-                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
+-                        plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
+-                        plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
+-                        float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
+-                        plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
+-                        [terrain addChildNode:plant];
++                if (_emptyModels) {
++                    terrain = [SCNNode node];
++                    terrain.name = @"CityMap:terrain";
++                    terrain.castsShadow = NO;
++                    SCNNode *buildingRoot = [SCNNode node];
++                    buildingRoot.name = @"CityMap:buildings";
++                    [terrain addChildNode:buildingRoot];
++                    LCHousingCell *housing = [LCHousingCell new];
++                    housing.key = key;
++                    housing.node = buildingRoot;
++                    housing.plans = @[];
++                    housing.levels = @[];
++                    housing.requested = @[];
++                    _housing[box] = housing;
++                    [_node addChildNode:terrain];
++                    _loaded[box] = terrain;
++                } else {
++                    BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
++                    LCMesh *base = nil;
++                    terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
++                    NSAssert(terrain,@"Missing ground geometry for cell %@",box);
++                    terrain.name = @"CityMap:terrain";
++                    if (terrain) MeshPoolStaticIndices(@[terrain],_meshDevice);
++                    if (boundary) {
++                        LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
++                        if (horizon) {
++                            SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
++                            sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
++                            [terrain addChildNode:sea];
++                        }
++                        LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
++                        if (land) {
++                            SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
++                            outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
++                            [terrain addChildNode:outside];
++                        }
++                        // Explicit far-only broadleaf kit; all roots lie on
++                        // the sampled visual extension beyond the actual map.
++                        for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
++                            SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
++                            if(!far)continue;
++                            SCNNode *plant=[SCNNode nodeWithGeometry:far];
++                            plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
++                            plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
++                            float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
++                            plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
++                            [terrain addChildNode:plant];
++                        }
++                        LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
++                        if (industry) {
++                            SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
++                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
++                            [terrain addChildNode:sheds];
++                        }
+@@ -821,5 +684,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
+-                    if (industry) {
+-                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
+-                        sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
+-                        [terrain addChildNode:sheds];
++                    terrain.castsShadow = NO;
++                    LCMesh *bridges = [_city bridgeGeometry:key];
++                    if (bridges) {
++                        SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
++                        spans.name = @"CityMap:bridges";
++                        [terrain addChildNode:spans];
+@@ -826,0 +691,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++                    LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
++                    if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
++                    [self industrialLandmarks:key parent:terrain];
++                    [self loadHousing:box parent:terrain eye:eye];
++                    [_node addChildNode:terrain];
++                    _loaded[box] = terrain;
+@@ -828,13 +697,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                terrain.castsShadow = NO;
+-                LCMesh *bridges = [_city bridgeGeometry:key];
+-                if (bridges) {
+-                    SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
+-                    spans.name = @"CityMap:bridges";
+-                    [terrain addChildNode:spans];
+-                }
+-                LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
+-                if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
+-                [self industrialLandmarks:key parent:terrain];
+-                [self loadHousing:box parent:terrain eye:eye];
+-                [_node addChildNode:terrain];
+-                _loaded[box] = terrain;
+@@ -843 +700 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
++                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
+@@ -848,4 +705,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
+-                if (controls) {
+-                    MeshPoolStaticIndices(@[controls],_meshDevice);
+-                    [node addChildNode:controls];
++                if (!_emptyModels) {
++                    SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
++                    if (controls) {
++                        MeshPoolStaticIndices(@[controls],_meshDevice);
++                        [node addChildNode:controls];
++                    }
++                    [self fixtures:key parent:node];
+@@ -853 +712,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                [self fixtures:key parent:node];
+@@ -870,2 +729,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    [self updateTunnelLights:eye];
+-    [self updateGlass:(float)time];
++    if (!_emptyModels) {
++        [self updateTunnelLights:eye];
++        [self updateGlass:(float)time];
++    }
+@@ -873 +734 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    [self updateHousing:eye];
++    if (!_emptyModels) [self updateHousing:eye];
 diff --git a/plugins/city/render/CityPropFile.m b/plugins/city/render/CityPropFile.m
 index cc14cb0..54ce71c 100644
 --- a/plugins/city/render/CityPropFile.m
@@ -2364,6 +2712,35 @@ index 0000000..1b0c62f
 +    float fog = t > 0 ? pow(t, in.fog.z) : 0;
 +    return half4(half3(mix(in.radiance, scn_frame.fogColor.rgb, fog)), 1.0h);
 +}
+diff --git a/sources/render/ReviewModels.h b/sources/render/ReviewModels.h
+new file mode 100644
+index 0000000..1c31233
+--- /dev/null
++++ b/sources/render/ReviewModels.h
+@@ -0,0 +1,23 @@
++// The native review can skip visual producers before their first allocation.
++// Read once per process. Each measurement starts a fresh executable.
++#pragma once
++#if defined(HARBOR_EMPTY_MODELS)
++#import <dispatch/dispatch.h>
++#import <stdlib.h>
++#import <string.h>
++static inline BOOL HReviewEmptyModels(void) {
++    static BOOL enabled;
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        const char *value=getenv("HARBOR_EMPTY_MODELS");
++        enabled=value && !strcmp(value,"1");
++    });
++    return enabled;
++}
++static inline BOOL HReviewOmitHUD(void) {
++    return HReviewEmptyModels() && !getenv("HARBOR_EMPTY_KEEP_HUD");
++}
++#else
++static inline BOOL HReviewEmptyModels(void) { return NO; }
++static inline BOOL HReviewOmitHUD(void) { return NO; }
++#endif
 diff --git a/tools/build-mesh-shader.sh b/tools/build-mesh-shader.sh
 new file mode 100755
 index 0000000..fd9efa3

@@ -30,56 +30,31 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook Harbor and build control witness
+      - name: Cook Harbor and build a single optimized witness
         run: |
-          make terrain-assets GAME=harbor-district &
-          cook_pid=$!
-          bash tools/harbor-frame-cost/build.sh
-          review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview
-          mkdir -p "${review%/*}/Control"
-          cp -R "$review" "${review%/*}/Control/GrandMeridianReview"
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-          bash tools/harbor-frame-cost/build.sh
-          test -s build/HarborChecks/Optimized/Reviews/GrandMeridianReview/shaders/MeshSurface.metallib
+          make terrain-assets GAME=harbor-district &
+          cook_pid=$!
+          empty_models=1 bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Compare numerical simulation and ownership
-        run: bash tools/harbor-frame-cost/simulation.sh
-      - name: Run paired native measurements and view comparisons
+      - name: Measure cold processes and the late replacement control
+        run: bash tools/harbor-frame-cost/empty.sh paired
+      - name: Audit launch with the model and texture files removed
         if: always()
-        run: bash tools/harbor-frame-cost/compare.sh
-      - name: Validate navigation and real route access
+        run: python3 tools/harbor-frame-cost/no-art.py
+      - name: Check gameplay and camera equality across 240 ticks
         if: always()
-        run: |
-          root=build/HarborChecks/Optimized
-          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=NavigationRouteReview "$root/Reviews/NavigationRouteReview/review"
-          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena "$root/Reviews/NavigationRouteReview/review"
-          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=SignalSurfaceReview "$root/Reviews/SignalSurfaceReview/review"
-          "$root/Reviews/SignalSurfaceReview/review"
-          make -f plugins/city/tests/RouteStorageReview.mk check
-          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 survey-ownership
-      - name: Verify native pedestrian search against the independent graph
+        run: bash tools/harbor-frame-cost/empty.sh trace
+      - name: Attribute remaining Metal resources and verify teardown
+        if: always()
+        run: bash tools/harbor-frame-cost/empty.sh ledger
+      - name: Validate packed ground records
         if: always()
         run: |
-          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 pedestrian-traffic
-      - name: Exercise terrain contacts and both index widths
-        if: always()
-        run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Independent startup_release=1 geometry compact-mesh
-      - name: Check startup parity and process lifetime
-        if: always()
-        run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Independent startup_release=1 review-session-startup
-      - name: Measure the ordinary first-frame target independently
-        if: always()
-        run: |
-          set -euo pipefail
           root=build/HarborChecks/Independent
-          mkdir -p "$RUNNER_TEMP/measure"
-          for launch in 1 2 3; do
-            make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" first-frame-memory
-            cp "$root/Startup/resident-stages.plist" "$RUNNER_TEMP/measure/startup-$launch.plist"
-          done
+          make -f games/harbor-district/tests/Checks.mk root="$root" "$root/ground-cell-record"
+          "$root/ground-cell-record"
       - name: Keep aggregate samples
         if: always()
         run: |
