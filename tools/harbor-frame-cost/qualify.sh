@@ -18,8 +18,8 @@ trial(){
     fi
     grep -E '^(COLD |MEM |VM |RAIL phase|LAUNCH |TEST triangles turn-360|ROSTER |SIM |COUNT |ALIVE |DRIVE |PHOTODIFF |GPU_MS |LEDGER( |_(TYPE|SMALL|STACK) )|TEX |SOURCES |STAGE |SHARE |EARLY_|PACKET |SOLID )' "$out/$label.log"
 }
-trial simulation '' SIMULATION_ONLY=1
-trial fields '' SIMULATION_ONLY=1 QA_PACKET=1
+trial simulation '' SIMULATION_ONLY=1 QA_STAGES=1
+trial fields '' SIMULATION_ONLY=1 QA_PACKET=1 QA_STAGES=1
 trial root city,actors,hud QA_BLANK=1 HARBOR_TURNS=1
 trial no-hud city,actors,hud QA_BLANK=1 HARBOR_TURNS=1 QA_TRIM=1
 export HARBOR_TURNS=1 HUD_TRIANGLES=1
@@ -29,11 +29,20 @@ trial houses trees,props,rail,actors
 trial props rail,actors
 trial rail actors
 trial cars people
-trial full '' HARBOR_DRIVE=1 HARBOR_RELOAD=1
+trial uncompressed '' QA_RAW_ELEVATIONS=1
+trial full '' HARBOR_DRIVE=1
 trial keep1 '' HARBOR_DRIVE=1 QA_KEEP_PAGES=1
 trial keep2 '' HARBOR_DRIVE=1 QA_KEEP_PAGES=1
 trial full2 '' HARBOR_DRIVE=1
-trial full3 '' HARBOR_DRIVE=1
-unset HARBOR_TURNS
-trial stations '' RAIL_STATIONS=1 RAIL_REPEAT=3
+trial inventory '' HARBOR_LEDGER=1 HARBOR_SOURCES=1
+for level in houses rail cars people;do
+    case "$level" in
+      houses) omit='trees,props,rail,actors';;
+      rail) omit='actors';;
+      cars) omit='people';;
+      people) omit='';;
+    esac
+    echo "SAMPLE heap-$level"
+    env HARBOR_OMIT="$omit" QA_PANORAMA=1 python3 tools/harbor-frame-cost/heap.py "$app" "$map" "$out/heap-$level"
+done
 test "$failures" = 0

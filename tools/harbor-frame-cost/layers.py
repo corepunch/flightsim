@@ -41,6 +41,7 @@ mark('plugins/city/src/CityMap.m',[
     ('NSData *solids=CityRead','world-files'),
     ('NSData *world=CityRead','solids'),
     ('if (![self loadWayfinding:wayfinding]', 'fixtures'),
-    ('if(![self bindTransitFixtures])','fixtures-and-solids'),
+    ('if (![self loadLocalYieldCrossings:wayfinding]', 'wayfinding'),
+    ('if(![self bindTransitFixtures])','crossings'),
     ('_railSupportStart=beforeRail;', 'rail-supports'),
     ('if(![_solidStore seal])','projections')])

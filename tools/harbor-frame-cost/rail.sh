@@ -47,15 +47,17 @@ export RAIL_STATIONS=1
 mkdir -p "$out/photos"
 trial rail-photos-before "$before" HARBOR_PHOTO_MODE=control HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-repeat "$before" HARBOR_PHOTO_MODE=repeat HARBOR_PHOTO_DIR="$out/photos"
+trial rail-photos-bc7 "$after" QA_RAW_ELEVATIONS=1 HARBOR_PHOTO_MODE=bc7 HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/photos"
 # Track resource types and repeat the same route in separate processes.
 trial circuits "$after" RAIL_REPEAT=3
 unset RAIL_STATIONS
-trial full-turn "$after" HARBOR_TURNS=1 HARBOR_DRIVE=1
+
 export RAIL_STATIONS=1
 export HARBOR_FIXED_HOUR=23
 trial night-photos-before "$before" HARBOR_PHOTO_MODE=control HARBOR_PHOTO_DIR="$out/photos"
 trial night-photos-repeat "$before" HARBOR_PHOTO_MODE=repeat HARBOR_PHOTO_DIR="$out/photos"
+trial night-photos-bc7 "$after" QA_RAW_ELEVATIONS=1 HARBOR_PHOTO_MODE=bc7 HARBOR_PHOTO_DIR="$out/photos"
 trial night-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/photos"
 for output in "$out"/rail-after-*.log "$out"/road-after-*.log "$out"/night-photos-after.log; do
     grep -q '^INST cover=' "$output"

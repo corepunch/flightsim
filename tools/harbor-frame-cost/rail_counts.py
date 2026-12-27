@@ -41,12 +41,3 @@ if inst.exists():
     s=s.replace('    return command.status==MTLCommandBufferStatusCompleted;',r'''    if(command.status==MTLCommandBufferStatusCompleted)printf("INST cover=%lu\n",count);
     return command.status==MTLCommandBufferStatusCompleted;''')
     inst.write_text(s)
-
-city=Path("plugins/city/render/CityMapRenderer.m")
-s=city.read_text()
-if 'malloc_zone_pressure_relief' in s:
-    city.write_text(s.replace('if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);',r'''if(hadTerrain && !_loaded.count) {
-        CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
-        size_t relieved=malloc_zone_pressure_relief(NULL,16u*1024*1024);
-        printf("RAIL relief=%zu ms=%.3f\n",relieved,(CFAbsoluteTimeGetCurrent()-before)*1000);
-    }'''))
