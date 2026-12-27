@@ -21,3 +21,4 @@ for arm in Before After; do
     echo SAMPLE inventory-$arm
     python3 tools/harbor-frame-cost/cell_heap.py "build/HarborChecks/$arm/Reviews/GrandMeridianReview/review" "$map" "$dir/heap-$arm"
 done
+INSTANCE_PARITY=1 trial reference After
