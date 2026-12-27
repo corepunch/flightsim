@@ -1,4 +1,5 @@
 #import "LCBuilding.h"
+#import "../../../sources/render/ReviewModels.h"
 #import <ImageIO/ImageIO.h>
 
 @interface LCTexture ()
@@ -245,6 +246,10 @@ static LCColor *LCFallbackPhotoColor(void) {
 }
 
 + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL *)original {
+    if (HReviewSkip(HReviewTextures)) {
+        if (original) *original = NO;
+        return LCTexturedPhotoMaterial(record,(__bridge CGImageRef)HReviewWhitePixel());
+    }
     CGImageRef image = LCLoadPhoto(record.path, YES, original);
     LCRequirePhotoRaster(record,image);
     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
@@ -261,6 +266,14 @@ static LCColor *LCFallbackPhotoColor(void) {
     _imageAspect = 1.f;
     _averageColor = LCFallbackPhotoColor();
     _material = LCFlatPhotoMaterial(_averageColor);
+    if (HReviewSkip(HReviewTextures)) {
+        // Geometry uses the authored/calibrated ratio even when the photo
+        // raster is omitted from a measurement.
+        _material=LCTexturedPhotoMaterial(self,(__bridge CGImageRef)HReviewWhitePixel());
+        if (self.pixelSize.x > 0 && self.pixelSize.y > 0)
+            _imageAspect = self.pixelSize.x / self.pixelSize.y;
+        return;
+    }
     CGImageRef cg = LCLoadPhoto(self.path, NO, NULL);
     LCRequirePhotoRaster(self,cg);
     if (!cg) return;

@@ -1,4 +1,5 @@
 #import "Render.h"
+#import "ReviewModels.h"
 #import "Common.h"
 #import <ImageIO/ImageIO.h>
 
@@ -55,6 +56,7 @@ static id<MTLTexture> TextureFromImage(CGImageRef image, BOOL sRGB, NSString *la
 
 + (id)contentsOfURL:(NSURL *)url sRGB:(BOOL)sRGB {
     if (!url) return nil;
+    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
     @synchronized (self) {
         NSString *key = [NSString stringWithFormat:@"%@|%d", url.absoluteString, sRGB];
         id<MTLTexture> texture = textures[key];

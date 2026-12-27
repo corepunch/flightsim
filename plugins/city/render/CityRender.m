@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../../sources/render/ReviewModels.h"
 #import <ImageIO/ImageIO.h>
 #import <sys/stat.h>
 
@@ -84,6 +85,9 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
 }
 
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+    // This convenience path binds ordinary material images; direct CGImage
+    // callers keep their dimensions for land-cover sampling and image crops.
+    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
     for (NSURL *root in roots) {
         CGImageRef image = LCCityImageAtURL([root URLByAppendingPathComponent:path],tilePixels);
         if (image) return CFBridgingRelease(image);
@@ -95,6 +99,7 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
     SCNMaterialProperty *map = material.diffuse;
     CGImageRef image = (__bridge CGImageRef)map.contents;
+    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
     map.wrapS = map.wrapT = SCNWrapModeRepeat;
     map.contentsTransform = SCNMatrix4MakeScale(metresPerUV.x*128/CGImageGetWidth(image),
                                                 metresPerUV.y*128/CGImageGetHeight(image),1);
