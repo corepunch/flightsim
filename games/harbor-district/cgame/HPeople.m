@@ -26,6 +26,11 @@ static NSError *HCharacterError(NSInteger code) {
     return [NSError errorWithDomain:NSCocoaErrorDomain code:code userInfo:nil];
 }
 
+static void HStripTemplateAnimations(SCNNode *node) {
+    for (NSString *key in node.animationKeys.copy) [node removeAnimationForKey:key];
+    for (SCNNode *child in node.childNodes) HStripTemplateAnimations(child);
+}
+
 static NSArray<NSString *> *HClipSlots(void) {
     static NSArray<NSString *> *slots;
     static dispatch_once_t once;
@@ -190,8 +195,13 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     NSDictionary<NSNumber *,SkeletalClip *> *clips=skipMotion?nil:HLoadStockClips(typedLibrary,directory,appearance,family,NULL);
     BOOL typed=clips!=nil;
     NSURL *model = [directory URLByAppendingPathComponent:[appearance stringByAppendingString:@".usdz"]];
-    SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
+    BOOL lean = HReviewExperiment("HARBOR_LEAN_RIG");
+    NSDictionary *options = lean
+        ? @{SCNSceneSourceAnimationImportPolicyKey: SCNSceneSourceAnimationImportPolicyDoNotPlay}
+        : nil;
+    SCNNode *templateNode = [SCNScene sceneWithURL:model options:options error:error].rootNode;
     if (!templateNode) return nil;
+    if (lean) HStripTemplateAnimations(templateNode);
     SCNNode *rig = [templateNode childNodeWithName:@"Armature" recursively:YES];
     if (![rig childNodeWithName:@"L_Foot" recursively:YES]) {
         *error = HCharacterError(NSFileReadCorruptFileError);

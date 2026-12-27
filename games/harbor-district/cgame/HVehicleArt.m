@@ -486,6 +486,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 @interface HVehicleMounted ()
 @property(nonatomic) SCNNode *near, *far;
+@property(nonatomic) BOOL nearDeferred;
 @property(nonatomic) SCNNode *transitSigns;
 @property(nonatomic,copy) NSString *transitFrontText,*transitSideText;
 @property(nonatomic) NSArray<SCNNode *> *wheels;
@@ -1342,9 +1343,7 @@ static SCNGeometry *TransitSignGeometry(NSDictionary *face,HVehicleDent *dent) {
         SCNNode *node=mounted.transitSigns.childNodes[i];node.geometry.firstMaterial=TransitSignMaterial(lateral?side:front,lateral);
     }
 }
-static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
-    SCNNode *group = [SCNNode node];
-    group.name = name;
+static void InstallParts(SCNNode *group, NSArray<SCNGeometry *> *geometries) {
     for (SCNGeometry *geometry in geometries) {
         SCNNode *node = [SCNNode nodeWithGeometry:geometry];
         node.hidden = [geometry.name isEqual:@"Vehicle:engine"];
@@ -1354,6 +1353,11 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
         }
         [group addChildNode:node];
     }
+}
+static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
+    SCNNode *group = [SCNNode node];
+    group.name = name;
+    InstallParts(group,geometries);
     [root addChildNode:group];
     return group;
 }
@@ -1361,6 +1365,9 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     return [self mountOn:root finish:(HVehicleFinish){paint,disc,livery,wear}];
 }
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish {
+    return [self mountOn:root finish:finish lazyNear:NO];
+}
+- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear {
     HVehicleMounted *m = [HVehicleMounted new];
     finish.wear = AllowedWear(finish.wear,finish.livery);
     m.finish = finish;
@@ -1368,7 +1375,10 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     m.panels = [NSMutableDictionary dictionary];
     m.opening = [NSMutableDictionary dictionary];
     NSArray *surfaces = [self surfaces:finish];
-    m.near = Install(root,surfaces[0],@"Vehicle:near");
+    // Keep the transform node for suspension and occupants. Part nodes are
+    // mutable per car, but both sets of mesh recipes stay shared by finish.
+    m.nearDeferred = lazyNear;
+    m.near = Install(root,lazyNear ? @[] : surfaces[0],@"Vehicle:near");
     m.far = Install(root,surfaces[1],@"Vehicle:far");
     m.far.hidden = YES;
     [self prepareTransitSigns:m root:root];
@@ -1386,6 +1396,13 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     }
     m.wheels = wheels;
     return m;
+}
+- (void)ensureNear:(HVehicleMounted *)mounted {
+    if (!mounted.nearDeferred) return;
+    InstallParts(mounted.near,[self surfaces:mounted.finish][0]);
+    if (!mounted.lampsPowered) for (SCNNode *node in mounted.near.childNodes)
+        node.geometry = [self geometry:node.geometry powered:NO];
+    mounted.nearDeferred = NO;
 }
 - (void)pose:(HVehicleMounted *)mounted {
     for (NSNumber *key in mounted.panels) {
@@ -1469,6 +1486,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
 - (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^)(HVehiclePanel, SCNNode *))departing {
     uint32_t old = mounted.damage;
     if (old == damage) return;
+    [self ensureNear:mounted];
     mounted.damage = damage;
     HVehicleDent *dent = damage ? [[HVehicleDent alloc] initWithDamage:damage model:model crown:_roof.y stamps:_impact
                                                                   tint:(__bridge CGColorRef)_glassTint] : nil;
@@ -1518,6 +1536,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
     float amount = fminf(1,fmaxf(0,fraction));
     float previous = mounted.opening[@(panel)].floatValue;
     if (previous == amount) return;
+    [self ensureNear:mounted];
     mounted.opening[@(panel)] = amount > 0 ? @(amount) : nil;
     if (previous == 0 || amount == 0) [self separate:mounted departing:nil];
     else [self pose:mounted];
@@ -1525,6 +1544,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint {
     HVehicleFinish finish = mounted.finish;
     if (finish.livery >= 0) return;
+    [self ensureNear:mounted];
     finish.paint = paint;
     mounted.finish = finish;
     NSArray *pair = [self surfaces:finish];

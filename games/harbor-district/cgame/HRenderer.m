@@ -167,7 +167,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if ((self = [super init])) {
         _root = [SCNNode node];
         _art = art;_model=car.model;
-        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
+        BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
+                    !car.flow && !car.bus && car.civilianDriver == nil;
+        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
     }
     return self;
 }
@@ -180,6 +182,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if (!_mounted) return;
     float squared = simd_distance_squared(eye, _root.simdPosition);
     BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
+    if (!next) [_art ensureNear:_mounted];
     if (next == _distant) return;
     _distant = next;
     _mounted.near.hidden = next;
