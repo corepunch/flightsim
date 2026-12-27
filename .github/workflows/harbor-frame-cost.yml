@@ -30,33 +30,35 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook Harbor and build a single optimized witness
+      - name: Cook once and build both optimized revisions
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
+          git apply -R --unidiff-zero tools/harbor-frame-cost/changes.patch
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
+          HARBOR_BUILD_ROOT=build/HarborChecks/Before empty_models=1 bash tools/harbor-frame-cost/build.sh
+          git apply --unidiff-zero tools/harbor-frame-cost/changes.patch
           empty_models=1 bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Cook stock animations separately
+      - name: Verify native sharing and instance isolation
         run: |
-          uv run --no-project --python 3.12 --with usd-core==26.11 python3 tools/characters/cook_stock_tracks.py games/harbor-district/data/people "$RUNNER_TEMP/cooked-stock" --batch
-          du -sh "$RUNNER_TEMP/cooked-stock"
-      - name: Compare immutable backing by model and appearance
+          set -euo pipefail
+          root=build/HarborChecks/Optimized
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" empty_models=1 startup_release=1 review=ActorSharingReview "$root/Reviews/ActorSharingReview/review"
+          "$root/Reviews/ActorSharingReview/review"
+      - name: Repeat the texture binding experiment and count live templates
         if: always()
-        run: bash tools/harbor-frame-cost/reuse.sh count
-      - name: Score reuse candidates across fresh processes
+        run: bash tools/harbor-frame-cost/final.sh count
+      - name: Compare stock and shared resources in paired processes
         if: always()
-        run: bash tools/harbor-frame-cost/reuse.sh footprint
-      - name: Compare stock poses with cooked playback
+        run: bash tools/harbor-frame-cost/final.sh footprint
+      - name: Compare fixed views before and after each change
         if: always()
-        run: make -f tools/UnitChecks.mk check-stock-poses HARBOR_STOCK_TRACKS_DIR="$RUNNER_TEMP/cooked-stock"
-      - name: Compare turns by daylight and night
+        run: bash tools/harbor-frame-cost/final.sh compare
+      - name: Check motion, route, teardown and re-entry
         if: always()
-        run: bash tools/harbor-frame-cost/reuse.sh compare
-      - name: Replay 240 ticks and travel with a reload
-        if: always()
-        run: bash tools/harbor-frame-cost/reuse.sh state
+        run: bash tools/harbor-frame-cost/final.sh state
       - name: Keep aggregate samples
         if: always()
         run: |

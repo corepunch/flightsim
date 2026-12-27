@@ -1,0 +1,270 @@
+diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
+index aca4b46..9276f48 100644
+--- a/games/harbor-district/cgame/HPeople.m
++++ b/games/harbor-district/cgame/HPeople.m
+@@ -16,0 +17 @@
++@property(nonatomic, strong) SCNMaterialProperty *clothMask;
+@@ -288,7 +289,12 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+-    NSURL *mask=[directory URLByAppendingPathComponent:maskName];
+-    if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
+-    SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
+-    dyeMask.minificationFilter=SCNFilterModeLinear;
+-    dyeMask.magnificationFilter=SCNFilterModeLinear;
+-    dyeMask.mipFilter=SCNFilterModeLinear;
+-    dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
++    // The base appearance owns the sampler. Only dye uniforms and material
++    // bindings differ between the three alternative colourways.
++    if (!base.clothMask) {
++        NSURL *mask=[directory URLByAppendingPathComponent:maskName];
++        if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
++        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
++        dyeMask.minificationFilter=SCNFilterModeLinear;
++        dyeMask.magnificationFilter=SCNFilterModeLinear;
++        dyeMask.mipFilter=SCNFilterModeLinear;
++        dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
++        base.clothMask=dyeMask;
++    }
+@@ -309 +315 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+-    [material setValue:dyeMask forKey:@"dyeMask"];
++    [material setValue:base.clothMask forKey:@"dyeMask"];
+diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
+index ace8dd7..c7d463f 100644
+--- a/games/harbor-district/cgame/HVehicleArt.m
++++ b/games/harbor-district/cgame/HVehicleArt.m
+@@ -489,0 +490 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
++@property(nonatomic, strong) NSArray<NSArray<SCNGeometry *> *> *surfaces;
+@@ -507,0 +509,2 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
++@property NSMutableDictionary<NSURL *,NSArray<SCNMaterial *> *> *wheelMaterials;
++@property NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *wheelSets;
+@@ -527,0 +531,2 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
++        _wheelMaterials = [NSMutableDictionary dictionary];
++        _wheelSets = [NSMutableDictionary dictionary];
+@@ -560,0 +566,32 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
++// Dimensions and tessellation determine both immutable wheel meshes. The
++// texture directory distinguishes custom packs even if their dimensions match.
++// Each mount still owns its four hubs and the transforms that articulate them.
++- (NSArray<SCNGeometry *> *)wheelsAt:(NSURL *)shared radius:(float)radius width:(float)width
++                        nearSegments:(NSInteger)nearCount farSegments:(NSInteger)farCount error:(NSError **)error {
++    NSArray *key = @[shared,@(radius),@(width),@(nearCount),@(farCount)];
++    NSArray *cached = _wheelSets[key];
++    if (cached) return cached;
++    NSArray *materials = _wheelMaterials[shared];
++    if (!materials) {
++        NSMutableArray *discs = [NSMutableArray arrayWithCapacity:10];
++        for (int i = 0; i < 10; i++) {
++            NSURL *url = [shared URLByAppendingPathComponent:[NSString stringWithFormat:@"wheels/%d.png",i]];
++            id image = [self image:url width:128 height:128];
++            if (!image) { ArtError(error,MissingAtlas,url); return nil; }
++            SCNMaterial *material = BaseMaterial();
++            material.diffuse.contents = image;
++            material.diffuse.mipFilter = SCNFilterModeLinear;
++            material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeClamp;
++            material.specular.contents = Gray(.10);
++            material.shininess = .35;
++            [discs addObject:material];
++        }
++        _wheelMaterials[shared] = materials = discs.copy;
++    }
++    NSArray<SCNGeometry *> *near = Wheels(radius,width,(int)nearCount,YES,materials,_indices16);
++    NSArray *far = Wheels(radius,width,(int)farCount,NO,materials,_indices16);
++    for (NSUInteger i = 0; i < near.count; i++)
++        near[i].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:far[i] worldSpaceDistance:28]];
++    _wheelSets[key] = near;
++    return near;
++}
+@@ -740 +777 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+-    NSMutableDictionary<NSString *,NSArray<NSArray<SCNGeometry *> *> *> *_finishes;
++    NSMapTable<NSString *,NSArray<NSArray<SCNGeometry *> *> *> *_finishes;
+@@ -1006,18 +1043,6 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+-    NSMutableArray *discs = [NSMutableArray array];
+-    for (int i = 0; i < 10; i++) {
+-        id image = sharedMap([NSString stringWithFormat:@"wheels/%d.png",i],128,128);
+-        if (!image) { ArtError(error,MissingAtlas,shared); return nil; }
+-        SCNMaterial *material = BaseMaterial();
+-        material.diffuse.contents = image;
+-        material.diffuse.mipFilter = SCNFilterModeLinear;
+-        material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeClamp;
+-        material.specular.contents = Gray(.10);
+-        material.shininess = .35;
+-        [discs addObject:material];
+-    }
+-    _wheelStyles = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsNear,YES,discs,library.indices16);
+-    NSArray *farWheels = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsFar,NO,discs,library.indices16);
+-    for (NSUInteger i = 0; i < _wheelStyles.count; i++) {
+-        _wheelStyles[i].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:farWheels[i] worldSpaceDistance:28]];
+-    }
+-    _finishes = [NSMutableDictionary dictionary];
++    _wheelStyles = [library wheelsAt:shared radius:_radius width:_wheelWidth
++                         nearSegments:_wheelSegmentsNear farSegments:_wheelSegmentsFar error:error];
++    if (!_wheelStyles) return nil;
++    // A paint can disappear and return while other cars still use it.
++    // Index live recipes without retaining past repaints or flushing live ones.
++    _finishes = [NSMapTable strongToWeakObjectsMapTable];
+@@ -1184 +1209 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+-    NSArray *cached = _finishes[key];
++    NSArray *cached = [_finishes objectForKey:key];
+@@ -1229 +1254 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+-        [pair addObject:geometries];
++        [pair addObject:geometries.copy];
+@@ -1231,3 +1256,3 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+-    if (_finishes.count >= 32) [_finishes removeAllObjects];
+-    _finishes[key] = pair;
+-    return pair;
++    NSArray *result = pair.copy;
++    [_finishes setObject:result forKey:key];
++    return result;
+@@ -1377 +1402 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
+-    NSArray *surfaces = [self surfaces:finish];
++    NSArray *surfaces = m.surfaces = [self surfaces:finish];
+@@ -1402 +1427 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
+-    InstallParts(mounted.near,[self surfaces:mounted.finish][0]);
++    InstallParts(mounted.near,mounted.surfaces[0]);
+@@ -1503 +1528 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
+-    NSArray *pair = [self surfaces:mounted.finish];
++    NSArray *pair = mounted.surfaces;
+@@ -1550 +1575 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
+-    NSArray *pair = [self surfaces:finish];
++    NSArray *pair = mounted.surfaces = [self surfaces:finish];
+diff --git a/games/harbor-district/tests/ActorSharingReview.m b/games/harbor-district/tests/ActorSharingReview.m
+new file mode 100644
+index 0000000..7cf4adf
+--- /dev/null
++++ b/games/harbor-district/tests/ActorSharingReview.m
+@@ -0,0 +1,85 @@
++#import "Checks.h"
++
++// A mounted vehicle owns mutable transforms and damage. An immutable factory
++// finish must survive cache churn while any car still uses it.
++static SCNGeometry *BodyOf(SCNNode *root) {
++    for (SCNNode *n in root.childNodes)
++        if ([n.geometry.name isEqual:@"Vehicle:body"]) return n.geometry;
++    return nil;
++}
++static SCNGeometry *WheelOf(HVehicleMounted *car) {
++    return car.wheels.firstObject.childNodes.firstObject.geometry;
++}
++static void CheckCars(void) {
++    HVehicleArtLibrary *library = [HVehicleArtLibrary new];
++    HCarModel *sedan = HCarModel.sedan;
++    HVehicleArt *art = [library required:sedan];
++    HVehicleFinish finish = {0x407786,0,-1,0};
++    HVehicleMounted *first = [art mountOn:SCNNode.node finish:finish];
++    SCNGeometry *body = BodyOf(first.near), *wheel = WheelOf(first);
++    HCheck(body && wheel && wheel.levelsOfDetail.firstObject.geometry);
++    for (int i=0; i<40; ++i) @autoreleasepool {
++        HVehicleFinish other = {0x205000+i,0,-1,0};
++        HVehicleMounted *twin = [art mountOn:SCNNode.node finish:other];
++        HCheck(BodyOf(twin.near)!=body && WheelOf(twin)==wheel);
++    }
++    HVehicleMounted *second = [art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!second.near.childNodes.count && BodyOf(second.far)==BodyOf(first.far));
++    HCheck(second.wheels.firstObject!=first.wheels.firstObject && WheelOf(second)==wheel);
++    [art ensureNear:second];
++    [art ensureNear:second];
++    HCheck(BodyOf(second.near)==body && second.near.childNodes.count==first.near.childNodes.count);
++    uint32_t damage = HDamageStrike(0,(simd_float2){0,-2.4f},(simd_float2){0,1},8,sedan);
++    HCheck(damage);
++    [art setDamage:damage model:sedan on:second departing:nil];
++    HCheck(BodyOf(first.near)==body && BodyOf(second.near)!=body);
++    [art setDamage:0 model:sedan on:second departing:nil];
++    HCheck(BodyOf(second.near)==body);
++    NSURL *directory = [HDataDirectory() URLByAppendingPathComponent:@"vehicles"];
++    NSUInteger matching=0,different=0;
++    for (HCarModel *profile in [HCarModel lineupIn:directory error:NULL]) {
++        HVehicleArt *other = [library required:profile];
++        HVehicleMounted *car = [other mountOn:SCNNode.node finish:finish];
++        SCNGeometry *g = WheelOf(car);
++        HCheck(g.firstMaterial==wheel.firstMaterial);
++        if ([profile.identifier isEqual:@"bahia"]) { HCheck(g==wheel); ++matching; }
++        if ([profile.identifier isEqual:@"pico"]) { HCheck(g!=wheel); ++different; }
++    }
++    HCheck(matching && different);
++    puts("PASS shared wheel geometry, distinct sizes, finish churn, deferred mount and independent damage");
++}
++
++static SCNSkinner *SkinOf(HSkinnedPerson *person) {
++    __block SCNSkinner *skin=nil;
++    [person.node enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop) {
++        if(node.skinner) { HCheck(!skin); skin=node.skinner; }
++    }];
++    HCheck(skin); return skin;
++}
++static void CheckPeople(void) {
++    NSUInteger count=0;
++    for (NSString *look in HCivilianCast()) @autoreleasepool {
++        HSkinnedPerson *a=[HSkinnedPerson make:look clothVariant:1];
++        HSkinnedPerson *b=[HSkinnedPerson make:look clothVariant:1];
++        HSkinnedPerson *c=[HSkinnedPerson make:look clothVariant:2];
++        HCheck(a && b && c && a.clothVariant==1 && c.clothVariant==2);
++        SCNSkinner *x=SkinOf(a), *y=SkinOf(b), *z=SkinOf(c);
++        HCheck(x!=y && x.baseGeometry==y.baseGeometry && x.baseGeometry!=z.baseGeometry);
++        HCheck(x.bones.count && x.bones.count==y.bones.count);
++        for (NSUInteger i=0;i<x.bones.count;++i) HCheck(x.bones[i]!=y.bones[i]);
++        HCheck([x.boneWeights.data isEqual:y.boneWeights.data] && [x.boneIndices.data isEqual:z.boneIndices.data]);
++        id mask=[x.baseGeometry.firstMaterial valueForKey:@"dyeMask"];
++        HCheck(mask && mask==[z.baseGeometry.firstMaterial valueForKey:@"dyeMask"]);
++        SCNNode *bone=x.bones.firstObject, *other=y.bones.firstObject;
++        simd_float3 before=other.simdPosition;
++        bone.simdPosition+= (simd_float3){1,0,0};
++        HCheck(simd_equal(before,other.simdPosition));
++        ++count;
++    }
++    HCheck(count);
++    printf("PASS %lu civilian appearances share meshes and dye masks with independent poses\n",(unsigned long)count);
++}
++int main(void) {
++    @autoreleasepool { CheckCars(); CheckPeople(); }
++    return 0;
++}
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index 6a6f040..213abe4 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -889,0 +890 @@ BOOL LCMeshIsElevation(NSInteger slot);
++- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL * _Nullable)original;
+diff --git a/plugins/buildings/src/LCPhotoElevation.m b/plugins/buildings/src/LCPhotoElevation.m
+index 3663ac8..15e0845 100644
+--- a/plugins/buildings/src/LCPhotoElevation.m
++++ b/plugins/buildings/src/LCPhotoElevation.m
+@@ -75 +75,4 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+-    BOOL original;
++    return [self makeElevationMaterialUsingOriginal:NULL];
++}
++- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL *)usesOriginal {
++    BOOL original=NO;
+@@ -76,0 +80 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
++    if (usesOriginal) *usesOriginal=original;
+diff --git a/plugins/buildings/src/LCTextureCatalog.m b/plugins/buildings/src/LCTextureCatalog.m
+index a4e9f61..e6d9890 100644
+--- a/plugins/buildings/src/LCTextureCatalog.m
++++ b/plugins/buildings/src/LCTextureCatalog.m
+@@ -256,0 +257,3 @@ static LCColor *LCFallbackPhotoColor(void) {
++    // A renderer or a review may substitute another binding. A masonry
++    // crop may reuse only the exact original image, with its source extent.
++    if (original && material.diffuse.contents != (__bridge id)image) *original = NO;
+diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
+index 35c1373..56db3e7 100644
+--- a/plugins/city/render/CityMaterials.m
++++ b/plugins/city/render/CityMaterials.m
+@@ -1,0 +2 @@
++#import "../../../sources/render/ReviewModels.h"
+@@ -494,0 +496 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
++- (void)bind:(SCNMaterial *)material named:(NSString *)name;
+@@ -556 +558,3 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-    NSString *name=url.lastPathComponent;
++    [self bind:material named:url.lastPathComponent];
++}
++- (void)bind:(SCNMaterial *)material named:(NSString *)name {
+@@ -823 +827,11 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+-        } else material=[source makeElevationMaterial];
++        } else {
++            BOOL original=NO;
++            material=[source makeElevationMaterialUsingOriginal:&original];
++#if TARGET_OS_OSX
++            // Only untouched source photos qualify for the cooked mip chain.
++            // Repaired backdrops, transformed thumbnails and missing entries
++            // retain the same calibrated raster and sampler as before.
++            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS"))
++                [library.photos bind:material named:source.record.path.lastPathComponent];
++#endif
++        }
