@@ -33,6 +33,23 @@ class StageTests(unittest.TestCase):
         filename.write_text(json.dumps(plan))
         return filename, model, plan
 
+    def test_support_metadata(self):
+        clip = dict(frames=[bytes(128)]*2, fps=30, duration=2/30, loop=True, continuousGroundContact=True)
+        checked_clips({"walk": dict(clip, distanceMetresPerCycle=1., stancePhase=0., contactPhases=[0.,.5])}, 1)
+        for override in (dict(loop=False,duration=1/30), dict(continuousGroundContact=1)):
+            with self.assertRaises(ValueError):
+                checked_clips({"idle": dict(clip, **override)}, 1)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            plan, model, recipe = self.make_inputs(root)
+            model["elements"][0]["groundSupport"] = "yes"
+            data = plistlib.dumps(model, fmt=plistlib.FMT_BINARY)
+            (root/"model.plist").write_bytes(data)
+            recipe["profiles"]["one"]["sha256"] = digest(data)
+            plan.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "support"):
+                stage(plan, root/"bad-support")
+
     def test_explicit_loop_endpoint(self):
         clip = dict(frames=[bytes(128)]*3, fps=30, duration=2/30, loop=True, includesLoopEnd=True)
         checked_clips({"idle": clip}, 1)

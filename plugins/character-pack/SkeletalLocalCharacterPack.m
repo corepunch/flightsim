@@ -252,13 +252,14 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images;
-- (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
+- (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials supportY:(float *)supportY;
 @end
 @implementation SkeletalLocalProfile {
     NSArray *_diffuseByRecipe;
     // One byte per element (recipe ordinal), then one flag byte per recipe.
     // The immutable layout belongs to this profile, not to every actor.
     NSData *_materialLayout;
+    NSData *_supportVertices;
 }
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images {
     NSUInteger n, triangleCount;
@@ -279,8 +280,11 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     NSMutableArray *elements = [NSMutableArray arrayWithCapacity:rows.count], *keys = [NSMutableArray array];
     uint8_t slots[LocalElementLimit], recipeFlags[LocalElementLimit];
     NSUInteger triangles = 0;
+    NSMutableIndexSet *support = [NSMutableIndexSet indexSet];
     for (NSDictionary *row in rows) {
         if (!Dictionary(row)) return nil;
+        if (row[@"groundSupport"] && !Flag(row[@"groundSupport"])) return nil;
+        BOOL supports = [row[@"groundSupport"] boolValue];
         NSData *bytes = row[@"triangles"];
         if (!Bytes(bytes) || !bytes.length || bytes.length % (3*sizeof(uint32_t))) return nil;
         const NSUInteger count = bytes.length / sizeof(uint32_t);
@@ -295,6 +299,7 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
             memcpy(&value,indices+i*sizeof(value),sizeof(value));
             if (value >= n || value > UINT16_MAX) return nil;
             out[i] = (uint16_t)value;
+            if (supports) [support addIndex:value];
         }
         triangles += count / 3;
         id diffuseKey = DiffuseKey(row,images);
@@ -319,6 +324,13 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
         _rig = rig;
         _height = height;
         _motionSet = motionSet.copy;
+        if (support.count) {
+            NSMutableData *indices = [NSMutableData dataWithLength:support.count*sizeof(uint16_t)];
+            uint16_t *dst = indices.mutableBytes;
+            for (NSUInteger i=support.firstIndex; i!=NSNotFound; i=[support indexGreaterThanIndex:i])
+                *dst++ = (uint16_t)i;
+            _supportVertices = indices;
+        }
         _skin = skin;
         _elements = elements.copy;
         NSMutableArray *contents = [NSMutableArray arrayWithCapacity:keys.count];
@@ -344,9 +356,20 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     for (NSUInteger i = 0; i < _elements.count; ++i) [ordered addObject:states[slots[i]]];
     return ordered.copy;
 }
-- (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials {
+- (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials supportY:(float *)supportY {
     NSData *positions = nil, *normals = nil;
     if (![_skin evaluate:pose positions:&positions normals:&normals]) return nil;
+    // Use the same posed positions the renderer consumes, including during
+    // transitions. Accessories and fingers cannot become ground anchors.
+    *supportY = 0;
+    if (_supportVertices) {
+        const uint16_t *indices = _supportVertices.bytes;
+        const float *xyz = positions.bytes;
+        float lowest = INFINITY;
+        for (NSUInteger i=0; i<_supportVertices.length/sizeof(uint16_t); ++i)
+            lowest = fminf(lowest, xyz[3*indices[i]+1]);
+        *supportY = lowest;
+    }
     NSUInteger n = _skin.vertexCount;
     NSMutableArray *sources = [NSMutableArray arrayWithObjects:
         Stream(positions,SCNGeometrySourceSemanticVertex,n,3),
@@ -482,6 +505,8 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSString *_identity;
     NSArray<SCNMaterial *> *_materials;
     NSData *_drawnPose;
+    float _supportY;
+    BOOL _onFoot;
     NSMutableSet<NSString *> *_missingActions;
 }
 @synthesize node = _node;
@@ -496,6 +521,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         _animation = animation;
         _identity = identity.copy;
         _scale = scale;
+        _onFoot = YES;
         _visible = YES;
         _missingActions = [NSMutableSet set];
         if (![self resumePresentation]) return nil;
@@ -510,18 +536,30 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     _drawnPose=nil;
     return YES;
 }
+- (void)placeOnGround {
+    // The parent owns terrain height and facing. Only place the visual in
+    // that frame. Free-flight cycles may lift off; seat and action anchors
+    // never inherit a correction from a previous locomotion sample.
+    float height = 0;
+    if (_onFoot)
+        height = _supportY < 0 ? _supportY : _supportY * _animation.groundContactWeight;
+    simd_float3 position = _node.simdPosition;
+    float y = (float)(-height * _scale);
+    if (position.y != y) { position.y = y; _node.simdPosition = position; }
+}
 - (BOOL)resumePresentation {
     if (_node) return NO;
     // Each mounted lease owns independent materials. Light-grid uniforms
     // are reapplied by the current world, never retained from the old map.
     NSArray *owned=[_profile makeActorMaterialSlots];
     NSData *pose=_animation.worldPose;
-    SCNGeometry *geometry=[_profile geometry:pose materials:owned];
+    SCNGeometry *geometry=[_profile geometry:pose materials:owned supportY:&_supportY];
     if (!geometry) return NO;
     _materials=owned;
     _node=[SCNNode nodeWithGeometry:geometry];
     _node.name=@"Skeletal:character:external";
     _node.simdScale=(simd_float3){_scale,_scale,_scale};
+    [self placeOnGround];
     _node.hidden=!_visible;
     _drawnPose=pose;
     return YES;
@@ -542,14 +580,17 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         _node.hidden = YES;
         return NO;
     }
+    _onFoot = action.ground && (action.clock==SkeletalMotionClockTime || action.clock==SkeletalMotionClockDistance);
     _node.hidden = !_visible;
     if (!_visible) return YES;
     NSData *pose = _animation.worldPose;
-    if ([pose isEqual:_drawnPose]) return YES;
-    SCNGeometry *geometry = [_profile geometry:pose materials:_materials];
-    if (!geometry) { _node.hidden = YES; return NO; }
-    _node.geometry = geometry;
-    _drawnPose = pose;
+    if (![pose isEqual:_drawnPose]) {
+        SCNGeometry *geometry = [_profile geometry:pose materials:_materials supportY:&_supportY];
+        if (!geometry) { _node.hidden = YES; return NO; }
+        _node.geometry = geometry;
+        _drawnPose = pose;
+    }
+    [self placeOnGround];
     return YES;
 }
 - (NSDictionary *)animationReceipt {
@@ -557,6 +598,8 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         @"phase":@(_animation.sourcePhase),@"blend":@(_animation.blendFraction),
         @"outgoing":_animation.outgoingSemantic?:@"",@"outgoingPhase":@(_animation.outgoingPhase),
         @"transitioning":@(_animation.transitioning),@"footContacts":@(_animation.footContacts),
+        @"supportY":@(_supportY),@"placementY":@(_node ? _node.simdPosition.y : 0),
+        @"groundContactWeight":@(_animation.groundContactWeight),
         @"worldPose":_animation.worldPose,@"visible":@(_node && _visible && !_node.hidden)};
 }
 @end

@@ -197,6 +197,48 @@ static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     HCheck(a.materials[0]!=slots[0] && a.materials[0]==a.materials[1] && a.materials[0].diffuse.wrapT==SCNWrapModeClamp);
 }
 
+static void CheckFootPlacement(NSURL *folder, NSDictionary *mesh, NSData *bind) {
+    // All keys deliberately float. A visual marked as supported should stand
+    // on the actor plane without rewriting the root or pinning airborne poses.
+    simd_double4x4 high=matrix_identity_double4x4;
+    high.columns[3].y=.02;
+    NSData *lift=[NSData dataWithBytes:&high length:sizeof(high)];
+    NSArray *keys=@[lift,lift];
+    NSMutableDictionary *idle=Loop(keys,0,0,@[]).mutableCopy;
+    NSMutableDictionary *walk=Loop(keys,1,0,@[@0,@.5]).mutableCopy;
+    idle[@"continuousGroundContact"]=walk[@"continuousGroundContact"]=@YES;
+    NSDictionary *clips=@{@"idle":idle,@"walk":walk,@"run":Loop(keys,2,0,@[@0,@.5]),
+                           @"jump":@{@"frames":keys,@"fps":@20,@"duration":@.05,@"loop":@NO}};
+    NSMutableDictionary *rig=WritePacket(folder,@"feet-rig.plist",@{@"privateLocalOnly":@YES,
+        @"names":mesh[@"names"],@"parents":mesh[@"parents"],@"bindWorld":bind,@"clips":clips}).mutableCopy;
+    rig[@"family"]=@"test";
+    NSMutableDictionary *shoe=[mesh mutableCopy], *element=[mesh[@"elements"][0] mutableCopy];
+    element[@"groundSupport"]=@YES;
+    shoe[@"elements"]=@[element];
+    NSMutableDictionary *model=WritePacket(folder,@"feet.plist",shoe).mutableCopy;
+    model[@"rig"]=@"test";model[@"height"]=@2.;
+    NSDictionary *manifest=@{@"schema":@2,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,
+        @"rigs":@{@"test":rig},@"profiles":@{@"shoe":model},
+        @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"shoe"]}}};
+    NSURL *url=[folder URLByAppendingPathComponent:@"ground.json"];
+    HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
+    SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
+    SkeletalLocalCharacter *actor=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.6];
+    HCheck(actor && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    HCheck([actor.animationReceipt[@"worldPose"] isEqual:lift]);
+    SkeletalMotionRequest gait={@"walk",SkeletalMotionClockDistance,0,YES,NO,0,1};
+    HCheck([actor applyRequest:gait deltaTime:.2] && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    gait.semantic=@"run";
+    HCheck([actor applyRequest:gait deltaTime:SkeletalMotionTransitionSeconds/2]);
+    HCheck(fabs(actor.node.simdPosition.y+.008)<1e-6);
+    HCheck([actor applyRequest:gait deltaTime:.2] && fabs(actor.node.simdPosition.y)<1e-6);
+    gait.semantic=@"walk";
+    HCheck([actor applyRequest:gait deltaTime:.2] && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    HCheck([actor suspendPresentation] && [actor resumePresentation] && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    SkeletalMotionRequest jump={@"jump",SkeletalMotionClockNormalized,0,YES,NO,.5,0};
+    HCheck([actor applyRequest:jump deltaTime:0] && fabs(actor.node.simdPosition.y)<1e-6);
+}
+
 static void CheckLocalPack(void) {
     // A wholly synthetic single-bone triangle validates the runtime loader,
     // without owner assets, hardcoded source bones or authored data.
@@ -221,6 +263,7 @@ static void CheckLocalPack(void) {
         @"records":[NSData dataWithBytes:rows length:sizeof(rows)],@"rawToScene":bind,
         @"uv":[NSData dataWithBytes:uv length:sizeof(uv)],
         @"elements":@[@{@"triangles":[NSData dataWithBytes:triangles length:sizeof(triangles)],@"imageBytes":green}]};
+    CheckFootPlacement(folder,mesh,bind);
     NSMutableDictionary *model=WritePacket(folder,@"model.plist",mesh).mutableCopy;
     model[@"rig"]=@"test";model[@"height"]=@1.8;
     NSMutableDictionary *profiles=[@{@"test":model} mutableCopy];
