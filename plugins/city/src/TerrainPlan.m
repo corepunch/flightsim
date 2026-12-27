@@ -7,6 +7,7 @@ typedef struct { simd_float2 edge, inward; float half; } CurbRamp;
 typedef LCRoadAxis RoadAxis;
 typedef struct { simd_float2 left, along, inward; float width; int columns; } ArcadeShadow;
 
+enum { TerrainContactCapacity = 32 };
 enum { TerrainCut = 250 }; // Survey bed retained, hidden by a layered road.
 enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
 @interface LCGroundPatch : NSObject {
@@ -107,7 +108,7 @@ static inline const GroundFace *ContactFace(LCGroundContacts *tile,NSUInteger po
     _tiles = [NSCache new];
     // A short decode cache covers adjacent base/detail and sign requests
     // from the two mesh workers and the foreground. Contacts have their
-    // own 64-cell working set, independent of render queue churn.
+    // own bounded working set, independent of render queue churn.
     _tiles.countLimit = 8;
     _contactLock = [NSLock new];
     _patches = [NSMutableDictionary dictionary];
@@ -296,7 +297,7 @@ static int GroundBinForPoint(LCGroundContacts *tile,simd_float2 point) {
     if (!tile) {
         tile=[[LCGroundContacts alloc] initWithPatch:[self tile:key.integerValue error:NULL]];
         if (tile) {
-            if (_patchOrder.count==64) {
+            if (_patchOrder.count==TerrainContactCapacity) {
                 [_patches removeObjectForKey:_patchOrder.firstObject];
                 [_patchOrder removeObjectAtIndex:0];
             }
