@@ -1,6 +1,23 @@
 // Look at mounted nodes only. Never resolve lazy material slots during a measurement.
+static NSUInteger GeometryCount(SCNNode *root) {
+    __block NSUInteger count=0;
+    [root enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+        if (n.geometry || n.skinner || n.morpher) ++count;
+    }];
+    return count;
+}
 static void AuditEmpty(SCNScene *scene,HSession *session,ReviewedWorldScene *world,const char *phase) {
-    if (!getenv("HARBOR_EMPTY_MODELS")) return;
+    const char *mode=getenv("HARBOR_EMPTY_MODELS");
+    if (!mode) return;
+    if (strcmp(mode,"1")) {
+        NSUInteger city=GeometryCount(world.renderer.node);
+        NSUInteger actors=GeometryCount([[session valueForKey:@"renderer"] valueForKey:@"moving"]);
+        printf("PARTIAL %s skip=%s city=%lu actors=%lu hud=%d\n",phase,mode,city,actors,!!session.hud);fflush(stdout);
+        HCheck(session.hud);
+        if (!strcmp(mode,"city")) HCheck(!city && actors);
+        else HCheck(!strcmp(mode,"actors") && city && !actors);
+        return;
+    }
     __block NSUInteger nodes=0,geometry=0,rigs=0,base=0,housing=0,detail=0;
     [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
         ++nodes;

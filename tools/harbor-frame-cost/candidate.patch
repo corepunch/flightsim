@@ -16,7 +16,7 @@ index 5083d77..f53bb3e 100755
 -/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
 +/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..7183329 100644
+index 6218a0e..ec187e9 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -31,0 +32,7 @@ flight server, loopback connection, snapshots or client prediction.
@@ -36,15 +36,17 @@ index 6218a0e..7183329 100644
 +with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
 +Boundary cells keep the original mesh for coastal extensions. The startup
 +receipt records the stored size separately from the decoded size.
-@@ -386 +393,5 @@ triangles; neither terrain nor collision is replaced.
+@@ -386 +393,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 +each curb. The 64-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
-+queries build the index. The eight-entry decode cache shares triangles with
++queries build the index. Quay walls use the same height lookup with temporary
++indices local to one mesh job, so coastal streaming cannot evict physics
++contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 diff --git a/games/harbor-district/cgame/HCharacterVisual.m b/games/harbor-district/cgame/HCharacterVisual.m
-index 8232d20..bb00085 100644
+index 8232d20..dafd712 100644
 --- a/games/harbor-district/cgame/HCharacterVisual.m
 +++ b/games/harbor-district/cgame/HCharacterVisual.m
 @@ -1,0 +2 @@
@@ -67,19 +69,19 @@ index 8232d20..bb00085 100644
 +#endif
 +
 @@ -81,0 +99 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
-+    if (HReviewEmptyModels()) return self;
++    if (HReviewSkip(HReviewActors)) return self;
 @@ -113,0 +132,3 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 +#if defined(HARBOR_EMPTY_MODELS)
-+    if (HReviewEmptyModels()) return [HEmptyCharacter new];
++    if (HReviewSkip(HReviewActors)) return [HEmptyCharacter new];
 +#endif
 diff --git a/games/harbor-district/cgame/HGuidance.m b/games/harbor-district/cgame/HGuidance.m
-index 44830ce..a59a9d8 100644
+index 44830ce..2c747d3 100644
 --- a/games/harbor-district/cgame/HGuidance.m
 +++ b/games/harbor-district/cgame/HGuidance.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
 @@ -37,0 +39,5 @@ static SCNNode *HarborMarker(SCNGeometry *geometry, unsigned rgb) {
-+    if (HReviewEmptyModels()) {
++    if (HReviewSkip(HReviewActors)) {
 +        _objective=[SCNNode node];_zone=[SCNNode node];
 +        [parent addChildNode:_objective];[parent addChildNode:_zone];
 +        return self;
@@ -149,7 +151,7 @@ index 4624c39..b659507 100644
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
-index ad8b63a..2a59d2e 100644
+index ad8b63a..876600f 100644
 --- a/games/harbor-district/cgame/HRenderer.m
 +++ b/games/harbor-district/cgame/HRenderer.m
 @@ -1,0 +2 @@
@@ -167,20 +169,20 @@ index ad8b63a..2a59d2e 100644
 +    if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
 @@ -264 +266 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -        _vehicleArt = [HVehicleArtLibrary new];
-+        _vehicleArt = HReviewEmptyModels() ? nil : [HVehicleArtLibrary new];
++        _vehicleArt = HReviewSkip(HReviewActors) ? nil : [HVehicleArtLibrary new];
 @@ -293,2 +295,2 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 -    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:[_vehicleArt required:actor.model]];
 -    [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
 +    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:_vehicleArt ? [_vehicleArt required:actor.model] : nil];
 +    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
 @@ -338,0 +341 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
-+    if(HReviewEmptyModels()) return;
++    if(HReviewSkip(HReviewActors)) return;
 @@ -500 +503 @@ static int HSeatCompare(const void *a,const void *b) {
 -        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
 +        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
 @@ -559 +562 @@ static int HSeatCompare(const void *a,const void *b) {
 -        if (!_exchangeEnvelope) {
-+        if (!_exchangeEnvelope && !HReviewEmptyModels()) {
++        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
 @@ -577 +580 @@ static int HSeatCompare(const void *a,const void *b) {
 -    if (previous && (door != previous || panel != _openPanel)) {
 +    if (previous && previous.art && (door != previous || panel != _openPanel)) {
@@ -190,7 +192,7 @@ index ad8b63a..2a59d2e 100644
 @@ -613,0 +617 @@ static int HSeatCompare(const void *a,const void *b) {
 +        if (!vehicle.art) continue;
 diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
-index 111f380..36b3ab4 100644
+index 111f380..ebcbb5b 100644
 --- a/games/harbor-district/cgame/HSession.m
 +++ b/games/harbor-district/cgame/HSession.m
 @@ -1,0 +2 @@
@@ -198,15 +200,15 @@ index 111f380..36b3ab4 100644
 @@ -57,2 +58,4 @@
 -    _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
 -    if (!_overlay) return nil;
-+    if (!HReviewOmitHUD()) {
++    if (!HReviewSkip(HReviewHUD)) {
 +        _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
 +        if (!_overlay) return nil;
 +    }
 @@ -195,0 +199 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
-+    if (HReviewOmitHUD()) return;
++    if (HReviewSkip(HReviewHUD)) return;
 @@ -268 +272 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 -    NSAssert((_renderer||_interior)&&_overlay,@"Simulation-only sessions tick their world, not a display frame");
-+    NSAssert((_renderer||_interior)&&(_overlay||HReviewOmitHUD()),@"Simulation-only sessions tick their world, not a display frame");
++    NSAssert((_renderer||_interior)&&(_overlay||HReviewSkip(HReviewHUD)),@"Simulation-only sessions tick their world, not a display frame");
 diff --git a/games/harbor-district/tests/Checks.h b/games/harbor-district/tests/Checks.h
 index 327c176..1b873c7 100644
 --- a/games/harbor-district/tests/Checks.h
@@ -525,20 +527,20 @@ index 8d528da..17fd9c7 100644
 -city_render := plugins/mesh/MeshPickableAttributes.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
 +city_render := plugins/mesh/MeshPickableAttributes.m plugins/mesh/MeshSurface.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..340a2e7 100644
+index 72dac0e..c6e6a8c 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
 @@ -14,0 +16 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
-+    if (HReviewEmptyModels()) return [LCCityPresentationResources new];
++    if (HReviewSkip(HReviewCity)) return [LCCityPresentationResources new];
 @@ -95,3 +97,6 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    HorizonSkyColors colors;
 -    NSURL *tile=CitySkyTile(&colors);
 -    if (!tile) return nil;
 +    HorizonSkyColors colors={0};
 +    NSURL *tile=nil;
-+    if (!HReviewEmptyModels()) {
++    if (!HReviewSkip(HReviewCity)) {
 +        tile=CitySkyTile(&colors);
 +        if (!tile) return nil;
 +    }
@@ -548,7 +550,7 @@ index 72dac0e..340a2e7 100644
 -    if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
 -    [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
 -    [parent addChildNode:_tileSky.node];
-+    if (HReviewEmptyModels()) {
++    if (HReviewSkip(HReviewCity)) {
 +        SCNNode *sky=[SCNNode node];sky.name=@"Empty:sky";
 +        [parent addChildNode:sky];
 +    } else {
@@ -573,7 +575,7 @@ index 72dac0e..340a2e7 100644
 -        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
 -        [_scenery.vehicleOcclusion shadeRail:_rail.covers];
 -        [parent addChildNode:_rail.root];
-+    if (HReviewEmptyModels()) {
++    if (HReviewSkip(HReviewCity)) {
 +        for (NSUInteger i=0;i<MIN(city.garages.count,gates.count);++i) {
 +            SCNNode *bay=[SCNNode node];bay.name=@"Empty:garage";
 +            [parent addChildNode:bay];
@@ -599,7 +601,7 @@ index 72dac0e..340a2e7 100644
 +        }
 @@ -156 +177 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
-+    if (!HReviewEmptyModels()) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
++    if (!HReviewSkip(HReviewCity)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
 @@ -190,0 +212 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
@@ -708,7 +710,7 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..06a3b45 100644
+index 26b6b5b..b570a28 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
@@ -816,7 +818,7 @@ index 26b6b5b..06a3b45 100644
 -    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
 -    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 -    _garages = garages;
-+    _emptyModels = HReviewEmptyModels();
++    _emptyModels = HReviewSkip(HReviewCity);
 +    if (!_emptyModels) {
 +        NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
 +        _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
@@ -1945,7 +1947,7 @@ index 8e259a0..a271acd 100644
 +    route.startAccess=simd_distance(NavXZ(start),NavXZ(startPoint));route.goalAccess=simd_distance(NavXZ(destination),NavXZ(goalPoint));route.road=_roads[b.edge];
 +    route.goalLevelDelta=goalPoint.y-destination.y;
 diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
-index 87b9aea..3954e47 100644
+index 87b9aea..dc453ba 100644
 --- a/plugins/city/src/TerrainPlan.m
 +++ b/plugins/city/src/TerrainPlan.m
 @@ -2 +1,0 @@
@@ -1970,7 +1972,7 @@ index 87b9aea..3954e47 100644
 -@property(nonatomic) NSData *nonGround; // uint32_t indices of water/hidden survey-cut faces
 @@ -30 +22,0 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -- (void)installFaces:(NSData *)faces binData:(NSData *)binData;
-@@ -33,6 +25,27 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
+@@ -33,6 +25,13 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -- (void)installFaces:(NSData *)faces binData:(NSData *)binData {
 -    NSAssert(!_faces && !_binData,@"Ground geometry is frozen when installed");
 -    // Growable face builder capacity is useful during decode, not during
@@ -1982,7 +1984,7 @@ index 87b9aea..3954e47 100644
 +// MARK: - Contact geometry
 +
 +// Physics keeps the query data, without retaining a visual patch, its
-+// lighting grid, road signs, stamps or ramps. Render-only tiles need no bins.
++// lighting grid, road signs, stamps or ramps. Coastline probes own temporary bins.
 +@interface LCGroundContacts : NSObject {
 +@public
 +    simd_float2 origin;
@@ -1990,9 +1992,9 @@ index 87b9aea..3954e47 100644
 +    LCGroundIndex bins;
 +@private
 +    NSData *_faces;
-+}
+@@ -39,0 +39 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 +- (instancetype)initWithPatch:(LCGroundPatch *)patch;
-+@end
+@@ -40,0 +41,18 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 +@implementation LCGroundContacts
 +- (instancetype)initWithPatch:(LCGroundPatch *)patch {
 +    if (!(self=[super init]) || !patch) return nil;
@@ -2004,12 +2006,13 @@ index 87b9aea..3954e47 100644
 +}
 +- (void)dealloc {
 +    free(bins.entries);
-@@ -41,0 +55,5 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
++}
++@end
++
 +static inline const GroundFace *ContactFace(LCGroundContacts *tile,NSUInteger position) {
 +    const LCGroundIndex *bins=&tile->bins;
 +    return tile->groundFaces + LCGroundLoadIndex(bins->entries,bins->width,position);
 +}
-+
 @@ -48 +66 @@ enum { SkyGrid = 101, SkyTolerance = 16, GroundBins = 20*20 }; // two steps in t
 -    NSMutableDictionary<NSNumber *, LCGroundPatch *> *_patches;
 +    NSMutableDictionary<NSNumber *, LCGroundContacts *> *_patches;
@@ -2119,7 +2122,9 @@ index 87b9aea..3954e47 100644
 -        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ground+excluded[i],origin),p)))return nil;
 +    for(NSUInteger i=tile->bins.offsets[LCGroundBinCount];i<tile->bins.count;i++)
 +        if(isfinite(LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p)))return nil;
-@@ -358,16 +350 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -356,19 +348,3 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-- (float)bed:(simd_float2)point {
+-    simd_float2 p = simd_clamp(point,_low,_high);
 -    simd_int2 cell = [self cell:p];
 -    NSNumber *key = @(cell.y*_grid.columns+cell.x);
 -    [_contactLock lock];
@@ -2136,30 +2141,65 @@ index 87b9aea..3954e47 100644
 -        }
 -    }
 -    [_contactLock unlock];
-+    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
-@@ -377,3 +354,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    if (!tile) return [self relief:p];
++// Keep first-hit and nearest-edge behavior identical for physics and quay walls.
++static float GroundBed(LCTerrainPlan *plan,LCGroundContacts *tile,simd_float2 p) {
++    if (!tile) return [plan relief:p];
+@@ -377,3 +353,2 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -    const uint32_t *indices=tile->binFaces;
 -    const GroundFace *faces=tile->groundFaces;simd_float2 origin=tile.origin;
 -    NSUInteger begin=tile->binOffsets[bin],end=tile->binOffsets[bin+1];
 +    simd_float2 origin=tile->origin;
 +    NSUInteger begin=tile->bins.offsets[bin],end=tile->bins.offsets[bin+1];
-@@ -381 +357 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -381 +356 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -        float height=LCTriangleHeight(LCGroundCellTriangle(faces+indices[i],origin),p);
 +        float height=LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p);
-@@ -386 +362 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+@@ -384 +359 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
+-    float best = INFINITY, height = [self relief:p];
++    float best = INFINITY, height = [plan relief:p];
+@@ -386 +361 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
 -        LCCityTriangle face=LCGroundCellTriangle(faces+indices[i],origin);
 +        LCCityTriangle face=LCGroundCellTriangle(ContactFace(tile,i),origin);
-@@ -691 +667 @@ static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
+@@ -400,0 +376,6 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
++- (float)bed:(simd_float2)point {
++    simd_float2 p = simd_clamp(point,_low,_high);
++    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
++    return GroundBed(self,tile,p);
++}
++
+@@ -691 +672 @@ static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
 -    return (LCGroundFaceView){.packed=tile->groundFaces,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
 +    return (LCGroundFaceView){.packed=tile.faces.bytes,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
-@@ -834 +809,0 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -752 +733 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
+-static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *batch) {
++static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *tile,LCMeshBatch *batch) {
+@@ -772,0 +754,4 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
++    if (!edges.count) return;
++    // A coastline can sample both sides of a cell border. Keep those queries
++    // local to this mesh job so streaming never evicts physics contacts.
++    NSMutableDictionary<NSNumber *, LCGroundContacts *> *shore=[NSMutableDictionary dictionary];
+@@ -778 +763,11 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+-        if (!LCInside(q,plan.low,plan.high) || [plan bed:q]<.05f) continue;
++        if (!LCInside(q,plan.low,plan.high)) continue;
++        simd_int2 cell=[plan cell:q];
++        NSNumber *key=@(LCSurveyGridKey(plan.grid,cell.x,cell.y));
++        LCGroundContacts *contact=shore[key];
++        if (!contact) {
++            LCGroundPatch *patch=key.integerValue==tileKey
++                ? tile : [plan tile:key.integerValue error:NULL];
++            contact=[[LCGroundContacts alloc] initWithPatch:patch];
++            if (contact) shore[key]=contact;
++        }
++        if (GroundBed(plan,contact,q)<.05f) continue;
+@@ -834 +828,0 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 -    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
-@@ -872 +847,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -872 +866,3 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
 -                    for (int j = 0; j < 3; ++j) [junctions addIndex:indices[j]];
 +                    // Shared vertices keep the junction flag even if a later
 +                    // triangle on a continuous strip reuses the same index.
 +                    for (int j = 0; j < 3; ++j) [batch setColorW:0 atVertex:indices[j]];
-@@ -883,7 +860 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+@@ -882,8 +878,2 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
+-    DrawCoastEdges(self,tile,batch);
 -    LCMesh *mesh = [batch mesh];
 -    if (!mesh || !junctions.count) return mesh;
 -    // The same index may belong to a continuous strip and the adjoining junction.
@@ -2167,6 +2207,7 @@ index 87b9aea..3954e47 100644
 -    simd_float4 *values = colors.mutableBytes;
 -    [junctions enumerateIndexesUsingBlock:^(NSUInteger index, __unused BOOL *stop) { values[index].w = 0; }];
 -    return [[LCMesh alloc] initWithVertices:mesh.vertices colors:colors groups:mesh.groups];
++    DrawCoastEdges(self,key,tile,batch);
 +    return [batch mesh];
 diff --git a/plugins/city/tests/CompactMeshReview.m b/plugins/city/tests/CompactMeshReview.m
 index 3a33f86..8571350 100644
@@ -2714,32 +2755,39 @@ index 0000000..1b0c62f
 +}
 diff --git a/sources/render/ReviewModels.h b/sources/render/ReviewModels.h
 new file mode 100644
-index 0000000..1c31233
+index 0000000..349eae0
 --- /dev/null
 +++ b/sources/render/ReviewModels.h
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,30 @@
 +// The native review can skip visual producers before their first allocation.
 +// Read once per process. Each measurement starts a fresh executable.
 +#pragma once
++enum {
++    HReviewCity = 1 << 0,
++    HReviewActors = 1 << 1,
++    HReviewHUD = 1 << 2,
++};
++
 +#if defined(HARBOR_EMPTY_MODELS)
 +#import <dispatch/dispatch.h>
 +#import <stdlib.h>
 +#import <string.h>
-+static inline BOOL HReviewEmptyModels(void) {
-+    static BOOL enabled;
++static inline BOOL HReviewSkip(unsigned producer) {
++    static unsigned mask;
 +    static dispatch_once_t once;
 +    dispatch_once(&once, ^{
 +        const char *value=getenv("HARBOR_EMPTY_MODELS");
-+        enabled=value && !strcmp(value,"1");
++        if (!value) return;
++        if (!strcmp(value,"1")) {
++            mask=HReviewCity | HReviewActors;
++            if (!getenv("HARBOR_EMPTY_KEEP_HUD")) mask|=HReviewHUD;
++        } else if (!strcmp(value,"city")) mask=HReviewCity;
++        else if (!strcmp(value,"actors")) mask=HReviewActors;
 +    });
-+    return enabled;
-+}
-+static inline BOOL HReviewOmitHUD(void) {
-+    return HReviewEmptyModels() && !getenv("HARBOR_EMPTY_KEEP_HUD");
++    return (mask & producer)!=0;
 +}
 +#else
-+static inline BOOL HReviewEmptyModels(void) { return NO; }
-+static inline BOOL HReviewOmitHUD(void) { return NO; }
++static inline BOOL HReviewSkip(unsigned producer) { (void)producer;return NO; }
 +#endif
 diff --git a/tools/build-mesh-shader.sh b/tools/build-mesh-shader.sh
 new file mode 100755

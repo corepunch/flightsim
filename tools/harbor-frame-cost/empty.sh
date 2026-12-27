@@ -19,6 +19,11 @@ case "$1" in
             sample "late-$i" HARBOR_VARIANT=shared
             sample "sim-$i" SIMULATION_ONLY=1
         done ;;
+    partial)
+        for i in 1 2 3; do
+            sample "only-actors-$i" HARBOR_EMPTY_MODELS=city
+            sample "only-city-$i" HARBOR_EMPTY_MODELS=actors
+        done ;;
     trace)
         sample blank-trace HARBOR_EMPTY_MODELS=1 HARBOR_COMPARE_TICKS=1
         sample blank-hud-trace HARBOR_EMPTY_MODELS=1 HARBOR_EMPTY_KEEP_HUD=1 HARBOR_COMPARE_TICKS=1
