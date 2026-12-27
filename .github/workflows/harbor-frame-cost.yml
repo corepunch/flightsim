@@ -39,7 +39,7 @@ jobs:
           mkdir -p build
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
           xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
-          xcrun --sdk macosx metal -std=metal2.3 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
           xcrun --sdk macosx metallib build/TriangleHUD.air -o build/TriangleHUD.metallib
           empty_models=1 bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'

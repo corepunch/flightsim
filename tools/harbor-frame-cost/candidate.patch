@@ -12,37 +12,33 @@ index bce0b07..bcd27d8 100644
 -| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. `HARBOR_STOCK_TRACKS_DIR` opts Harbor District stock rigs into typed playback when a complete set of matching cooked tracks binds to the stock armature. Incomplete or incompatible sets use the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
 +| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. The macOS Harbor District bundle [cooks shared tracks](tools/characters/cook_stock_tracks.md) alongside the selected stock rigs. An absolute `HARBOR_STOCK_TRACKS_DIR` overrides that directory. An empty override, missing tracks or an incompatible armature selects the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
 diff --git a/build.sh b/build.sh
-index 5083d77..6562ea5 100755
+index 5083d77..84cf741 100755
 --- a/build.sh
 +++ b/build.sh
 @@ -144 +144 @@ fi
 -/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
 +/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
-@@ -147 +147,8 @@ fi
+@@ -147 +147,4 @@ fi
 -if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)" == finalDrawable ]]; then
 +hud_kind=$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)
 +if [[ -z "$platform" && ( "$hud_kind" == triangles || "$hud_kind" == finalDrawable ) ]]; then
 +    hud_name=TriangleHUD
-+    hud_standard=metal2.3
-+    if [[ "$hud_kind" == finalDrawable ]]; then
-+        hud_name=FinalHUD
-+        hud_standard=metal3.0
-+    fi
-@@ -150,2 +157,2 @@ if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$ga
++    if [[ "$hud_kind" == finalDrawable ]]; then hud_name=FinalHUD; fi
+@@ -150,2 +153,2 @@ if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$ga
 -    hud_src=sources/app/FinalHUD.metal
 -    if [[ ! -s "$hud_build/FinalHUD.metallib" || "$hud_src" -nt "$hud_build/FinalHUD.metallib" ]]; then
 +    hud_src=sources/app/$hud_name.metal
 +    if [[ ! -s "$hud_build/$hud_name.metallib" || "$hud_src" -nt "$hud_build/$hud_name.metallib" ]]; then
-@@ -153,4 +160,4 @@ if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$ga
+@@ -153,4 +156,4 @@ if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$ga
 -        xcrun --sdk macosx metal -std=metal3.0 -c "$hud_src" -o "$scratch/FinalHUD.air"
 -        xcrun --sdk macosx metallib "$scratch/FinalHUD.air" -o "$scratch/FinalHUD.metallib"
 -        mv "$scratch/FinalHUD.metallib" "$hud_build/FinalHUD.metallib"
 -        rm -f "$scratch/FinalHUD.air"
-+        xcrun --sdk macosx metal -std="$hud_standard" -c "$hud_src" -o "$scratch/$hud_name.air"
++        xcrun --sdk macosx metal -std=metal3.0 -c "$hud_src" -o "$scratch/$hud_name.air"
 +        xcrun --sdk macosx metallib "$scratch/$hud_name.air" -o "$scratch/$hud_name.metallib"
 +        mv "$scratch/$hud_name.metallib" "$hud_build/$hud_name.metallib"
 +        rm -f "$scratch/$hud_name.air"
-@@ -159 +166 @@ if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$ga
+@@ -159 +162 @@ if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$ga
 -    cp "$hud_build/FinalHUD.metallib" "$bundle_resources/shaders/FinalHUD.metallib"
 +    cp "$hud_build/$hud_name.metallib" "$bundle_resources/shaders/$hud_name.metallib"
 diff --git a/docs/rendering/final-drawable-hud.md b/docs/rendering/final-drawable-hud.md
@@ -470,29 +466,28 @@ index c57d742..5d021a9 100644
 @@ -440,0 +502 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 +    if (_recipe.motionSkipped) return YES;
 diff --git a/games/harbor-district/cgame/HPhysics.m b/games/harbor-district/cgame/HPhysics.m
-index 553fc42..34ddf68 100644
+index 553fc42..ad0a8cb 100644
 --- a/games/harbor-district/cgame/HPhysics.m
 +++ b/games/harbor-district/cgame/HPhysics.m
-@@ -289,0 +290 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
-+    NSMutableSet<NSString *> *_activeIDs;
-@@ -298,0 +300 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
-+    _activeIDs = [NSMutableSet set];
-@@ -333 +334,0 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+@@ -284,0 +285,9 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++// One compact controller snapshot per traffic participant. Selection uses
++// the same positions throughout the tick, before any remote car can move.
++typedef struct {
++    HCarControls input;
++    bool controlled, physical, colliding;
++} HPhysicsStep;
++typedef struct { NSUInteger index; float score; } HPhysicsCandidate;
++enum { HMaximumChassis=32 };
++
+@@ -289,0 +299 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++    NSMutableData *_steps;
+@@ -298,0 +309 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++    _steps = [NSMutableData data];
+@@ -333,14 +344,23 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
 -// The physics floor is flat, so only include nearby cars on the same road level.
-@@ -335 +336,11 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-- (NSSet<NSString *> *)participants:(NSArray<HCar *> *)cars street:(HPhysicsStreet *)street {
 -    NSMutableSet<NSString *> *ids = [NSMutableSet set];
-+    // Keep the expensive four-wheel bodies in a small swept neighborhood of
-+    // the player. A moving car gets more lead distance; existing participants
-+    // leave through a wider radius to avoid chassis churn at the boundary.
-+    NSUInteger limit = street.maxChassis ? MIN(street.maxChassis, (NSUInteger)32) : 12;
-+    limit = MAX((NSUInteger)1, limit);
-+    NSMutableArray<HCar *> *candidates = [NSMutableArray arrayWithCapacity:cars.count];
-+    NSMutableDictionary<NSString *, NSNumber *> *distance = [NSMutableDictionary dictionaryWithCapacity:cars.count];
-+    simd_float2 anchor = street.hasPlayerPosition ? street.playerPosition : (simd_float2){0};
-+    if (!street.hasPlayerPosition && street.driving.length) {
-+        for (HCar *car in cars) if ([car.identifier isEqual:street.driving]) { anchor = car.position; break; }
-+    }
-@@ -337,10 +348,8 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    for (HCar *car in cars) {
 -        HChassis *active = _chassis[car.identifier];
 -        if (![car.identifier isEqualToString:street.driving] && ![car.identifier isEqualToString:street.serviceVehicle] && active.settling <= 0) continue;
 -        [ids addObject:car.identifier];
@@ -503,29 +498,50 @@ index 553fc42..34ddf68 100644
 -            float road = [street.city surface:car.position from:[street referenceFor:car]];
 -            float otherRoad = [street.city surface:other.position from:[street referenceFor:other]];
 -            if (fabsf(road - otherRoad) < 2) [ids addObject:other.identifier];
-+        float d = simd_distance(car.position, anchor);
-+        float halfLength = car.model.halfSize.y;
-+        float enter = fminf(84.f, 42.f + fminf(30.f, fabsf(car.speed)) * 1.05f + halfLength);
-+        float leave = fminf(96.f, enter + 16.f);
-+        BOOL retained = [_activeIDs containsObject:car.identifier];
-+        BOOL mandatory = [car.identifier isEqualToString:street.driving];
-+        if (mandatory || d <= (retained ? leave : enter)) {
-+            [candidates addObject:car]; distance[car.identifier] = @(d);
-@@ -348,0 +358,13 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
-+    [candidates sortUsingComparator:^NSComparisonResult(HCar *a, HCar *b) {
-+        int ap = [a.identifier isEqualToString:street.driving] ? 0 :
-+                 [a.identifier isEqualToString:street.serviceVehicle] ? 1 : 2;
-+        int bp = [b.identifier isEqualToString:street.driving] ? 0 :
-+                 [b.identifier isEqualToString:street.serviceVehicle] ? 1 : 2;
-+        if (ap != bp) return ap < bp ? NSOrderedAscending : NSOrderedDescending;
-+        float da = distance[a.identifier].floatValue, db = distance[b.identifier].floatValue;
-+        return da < db ? NSOrderedAscending : da > db ? NSOrderedDescending : [a.identifier compare:b.identifier];
-+    }];
-+    if (candidates.count > limit) [candidates removeObjectsInRange:NSMakeRange(limit, candidates.count - limit)];
-+    NSMutableSet<NSString *> *ids = [NSMutableSet setWithCapacity:candidates.count];
-+    for (HCar *car in candidates) [ids addObject:car.identifier];
-+    _activeIDs = ids.mutableCopy;
-@@ -350,0 +373,22 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
++- (void)selectBodies:(NSArray<HCar *> *)cars steps:(HPhysicsStep *)steps street:(HPhysicsStreet *)street {
++    // The suspension solver has a flat floor. Only enable barrier/vehicle
++    // contact for the driver, nearby service work, impacts and their neighbors.
++    HPhysicsCandidate best[HMaximumChassis];
++    NSUInteger count=0,limit=MIN(street.maxChassis ?: 12,(NSUInteger)HMaximumChassis);
++    for(NSUInteger i=0;i<cars.count;i++) {
++        HCar *car=cars[i];
++        HChassis *body=_chassis[car.identifier];
++        BOOL driver=[car.identifier isEqual:street.driving];
++        BOOL boarding=[car.identifier isEqual:street.suspensionVehicle];
++        BOOL service=[car.identifier isEqual:street.serviceVehicle];
++        float distance=simd_distance(car.position,street.playerPosition);
++        float enter=42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y;
++        if(!driver && !boarding && distance>enter+(body?16:0))continue;
++        if(!driver && !boarding && !service && body.settling<=0)continue;
++        steps[i].colliding=YES;
++        BOOL moving=fabsf(car.speed)>.05f || body.moving;
++        for(NSUInteger j=0;j<cars.count;j++){
++            HCar *other=cars[j];
++            if(i==j || (!moving && fabsf(other.speed)<=.05f) || ![car overlaps:other margin:1.5f])continue;
++            float level=[street.city surface:car.position from:[street referenceFor:car]];
++            float otherLevel=[street.city surface:other.position from:[street referenceFor:other]];
++            if(fabsf(level-otherLevel)<2)steps[j].colliding=YES;
+@@ -349 +369,40 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    return ids;
++    for(NSUInteger i=0;i<cars.count;i++) {
++        if(!steps[i].controlled && !steps[i].colliding)continue;
++        HCar *car=cars[i];
++        HChassis *body=_chassis[car.identifier];
++        BOOL required=[car.identifier isEqual:street.driving] || [car.identifier isEqual:street.suspensionVehicle];
++        float distance=simd_distance(car.position,street.playerPosition);
++        float enter=42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y;
++        if(!required && !steps[i].colliding && distance>enter+(body?16:0))continue;
++        // A small preference for residents limits swaps at the count cap.
++        float score=required ? -1000 : distance-(steps[i].colliding?200:0)-(body?3:0);
++        NSUInteger at=count;
++        while(at && best[at-1].score>score)at--;
++        if(at>=limit)continue;
++        if(count<limit)count++;
++        for(NSUInteger k=count-1;k>at;k--)best[k]=best[k-1];
++        best[at]=(HPhysicsCandidate){i,score};
++    }
++    for(NSUInteger k=0;k<count;k++)steps[best[k].index].physical=true;
++}
 +
 +- (void)advanceLogicalCar:(HCar *)car controls:(HCarControls)controls dt:(float)dt street:(HPhysicsStreet *)street {
 +    // Remote traffic still consumes the same controller output and advances
@@ -547,10 +563,25 @@ index 553fc42..34ddf68 100644
 +    car.position = next;
 +    car.yaw = yaw;
 +    car.speed = speed;
-+}
-@@ -392,0 +437,4 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
-+        if (hasInput && street && street.hasPlayerPosition && !colliding) {
-+            [self advanceLogicalCar:car controls:input dt:dt street:street];
+@@ -384 +443,8 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-    NSSet *nearby = street ? [self participants:cars street:street] : nil;
++    _steps.length=cars.count*sizeof(HPhysicsStep);
++    HPhysicsStep *steps=_steps.mutableBytes;
++    for(NSUInteger i=0;i<cars.count;i++){
++        steps[i]=(HPhysicsStep){0};
++        steps[i].controlled=controls(cars[i],&steps[i].input);
++        steps[i].physical=!street && steps[i].controlled;
++    }
++    if(street)[self selectBodies:cars steps:steps street:street];
+@@ -389,4 +455,6 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y,
+-        HCarControls input;
+-        BOOL hasInput = controls(car, &input);
+-        BOOL colliding = [nearby containsObject:car.identifier];
+-        if (!hasInput && !colliding) continue;
++        HCarControls input=steps[i].input;
++        BOOL hasInput=steps[i].controlled, colliding=steps[i].colliding;
++        if(!steps[i].physical) {
++            if(hasInput)[self advanceLogicalCar:car controls:input dt:dt street:street];
 +            continue;
 +        }
 diff --git a/games/harbor-district/cgame/HPolygonChart.m b/games/harbor-district/cgame/HPolygonChart.m
@@ -1144,18 +1175,18 @@ index 0d7d417..c7d463f 100644
 -    NSArray *pair = [self surfaces:finish];
 +    NSArray *pair = mounted.surfaces = [self surfaces:finish];
 diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
-index 9d0a3f3..27f76b2 100644
+index 9d0a3f3..df340b5 100644
 --- a/games/harbor-district/cgame/HWorld.m
 +++ b/games/harbor-district/cgame/HWorld.m
 @@ -1821,0 +1822 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
-+    street.playerPosition = _player.position; street.hasPlayerPosition = YES; street.maxChassis = 12;
++    street.playerPosition = _player.position; street.suspensionVehicle = parked; street.maxChassis = 12;
 diff --git a/games/harbor-district/cgame/Harbor.h b/games/harbor-district/cgame/Harbor.h
-index 534d1c1..70b27e5 100644
+index 534d1c1..d994b03 100644
 --- a/games/harbor-district/cgame/Harbor.h
 +++ b/games/harbor-district/cgame/Harbor.h
 @@ -424,0 +425,3 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 +@property(nonatomic) simd_float2 playerPosition;
-+@property(nonatomic) BOOL hasPlayerPosition;
++@property(nonatomic,copy,nullable) NSString *suspensionVehicle;
 +@property(nonatomic) NSUInteger maxChassis;
 @@ -692,0 +696,2 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 +- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear;
@@ -1618,10 +1649,10 @@ index dc8ddfb..21e5409 100644
 @@ -106,0 +134 @@ void HCheckTerrainFrames(void) {
 +    CheckContactOwnership();
 diff --git a/games/harbor-district/tests/TrafficTests.m b/games/harbor-district/tests/TrafficTests.m
-index 7f5ce79..faab938 100644
+index 7f5ce79..72d1777 100644
 --- a/games/harbor-district/tests/TrafficTests.m
 +++ b/games/harbor-district/tests/TrafficTests.m
-@@ -130,0 +131,33 @@ static void CheckTrafficStreaming(void) {
+@@ -130,0 +131,32 @@ static void CheckTrafficStreaming(void) {
 +static void CheckBoundedChassis(void) {
 +    HWorld *world = HTestWorld();
 +    HCar *template = world.cars.firstObject;
@@ -1636,7 +1667,6 @@ index 7f5ce79..faab938 100644
 +    HPhysicsStreet *street = [HPhysicsStreet new];
 +    street.city = world.city;
 +    street.playerPosition = world.player.position;
-+    street.hasPlayerPosition = YES;
 +    street.maxChassis = limit;
 +    HCarPhysics *physics = [HCarPhysics new];
 +    __block NSUInteger callbacks = 0;
@@ -1655,7 +1685,7 @@ index 7f5ce79..faab938 100644
 +           (unsigned long)physical, (unsigned long)total);
 +}
 +
-@@ -635,0 +669 @@ void HCheckTraffic(int shard, int count) {
+@@ -635,0 +668 @@ void HCheckTraffic(int shard, int count) {
 +    if (shard == 0) CheckBoundedChassis();
 diff --git a/plugins/buildings/scene-kit/LCScene.h b/plugins/buildings/scene-kit/LCScene.h
 index dd31b6e..67db61c 100644
@@ -3366,7 +3396,7 @@ index 89e3f8e..31d2652 100644
 +    return true;
 +}
 diff --git a/plugins/city/src/CityMap.m b/plugins/city/src/CityMap.m
-index b5ed6d5..34e5b27 100644
+index b5ed6d5..7f80ed9 100644
 --- a/plugins/city/src/CityMap.m
 +++ b/plugins/city/src/CityMap.m
 @@ -6,2 +6 @@
@@ -3478,48 +3508,49 @@ index b5ed6d5..34e5b27 100644
 @@ -772 +811 @@ static NSString *TransitSite(float x,float z) {
 -    fixture.kind = kind;
 +    fixture.kind = (LCFixtureKind)kind;
-@@ -1241 +1280,23 @@ static NSString *TransitSite(float x,float z) {
+@@ -1241 +1280,24 @@ static NSString *TransitSite(float x,float z) {
 -- (NSArray<LCCitySolid *> *)buildings { return _allSolids; }
 +- (NSArray<LCCitySolid *> *)compatibilitySolidViews {
-+    if(_surveyOwner){
-+        _buildingViews=[_surveyOwner compatibilitySolidViews];
-+        _railSupportViews=_surveyOwner->_railSupportViews;
++    if(_surveyOwner)return [_surveyOwner compatibilitySolidViews];
++    @synchronized(self){
++        if(_buildingViews)return _buildingViews;
++        NSUInteger count=_solidRecords.length/sizeof(LCCollisionSolid);
++        NSMutableArray *views=[NSMutableArray arrayWithCapacity:count];
++        const LCCollisionSolid *records=_solidRecords.bytes;
++        for(NSUInteger i=0;i<count;++i){
++            LCCollisionSolid r=records[i];
++            LCCitySolid *solid=[[LCCitySolid alloc]initWithStore:_solidStore slice:r.slice low:r.low high:r.high bottom:r.bottom top:r.top walkway:r.walkway];
++            if(solid)[views addObject:solid];
++        }
++        _buildingViews=views.copy;
++        if(_railSupportStart<=_buildingViews.count&&_railSupportCount<=_buildingViews.count-_railSupportStart)
++            _railSupportViews=[_buildingViews subarrayWithRange:NSMakeRange(_railSupportStart,_railSupportCount)];
++        else _railSupportViews=@[];
 +        return _buildingViews;
 +    }
-+    if(_buildingViews)return _buildingViews;
-+    NSUInteger count=_solidRecords.length/sizeof(LCCollisionSolid);
-+    NSMutableArray *views=[NSMutableArray arrayWithCapacity:count];
-+    const LCCollisionSolid *records=_solidRecords.bytes;
-+    for(NSUInteger i=0;i<count;++i){
-+        LCCollisionSolid r=records[i];
-+        LCCitySolid *solid=[[LCCitySolid alloc]initWithStore:_solidStore slice:r.slice low:r.low high:r.high bottom:r.bottom top:r.top walkway:r.walkway];
-+        if(solid)[views addObject:solid];
-+    }
-+    _buildingViews=views.copy;
-+    if(_railSupportStart<=_buildingViews.count&&_railSupportCount<=_buildingViews.count-_railSupportStart)
-+        _railSupportViews=[_buildingViews subarrayWithRange:NSMakeRange(_railSupportStart,_railSupportCount)];
-+    else _railSupportViews=@[];
-+    return _buildingViews;
 +}
 +- (NSArray<LCCitySolid *> *)buildings { return [self compatibilitySolidViews]; }
-+- (NSArray<LCCitySolid *> *)railSupports { [self compatibilitySolidViews];return _railSupportViews?:@[]; }
-@@ -1347 +1408,3 @@ static NSString *TransitSite(float x,float z) {
++- (NSArray<LCCitySolid *> *)railSupports {
++    if(_surveyOwner)return [_surveyOwner railSupports];
++    [self compatibilitySolidViews];return _railSupportViews?:@[];
++}
+@@ -1347 +1409,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in block.solids) {
 +            const uint32_t *solidIndices=block.solids.bytes;
 +            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
 +                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
-@@ -1350 +1413 @@ static NSString *TransitSite(float x,float z) {
+@@ -1350 +1414 @@ static NSString *TransitSite(float x,float z) {
 -                if (![solid blocks:p radius:radius]) continue;
 +                if (!LCSolidRecordBlocks(_solidStore,solid.slice,solid.low,solid.high,p,radius)) continue;
-@@ -1377 +1440,3 @@ static NSString *TransitSite(float x,float z) {
+@@ -1377 +1441,3 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in block.solids) {
 +            const uint32_t *solidIndices=block.solids.bytes;
 +            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
 +                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
-@@ -1379 +1444 @@ static NSString *TransitSite(float x,float z) {
+@@ -1379 +1445 @@ static NSString *TransitSite(float x,float z) {
 -                LCSolidPolygonView polygon=solid.polygon;
 +                LCSolidPolygonView polygon=[_solidStore view:solid.slice];
-@@ -1459,2 +1524,5 @@ static NSString *TransitSite(float x,float z) {
+@@ -1459,2 +1525,5 @@ static NSString *TransitSite(float x,float z) {
 -            for (LCCitySolid *solid in [self block:x z:z create:NO].solids) {
 -                if (![solid blocks:p radius:radius+0.02f]) continue;
 +            LCCityBlock *block=[self block:x z:z create:NO];
@@ -3708,7 +3739,7 @@ index 4ce3614..679d130 100644
 +                                 bottom:(float)bottom top:(float)top walkway:(nullable LCRailWalkway *)walkway;
 +@property(nonatomic, readonly) LCSolidSlice slice;
 diff --git a/plugins/city/src/CitySolid.m b/plugins/city/src/CitySolid.m
-index b204bfc..87d7899 100644
+index b204bfc..083a5bf 100644
 --- a/plugins/city/src/CitySolid.m
 +++ b/plugins/city/src/CitySolid.m
 @@ -4,3 +3,0 @@
@@ -3735,18 +3766,21 @@ index b204bfc..87d7899 100644
 +    return inside;
 +}
 +
-@@ -111,0 +128,8 @@ static void *Grow(void *base,size_t *capacity,size_t needed,size_t stride) {
+@@ -111,0 +128,11 @@ static void *Grow(void *base,size_t *capacity,size_t needed,size_t stride) {
 +- (instancetype)initWithStore:(LCSolidPointStore *)store slice:(LCSolidSlice)slice
 +                           low:(simd_float2)low high:(simd_float2)high bottom:(float)bottom top:(float)top
 +                       walkway:(LCRailWalkway *)walkway {
-+    if(!store||slice.pointCount<3||slice.loopCount<1||!isfinite(bottom)||!isfinite(top)||top<=bottom||
-+       !LCInside(low,low,high)||!LCInside(high,low,high)||!(self=[super init]))return nil;
++    if(!store||slice.pointCount<3||slice.loopCount<1||slice.loopCount>slice.pointCount/3||
++       slice.firstPoint>store.pointCount||slice.pointCount>store.pointCount-slice.firstPoint||
++       (slice.loopCount>1&&(slice.firstEnd>store.loopEndCount||slice.loopCount>store.loopEndCount-slice.firstEnd))||
++       !isfinite(low.x)||!isfinite(low.y)||!isfinite(high.x)||!isfinite(high.y)||
++       !isfinite(bottom)||!isfinite(top)||top<=bottom||!LCInside(low,low,high)||!LCInside(high,low,high)||!(self=[super init]))return nil;
 +    _pointStore=store;_slice=slice;_low=low;_high=high;_bottom=bottom;_top=top;_walkway=walkway;
 +    return self;
 +}
-@@ -119,0 +144 @@ static void *Grow(void *base,size_t *capacity,size_t needed,size_t stride) {
+@@ -119,0 +147 @@ static void *Grow(void *base,size_t *capacity,size_t needed,size_t stride) {
 +- (LCSolidSlice)slice { return _slice; }
-@@ -135,17 +160 @@ static void *Grow(void *base,size_t *capacity,size_t needed,size_t stride) {
+@@ -135,17 +163 @@ static void *Grow(void *base,size_t *capacity,size_t needed,size_t stride) {
 -    if (!LCInside(p,self.low-radius,self.high+radius)) return NO;
 -    LCSolidPolygonView polygon=self.polygon;
 -    const simd_float2 *points=polygon.points;
