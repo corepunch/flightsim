@@ -30,6 +30,7 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
 @interface LCPreparedIndexGroup : NSObject
 @property(nonatomic) NSInteger slot;
 @property(nonatomic) NSUInteger width;
+@property(nonatomic) NSUInteger uncompressedLength;
 @property(nonatomic,strong) NSData *indices;
 @end
 @implementation LCPreparedIndexGroup
@@ -37,13 +38,13 @@ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGe
 
 // A prepared street cell can spend its entire lifetime outside the active
 // window. Compress on its worker and expand only when publishing the cell.
-static NSData *LCStoreAttributes(NSData *stream) {
+static NSData *LCStoreStream(NSData *stream) {
     if (stream.length<4096) return stream;
     NSData *packed=[stream compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:NULL];
     return packed.length && packed.length<stream.length ? packed : stream;
 }
 
-static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+static NSData *LCReadStream(NSData *stream,NSUInteger length) {
     if (stream.length==length) return stream;
     NSData *plain=[stream decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZ4 error:NULL];
     return plain.length==length ? plain : nil;
@@ -61,8 +62,8 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
     if (!(self = [super init])) return nil;
     _vertexBytes = mesh.vertices.length;
     _attributeBytes = _vertexBytes + mesh.colors.length;
-    _vertices = LCStoreAttributes(mesh.vertices);
-    _colors = LCStoreAttributes(mesh.colors);
+    _vertices = LCStoreStream(mesh.vertices);
+    _colors = LCStoreStream(mesh.colors);
     NSUInteger vertexCount = _vertexBytes / LCMeshStride;
     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:mesh.groups.count];
     for (LCMeshGroup *source in mesh.groups) {
@@ -72,7 +73,9 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
         LCPreparedIndexGroup *group = [LCPreparedIndexGroup new];
         group.slot = source.slot;
         group.width = width;
-        group.indices = data;
+        group.uncompressedLength = data.length;
+        group.indices = LCStoreStream(data);
+        _storedIndexBytes += group.indices.length;
         _indexBytes += data.length;
         _indexBytesSaved += source.indices.length - data.length;
         [groups addObject:group];
@@ -82,15 +85,17 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
 }
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
     if (!_groups.count) return nil;
-    NSData *vertices=LCReadAttributes(_vertices,_vertexBytes);
-    NSData *colors=LCReadAttributes(_colors,_attributeBytes-_vertexBytes);
+    NSData *vertices=LCReadStream(_vertices,_vertexBytes);
+    NSData *colors=LCReadStream(_colors,_attributeBytes-_vertexBytes);
     if (!vertices || !colors) return nil;
     NSMutableArray *elements = [NSMutableArray arrayWithCapacity:_groups.count];
     NSMutableArray *materials = [NSMutableArray arrayWithCapacity:_groups.count];
     for (LCPreparedIndexGroup *group in _groups) {
         if (group.slot < 0 || (NSUInteger)group.slot >= palette.count)
             [NSException raise:NSInternalInconsistencyException format:@"Invalid city mesh group for material %ld", (long)group.slot];
-        [elements addObject:MeshTriangles(group.indices, group.width)];
+        NSData *indices = LCReadStream(group.indices, group.uncompressedLength);
+        if (!indices) return nil;
+        [elements addObject:MeshTriangles(indices, group.width)];
         [materials addObject:palette[group.slot]];
     }
     return LCSceneNode(LCSceneAttributes(vertices, colors), elements, materials);

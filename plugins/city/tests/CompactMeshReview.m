@@ -26,7 +26,7 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
     for(NSInteger i=0;i<4;i++){SCNGeometrySource *s=[g geometrySourcesForSemantic:sem[i]].firstObject;CHECK(s.vectorCount==vertexCount&&s.dataStride==(i==3?16:LCMeshStride)&&s.dataOffset==(i==3?0:12*i)&&s.componentsPerVector==(i==2?2:i==3?4:3)&&[s.data isEqual:i==3?mesh.colors:mesh.vertices]);}
     LCPreparedSceneMesh *prepared=[[LCPreparedSceneMesh alloc] initWithMesh:mesh];
     CHECK(prepared.attributeBytes==mesh.vertices.length+mesh.colors.length);
-    CHECK(prepared.storedAttributeBytes<=prepared.attributeBytes);
+    CHECK(prepared.storedAttributeBytes<=prepared.attributeBytes && prepared.storedIndexBytes<=prepared.indexBytes);
     SCNGeometry *streamed=[prepared nodeWithPalette:palette].geometry;
     CHECK(streamed && streamed.geometryElementCount==g.geometryElementCount && [streamed.materials isEqual:g.materials]);
     for(NSString *semantic in sem) {
@@ -208,6 +208,18 @@ static void WideBoundary(void){@autoreleasepool{
     const NSUInteger count=65537;NSMutableData *v=[NSMutableData dataWithLength:count*LCMeshStride],*c=[NSMutableData dataWithLength:count*16];
     uint32_t ids[]={0,65535,65536};NSData *indices=[NSData dataWithBytes:ids length:sizeof(ids)];NSArray *palette=@[SCNMaterial.material];
     LCMeshGroup *group=[[LCMeshGroup alloc]initWithSlot:0 indices:indices];LCMesh *mesh=[[LCMesh alloc]initWithVertices:v colors:c groups:@[group]];Audit a={.digest=UINT64_C(14695981039346656037)};AuditMesh(mesh,palette,YES,&a);CHECK(a.wide==1&&a.compact==0&&a.scene==12);
+    // Force both index widths past the worker compression threshold.
+    NSMutableData *large=[NSMutableData data];
+    for(int i=0;i<1024;i++) [large appendBytes:ids length:sizeof(ids)];
+    for(int wide=1;wide>=0;--wide) {
+        LCMeshGroup *repeated=[[LCMeshGroup alloc]initWithSlot:0 indices:large.copy];
+        LCMesh *source=[[LCMesh alloc]initWithVertices:v colors:c groups:@[repeated]];
+        LCPreparedSceneMesh *prepared=[[LCPreparedSceneMesh alloc]initWithMesh:source];
+        CHECK(prepared.storedIndexBytes<prepared.indexBytes);
+        CHECK(prepared.indexBytes==(wide?large.length:large.length/2));
+        AuditMesh(source,palette,YES,&a);
+        for(NSUInteger i=2;i<large.length/sizeof(uint32_t);i+=3) ((uint32_t *)large.mutableBytes)[i]=1;
+    }
     uint32_t invalid[]={0,1,65537};LCMeshGroup *bad=[[LCMeshGroup alloc]initWithSlot:0 indices:[NSData dataWithBytes:invalid length:sizeof(invalid)]];BOOL rejected=NO;
     @try{LCSceneMeshNode([[LCMesh alloc]initWithVertices:v colors:c groups:@[bad]],palette);}@catch(NSException *e){rejected=[e.name isEqual:NSInternalInconsistencyException];}
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
