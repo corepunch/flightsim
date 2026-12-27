@@ -17,10 +17,9 @@ trial() {
     if ! env "$@" "$app" "$map" "$out/$label" > "$out/$label.log" 2>&1; then
         echo "TRIAL_FAILED $label"
         tail -20 "$out/$label.log"
-        if [[ $label = rail-after-1 ]]; then exit 1; fi
         failures=$((failures+1))
     fi
-    grep -E '^(LAUNCH |VM |MEM |SOURCES |TEST |BLANK |ROSTER |SIM |WALK |NAV |GPU_MS |DRIVE |ALIVE |PHOTODIFF |RAIL |LEDGER( |_(TYPE|SMALL) ))' "$out/$label.log" || true
+    grep -E '^(INST |LAUNCH |VM |MEM |SOURCES |TEST |BLANK |ROSTER |SIM |WALK |NAV |GPU_MS |DRIVE |ALIVE |PHOTODIFF |RAIL |LEDGER( |_(TYPE|SMALL) ))' "$out/$label.log" || true
 }
 
 # Reverse the order in half the pairs. Each arm starts a fresh process.

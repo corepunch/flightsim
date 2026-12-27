@@ -1,134 +1,599 @@
-diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
-index cb13e52..07138bd 100644
---- a/games/harbor-district/cgame/HRenderer.m
-+++ b/games/harbor-district/cgame/HRenderer.m
-@@ -445,0 +446,7 @@ static int HSeatCompare(const void *a,const void *b) {
-+- (void)placeCameraForWorld:(HWorld *)world dt:(float)dt pose:(const simd_float4x4 *)cameraPose {
-+    if (cameraPose) {
-+        _cameraBoomScale=1;
-+        _camera.simdTransform = *cameraPose;
-+    } else [self updateCamera:world dt:dt];
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index d54627d..178c4ee 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -309,0 +310,5 @@ endif
++ifeq ($(review),MarketRailAccessReview)
++review_rail_library := $(review_dir)/shaders/RailInstances.metallib
++$(review_rail_library): plugins/city/render/RailInstances.metal plugins/city/render/RailCover.h plugins/city/render/RailInstances.h tools/build-rail-instances-shader.sh
++	@tools/build-rail-instances-shader.sh macosx "$@"
++endif
+@@ -336 +341 @@ review_objects := $(call objects,$(review_sources))
+-$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
++$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library) $(review_rail_library)
+diff --git a/plugins/city/render/RailCover.h b/plugins/city/render/RailCover.h
+new file mode 100644
+index 0000000..c30be64
+--- /dev/null
++++ b/plugins/city/render/RailCover.h
+@@ -0,0 +1,50 @@
++// Instanced rasterization of elevated rail shade covers. Included by RailInstances.metal.
++struct RailCoverInstance {
++    float2 center;
++    float2 along;
++    float2 radius;
++    float underside;
++};
++struct RailCoverFrame {
++    float2 origin;
++    float2 size;
++};
++struct RailCoverVarying {
++    float4 position [[position]];
++    float2 center [[flat]];
++    float2 along [[flat]];
++    float2 radius [[flat]];
++};
++
++vertex RailCoverVarying RailCoverVS(uint vertexID [[vertex_id]],
++                                    uint instanceID [[instance_id]],
++                                    const device RailCoverInstance *covers [[buffer(0)]],
++                                    constant RailCoverFrame &frame [[buffer(1)]]) {
++    const device RailCoverInstance &cover = covers[instanceID];
++    const float2 across = float2(cover.along.y, -cover.along.x);
++    const float2 extent = abs(cover.along) * cover.radius.y + abs(across) * cover.radius.x;
++    // One world unit is one raster texel; extend the quad by a full texel so
++    // exact boundary hits are never lost before the fragment-level test.
++    const float2 lo = cover.center - extent - 1.0;
++    const float2 hi = cover.center + extent + 1.0;
++    const float2 corners[6] = { float2(lo.x,lo.y), float2(hi.x,lo.y), float2(lo.x,hi.y),
++                                float2(lo.x,hi.y), float2(hi.x,lo.y), float2(hi.x,hi.y) };
++    const float2 world = corners[vertexID];
++    const float2 local = (world-frame.origin)/frame.size;
++    RailCoverVarying out;
++    out.position = float4(2.0*local.x-1.0, 1.0-2.0*local.y, 0.0, 1.0);
++    out.center = cover.center;
++    out.along = cover.along;
++    out.radius = cover.radius;
++    return out;
 +}
 +
-@@ -447 +453,0 @@ static int HSeatCompare(const void *a,const void *b) {
--    // Publish visual changes at the end of this frame, before the next physics step.
-@@ -450,2 +456,18 @@ static int HSeatCompare(const void *a,const void *b) {
--    [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
--    [SCNTransaction commit];
-+    [self placeCameraForWorld:world dt:dt pose:cameraPose];
-+    BOOL retired;
-+    @autoreleasepool { retired=[_district retireDisjointWindowForCamera:_camera]; }
-+    // A single commit would hold the old district through construction of
-+    // the replacement. Publish both in the same frame and hold the scene
-+    // lock across the boundary so observers cannot see a partial district.
-+    if (retired) [SCNTransaction lock];
-+    @try {
-+        if (retired) {
-+            @autoreleasepool { [SCNTransaction commit]; }
-+            [SCNTransaction begin];
-+            SCNTransaction.disableActions = YES;
++fragment float4 RailCoverPS(RailCoverVarying in [[stage_in]],
++                            constant RailCoverFrame &frame [[buffer(1)]]) {
++    // [[position]] is the raster pixel center. This matches CPU x+.5,z+.5.
++    const float2 across = float2(in.along.y, -in.along.x);
++    const float2 centerLocal = in.center - frame.origin;
++    const float2 d = in.position.xy - centerLocal;
++    if (abs(dot(d,across)) > in.radius.x || abs(dot(d,in.along)) > in.radius.y) discard_fragment();
++    return float4(1.0,0.0,0.0,1.0);
++}
+diff --git a/plugins/city/render/RailInstances.h b/plugins/city/render/RailInstances.h
+new file mode 100644
+index 0000000..39ae56a
+--- /dev/null
++++ b/plugins/city/render/RailInstances.h
+@@ -0,0 +1,37 @@
++#pragma once
++#ifdef __METAL_VERSION__
++typedef float4 RailVector;
++typedef uint4 RailGrid;
++#else
++#import <Metal/Metal.h>
++#import <simd/simd.h>
++typedef simd_float4 RailVector;
++typedef simd_uint4 RailGrid;
++#endif
++
++typedef struct {
++    RailVector center, x, y, z;  // center.w selects the deformation or UV rule, axis.w spans metres
++    RailVector across;           // XZ at either end of the mitred strip
++    RailGrid grid;               // divisions X/Y/Z, output vertex
++} RailInstance;
++enum { RailStraight, RailCurve, RailTileUV, RailWallUV };
++
++#ifndef __METAL_VERSION__
++_Static_assert(sizeof(RailInstance)==96,"Rail instance ABI");
++id<MTLLibrary> LCRailInstanceLibrary(id<MTLDevice> device);
++
++#import "CityRender.h"
++typedef struct {
++    simd_float3 center,size,startAcross,endAcross;
++    simd_float3x3 axes;
++    simd_int3 divisions;
++    LCRailFinish slot;
++    BOOL capped,mitred;
++} RailMember;
++
++@interface LCRailInstances : NSObject
++- (instancetype)initWithDevice:(id<MTLDevice>)device;
++// Publish the entire set only once all GPU writes are complete.
++- (NSArray<NSData *> *)surfaces:(NSArray<NSData *> *)sections;
++@end
++#endif
+diff --git a/plugins/city/render/RailInstances.m b/plugins/city/render/RailInstances.m
+new file mode 100644
+index 0000000..c7b6ad6
+--- /dev/null
++++ b/plugins/city/render/RailInstances.m
+@@ -0,0 +1,108 @@
++#import "RailInstances.h"
++#import "../../mesh/MeshPickableAttributes.h"
++
++id<MTLLibrary> LCRailInstanceLibrary(id<MTLDevice> device) {
++    NSBundle *bundle=NSBundle.mainBundle;
++    NSURL *url=[bundle URLForResource:@"RailInstances" withExtension:@"metallib" subdirectory:@"shaders"];
++    if(!url) {
++        NSURL *bin=bundle.executableURL.URLByDeletingLastPathComponent;
++        url=[bin URLByAppendingPathComponent:@"shaders/RailInstances.metallib"];
++        if(![NSFileManager.defaultManager fileExistsAtPath:url.path])return nil;
++    }
++    return [device newLibraryWithURL:url error:NULL];
++}
++
++@implementation LCRailInstances {
++    id<MTLRenderPipelineState> _pipeline;
++    id<MTLCommandQueue> _queue;
++}
++
++- (instancetype)initWithDevice:(id<MTLDevice>)device {
++    if(!(self=[super init]))return nil;
++    id<MTLLibrary> library=LCRailInstanceLibrary(device);
++    MTLRenderPipelineDescriptor *desc=[MTLRenderPipelineDescriptor new];
++    desc.vertexFunction=[library newFunctionWithName:@"railSurface"];
++    if(!desc.vertexFunction)return nil;
++    desc.rasterizationEnabled=NO;
++    _pipeline=[device newRenderPipelineStateWithDescriptor:desc error:NULL];
++    if(!_pipeline)return nil;
++    _queue=[device newCommandQueueWithMaxCommandBufferCount:1];
++    return _queue ? self : nil;
++}
++
++// The shader derives the grid analytically. Templates with equal vertex
++// counts share a draw, even when they have different dimensions or caps.
++static uint32_t VertexCount(RailInstance m) {
++    uint32_t x=m.grid.x+1,y=m.grid.y+1,z=m.grid.z+1;
++    return 2*(x*z+y*z+(m.center.w<0 ? 0 : x*y));
++}
++
++static int CompareGrid(const void *a,const void *b) {
++    uint32_t x=VertexCount(*(const RailInstance *)a), y=VertexCount(*(const RailInstance *)b);
++    return (x>y)-(x<y);
++}
++
++- (id<MTLBuffer>)encode:(NSData *)section encoder:(id<MTLRenderCommandEncoder>)encoder {
++    const RailMember *members=section.bytes;
++    NSUInteger n=section.length/sizeof(*members);
++    if(!n || n>UINT32_MAX)return nil;
++    id<MTLDevice> device=_queue.device;
++    id<MTLBuffer> data=[device newBufferWithLength:n*sizeof(RailInstance) options:MTLResourceStorageModeShared];
++    if(!data)return nil;
++    RailInstance *items=data.contents;
++    NSUInteger total=0;
++    for(NSUInteger i=0;i<n;++i) {
++        RailMember m=members[i];
++        simd_int3 d=m.divisions;
++        if(simd_any(d<1) || simd_any(d>16383))return nil;
++        if(m.mitred && (m.startAcross.y!=0 || m.endAcross.y!=0 || m.axes.columns[0].y!=0))return nil;
++        int mode=m.mitred ? RailCurve : m.slot==LCRailWall ? RailWallUV : m.slot==LCRailTile ? RailTileUV : RailStraight;
++        items[i]=(RailInstance){
++            simd_make_float4(m.center,m.capped ? mode : -1-mode),
++            simd_make_float4(m.axes.columns[0],m.size.x),
++            simd_make_float4(m.axes.columns[1],m.size.y),
++            simd_make_float4(m.axes.columns[2],m.size.z),
++            simd_make_float4(m.startAcross.xz,m.endAcross.xz),
++            {d.x,d.y,d.z,(uint32_t)total}
++        };
++        total+=VertexCount(items[i]);
++        if(total>UINT16_MAX+1u)return nil;
++    }
++    qsort(items,n,sizeof(*items),CompareGrid);
++    id<MTLBuffer> surface=[device newBufferWithLength:total*sizeof(MeshPickableVertex) options:MTLResourceStorageModeShared];
++    if(!surface)return nil;
++    [encoder setVertexBuffer:surface offset:0 atIndex:1];
++    for(NSUInteger first=0;first<n;) {
++        uint32_t vertices=VertexCount(items[first]);
++        NSUInteger next=first+1;
++        while(next<n && VertexCount(items[next])==vertices)++next;
++        [encoder setVertexBuffer:data offset:first*sizeof(*items) atIndex:0];
++        [encoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:vertices instanceCount:next-first];
++        first=next;
++    }
++    return surface;
++}
++
++- (NSArray<NSData *> *)surfaces:(NSArray<NSData *> *)sections {
++    id<MTLCommandBuffer> commands=[_queue commandBuffer];
++    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
++    pass.renderTargetWidth=pass.renderTargetHeight=1;
++    id<MTLRenderCommandEncoder> encoder=[commands renderCommandEncoderWithDescriptor:pass];
++    if(!encoder)return nil;
++    [encoder setRenderPipelineState:_pipeline];
++    NSMutableArray *results=[NSMutableArray arrayWithCapacity:sections.count];
++    for(NSData *section in sections) {
++        id<MTLBuffer> output=[self encode:section encoder:encoder];
++        if(!output)break;
++        // A separate lease per section lets any one of them retire first.
++        NSData *bytes=[[NSData alloc] initWithBytesNoCopy:output.contents length:output.length
++            deallocator:^(void *p,NSUInteger size){ (void)output; }];
++        [results addObject:bytes];
++    }
++    [encoder endEncoding];
++    if(results.count!=sections.count)return nil;
++    [commands commit];
++    [commands waitUntilCompleted];
++    return commands.status==MTLCommandBufferStatusCompleted ? results : nil;
++}
++@end
+diff --git a/plugins/city/render/RailInstances.metal b/plugins/city/render/RailInstances.metal
+new file mode 100644
+index 0000000..752941f
+--- /dev/null
++++ b/plugins/city/render/RailInstances.metal
+@@ -0,0 +1,58 @@
++#include <metal_stdlib>
++using namespace metal;
++#include "RailInstances.h"
++#include "RailCover.h"
++
++// The output is simultaneously SceneKit's pick surface and the vertex
++// stream for its lit and shadow passes. No intermediate float mesh.
++struct RailSurface {
++    packed_float3 position;
++    packed_float2 uv;
++};
++static_assert(sizeof(RailSurface)==20, "MeshPickableVertex ABI");
++
++// Each vertex is written exactly once. Draw non-indexed points with
++// rasterization disabled, so separate faces keep their own UV seams.
++vertex void railSurface(uint vertexID [[vertex_id]], uint instanceID [[instance_id]],
++                        device const RailInstance *instances [[buffer(0)]],
++                        device RailSurface *surface [[buffer(1)]]) {
++    const RailInstance m=instances[instanceID];
++    uint3 d=m.grid.xyz;
++    uint sides=(d.y+1)*(d.z+1), flats=(d.z+1)*(d.x+1);
++    uint v=vertexID;
++    uint axis=0;
++    float4 normal=m.x, u=m.y, w=m.z;
++    if(v>=2*sides) {
++        v-=2*sides;
++        axis=1; normal=m.y; u=m.z; w=m.x;
++        if(v>=2*flats) {
++            v-=2*flats;
++            axis=2; normal=m.z; u=m.x; w=m.y;
 +        }
-+        [self updateScene:world dt:dt viewport:viewport];
-+        [SCNTransaction commit];
-+    } @finally {
-+        if (retired) [SCNTransaction unlock];
 +    }
-@@ -459,4 +481,5 @@ static int HSeatCompare(const void *a,const void *b) {
--    if (cameraPose) {
--        _cameraBoomScale=1;
--        _camera.simdTransform = *cameraPose;
--    } else [self updateCamera:world dt:dt];
-+    [self placeCameraForWorld:world dt:dt pose:cameraPose];
-+    [self updateScene:world dt:dt viewport:viewport];
++    uint columns=d[(axis+1)%3], rows=d[(axis+2)%3];
++    uint count=(columns+1)*(rows+1);
++    bool reverse=v>=count;
++    if(reverse) {
++        normal.xyz=-normal.xyz;
++        u.xyz=-u.xyz;
++        v-=count;
++    }
++    float a=float(v%(columns+1))*u.w/float(columns);
++    float b=float(v/(columns+1))*w.w/float(rows);
++    float3 origin=m.center.xyz+(normal.xyz*normal.w-u.xyz*u.w-w.xyz*w.w)*.5f;
++    float3 p=origin+u.xyz*a+w.xyz*b;
++    float2 uv=float2(a,b);
++    uint mode=uint(m.center.w<0 ? -1-m.center.w : m.center.w);
++    if(mode==RailCurve) {
++        // Blend the transverse frames shared with the adjacent spans.
++        float3 local=p-m.center.xyz;
++        float t=dot(local,m.z.xyz)/m.z.w+.5f;
++        float2 across=m.across.xy+(m.across.zw-m.across.xy)*t;
++        p.xz+=(across-m.x.xz)*dot(local,m.x.xyz);
++    } else if(axis==0 && mode==RailWallUV) {
++        float s=b/w.w, t=a/u.w;
++        uv=reverse ? float2(s,(1+t)*.5f) : float2(1-s,(1-t)*.5f);
++    } else if(axis==0 && mode==RailTileUV) uv=uv.yx;
++    surface[m.grid.w+vertexID]={packed_float3(p),packed_float2(uv)};
++}
+diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
+index 6ed93a7..f076c41 100644
+--- a/plugins/city/render/RailSteelwork.m
++++ b/plugins/city/render/RailSteelwork.m
+@@ -0,0 +1 @@
++#import "RailInstances.h"
+@@ -69,8 +69,0 @@ static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
+-typedef struct {
+-    simd_float3 center,size,startAcross,endAcross;
+-    simd_float3x3 axes;
+-    simd_int3 divisions;
+-    LCRailFinish slot;
+-    BOOL capped,mitred;
+-} RailMember;
+-
+@@ -111,2 +104,6 @@ static NSNumber *MemberSection(RailMember m) {
+-static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+-    const HarborRailOccluder *boxes=grid->boxes.bytes;
++static float RailLight(LCRailOcclusion *grid,simd_float3 p,simd_float3 n) {
++    NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
++    return HarborRailVisibility(p,n,grid->boxes.bytes,ids.bytes,ids.length/sizeof(uint32_t));
 +}
 +
-+- (void)updateScene:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
-diff --git a/plugins/city/native/CityNative.h b/plugins/city/native/CityNative.h
-index 42d14a4..a8d4f9b 100644
---- a/plugins/city/native/CityNative.h
-+++ b/plugins/city/native/CityNative.h
-@@ -224,0 +225,2 @@ float HCityConfigureView(NSDictionary * _Nullable presentation);
-+// When true, publish retirement before the matching camera update in this frame.
-+- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera;
-diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index ecbfe1f..09f44c7 100644
---- a/plugins/city/native/CityPresentation.m
-+++ b/plugins/city/native/CityPresentation.m
-@@ -283,0 +284,4 @@ static LCPaint *ClockColor(simd_float3 rgb) {
-+- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera {
-+    return [_scenery retireDisjointWindowForCamera:camera];
-+}
-+
-diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 4a50703..06ef093 100644
---- a/plugins/city/render/CityMapRenderer.m
-+++ b/plugins/city/render/CityMapRenderer.m
-@@ -584,0 +585,38 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
-+- (void)detachOutside:(NSSet<NSNumber *> *)visible detailed:(NSSet<NSNumber *> *)detailed {
-+    for(NSNumber *key in _close.allKeys) {
-+        if([detailed containsObject:key])continue;
-+        [_close[key] removeFromParentNode];
-+        [_close removeObjectForKey:key];
-+    }
-+    for(NSNumber *key in _loaded.allKeys) {
-+        if([visible containsObject:key])continue;
-+        LCHousingCell *housing=_housing[key];
-+        [housing.job cancel];
-+        if(housing)[_pending removeObjectIdenticalTo:housing];
-+        [_housing removeObjectForKey:key];
-+        [_damage removeObjectForKey:key];
-+        _hasLastEye=NO;
-+        [_loaded[key] removeFromParentNode];
-+        [_loaded removeObjectForKey:key];
++static void RailFaces(RailMember m,void (^visit)(RailFace,LCRailFinish,float)) {
+@@ -128,0 +126,7 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
++        visit(f,slot,side);
 +    }
 +}
 +
-+// Only split a complete change of scenery. Adjacent steps keep every shared
-+// node, and the normal demand pass still consumes any usable prefetch jobs.
-+- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera {
-+    if (!_hasLastCell || !LCCompactView(_viewDistance) || !_loaded.count) return NO;
-+    simd_float3 eye=[_node simdConvertPosition:(simd_float3){0} fromNode:camera];
-+    simd_int2 center=[_city cell:eye.xz];
-+    if (simd_all(center==_lastCell)) return NO;
-+    NSInteger columns=_city.grid.columns;
-+    for (NSNumber *key in _loaded) {
-+        NSInteger index=key.integerValue;
-+        simd_int2 cell={(int)(index%columns),(int)(index/columns)};
-+        if (LCCityDemandForView(cell-center,_viewDistance)&LCStreamBase) return NO;
++static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
++    simd_float3 x=m.axes.columns[0],z=m.axes.columns[2],size=m.size;
++    RailFaces(m,^(RailFace f,LCRailFinish slot,float side) {
+@@ -143 +147 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+-                if (painted) {
++                if (slot==LCRailWall) {
+@@ -149,3 +153 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+-                NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
+-                float light=HarborRailVisibility(p,f.normal,boxes,ids.bytes,ids.length/sizeof(uint32_t));
+-                [batch vertex:p normal:f.normal uv:uv light:light];
++                [batch vertex:p normal:f.normal uv:uv light:RailLight(grid,p,f.normal)];
+@@ -161 +163 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+-    }
++    });
+@@ -216,0 +219,49 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++// Keep SceneKit's survey order for hit triangle IDs and all material
++// boundaries. Shading reads the finished pick surface directly. There is
++// no float normal/color scratch stream or 32-bit index conversion here.
++static SCNNode *FinishInstances(NSData *surface,NSData *members,LCRailOcclusion *grid,
++                                 NSArray<SCNMaterial *> *palette,id<MTLDevice> device,NSHashTable *pool) {
++    const MeshPickableVertex *points=surface.bytes;
++    NSUInteger count=surface.length/sizeof(*points);
++    if(!count || count>UINT16_MAX+1u)return nil;
++    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex) options:MTLResourceStorageModeShared];
++    if(!shading)return nil;
++    MeshShadingVertex *values=shading.contents;
++    NSMutableDictionary<NSNumber *,NSMutableData *> *groups=[NSMutableDictionary dictionary];
++    const RailMember *items=members.bytes;
++    __block NSUInteger at=0;
++    for(NSUInteger i=0;i<members.length/sizeof(*items);++i) {
++        RailFaces(items[i],^(RailFace f,LCRailFinish slot,float side) {
++            NSUInteger first=at,stride=f.columns+1,end=first+stride*(f.rows+1);
++            if(end>count) { at=count+1;return; }
++            MeshShadingVertex value={0};
++            for(int j=0;j<3;++j)value.normal[j]=(int8_t)lrintf(f.normal[j]*127);
++            for(;at<end;++at) {
++                const float *xyz=points[at].xyz;
++                simd_float3 p={xyz[0],xyz[1],xyz[2]};
++                value.ambientVisibility=(uint8_t)lrintf(RailLight(grid,p,f.normal)*255);
++                values[at]=value;
++            }
++            NSMutableData *indices=groups[@(slot)];
++            if(!indices)groups[@(slot)]=indices=[NSMutableData data];
++            for(int row=0;row<f.rows;++row)for(int col=0;col<f.columns;++col) {
++                uint16_t a=first+row*stride+col,b=a+1,c=b+stride,d=a+stride;
++                uint16_t quad[]={a,b,c,a,c,d};
++                [indices appendBytes:quad length:sizeof(quad)];
++            }
++        });
 +    }
-+    NSSet *empty=[NSSet set];
-+    [self detachOutside:empty detailed:empty];
-+    _hasLastCell=NO;
++    if(at!=count)return nil;
++    NSMutableArray *elements=[NSMutableArray arrayWithCapacity:groups.count];
++    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:groups.count];
++    for(NSNumber *slot in [groups.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
++        if(slot.unsignedIntegerValue>=palette.count)return nil;
++        [elements addObject:MeshPooledTriangleElement16(pool,groups[slot])];
++        [materials addObject:palette[slot.unsignedIntegerValue]];
++    }
++    SCNGeometry *geometry=MeshPickableGeometry(surface,shading,0,count,elements);
++    if(!geometry)return nil;
++    geometry.materials=materials;
++    return [SCNNode nodeWithGeometry:geometry];
++}
++
+@@ -388,0 +440,2 @@ static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder)
++    LCRailInstances *_instances;
++    __weak id<MTLDevice> _instanceDevice;
+@@ -497 +550,2 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+-- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
++- (SCNNode *)buildSection:(LCRailSection *)section surface:(NSData *)surface
++                  palette:(NSArray<SCNMaterial *> *)palette
+@@ -508,0 +563,4 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
++    if(surface) {
++        SCNNode *node=FinishInstances(surface,section->members,neighbors,palette,device,indices);
++        if(node)return node;
++    }
+@@ -540,0 +599,7 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
++    if(_instanceDevice!=device) {
++        _instanceDevice=device;
++        _instances=device ? [[LCRailInstances alloc] initWithDevice:device] : nil;
++    }
++    NSMutableArray *sections=[NSMutableArray arrayWithCapacity:pending.count];
++    for(LCRailSection *section in pending)[sections addObject:section->members];
++    NSArray<NSData *> *surfaces=[_instances surfaces:sections];
+@@ -542,2 +607,3 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+-    for(LCRailSection *section in pending) @autoreleasepool {
+-        section->node=[self buildSection:section palette:palette device:device pool:pool];
++    for(NSUInteger i=0;i<pending.count;++i) @autoreleasepool {
++        LCRailSection *section=pending[i];
++        section->node=[self buildSection:section surface:surfaces[i] palette:palette device:device pool:pool];
+diff --git a/plugins/city/render/VehicleOcclusion.m b/plugins/city/render/VehicleOcclusion.m
+index 53c0a60..2ce6fdb 100644
+--- a/plugins/city/render/VehicleOcclusion.m
++++ b/plugins/city/render/VehicleOcclusion.m
+@@ -1,0 +2 @@
++#import "RailInstances.h"
+@@ -66,0 +68,2 @@ static NSData *PanGrid(NSData *poses) {
++_Static_assert(sizeof(LCRailCover)==32,"Rail cover Metal instance ABI");
++
+@@ -71,0 +75,58 @@ static simd_float2 CoverExtent(LCRailCover cover) {
++static BOOL RailShadeGPU(NSData *covers,id<MTLDevice> device,simd_float2 origin,simd_float2 size,
++                         id<MTLBuffer> *readback,NSUInteger *readbackRowBytes) {
++    NSUInteger count=covers.length/sizeof(LCRailCover),width=(NSUInteger)size.x,height=(NSUInteger)size.y;
++    if(!device||!count||!width||!height)return NO;
++    id<MTLLibrary> library=LCRailInstanceLibrary(device);
++    if(!library)return NO;
++    id<MTLFunction> vertex=[library newFunctionWithName:@"RailCoverVS"];
++    id<MTLFunction> fragment=[library newFunctionWithName:@"RailCoverPS"];
++    if(!vertex||!fragment)return NO;
++    MTLRenderPipelineDescriptor *pipelineDescriptor=[MTLRenderPipelineDescriptor new];
++    pipelineDescriptor.vertexFunction=vertex;
++    pipelineDescriptor.fragmentFunction=fragment;
++    pipelineDescriptor.colorAttachments[0].pixelFormat=MTLPixelFormatR8Unorm;
++    NSError *error=nil;
++    id<MTLRenderPipelineState> pipeline=[device newRenderPipelineStateWithDescriptor:pipelineDescriptor error:&error];
++    if(!pipeline)return NO;
++    id<MTLBuffer> instances=[device newBufferWithBytes:covers.bytes length:covers.length options:MTLResourceStorageModeShared];
++    simd_float4 frame={origin.x,origin.y,size.x,size.y};
++    id<MTLBuffer> frameBuffer=[device newBufferWithBytes:&frame length:sizeof(frame) options:MTLResourceStorageModeShared];
++    if(!instances||!frameBuffer)return NO;
++    NSUInteger rowBytes=(width+255u)&~(NSUInteger)255u;
++    if(height>NSUIntegerMax/rowBytes)return NO;
++    id<MTLBuffer> pixels=[device newBufferWithLength:rowBytes*height options:MTLResourceStorageModeShared];
++    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:width height:height mipmapped:NO];
++    descriptor.usage=MTLTextureUsageRenderTarget;
++    descriptor.storageMode=MTLStorageModePrivate;
++    id<MTLTexture> target=[device newTextureWithDescriptor:descriptor];
++    id<MTLCommandQueue> queue=[device newCommandQueue];
++    id<MTLCommandBuffer> command=[queue commandBuffer];
++    if(!pixels||!target||!queue||!command)return NO;
++    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
++    pass.colorAttachments[0].texture=target;
++    pass.colorAttachments[0].loadAction=MTLLoadActionClear;
++    pass.colorAttachments[0].storeAction=MTLStoreActionStore;
++    pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,0);
++    id<MTLRenderCommandEncoder> encoder=[command renderCommandEncoderWithDescriptor:pass];
++    if(!encoder)return NO;
++    [encoder setRenderPipelineState:pipeline];
++    [encoder setViewport:(MTLViewport){0,0,(double)width,(double)height,0,1}];
++    [encoder setVertexBuffer:instances offset:0 atIndex:0];
++    [encoder setVertexBuffer:frameBuffer offset:0 atIndex:1];
++    [encoder setFragmentBuffer:frameBuffer offset:0 atIndex:1];
++    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count];
++    [encoder endEncoding];
++    id<MTLBlitCommandEncoder> blit=[command blitCommandEncoder];
++    if(!blit)return NO;
++    [blit copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++               sourceSize:MTLSizeMake(width,height,1) toBuffer:pixels destinationOffset:0
++      destinationBytesPerRow:rowBytes destinationBytesPerImage:rowBytes*height];
++    [blit endEncoding];
++    [command commit];
++    [command waitUntilCompleted];
++    if(command.status!=MTLCommandBufferStatusCompleted)return NO;
++    *readback=pixels;
++    *readbackRowBytes=rowBytes;
 +    return YES;
 +}
 +
-@@ -619,3 +657 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    // generating the next ring. No old+new mesh crest on camera jumps, and
--    // no discarded cell kept alive by the LOD upload queue. This is purely
--    // presentation residency: the city survey and collision remain available.
-+    // generating the next ring. The physical survey remains available.
-@@ -627,16 +663 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    for(NSNumber *key in _close.allKeys) {
--        if([detailed containsObject:key])continue;
--        [_close[key] removeFromParentNode];
--        [_close removeObjectForKey:key];
--    }
--    for(NSNumber *key in _loaded.allKeys) {
--        if([visible containsObject:key])continue;
--        LCHousingCell *housing=_housing[key];
--        [housing.job cancel];
--        if(housing)[_pending removeObjectIdenticalTo:housing];
--        [_housing removeObjectForKey:key];
--        [_damage removeObjectForKey:key];
--        _hasLastEye=NO;
--        [_loaded[key] removeFromParentNode];
--        [_loaded removeObjectForKey:key];
--    }
-+    [self detachOutside:visible detailed:detailed];
-diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index c7170a0..9debd7c 100644
---- a/plugins/city/render/CityRender.h
-+++ b/plugins/city/render/CityRender.h
-@@ -162,0 +163,2 @@ static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metr
-+// When true, publish retirement before the matching camera update in this frame.
-+- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera;
+@@ -73,10 +134,10 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2
+-    const LCRailCover *cover = covers.bytes;
+-    NSUInteger count = covers.length/sizeof(*cover);
+-    if (!count) return nil;
+-    const unsigned blur = 9;
+-    const float padding = blur/2+1;
+-    simd_float2 low = cover[0].center-CoverExtent(cover[0]), high = cover[0].center+CoverExtent(cover[0]);
+-    for (NSUInteger i=1;i<count;++i) {
+-        simd_float2 extent = CoverExtent(cover[i]);
+-        low = simd_min(low,cover[i].center-extent);
+-        high = simd_max(high,cover[i].center+extent);
++    const LCRailCover *cover=covers.bytes;
++    NSUInteger count=covers.length/sizeof(*cover);
++    if(!count)return nil;
++    const unsigned blur=9;
++    const float padding=blur/2+1;
++    simd_float2 low=cover[0].center-CoverExtent(cover[0]),high=cover[0].center+CoverExtent(cover[0]);
++    for(NSUInteger i=1;i<count;++i){
++        simd_float2 extent=CoverExtent(cover[i]);
++        low=simd_min(low,cover[i].center-extent);
++        high=simd_max(high,cover[i].center+extent);
+@@ -84,20 +145,28 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2
+-    *origin = LCFloor2(low)-padding;
+-    *size = LCCeil2(high)+padding-*origin;
+-    NSUInteger width = size->x, height = size->y;
+-    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+-                                                                                            width:width height:height mipmapped:NO];
+-    descriptor.usage = MTLTextureUsageShaderRead;
+-    id<MTLTexture> texture = [device newTextureWithDescriptor:descriptor];
+-    if (!texture) return nil;
+-    NSMutableData *footprint = [NSMutableData dataWithLength:width*height];
+-    NSMutableData *shade = [NSMutableData dataWithLength:width*height];
+-    uint8_t *pixels = footprint.mutableBytes;
+-    for (NSUInteger i=0;i<count;++i) {
+-        simd_float2 center = cover[i].center-*origin, extent = CoverExtent(cover[i]);
+-        simd_float2 a = LCFloor2(center-extent), b = LCCeil2(center+extent);
+-        simd_float2 across = {cover[i].along.y,-cover[i].along.x};
+-        for (int z=a.y;z<b.y;++z) {
+-            for (int x=a.x;x<b.x;++x) {
+-                simd_float2 delta = (simd_float2){x+.5f,z+.5f}-center;
+-                if (fabsf(simd_dot(delta,across))<=cover[i].half.x &&
+-                    fabsf(simd_dot(delta,cover[i].along))<=cover[i].half.y) pixels[z*width+x] = 255;
++    *origin=LCFloor2(low)-padding;
++    *size=LCCeil2(high)+padding-*origin;
++    NSUInteger width=size->x,height=size->y;
++    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:width height:height mipmapped:NO];
++    descriptor.usage=MTLTextureUsageShaderRead;
++    id<MTLTexture> texture=[device newTextureWithDescriptor:descriptor];
++    if(!texture)return nil;
++
++    id<MTLBuffer> readback=nil;
++    NSUInteger readbackRowBytes=0;
++    BOOL gpu=RailShadeGPU(covers,device,*origin,*size,&readback,&readbackRowBytes);
++    NSMutableData *footprint=nil;
++    const uint8_t *pixels=NULL;
++    NSUInteger sourceRowBytes=width;
++    if(gpu){
++        pixels=readback.contents;
++        sourceRowBytes=readbackRowBytes;
++    }else{
++        footprint=[NSMutableData dataWithLength:width*height];
++        pixels=footprint.bytes;
++        for(NSUInteger i=0;i<count;++i){
++            simd_float2 center=cover[i].center-*origin,extent=CoverExtent(cover[i]);
++            simd_float2 a=LCFloor2(center-extent),b=LCCeil2(center+extent);
++            simd_float2 across={cover[i].along.y,-cover[i].along.x};
++            for(int z=a.y;z<b.y;++z)for(int x=a.x;x<b.x;++x){
++                simd_float2 delta=(simd_float2){x+.5f,z+.5f}-center;
++                if(fabsf(simd_dot(delta,across))<=cover[i].half.x&&fabsf(simd_dot(delta,cover[i].along))<=cover[i].half.y)
++                    ((uint8_t *)footprint.mutableBytes)[(NSUInteger)z*width+(NSUInteger)x]=255;
+@@ -107,3 +176,4 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2
+-    vImage_Buffer source = {pixels,height,width,width};
+-    vImage_Buffer destination = {shade.mutableBytes,height,width,width};
+-    if (vImageTentConvolve_Planar8(&source,&destination,NULL,0,0,blur,blur,0,kvImageEdgeExtend)!=kvImageNoError) return nil;
++    NSMutableData *shade=[NSMutableData dataWithLength:width*height];
++    vImage_Buffer source={(void *)pixels,height,width,sourceRowBytes};
++    vImage_Buffer destination={shade.mutableBytes,height,width,width};
++    if(vImageTentConvolve_Planar8(&source,&destination,NULL,0,0,blur,blur,0,kvImageEdgeExtend)!=kvImageNoError)return nil;
+diff --git a/tools/build-rail-instances-shader.sh b/tools/build-rail-instances-shader.sh
+new file mode 100755
+index 0000000..eea3dc1
+--- /dev/null
++++ b/tools/build-rail-instances-shader.sh
+@@ -0,0 +1,28 @@
++#!/bin/zsh
++# Build the shared elevated rail instance library for one Apple SDK.
++set -e
++cd "${0:A:h:h}"
++
++sdk=${1:?Expected an Apple SDK name}
++output=${2:?Expected a metallib output path}
++source=plugins/city/render/RailInstances.metal
++
++# The shared source is part of the build contract. Only the toolchain is
++# optional on source-only CI hosts.
++if [[ ! -s $source ]]; then
++    print -u2 "Missing shared rail instance shader source: $source"
++    exit 1
++fi
++if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --find metal >/dev/null 2>&1; then
++    # Remove any stale result so callers naturally take their legacy path.
++    rm -f -- "$output"
++    exit 0
++fi
++
++mkdir -p "${output:h}"
++scratch=$(mktemp -d "${output:h}/.RailInstances.XXXXXXXX")
++trap 'rm -rf -- "$scratch"' EXIT
++xcrun --sdk "$sdk" metal -std=metal3.0 -fno-fast-math -I plugins/city/render -I plugins/mesh \
++    -c "$source" -o "$scratch/RailInstances.air"
++xcrun --sdk "$sdk" metallib "$scratch/RailInstances.air" -o "$scratch/RailInstances.metallib"
++mv -f -- "$scratch/RailInstances.metallib" "$output"
+diff --git a/tools/bundle-resources.sh b/tools/bundle-resources.sh
+index b978043..5a8bfc1 100644
+--- a/tools/bundle-resources.sh
++++ b/tools/bundle-resources.sh
+@@ -58,0 +59,5 @@ fi
++if (( ${local_packages[(Ie)city]} )); then
++    tools/build-rail-instances-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/RailInstances.metallib"
++else
++    rm -f -- "$destination/shaders/RailInstances.metallib"
++fi

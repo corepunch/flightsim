@@ -24,50 +24,39 @@ s=s.replace("    }\n    for(LCRailSection *section in _sections)section->members
 s=s.replace("        if(section->node)[root addChildNode:section->node];\n    }\n}","        if(section->node)[root addChildNode:section->node];\n    }\n    if(CFAbsoluteTimeGetCurrent()-entered>.001)printf(\"RAIL mount_ms=%.3f\\n\",(CFAbsoluteTimeGetCurrent()-entered)*1000);\n}")
 p.write_text(s)
 
-# Both builds have the same coverage texture. In the new build only,
-# instrument the repeat trip in its own process. No scene queries or allocations.
-meter=r'''
-#import <mach/mach.h>
-#include <stdlib.h>
-#include <stdio.h>
-static void CityPhase(const char *name) {
-    if(!getenv("RAIL_REPEAT"))return;
-    task_vm_info_data_t vm={0};
-    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
-    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS)
-        printf("RAIL step=%s now=%llu peak=%lld\n",name,(unsigned long long)vm.phys_footprint,
-               (long long)vm.ledger_phys_footprint_peak);
-}
-'''
-def trace(path,flag,points):
-    file=Path(path)
-    body=file.read_text()
-    if flag not in body:return
-    for needle,name in points:
-        assert body.count(needle)==1,needle
-        body=body.replace(needle,needle+'\n    CityPhase("'+name+'");')
-    if 'detachOutside:' in body:
-        target='    [_streetRequests removeAllObjects];'
-        body=body.replace(target,r'''    if(getenv("RAIL_REPEAT")) {
-        NSUInteger expected=0;
-        for(NSUInteger i=0;i<count;++i) {
-            StreamCell check=cells[i];
-            if(!!_loaded[@(check.key)]!=!!(check.demand&LCStreamBase))abort();
-            if(!!_close[@(check.key)]!=!!(check.demand&LCStreamDetail))abort();
-            if(check.demand&LCStreamPrefetchBase) { expected++; if(!_streetJobs[@(2*check.key)])abort(); }
-            if(check.demand&LCStreamPrefetchDetail) { expected++; if(!_streetJobs[@(2*check.key+1)])abort(); }
+# Count completed instance work, not mere shader availability.
+inst=Path('plugins/city/render/RailInstances.m')
+if inst.exists():
+    s=inst.read_text()
+    s=s.replace('    for(NSUInteger first=0;first<n;) {','    NSUInteger draws=0;\n    for(NSUInteger first=0;first<n;) {')
+    s=s.replace('        first=next;', '        ++draws; first=next;')
+    s=s.replace('    return surface;',r'''    NSUInteger curved=0;
+    for(NSUInteger i=0;i<n;++i)curved+=members[i].mitred;
+    printf("INST draws=%lu instances=%lu curved=%lu vertices=%lu\n",draws,n,curved,total);
+    return surface;''')
+    s=s.replace('    [commands waitUntilCompleted];',r'''    [commands waitUntilCompleted];
+    printf("INST complete=%d sections=%lu error=%s\n",commands.status==MTLCommandBufferStatusCompleted,sections.count,commands.error?commands.error.localizedDescription.UTF8String:"none");fflush(stdout);''')
+    inst.write_text(s)
+    occlusion=Path('plugins/city/render/VehicleOcclusion.m')
+    text=occlusion.read_text().replace('    *readback=pixels;',r'''    printf("INST cover=%lu\n",count);
+    *readback=pixels;''')
+    occlusion.write_text(text)
+    s=p.read_text()
+    a='        if(node)return node;'
+    assert s.count(a)==1
+    s=s.replace(a,r'''        if(node && !getenv("INSTANCE_PARITY"))return node;''')
+    a='    NSUInteger count=mesh.vertices.length/LCMeshStride;\n    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex)'
+    assert s.count(a)==1
+    s=s.replace(a,r'''    if(surface && getenv("INSTANCE_PARITY")) {
+        NSUInteger pos=0,uv=0;
+        float dp=0,du=0;
+        const MeshPickableVertex *out=surface.bytes;
+        for(NSUInteger n=0;n<surface.length/sizeof(*out);++n) {
+            const float *v=(const float *)((const uint8_t *)mesh.vertices.bytes+LCMeshStride*n);
+            for(int j=0;j<3;j++){float e=fabsf(v[j]-out[n].xyz[j]);dp=fmaxf(dp,e);pos+=e!=0;}
+            for(int j=0;j<2;j++){float e=fabsf(v[6+j]-out[n].uv[j]);du=fmaxf(du,e);uv+=e!=0;}
         }
-        if(_loaded.count!=visible.count || _close.count!=detailed.count || _streetJobs.count!=expected)abort();
-        printf("RAIL window=%lu detail=%lu jobs=%lu\n",_loaded.count,_close.count,expected);
+        printf("INST parity vertices=%lu pos=%lu max=%g uv=%lu maxuv=%g\n",surface.length/sizeof(*out),pos,dp,uv,du);fflush(stdout);
     }
-'''+target)
-    file.write_text(meter+body)
-trace('plugins/city/render/CityMapRenderer.m','retireDisjointWindowForCamera:',[
-    ('_hasLastStreamForward=_directionalStream;', 'begin-window'),
-    ('    [self detachOutside:visible detailed:detailed];','evicted'),
-    ('    [_streetRequests removeAllObjects];','foreground'),
-    ('    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];','housing')])
-trace('games/harbor-district/cgame/HRenderer.m','retireDisjointWindowForCamera:',[
-    ('    @autoreleasepool { retired=[_district retireDisjointWindowForCamera:_camera]; }','detached'),
-    ('            @autoreleasepool { [SCNTransaction commit]; }','retired'),
-    ('        [SCNTransaction commit];\n    } @finally {','published')])
+'''+a)
+    p.write_text(s)
