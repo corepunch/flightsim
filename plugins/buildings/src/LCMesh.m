@@ -172,6 +172,13 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
     return [self vertex:p normal:n uv:uv color:(vector_float4){light, light, light, 1}];
 }
 
+- (void)setColorW:(float)value atVertex:(uint32_t)index {
+    if (index >= self.vertexCount)
+        [NSException raise:NSRangeException format:@"Color vertex %u is outside the mesh batch",index];
+    vector_float4 *colors = _colors.mutableBytes;
+    colors[index].w = value;
+}
+
 - (NSMutableData *)indicesForSlot:(NSInteger)slot {
     NSNumber *key = @(slot);
     NSMutableData *indices = _indices[key];
