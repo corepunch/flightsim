@@ -103,7 +103,35 @@ static void CheckGroundLightSeam(void) {
     HCheck([border[0] isEqualToDictionary:border[1]]);
 }
 
+// Render-only requests must not displace contact data. Conversely, a
+// contact must not keep lighting, signs or road markings alive.
+static void CheckContactOwnership(void) {
+    NSError *error=nil;
+    LCTerrainPlan *p=[[LCTerrainPlan alloc] initWithData:CoastalFixture(1000,NO) error:&error];
+    NSCache *decode=[p valueForKey:@"tiles"];
+    NSDictionary *contacts=[p valueForKey:@"patches"];
+    HCheck(p && !error && decode && contacts);
+    simd_float2 point=p.low+(simd_float2){25,25};
+    __weak id visual;
+    @autoreleasepool {
+        HCheck([p mesh:0 detail:NO error:&error] && !error && !contacts.count);
+        HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==1);
+        visual=[decode objectForKey:@0];
+        [decode removeAllObjects];
+    }
+    HCheck(!visual);
+    HCheck(fabsf([p playableGroundAt:point].floatValue-2.7f)<.001f && ![decode objectForKey:@0]);
+    for (int i=1;i<=64;++i) @autoreleasepool {
+        simd_float2 q=point+(simd_float2){100*(i%10),100*(i/10)};
+        HCheck(fabsf([p bed:q]-2.7f)<.001f);
+    }
+    HCheck(contacts.count==64 && !contacts[@0]);
+    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==64);
+    puts("PASS: terrain contacts survive visual eviction and rebuild from the same survey.");
+}
+
 void HCheckTerrainFrames(void) {
+    CheckContactOwnership();
     CheckGroundLightSeam();
     CheckPackedGroundBins();
     for (NSNumber *extent in @[@1000,@2000]) @autoreleasepool {
