@@ -254,6 +254,9 @@ static LCColor *LCFallbackPhotoColor(void) {
     LCRequirePhotoRaster(record,image);
     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
     SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
+    // A renderer or a review may substitute another binding. A masonry
+    // crop may reuse only the exact original image, with its source extent.
+    if (original && material.diffuse.contents != (__bridge id)image) *original = NO;
     CGImageRelease(image);
     return material;
 }
