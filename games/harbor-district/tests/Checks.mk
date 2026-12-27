@@ -190,8 +190,15 @@ navigation:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-working-courts.py $(if $(map),--map $(map))
 metal: $(build)/checks
 	@$< --check-metal
+# This witness inspects individual SCNAnimationPlayers in the USDZ control.
+# Keep the normal simulation and character-animation runs on the selected
+# stock tracks, even when both clip formats are present in the checkout.
+.PHONY: authored-playback
+authored-playback: $(build)/checks | metal
+	@HARBOR_STOCK_TRACKS_DIR= $< authored-playback
 $(groups): $(build)/checks | metal
-	@$< $@
+	@$(build)/checks $@
+simulation: authored-playback
 
 $(build)/toolchain: FORCE
 	@mkdir -p $(@D)

@@ -8,6 +8,7 @@ int main(int argc, const char *argv[]) {
             return 2;
         }
         const char *group = argv[1];
+        if (!strcmp(group,"authored-playback")) { HCheckAuthoredPlayback(); return 0; }
         if (!strcmp(group,"character-actions")) { HCheckCharacterActions(); return 0; }
         if (!strcmp(group, "pedestrian-traffic")) {
             HCheckPedestrianTraffic();
