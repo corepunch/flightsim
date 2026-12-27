@@ -2,6 +2,7 @@
 #define main GrandMeridianMain
 #import "../../games/harbor-district/tests/GrandMeridianReview.m"
 #undef main
+#import <mach/mach.h>
 #include "variants.inc"
 #include "ledger.inc"
 #include "shaders.inc"
@@ -64,6 +65,13 @@ static NSUInteger MeshProgramNodes(SCNScene *scene) {
 }
 static void Measure(NSString *name) {
     SampleStartup(name);
+    task_vm_info_data_t vm={0};
+    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS);
+    printf("VM %s peak=%lld internal=%llu compressed=%llu external=%llu reusable=%llu resident=%llu device=%llu\n",
+           name.UTF8String,(long long)vm.ledger_phys_footprint_peak,(unsigned long long)vm.internal,
+           (unsigned long long)vm.compressed,(unsigned long long)vm.external,(unsigned long long)vm.reusable,
+           (unsigned long long)vm.resident_size,(unsigned long long)vm.device);
     NSDictionary *r=ResidentStages[name];
     printf("MEM %s %llu %llu %llu %llu\n",name.UTF8String,[r[@"physicalBytes"] unsignedLongLongValue],
            [r[@"mallocLiveBytes"] unsignedLongLongValue],[r[@"deviceAllocatedBytes"] unsignedLongLongValue],

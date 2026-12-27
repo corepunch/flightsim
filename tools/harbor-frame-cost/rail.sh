@@ -19,17 +19,31 @@ trial() {
         tail -20 "$out/$label.log"
         failures=$((failures+1))
     fi
-    grep -E '^(MEM |TEX |TEST |BLANK |ROSTER |SIM |WALK |NAV |GPU_MS |DRIVE |ALIVE |PHOTODIFF |RAIL |LEDGER( |_(TYPE|SMALL) ))' "$out/$label.log" || true
+    grep -E '^(LAUNCH |VM |MEM |TEX |TEST |BLANK |ROSTER |SIM |WALK |NAV |GPU_MS |DRIVE |ALIVE |PHOTODIFF |RAIL |LEDGER( |_(TYPE|SMALL) ))' "$out/$label.log" || true
 }
 
-for i in 1 2 3; do
-    trial "rail-before-$i" "$before"
-    trial "rail-after-$i" "$after"
-done
+# Reverse the order in half the pairs. Each arm starts a fresh process.
+paired() {
+    local prefix=$1
+    shift
+    for i in 1 2 3 4; do
+        if [[ $i = 1 || $i = 4 ]]; then
+            trial "$prefix-after-$i" "$after" "$@"
+            trial "$prefix-before-$i" "$before" "$@"
+        else
+            trial "$prefix-before-$i" "$before" "$@"
+            trial "$prefix-after-$i" "$after" "$@"
+        fi
+    done
+}
+
+paired rail
+unset RAIL_STATIONS
+paired road HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
+# Baseline-to-baseline rerender controls the whole-frame comparison.
+export RAIL_STATIONS=1
 mkdir -p "$out/photos"
 trial rail-photos-before "$before" HARBOR_PHOTO_MODE=control HARBOR_PHOTO_DIR="$out/photos"
+trial rail-photos-repeat "$before" HARBOR_PHOTO_MODE=repeat HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/photos"
-unset RAIL_STATIONS
-trial rail-reference-before "$before" HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
-trial rail-reference-after "$after" HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
 test "$failures" = 0

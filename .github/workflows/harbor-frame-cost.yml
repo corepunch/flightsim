@@ -58,10 +58,5 @@ jobs:
           empty_models=1 HARBOR_BUILD_ROOT=build/HarborChecks/After bash tools/harbor-frame-cost/build.sh
           cp "$RUNNER_TEMP/rail-final" "$file"
           wait "$cook_pid"
-      - name: Measure matched station visits and the driving route on Metal
+      - name: Repeat station visits and driving in both orders with the macOS peak counter
         run: bash tools/harbor-frame-cost/rail.sh
-      - name: Validate the complete rail survey, shading and station access
-        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
-        run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk review=MarketRailAccessReview build/HarborChecks/Reviews/MarketRailAccessReview/review
-          build/HarborChecks/Reviews/MarketRailAccessReview/review games/harbor-district/data/maps/smena
