@@ -60,6 +60,7 @@ int main(int argc,const char *argv[]) {
         NSString *clock=[Label(hud,@"HarborHUD:clock") copy];
         simd_float4x4 pose=camera.simdTransform;
         Save(renderer,out,@"street-before-map",wide);
+        HCheck(Named(hud,@"HarborMap").children.count==0);
         SKNode *polygons=Named(hud,@"HarborChart:polygons");
         SKNode *radarRoot=polygons.parent;
         HCheck(polygons.children.count>1);
