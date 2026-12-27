@@ -367,9 +367,8 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 [LCCityScenery](../../plugins/city/render/CityMapRenderer.m) streams cells through `WorldScene`.
 Street workers compress prefetched vertex, color and compact index streams
 with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
-Boundary cells keep the
-original mesh for coastal extensions. The startup receipt records the stored
-size separately from the decoded size.
+Boundary cells keep the original mesh for coastal extensions. The startup
+receipt records the stored size separately from the decoded size.
 
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
@@ -384,7 +383,11 @@ sewer and storm-drain rectangles after actual road markings and curb cuts are
 known. The same near-detail `LCRoadStamp` clipper fits them to the surface
 triangles; neither terrain nor collision is replaced.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
-each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
+each curb. The 64-cell physics cache keeps immutable triangles and a local
+contact index with one, two or four bytes per face reference. Only contact
+queries build the index. The eight-entry decode cache shares triangles with
+physics and supplies lighting, road signs and markings to mesh workers.
+[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
 along the street. The profile fixes the sidewalk width.
 [path_sidewalks](../../plugins/city/tools/city/streets/pavement.py) adds
