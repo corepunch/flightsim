@@ -41,41 +41,12 @@ if inst.exists():
     s=s.replace('    return command.status==MTLCommandBufferStatusCompleted;',r'''    if(command.status==MTLCommandBufferStatusCompleted)printf("INST cover=%lu\n",count);
     return command.status==MTLCommandBufferStatusCompleted;''')
     inst.write_text(s)
-    s=p.read_text()
-    a='        if(node)return node;'
-    assert s.count(a)==1
-    s=s.replace(a,r'''        if(node && !getenv("INSTANCE_PARITY"))return node;''')
-    a='    NSUInteger count=mesh.vertices.length/LCMeshStride;\n    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex)'
-    assert s.count(a)==1
-    s=s.replace(a,r'''    if(surface && getenv("INSTANCE_PARITY")) {
-        NSUInteger pos=0,uv=0;
-        float dp=0,du=0;
-        const MeshPickableVertex *out=surface.bytes;
-        for(NSUInteger n=0;n<surface.length/sizeof(*out);++n) {
-            const float *v=(const float *)((const uint8_t *)mesh.vertices.bytes+LCMeshStride*n);
-            for(int j=0;j<3;j++){float e=fabsf(v[j]-out[n].xyz[j]);dp=fmaxf(dp,e);pos+=e!=0;}
-            for(int j=0;j<2;j++){float e=fabsf(v[6+j]-out[n].uv[j]);du=fmaxf(du,e);uv+=e!=0;}
-        }
-        printf("INST parity vertices=%lu pos=%lu max=%g uv=%lu maxuv=%g\n",surface.length/sizeof(*out),pos,dp,uv,du);fflush(stdout);
-    }
-'''+a)
-    p.write_text(s)
-    occlusion=Path('plugins/city/render/VehicleOcclusion.m')
-    text=occlusion.read_text()
-    text=text.replace('    } else for (NSUInteger i=0;i<count;++i) {', '''    }
-    NSMutableData *reference=nil;
-    if(getenv("INSTANCE_PARITY")) {
-        reference=[NSMutableData dataWithLength:width*height];
-        pixels=reference.mutableBytes;
-    }
-    if(reference || !((const uint8_t *)footprint.bytes)[0]) for (NSUInteger i=0;i<count;++i) {''')
-    text=text.replace('    if (device.hasUnifiedMemory && LCRailDrawCovers(texture,covers,*origin)) {', '''    BOOL rendered=device.hasUnifiedMemory && LCRailDrawCovers(texture,covers,*origin);
-    if(rendered) {''').replace('if(reference || !((const uint8_t *)footprint.bytes)[0])','if(reference || !rendered)')
-    text=text.replace('    vImage_Buffer source = {pixels,height,width,width};', r'''    if(reference) {
-        const uint8_t *actual=footprint.bytes;
-        NSUInteger diff=0;
-        for(NSUInteger i=0;i<width*height;++i)diff+=actual[i]!=pixels[i];
-        printf("INST shade pixels=%lu changed=%lu rendered=%d\n",width*height,diff,rendered);
-    }
-    vImage_Buffer source = {pixels,height,width,width};''')
-    occlusion.write_text(text)
+
+city=Path("plugins/city/render/CityMapRenderer.m")
+s=city.read_text()
+if 'malloc_zone_pressure_relief' in s:
+    city.write_text(s.replace('if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);',r'''if(hadTerrain && !_loaded.count) {
+        CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
+        size_t relieved=malloc_zone_pressure_relief(NULL,16u*1024*1024);
+        printf("RAIL relief=%zu ms=%.3f\n",relieved,(CFAbsoluteTimeGetCurrent()-before)*1000);
+    }'''))

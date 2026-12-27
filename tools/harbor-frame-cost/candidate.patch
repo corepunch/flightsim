@@ -2830,20 +2830,23 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..4a50703 100644
+index 26b6b5b..6c2f594 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -4,0 +6 @@
+@@ -4,0 +6,4 @@
 +#include <stdlib.h>
-@@ -174 +176 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
++#if TARGET_OS_OSX
++#include <malloc/malloc.h>
++#endif
+@@ -174 +179 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 -@property(nonatomic) float distance;
 +@property(nonatomic) float distance,detailScale;
-@@ -187 +189 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+@@ -187 +192 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 -        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
 +        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d*_detailScale))];
-@@ -201,87 +202,0 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+@@ -201,87 +205,0 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 -@interface LCSignalBank : NSObject
 -@property(nonatomic) LCSignalCycle cycle;
 -@property(nonatomic) NSInteger stage, shown;
@@ -2931,21 +2934,21 @@ index 26b6b5b..4a50703 100644
 -    }
 -}
 -
-@@ -324 +238,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -324 +241,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableArray<LCSignalBank *> *_banks;
-@@ -330 +243,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -330 +246,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableDictionary<NSString *,SCNGeometry *> *_kit;
-@@ -337 +249,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -337 +252,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSMutableDictionary<NSValue *,SCNMaterial *> *_foliageFinishes;
-@@ -339,0 +252 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -339,0 +255 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    simd_float2 _lastStreamForward;
-@@ -341 +254,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -341 +257,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    BOOL _hasLastEye,_hasLastCell;
 +    BOOL _hasLastEye,_hasLastCell,_hasLastStreamForward;
 +    BOOL _emptyModels;
 +    BOOL _skipHouses, _skipRoads, _skipGround, _skipTrees, _skipProps;
 +    BOOL _directionalStream;
-@@ -352,4 +268,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -352,4 +271,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
 -    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
 -    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
@@ -2962,12 +2965,12 @@ index 26b6b5b..4a50703 100644
 +        _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
 +        _garages = garages;
 +    }
-@@ -364,4 +287,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -364,4 +290,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _kit = [NSMutableDictionary dictionary];
 -    _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 -    [_streetProps setLampIntensity:0];
 -    _foliageFinishes=[NSMutableDictionary dictionary];
-@@ -369 +289,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -369 +292,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _banks = [NSMutableArray array];
 +    _meshDevice = device;
 +    if (_emptyModels) {
@@ -2976,15 +2979,15 @@ index 26b6b5b..4a50703 100644
 +    if (!_skipTrees) _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
 +    if (!_skipProps) _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
 +    [_streetProps setLampIntensity:0];
-@@ -375 +300,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -375 +303,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    _meshDevice = device;
-@@ -404 +329,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -404 +332,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self installSignals];
 +    // Keep custom programs opt-in until SceneKit's daytime shadow pass
 +    // matches the native materials in a complete outdoor frame.
 +    BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
 +    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
-@@ -431,50 +359 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -431,50 +362 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)installSignals {
 -    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
 -        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
@@ -3036,11 +3039,11 @@ index 26b6b5b..4a50703 100644
 -    }
 -}
 +- (void)updateSignals:(float)time { [_signals update:time]; }
-@@ -482,0 +362 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -482,0 +365 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return;
-@@ -497,0 +378 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -497,0 +381 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipRoads && (detail || _skipGround)) return nil;
-@@ -517,32 +397,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -517,32 +400,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -// Only the two photo leaf finishes receive the clock. Each scene shares
 -// its own materials across nine species/variants and both LODs, never
 -// mutating PlantKit's globally cached day art for other scenes.
@@ -3073,46 +3076,46 @@ index 26b6b5b..4a50703 100644
 -    model.levelsOfDetail=levels;_kit[key]=model;return model;
 -}
 -
-@@ -552,0 +402 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -552,0 +405 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipProps) return;
-@@ -572,0 +423,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -572,0 +426,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +        BOOL tree=kind==LCFixtureTree || kind==LCFixturePalm || kind==LCFixtureBush;
 +        if ((tree && _skipTrees) || (!tree && _skipProps)) continue;
-@@ -589 +441 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -589 +444 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model=[self scenePlant:fixture.treeModel bush:YES];
 +            model=[_plants plant:fixture.treeModel bush:YES];
-@@ -591 +443 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -591 +446 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            model = [self scenePlant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
 +            model = [_plants plant:fixture.treeModel+(kind==LCFixturePalm ? 3 : 0) bush:NO];
-@@ -604 +456 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -604 +459 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -        if (kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
 +        if (!_skipTrees && kind==LCFixtureDecoration && [fixture.decorationName isEqual:@"stonePlanter"]) {
-@@ -609 +461 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -609 +464 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *plant=[SCNNode nodeWithGeometry:[self scenePlant:(choice+i)%3 bush:YES]];
 +                SCNNode *plant=[SCNNode nodeWithGeometry:[_plants plant:(choice+i)%3 bush:YES]];
-@@ -631 +483 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -631 +486 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    for (SCNMaterial *material in _foliageFinishes.allValues) [material setValue:@(street) forKey:@"nightFoliage"];
 +    [_plants setNight:street];
-@@ -637,0 +490 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -637,0 +493 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    if (_skipHouses) return;
-@@ -646,0 +500 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -646,0 +503 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    cell.detailScale=fminf(3.f,525.f/_viewDistance);
-@@ -731 +585 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -731 +588 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)updateEye:(simd_float3)eye {
 +- (void)updateEye:(simd_float3)eye forward:(simd_float2)forward {
-@@ -733 +587,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -733 +590,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    if (_hasLastCell && simd_all(center==_lastCell)) return;
 +    BOOL directionChanged=_directionalStream && (!_hasLastStreamForward ||
 +        (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
 +        (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
 +    if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
-@@ -735,0 +593,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -735,0 +596,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    _lastStreamForward=forward;
 +    _hasLastStreamForward=_directionalStream;
-@@ -742 +601 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -742 +604 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
 +            LCCityStreamDemand demand=LCCityDemandForView((simd_int2){(int)(x-center.x),(int)(z-center.y)},_viewDistance);
-@@ -743,0 +603,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -743,0 +606,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +            // Trim only far rear base cells. Keep two full survey rings beyond
 +            // detail demand, plus a wide angular margin, for the 84 m sun
 +            // shadow range. Orthographic, wide-FOV and steep views disable it.
@@ -3120,11 +3123,22 @@ index 26b6b5b..4a50703 100644
 +                simd_float2 delta={(float)(x-center.x),(float)(z-center.y)};
 +                if(simd_length_squared(delta)>=25.0f && simd_dot(delta,forward)<-3.0f) continue;
 +            }
-@@ -785 +651,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -765,0 +635,3 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++#if TARGET_OS_OSX
++    BOOL hadTerrain=_loaded.count>0;
++#endif
+@@ -776,0 +649,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++#if TARGET_OS_OSX
++    // A wholly disjoint window is a scene transition. Let malloc return
++    // idle builder pages before staging another district. Never scan the
++    // allocator during ordinary motion, turns or an initial load.
++    if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);
++#endif
+@@ -785 +663,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
 +                if(!_emptyModels && (cell.demand&LCStreamPrefetchBase))[self prepareStreet:key detail:NO];
 +                if(!_emptyModels && (cell.demand&LCStreamPrefetchDetail))[self prepareStreet:key detail:YES];
-@@ -790,18 +657,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -790,18 +669,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
 -                LCMesh *base = nil;
 -                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
@@ -3157,7 +3171,7 @@ index 26b6b5b..4a50703 100644
 +                        housing.key = key; housing.node = buildingRoot;
 +                        housing.plans = @[]; housing.levels = @[]; housing.requested = @[];
 +                        _housing[box] = housing;
-@@ -809,11 +672,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -809,11 +684,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                    // Explicit far-only broadleaf kit; all roots lie on
 -                    // the sampled visual extension beyond the actual map.
 -                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
@@ -3210,7 +3224,7 @@ index 26b6b5b..4a50703 100644
 +                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
 +                            [terrain addChildNode:sheds];
 +                        }
-@@ -821,5 +714,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -821,5 +726,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
 -                    if (industry) {
 -                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
@@ -3222,14 +3236,14 @@ index 26b6b5b..4a50703 100644
 +                        SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
 +                        spans.name = @"CityMap:bridges";
 +                        [terrain addChildNode:spans];
-@@ -826,0 +721,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -826,0 +733,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +                    LCMesh *landmark=_skipRoads ? nil : [_city landmarkBridgeGeometry:key detail:YES];
 +                    if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
 +                    [self industrialLandmarks:key parent:terrain];
 +                    [self loadHousing:box parent:terrain eye:eye];
 +                    [_node addChildNode:terrain];
 +                    _loaded[box] = terrain;
-@@ -828,13 +727,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -828,13 +739,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                terrain.castsShadow = NO;
 -                LCMesh *bridges = [_city bridgeGeometry:key];
 -                if (bridges) {
@@ -3243,10 +3257,10 @@ index 26b6b5b..4a50703 100644
 -                [self loadHousing:box parent:terrain eye:eye];
 -                [_node addChildNode:terrain];
 -                _loaded[box] = terrain;
-@@ -843 +730 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -843 +742 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
 +                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
-@@ -848,4 +735,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -848,4 +747,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
 -                if (controls) {
 -                    MeshPoolStaticIndices(@[controls],_meshDevice);
@@ -3258,9 +3272,9 @@ index 26b6b5b..4a50703 100644
 +                        [node addChildNode:controls];
 +                    }
 +                    [self fixtures:key parent:node];
-@@ -853 +742,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -853 +754,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                [self fixtures:key parent:node];
-@@ -870,4 +759,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -870,4 +771,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self updateTunnelLights:eye];
 -    [self updateGlass:(float)time];
 -    [self updateEye:eye];
@@ -3750,10 +3764,10 @@ index 0000000..c30be64
 +}
 diff --git a/plugins/city/render/RailInstances.h b/plugins/city/render/RailInstances.h
 new file mode 100644
-index 0000000..51822b3
+index 0000000..935e9c9
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,53 @@
 +#pragma once
 +#ifdef __METAL_VERSION__
 +typedef float4 RailVector;
@@ -3772,6 +3786,19 @@ index 0000000..51822b3
 +    unsigned first, count;       // survey order, including optional caps
 +} RailInstance;
 +enum { RailStraight, RailCurve, RailTileUV, RailWallUV };
++
++// Open strips have two vertical sides and two horizontal faces. Use
++// their grid coordinates directly. Projecting a world position back onto
++// a narrow girder loses precision, especially far from the map origin.
++static inline float RailCurveWeight(bool vertical, bool reverse, unsigned col, unsigned row,
++                                    unsigned columns, unsigned rows) {
++    if(vertical)return (float)row/rows;
++    return (float)(reverse ? columns-col : col)/columns;
++}
++static inline float RailCurveOffset(bool vertical, bool reverse, float b, float width) {
++    if(vertical)return (reverse ? -.5f : .5f)*width;
++    return b-.5f*width;
++}
 +
 +#ifndef __METAL_VERSION__
 +_Static_assert(sizeof(RailInstance)==96,"Rail instance ABI");
@@ -3796,7 +3823,7 @@ index 0000000..51822b3
 +#endif
 diff --git a/plugins/city/render/RailInstances.m b/plugins/city/render/RailInstances.m
 new file mode 100644
-index 0000000..0d631f7
+index 0000000..a66b7b7
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.m
 @@ -0,0 +1,157 @@
@@ -3898,7 +3925,7 @@ index 0000000..0d631f7
 +        uint64_t x=d.x+1,y=d.y+1,z=d.z+1;
 +        uint64_t vertices=2*(x*z+y*z+(m.capped ? x*y : 0));
 +        if(total+vertices>UINT16_MAX+1u)return nil;
-+        if(m.mitred && (m.startAcross.y!=0 || m.endAcross.y!=0 || m.axes.columns[0].y!=0))return nil;
++        if(m.mitred && (m.capped || m.slot!=LCRailGirder || m.startAcross.y!=0 || m.endAcross.y!=0 || m.axes.columns[0].y!=0))return nil;
 +        int mode=m.mitred ? RailCurve : m.slot==LCRailWall ? RailWallUV : m.slot==LCRailTile ? RailTileUV : RailStraight;
 +        items[i]=(RailInstance){
 +            simd_make_float4(m.center,0),
@@ -3959,10 +3986,10 @@ index 0000000..0d631f7
 +@end
 diff --git a/plugins/city/render/RailInstances.metal b/plugins/city/render/RailInstances.metal
 new file mode 100644
-index 0000000..ca4fc45
+index 0000000..a9d2e13
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.metal
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,73 @@
 +#include <metal_stdlib>
 +using namespace metal;
 +#include "RailInstances.h"
@@ -4018,10 +4045,9 @@ index 0000000..ca4fc45
 +    uint mode=m.grid.w;
 +    if(mode==RailCurve) {
 +        // Blend the transverse frames shared with the adjacent spans.
-+        float3 local=p-m.center.xyz;
-+        float t=dot(local,m.z.xyz)/m.z.w+.5f;
++        float t=RailCurveWeight(axis==0,reverse,v%(columns+1),v/(columns+1),columns,rows);
 +        float2 across=m.across.xy+(m.across.zw-m.across.xy)*t;
-+        p.xz+=(across-m.x.xz)*dot(local,m.x.xyz);
++        p.xz+=(across-m.x.xz)*RailCurveOffset(axis==0,reverse,b,m.x.w);
 +    } else if(axis==0 && mode==RailWallUV) {
 +        float s=b/w.w, t=a/u.w;
 +        uv=reverse ? float2(s,(1+t)*.5f) : float2(1-s,(1-t)*.5f);
@@ -4038,7 +4064,7 @@ index 0000000..ca4fc45
 +    return 1.f;
 +}
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
-index 6ef40ad..d992686 100644
+index 6ef40ad..81c1895 100644
 --- a/plugins/city/render/RailSteelwork.m
 +++ b/plugins/city/render/RailSteelwork.m
 @@ -0,0 +1 @@
@@ -4100,24 +4126,33 @@ index 6ef40ad..d992686 100644
 +static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
 +    simd_float3 x=m.axes.columns[0],z=m.axes.columns[2],size=m.size;
 +    RailFaces(m,^(RailFace f,LCRailFinish slot,float side) {
-@@ -118 +147 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+@@ -112,2 +141,3 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+-                    simd_float3 local = p-m.center;
+-                    float t = simd_dot(local,z)/size.z+.5f;
++                    BOOL vertical=fabsf(side)>.99f;
++                    BOOL reverse=vertical ? side<0 : simd_dot(f.u,z)<0;
++                    float t=RailCurveWeight(vertical,reverse,col,row,f.columns,f.rows);
+@@ -115 +145 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+-                    p += (across-x)*simd_dot(local,x);
++                    p += (across-x)*RailCurveOffset(vertical,reverse,b,size.x);
+@@ -118 +148 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
 -                if (painted) {
 +                if (slot==LCRailWall) {
-@@ -124,3 +153 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+@@ -124,3 +154 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
 -                NSData *boxes = neighbors[RailSection(floorf(p.x/2),floorf(p.z/2))];
 -                float light = HarborRailVisibility(p,f.normal,boxes.bytes,(int)(boxes.length/sizeof(HarborRailOccluder)));
 -                [batch vertex:p normal:f.normal uv:uv light:light];
 +                [batch vertex:p normal:f.normal uv:uv light:RailLight(grid,p,f.normal)];
-@@ -136 +163 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+@@ -136 +164 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
 -    }
 +    });
-@@ -157 +184 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -157 +185 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -                                id<MTLBuffer> shading,NSUInteger first) {
 +                                id<MTLBuffer> shading,NSUInteger first,NSHashTable<NSData *> *pool) {
-@@ -181 +208 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -181 +209 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
 +        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,count,pool);
-@@ -191,0 +219,75 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -191,0 +220,75 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +// Keep SceneKit's survey order for hit triangle IDs and all material
 +// boundaries. Shading reads the finished pick surface directly. There is
 +// no float normal/color scratch stream or 32-bit index conversion here.
@@ -4193,13 +4228,13 @@ index 6ef40ad..d992686 100644
 +    }
 +}
 +
-@@ -234 +336 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -234 +337 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -    if (overhead) {
 +    if (overhead && _covers) {
-@@ -256 +358 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -256 +359 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -    if (overhead) {
 +    if (overhead && _covers) {
-@@ -263,0 +366,9 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -263,0 +367,9 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +- (NSMutableData *)members { return _members; }
 +
 +// The initial pass already supplied every clearance volume.
@@ -4209,10 +4244,10 @@ index 6ef40ad..d992686 100644
 +    return self;
 +}
 +
-@@ -269 +380 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -269 +381 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -    NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors = [NSMutableDictionary dictionary];
 +    LCRailOcclusion *neighbors=[LCRailOcclusion new];
-@@ -274,13 +385,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -274,13 +386,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        simd_float3 extent = (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
 -                              simd_abs(m.axes.columns[2])*m.size.z)/2+HarborRailContactRadius;
 -        simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
@@ -4228,24 +4263,24 @@ index 6ef40ad..d992686 100644
 -        NSNumber *key = RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
 +        RailIndexOccluder(m,neighbors);
 +        NSNumber *key = MemberSection(m);
-@@ -289 +389,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -289 +390,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        [section appendBytes:&m length:sizeof(m)];
 +        uint32_t index=(uint32_t)i;
 +        [section appendBytes:&index length:sizeof(index)];
-@@ -297,0 +399 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -297,0 +400 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +    NSHashTable *indices=MeshCreateIndexPool16();
-@@ -300,2 +402,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -300,2 +403,2 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        const RailMember *group = section.bytes;
 -        for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
 +        const uint32_t *group = section.bytes;
 +        for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(members[group[i]],batch,neighbors);
-@@ -304 +406 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -304 +407 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
 +        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
-@@ -306 +408 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -306 +409 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
 +        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
-@@ -310,0 +413,204 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -310,0 +414,204 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +
 +// MARK: - Repeated steelwork
 +

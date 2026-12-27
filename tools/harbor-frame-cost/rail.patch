@@ -36,6 +36,25 @@ index d54627d..178c4ee 100644
 @@ -336 +341 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library) $(review_rail_library)
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 4a50703..6c2f594 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -6,0 +7,3 @@
++#if TARGET_OS_OSX
++#include <malloc/malloc.h>
++#endif
+@@ -631,0 +635,3 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++#if TARGET_OS_OSX
++    BOOL hadTerrain=_loaded.count>0;
++#endif
+@@ -642,0 +649,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++#if TARGET_OS_OSX
++    // A wholly disjoint window is a scene transition. Let malloc return
++    // idle builder pages before staging another district. Never scan the
++    // allocator during ordinary motion, turns or an initial load.
++    if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);
++#endif
 diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
 index 11b0dbd..a56f322 100644
 --- a/plugins/city/render/CityMaterials.m
@@ -168,10 +187,10 @@ index 0000000..c30be64
 +}
 diff --git a/plugins/city/render/RailInstances.h b/plugins/city/render/RailInstances.h
 new file mode 100644
-index 0000000..51822b3
+index 0000000..935e9c9
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,53 @@
 +#pragma once
 +#ifdef __METAL_VERSION__
 +typedef float4 RailVector;
@@ -190,6 +209,19 @@ index 0000000..51822b3
 +    unsigned first, count;       // survey order, including optional caps
 +} RailInstance;
 +enum { RailStraight, RailCurve, RailTileUV, RailWallUV };
++
++// Open strips have two vertical sides and two horizontal faces. Use
++// their grid coordinates directly. Projecting a world position back onto
++// a narrow girder loses precision, especially far from the map origin.
++static inline float RailCurveWeight(bool vertical, bool reverse, unsigned col, unsigned row,
++                                    unsigned columns, unsigned rows) {
++    if(vertical)return (float)row/rows;
++    return (float)(reverse ? columns-col : col)/columns;
++}
++static inline float RailCurveOffset(bool vertical, bool reverse, float b, float width) {
++    if(vertical)return (reverse ? -.5f : .5f)*width;
++    return b-.5f*width;
++}
 +
 +#ifndef __METAL_VERSION__
 +_Static_assert(sizeof(RailInstance)==96,"Rail instance ABI");
@@ -214,7 +246,7 @@ index 0000000..51822b3
 +#endif
 diff --git a/plugins/city/render/RailInstances.m b/plugins/city/render/RailInstances.m
 new file mode 100644
-index 0000000..0d631f7
+index 0000000..a66b7b7
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.m
 @@ -0,0 +1,157 @@
@@ -316,7 +348,7 @@ index 0000000..0d631f7
 +        uint64_t x=d.x+1,y=d.y+1,z=d.z+1;
 +        uint64_t vertices=2*(x*z+y*z+(m.capped ? x*y : 0));
 +        if(total+vertices>UINT16_MAX+1u)return nil;
-+        if(m.mitred && (m.startAcross.y!=0 || m.endAcross.y!=0 || m.axes.columns[0].y!=0))return nil;
++        if(m.mitred && (m.capped || m.slot!=LCRailGirder || m.startAcross.y!=0 || m.endAcross.y!=0 || m.axes.columns[0].y!=0))return nil;
 +        int mode=m.mitred ? RailCurve : m.slot==LCRailWall ? RailWallUV : m.slot==LCRailTile ? RailTileUV : RailStraight;
 +        items[i]=(RailInstance){
 +            simd_make_float4(m.center,0),
@@ -377,10 +409,10 @@ index 0000000..0d631f7
 +@end
 diff --git a/plugins/city/render/RailInstances.metal b/plugins/city/render/RailInstances.metal
 new file mode 100644
-index 0000000..ca4fc45
+index 0000000..a9d2e13
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.metal
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,73 @@
 +#include <metal_stdlib>
 +using namespace metal;
 +#include "RailInstances.h"
@@ -436,10 +468,9 @@ index 0000000..ca4fc45
 +    uint mode=m.grid.w;
 +    if(mode==RailCurve) {
 +        // Blend the transverse frames shared with the adjacent spans.
-+        float3 local=p-m.center.xyz;
-+        float t=dot(local,m.z.xyz)/m.z.w+.5f;
++        float t=RailCurveWeight(axis==0,reverse,v%(columns+1),v/(columns+1),columns,rows);
 +        float2 across=m.across.xy+(m.across.zw-m.across.xy)*t;
-+        p.xz+=(across-m.x.xz)*dot(local,m.x.xyz);
++        p.xz+=(across-m.x.xz)*RailCurveOffset(axis==0,reverse,b,m.x.w);
 +    } else if(axis==0 && mode==RailWallUV) {
 +        float s=b/w.w, t=a/u.w;
 +        uv=reverse ? float2(s,(1+t)*.5f) : float2(1-s,(1-t)*.5f);
@@ -456,7 +487,7 @@ index 0000000..ca4fc45
 +    return 1.f;
 +}
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
-index 6ed93a7..d992686 100644
+index 6ed93a7..81c1895 100644
 --- a/plugins/city/render/RailSteelwork.m
 +++ b/plugins/city/render/RailSteelwork.m
 @@ -0,0 +1 @@
@@ -487,18 +518,27 @@ index 6ed93a7..d992686 100644
 +static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
 +    simd_float3 x=m.axes.columns[0],z=m.axes.columns[2],size=m.size;
 +    RailFaces(m,^(RailFace f,LCRailFinish slot,float side) {
-@@ -143 +147 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+@@ -137,2 +141,3 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+-                    simd_float3 local = p-m.center;
+-                    float t = simd_dot(local,z)/size.z+.5f;
++                    BOOL vertical=fabsf(side)>.99f;
++                    BOOL reverse=vertical ? side<0 : simd_dot(f.u,z)<0;
++                    float t=RailCurveWeight(vertical,reverse,col,row,f.columns,f.rows);
+@@ -140 +145 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+-                    p += (across-x)*simd_dot(local,x);
++                    p += (across-x)*RailCurveOffset(vertical,reverse,b,size.x);
+@@ -143 +148 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
 -                if (painted) {
 +                if (slot==LCRailWall) {
-@@ -149,3 +153 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+@@ -149,3 +154 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
 -                NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
 -                float light=HarborRailVisibility(p,f.normal,boxes,ids.bytes,ids.length/sizeof(uint32_t));
 -                [batch vertex:p normal:f.normal uv:uv light:light];
 +                [batch vertex:p normal:f.normal uv:uv light:RailLight(grid,p,f.normal)];
-@@ -161 +163 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+@@ -161 +164 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
 -    }
 +    });
-@@ -216,0 +219,51 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -216,0 +220,51 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +// Keep SceneKit's survey order for hit triangle IDs and all material
 +// boundaries. Shading reads the finished pick surface directly. There is
 +// no float normal/color scratch stream or 32-bit index conversion here.
@@ -550,19 +590,19 @@ index 6ed93a7..d992686 100644
 +    return [SCNNode nodeWithGeometry:geometry];
 +}
 +
-@@ -388,0 +442,2 @@ static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder)
+@@ -388,0 +443,2 @@ static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder)
 +    LCRailInstances *_instances;
 +    __weak id<MTLDevice> _instanceDevice;
-@@ -497 +552,2 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+@@ -497 +553,2 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
 -- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
 +- (SCNNode *)buildSection:(LCRailSection *)section surface:(NSData *)surface
 +                  palette:(NSArray<SCNMaterial *> *)palette
-@@ -508,0 +565,4 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+@@ -508,0 +566,4 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
 +    if(surface) {
 +        SCNNode *node=FinishInstances(surface,section->members,neighbors,palette,device,indices);
 +        if(node)return node;
 +    }
-@@ -540,0 +601,7 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+@@ -540,0 +602,7 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
 +    if(_instanceDevice!=device) {
 +        _instanceDevice=device;
 +        _instances=device ? [[LCRailInstances alloc] initWithDevice:device] : nil;
@@ -570,7 +610,7 @@ index 6ed93a7..d992686 100644
 +    NSMutableArray *sections=[NSMutableArray arrayWithCapacity:pending.count];
 +    for(LCRailSection *section in pending)[sections addObject:section->members];
 +    NSArray<NSData *> *surfaces=[_instances surfaces:sections];
-@@ -542,2 +609,3 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
+@@ -542,2 +610,3 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
 -    for(LCRailSection *section in pending) @autoreleasepool {
 -        section->node=[self buildSection:section palette:palette device:device pool:pool];
 +    for(NSUInteger i=0;i<pending.count;++i) @autoreleasepool {
