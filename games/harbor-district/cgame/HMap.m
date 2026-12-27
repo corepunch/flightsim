@@ -149,7 +149,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     HNavigationRoute *_route;
     NSArray<NSDictionary *> *_districts;
     NSArray<SKLabelNode *> *_districtLabels;
-    NSString *_district;
+    NSString *_district,*_credit;
     BOOL _routeRequested,_routePersonal;
     HarborHUDFrame _last;
     NSValue *_waypoint;
@@ -158,9 +158,18 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
 - (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit {
     if(!(self=[super init]))return nil;
     _low=low;_high=high;_center=PointScale(PointAdd(low,high),.5);_cursor=_center;_zoom=1;
+    _chartRoot=[SKNode node];
+    _credit=[credit copy];
+    return self;
+}
+
+// The radar owns the live polygon layers until the first map request. Keep
+// navigation state, but defer the hidden legend, district labels and buttons.
+- (void)buildOverview {
     _shade=[SKSpriteNode spriteNodeWithColor:MapInk() size:CGSizeZero];_shade.anchorPoint=CGPointZero;[self addChild:_shade];
     _title=MapText(L10n(@"harbor.map.title"),29,MapPaper(),YES);
-    _subtitle=MapText(credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
+    _subtitle=MapText(_credit,16,[MapPaper() colorWithAlphaComponent:.72],NO);
+    _credit=nil;
     // The full chart already owns an opaque, uniform background. Four
     // rectangles in that same ink cover the outside of its interactive pane;
     // a separate screen-sized stencil mask is unnecessary.
@@ -170,7 +179,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
         bar.anchorPoint=CGPointZero;bar.zPosition=MapSurroundZ;_surround[i]=bar;[self addChild:bar];
     }
     _chart=[SKSpriteNode spriteNodeWithColor:SKColor.clearColor size:CGSizeZero];_chart.name=@"HarborMap:chart";[_cartography addChild:_chart];
-    _chartRoot=[SKNode node];[_chart addChild:_chartRoot];
+    [_chart addChild:_chartRoot];
     _roadRoute=[HMapRoute new];_roadRoute.name=@"HarborMap:route";_roadRoute.zPosition=1;[_cartography addChild:_roadRoute];
     _player=HMapSymbolNode(HMapPlayer);_player.name=@"HarborMap:player";
     _parked=HMapSymbolNode(HMapParked);_parked.name=@"HarborMap:parked";
@@ -210,9 +219,12 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     }
     _legend=legend;
     for(SKNode *n in @[_title,_subtitle,_frame,_panel,_briefTitle,_brief,_distance,_destination,_north,_scaleBar,_controls,_clear,_close,_restart,_plus,_minus,_ruler]){n.zPosition=n==_panel?MapPanelZ:MapControlsZ;[self addChild:n];}
-    return self;
+    [_roadRoute setRoadRoute:_route personal:_routePersonal];
+    [self setCheckpointResetAvailable:_restartAvailable];
+    if(_districts)[self setDistricts:_districts];
 }
 - (void)setDistricts:(NSArray<NSDictionary *> *)districts {
+    if(!_cartography){_districts=[districts copy];return;}
     for(SKLabelNode *label in _districtLabels)[label removeFromParent];
     _districts=[districts sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){
         NSArray *x=a[@"bounds"],*y=b[@"bounds"];
@@ -250,6 +262,7 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
     _center=ClampPoint(_center,PointAdd(_low,half),PointSub(_high,half));
 }
 - (void)openAt:(CGPoint)player {
+    if(!_cartography)[self buildOverview];
     _zoom=1;_center=PointScale(PointAdd(_low,_high),.5);_cursor=_waypoint?UnboxPoint(_waypoint):ClampPoint(player,_low,_high);_panActive=NO;
     if(!_restartDone){_restartArmed=_restartRequested=NO;[self setRestartLabel:@"harbor.map.restart"];}
 }
