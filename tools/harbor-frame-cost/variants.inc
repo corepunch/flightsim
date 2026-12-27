@@ -25,6 +25,8 @@ static id SingleTexel(id source, NSMapTable *images) {
         result=[faces copy];
     } else if ([source conformsToProtocol:@protocol(MTLTexture)]) {
         id<MTLTexture> tex=source;
+        if ((tex.usage&MTLTextureUsageRenderTarget) || tex.pixelFormat==MTLPixelFormatRGBA32Float ||
+            (tex.textureType!=MTLTextureType2D && tex.textureType!=MTLTextureType3D && tex.textureType!=MTLTextureTypeCube)) return nil;
         MTLTextureDescriptor *d=[MTLTextureDescriptor new];
         d.textureType=tex.textureType;
         d.pixelFormat=MTLPixelFormatRGBA8Unorm;
@@ -34,9 +36,17 @@ static id SingleTexel(id source, NSMapTable *images) {
         id<MTLTexture> small=[ReviewDevice newTextureWithDescriptor:d];
         HCheck(small);
         uint32_t white=UINT32_MAX;
-        for (int i=0;i<(d.textureType==MTLTextureTypeCube?6:1);++i)
-            [small replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0 slice:i
+        if (d.textureType==MTLTextureTypeCube) {
+            for (NSUInteger slice=0;slice<6;slice++)
+                [small replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0 slice:slice
+                           withBytes:&white bytesPerRow:4 bytesPerImage:4];
+        } else if (d.textureType==MTLTextureType3D) {
+            [small replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0
                        withBytes:&white bytesPerRow:4 bytesPerImage:4];
+        } else {
+            [small replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0
+                       withBytes:&white bytesPerRow:4];
+        }
         result=small;
     } else if ([source isKindOfClass:NSURL.class] || [source isKindOfClass:NSString.class] ||
                RenderTextureRasterRepresentation(source)!=RenderTextureRasterNone) {

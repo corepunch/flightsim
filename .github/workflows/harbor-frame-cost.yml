@@ -29,6 +29,7 @@ jobs:
         env:
           HARBOR_FIXED_HOUR: 12
           HEAP_ONLY: ${{ contains(github.event.head_commit.message, '[heap-only]') }}
+          MINIMUM_ONLY: ${{ contains(github.event.head_commit.message, '[minimum]') }}
         run: |
           set -euo pipefail
           review=build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review
@@ -42,6 +43,17 @@ jobs:
             echo "SAMPLE $key"
             env "$@" "$review" "$map" "$dir/$key" | tee "$dir/$key.log" || errors=1
           }
+          if [[ "$MINIMUM_ONLY" == true ]]; then
+            for round in 1 2 3; do
+              for scenario in empty one copies simulation; do
+                sample "minimum-$scenario-stock-$round" HARBOR_MINIMUM="$scenario"
+                sample "minimum-$scenario-early-$round" HARBOR_MINIMUM="$scenario" HARBOR_EARLY=1
+                sample "minimum-$scenario-tiny-$round" HARBOR_MINIMUM="$scenario" HARBOR_EARLY=1 HARBOR_VARIANT=triangle
+              done
+            done
+            sample minimum-copies-ledger-tiny HARBOR_MINIMUM=copies HARBOR_LEDGER=1 HARBOR_VARIANT=triangle
+            exit "$errors"
+          fi
           if [[ "$HEAP_ONLY" != true ]]; then
             for round in 1 2 3; do
               sample "stock-$round" HARBOR_TURNS=1 HARBOR_RELOAD=1 HARBOR_DRIVE=1
