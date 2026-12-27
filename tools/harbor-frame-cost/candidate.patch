@@ -28,6 +28,56 @@ index 932a0af..5097c0e 100644
 @@ -293 +298 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
+diff --git a/games/harbor-district/tests/NavigationRouteReview.m b/games/harbor-district/tests/NavigationRouteReview.m
+index 5ca7020..321dfb4 100644
+--- a/games/harbor-district/tests/NavigationRouteReview.m
++++ b/games/harbor-district/tests/NavigationRouteReview.m
+@@ -5,0 +6,13 @@ static HNavigationRoute *Route(LCCityNavigation *map,simd_float3 a,simd_float3 b
++static void IndexLimits(void) {
++    // The first edge can reach the last representable edge in this survey.
++    // The intermediate edges are too far from both projections.
++    NSMutableArray *edges=[NSMutableArray arrayWithObject:E(@"start",10,@[P(-80,0,0),P(-1,0,0)],@[@[@15999,@0]])];
++    NSDictionary *other=E(@"other",10,@[P(0,600,0),P(10,600,0)],@[]);
++    while (edges.count<15999) [edges addObject:other];
++    [edges addObject:E(@"end",10,@[P(1,0,0),P(80,0,0)],@[])];
++    HNavigationRoute *route=Route(Map(edges),(simd_float3){-75,0,0},(simd_float3){75,0,0});
++    HCheck([route.road isEqual:@"end"] && fabsf(route.metres-150)<.001f);
++    [edges addObject:other];
++    HCheck(!Map(edges));
++}
++
+@@ -123 +136 @@ static void VisibleTargetHeight(void) {
+-int main(void){@autoreleasepool{Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
++int main(void){@autoreleasepool{IndexLimits();Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
+diff --git a/plugins/buildings/scene-kit/LCScene.h b/plugins/buildings/scene-kit/LCScene.h
+index dd31b6e..ce27d06 100644
+--- a/plugins/buildings/scene-kit/LCScene.h
++++ b/plugins/buildings/scene-kit/LCScene.h
+@@ -6,0 +7 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette);
++SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool);
+diff --git a/plugins/buildings/scene-kit/LCSceneMesh.m b/plugins/buildings/scene-kit/LCSceneMesh.m
+index 28ade2d..a1e8cb3 100644
+--- a/plugins/buildings/scene-kit/LCSceneMesh.m
++++ b/plugins/buildings/scene-kit/LCSceneMesh.m
+@@ -99 +99 @@ static NSData *LCReadAttributes(NSData *stream,NSUInteger length) {
+-static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette) {
++static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette,NSHashTable<NSData *> *pool) {
+@@ -104 +104 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
+-        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,vertexCount);
++        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,vertexCount,pool);
+@@ -112,0 +113,3 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
++    return LCSceneMeshNodeWithIndexPool(mesh,palette,nil);
++}
++SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool) {
+@@ -114 +117 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
+-    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette);
++    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette,pool);
+@@ -179 +182 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
+-        return LCSceneGroups(groups,sources,palette);
++        return LCSceneGroups(groups,sources,palette,nil);
+@@ -338 +341 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
+-        SCNNode *node=LCSceneGroups(groups,streams[i],materials);
++        SCNNode *node=LCSceneGroups(groups,streams[i],materials,nil);
 diff --git a/plugins/city/City.mk b/plugins/city/City.mk
 index 8d528da..17fd9c7 100644
 --- a/plugins/city/City.mk
@@ -461,22 +511,33 @@ index 4adf046..56d2969 100644
 @@ -29 +41,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CFRelease(source);
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
-index 6ef40ad..0896298 100644
+index 6ef40ad..043255b 100644
 --- a/plugins/city/render/RailSteelwork.m
 +++ b/plugins/city/render/RailSteelwork.m
-@@ -307,0 +308 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
-+    if (device) MeshPoolStaticIndices(root.childNodes,device);
+@@ -157 +157 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-                                id<MTLBuffer> shading,NSUInteger first) {
++                                id<MTLBuffer> shading,NSUInteger first,NSHashTable<NSData *> *pool) {
+@@ -181 +181 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
++        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,count,pool);
+@@ -297,0 +298 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++    NSHashTable *indices=MeshCreateIndexPool16();
+@@ -304 +305 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
++        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
+@@ -306 +307 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
++        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
 diff --git a/plugins/city/render/SignalRenderer.m b/plugins/city/render/SignalRenderer.m
 new file mode 100644
-index 0000000..6caaa84
+index 0000000..e4b5c78
 --- /dev/null
 +++ b/plugins/city/render/SignalRenderer.m
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,184 @@
 +#import "CityRender.h"
 +#import "../src/City.h"
 +#import "../../buildings/scene-kit/LCScene.h"
 +#import "../../mesh/Mesh.h"
-+#import "../../mesh/MeshPickableAttributes.h"
 +
 +typedef struct { simd_float3 center,right,normal; NSUInteger first; } SignalFace;
 +
@@ -591,7 +652,7 @@ index 0000000..6caaa84
 +    id<MTLLibrary> library=city.signals.count ? MeshSurfaceLibrary(device) : nil;
 +    if (library) _pages=[NSMutableArray array];
 +    else _fallback=[NSMutableArray array];
-+    NSMutableArray *parts=[NSMutableArray array];
++    NSHashTable *indices=MeshCreateIndexPool16();
 +    [city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
 +        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage=[NSMutableDictionary dictionary];
 +        for (NSDictionary *head in junction[@"heads"]) {
@@ -621,11 +682,9 @@ index 0000000..6caaa84
 +                return page ? page.material : self->_fallback[bank.first+i-start];
 +            }];
 +            LCMesh *mesh=batch.mesh;
-+            if (mesh) [parts addObject:LCSceneMeshNode(mesh,palette)];
++            if (mesh) [parent addChildNode:LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
 +        }
 +    }];
-+    MeshPoolStaticIndices(parts,device);
-+    for (SCNNode *part in parts) [parent addChildNode:part];
 +    [self update:0];
 +    return self;
 +}
@@ -941,21 +1000,40 @@ index d4d7ee8..6d12840 100644
 +    SCNGeometry *g=[_models objectForKey:name];
 +    if(!g){g=[self loadNamed:name];if(g)[_models setObject:g forKey:name];}
 diff --git a/plugins/city/src/CityNavigation.m b/plugins/city/src/CityNavigation.m
-index 8e259a0..e318445 100644
+index 8e259a0..a271acd 100644
 --- a/plugins/city/src/CityNavigation.m
 +++ b/plugins/city/src/CityNavigation.m
-@@ -8 +8,9 @@ typedef struct { uint32_t edge; float seconds; } NavTurn;
+@@ -6 +6,12 @@
+-typedef struct { uint32_t first,count,turnFirst,turnCount; float speed,length; simd_float2 low,high; } NavEdge;
++// The loader enforces these limits before narrowing. Offsets into the
++// complete point and turn streams can exceed 65535 and stay 32-bit.
++enum { NavMaxEdges=16000, NavMaxPointsPerEdge=4000, NavMaxTurns=24, NavSettled=-2 };
++_Static_assert(NavMaxEdges<=INT16_MAX && NavMaxPointsPerEdge<=UINT16_MAX && NavMaxTurns<=UINT8_MAX,
++               "Navigation record limits");
++typedef struct {
++    simd_float2 low,high;
++    uint32_t first,turnFirst;
++    float speed;
++    uint16_t count;
++    uint8_t turnCount;
++} NavEdge;
+@@ -8 +19,8 @@ typedef struct { uint32_t edge; float seconds; } NavTurn;
 -typedef struct { uint32_t edge,segment; float t,station,distance,penalty,alignment; simd_float3 point; } NavSnap;
-+// Persist navigation vertices as tightly packed scalar triples. SIMD vectors
-+// have 16-byte alignment on Apple platforms, so simd_float3 arrays waste 4 B
-+// per point even though the authored values are three ordinary floats.
 +typedef struct { float x,y,z; } NavPoint3;
-+_Static_assert(sizeof(NavPoint3)==3*sizeof(float), "Navigation points must stay tightly packed");
-+// The snapped point is exactly reconstructible from the edge segment and t.
-+// Keeping another simd_float3 in every candidate needlessly adds 20 bytes
-+// (the 16-byte vector plus alignment padding) to both candidate buffers.
-+typedef struct { uint32_t edge,segment; float t,station,distance,penalty,alignment; } NavSnap;
-@@ -55,0 +64,7 @@ static simd_float2 NavXZ(simd_float3 p) {return (simd_float2){p.x,p.z};}
++typedef struct { uint16_t edge,segment; float t,station,distance,penalty,alignment; } NavSnap;
++_Static_assert(sizeof(NavPoint3)==12 && sizeof(NavEdge)==32 && sizeof(NavSnap)==24,"Navigation layout");
++
++// The last station already holds the full length, including elevation.
++static float NavLength(NavEdge edge,const float *stations) {
++    return stations[edge.first+edge.count-1];
++}
+@@ -12 +30 @@ typedef struct { uint32_t edge,segment; float t,station,distance,penalty,alignme
+-typedef struct { uint32_t *heap; int32_t *position; const float *cost; uint32_t count; } NavQueue;
++typedef struct { uint16_t *heap; int16_t *position; const float *cost; uint32_t count; } NavQueue;
+@@ -24 +42 @@ static uint32_t NavPop(NavQueue *q){
+-    uint32_t result=q->heap[0];q->position[result]=-1;
++    uint32_t result=q->heap[0];q->position[result]=NavSettled;
+@@ -55,0 +74,7 @@ static simd_float2 NavXZ(simd_float3 p) {return (simd_float2){p.x,p.z};}
 +static simd_float3 NavPointAt(const NavPoint3 *points,uint32_t index) {
 +    NavPoint3 p=points[index];return (simd_float3){p.x,p.y,p.z};
 +}
@@ -963,49 +1041,121 @@ index 8e259a0..e318445 100644
 +    NavEdge edge=edges[snap.edge];simd_float3 a=NavPointAt(points,edge.first+snap.segment),b=NavPointAt(points,edge.first+snap.segment+1);
 +    return a+(b-a)*snap.t;
 +}
-@@ -82,2 +97,2 @@ static id NavInvalid(NSError **error) {
+@@ -72 +97 @@ static id NavInvalid(NSError **error) {
+-    if(![rows isKindOfClass:NSArray.class]||!rows.count||rows.count>16000||
++    if(![rows isKindOfClass:NSArray.class]||!rows.count||rows.count>NavMaxEdges||
+@@ -81,4 +106,4 @@ static id NavInvalid(NSError **error) {
+-           ![path isKindOfClass:NSArray.class]||path.count<2||path.count>4000||
 -           ![next isKindOfClass:NSArray.class]||next.count>24||points.length/sizeof(simd_float3)+path.count>500000)return NavInvalid(error);
 -        NavEdge edge={.first=(uint32_t)(points.length/sizeof(simd_float3)),.count=(uint32_t)path.count,
-+           ![next isKindOfClass:NSArray.class]||next.count>24||points.length/sizeof(NavPoint3)+path.count>500000)return NavInvalid(error);
-+        NavEdge edge={.first=(uint32_t)(points.length/sizeof(NavPoint3)),.count=(uint32_t)path.count,
-@@ -91 +106 @@ static id NavInvalid(NSError **error) {
+-            .turnFirst=(uint32_t)(turns.length/sizeof(NavTurn)),.turnCount=(uint32_t)next.count,.speed=speed};
++           ![path isKindOfClass:NSArray.class]||path.count<2||path.count>NavMaxPointsPerEdge||
++           ![next isKindOfClass:NSArray.class]||next.count>NavMaxTurns||points.length/sizeof(NavPoint3)+path.count>500000)return NavInvalid(error);
++        NavEdge edge={.first=(uint32_t)(points.length/sizeof(NavPoint3)),.count=(uint16_t)path.count,
++            .turnFirst=(uint32_t)(turns.length/sizeof(NavTurn)),.turnCount=(uint8_t)next.count,.speed=speed};
+@@ -85,0 +111 @@ static id NavInvalid(NSError **error) {
++        float length=0;
+@@ -90,2 +116,5 @@ static id NavInvalid(NSError **error) {
+-            if(i){float step=simd_distance(previous,p);if(!(step>.015f&&step<100))return NavInvalid(error);edge.length+=step;}
 -            [points appendBytes:&p length:sizeof(p)];[stations appendBytes:&edge.length length:sizeof(float)];previous=p;
-+            NavPoint3 stored={p.x,p.y,p.z};[points appendBytes:&stored length:sizeof(stored)];[stations appendBytes:&edge.length length:sizeof(float)];previous=p;
-@@ -104 +119 @@ static id NavInvalid(NSError **error) {
++            if(i){float step=simd_distance(previous,p);if(!(step>.015f&&step<100))return NavInvalid(error);length+=step;}
++            NavPoint3 stored={p.x,p.y,p.z};
++            [points appendBytes:&stored length:sizeof(stored)];
++            [stations appendBytes:&length length:sizeof(length)];
++            previous=p;
+@@ -104 +133 @@ static id NavInvalid(NSError **error) {
 -    const NavEdge *e=edges.bytes;const NavTurn *t=turns.bytes;const simd_float3 *p=points.bytes;
 +    const NavEdge *e=edges.bytes;const NavTurn *t=turns.bytes;const NavPoint3 *p=points.bytes;
-@@ -106 +121 @@ static id NavInvalid(NSError **error) {
+@@ -106 +135 @@ static id NavInvalid(NSError **error) {
 -        NavEdge b=e[t[e[i].turnFirst+j].edge];simd_float3 delta=p[b.first]-p[e[i].first+e[i].count-1];
 +        NavEdge b=e[t[e[i].turnFirst+j].edge];simd_float3 delta=NavPointAt(p,b.first)-NavPointAt(p,e[i].first+e[i].count-1);
-@@ -134 +149 @@ static id NavInvalid(NSError **error) {
+@@ -134 +163 @@ static id NavInvalid(NSError **error) {
 -    const NavEdge *edges=_edges.bytes;const simd_float3 *points=_points.bytes;const float *stations=_stations.bytes;
 +    const NavEdge *edges=_edges.bytes;const NavPoint3 *points=_points.bytes;const float *stations=_stations.bytes;
-@@ -144 +159 @@ static id NavInvalid(NSError **error) {
+@@ -144 +173 @@ static id NavInvalid(NSError **error) {
 -            simd_float3 a=points[e.first+j],b=points[e.first+j+1];simd_float2 d=NavXZ(b-a);float d2=simd_length_squared(d);
 +            simd_float3 a=NavPointAt(points,e.first+j),b=NavPointAt(points,e.first+j+1);simd_float2 d=NavXZ(b-a);float d2=simd_length_squared(d);
-@@ -152 +167 @@ static id NavInvalid(NSError **error) {
+@@ -152 +181 @@ static id NavInvalid(NSError **error) {
 -            if(score<best.distance)best=(NavSnap){i,j,t,stations[e.first+j]+t*simd_distance(a,b),score,penalty,alignment,p};
-+            if(score<best.distance)best=(NavSnap){i,j,t,stations[e.first+j]+t*simd_distance(a,b),score,penalty,alignment};
-@@ -185 +200 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
++            if(score<best.distance)best=(NavSnap){(uint16_t)i,(uint16_t)j,t,stations[e.first+j]+t*simd_distance(a,b),score,penalty,alignment};
+@@ -162 +191,3 @@ static id NavInvalid(NSError **error) {
+-    NSMutableData *filtered=[NSMutableData data];const NavSnap *values=snaps.bytes;
++    // A stable in-place filter preserves tie order and the single candidate buffer.
++    NavSnap *values=snaps.mutableBytes;
++    NSUInteger kept=0;
+@@ -166 +197 @@ static id NavInvalid(NSError **error) {
+-        if(value.distance<=nearest+8&&(!followHeading||value.alignment>=0))[filtered appendBytes:&value length:sizeof(NavSnap)];
++        if(value.distance<=nearest+8&&(!followHeading||value.alignment>=0))values[kept++]=value;
+@@ -168 +199,2 @@ static id NavInvalid(NSError **error) {
+-    return filtered;
++    snaps.length=kept*sizeof(NavSnap);
++    return snaps;
+@@ -185 +217 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
 -    const NavEdge *edges=_edges.bytes;const NavTurn *turns=_turns.bytes;const simd_float3 *points=_points.bytes;
 +    const NavEdge *edges=_edges.bytes;const NavTurn *turns=_turns.bytes;const NavPoint3 *points=_points.bytes;
-@@ -210 +225 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+@@ -189,4 +221,10 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    NSMutableData *costData=[NSMutableData dataWithLength:n*sizeof(float)],*prevData=[NSMutableData dataWithLength:n*sizeof(int32_t)],
+-        *sourceData=[NSMutableData dataWithLength:n*sizeof(int32_t)],*seenData=[NSMutableData dataWithLength:n],
+-        *heapData=[NSMutableData dataWithLength:n*sizeof(uint32_t)],*positionData=[NSMutableData dataWithLength:n*sizeof(int32_t)];
+-    float *cost=costData.mutableBytes;int32_t *prev=prevData.mutableBytes,*origin=sourceData.mutableBytes;uint8_t *seen=seenData.mutableBytes;
++    const float *stations=_stations.bytes;
++    // There is at most one projection per edge. A signed 16-bit index
++    // covers all predecessors and the unseen (-1) and settled (-2) states.
++    NSMutableData *costData=[NSMutableData dataWithLength:n*sizeof(float)];
++    NSMutableData *prevData=[NSMutableData dataWithLength:n*sizeof(int16_t)];
++    NSMutableData *sourceData=[NSMutableData dataWithLength:n*sizeof(int16_t)];
++    NSMutableData *positionData=[NSMutableData dataWithLength:n*sizeof(int16_t)];
++    NSMutableData *heapData=[NSMutableData dataWithLength:(n+1)*sizeof(uint16_t)];
++    float *cost=costData.mutableBytes;
++    int16_t *prev=prevData.mutableBytes,*origin=sourceData.mutableBytes;
+@@ -197,2 +235,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-        NavSnap s=from[i];NavEdge edge=edges[s.edge];float c=s.penalty+(edge.length-s.station)/edge.speed;
+-        if(c<cost[s.edge]){cost[s.edge]=c;origin[s.edge]=(int32_t)i;NavOffer(&queue,s.edge);}
++        NavSnap s=from[i];NavEdge edge=edges[s.edge];float c=s.penalty+(NavLength(edge,stations)-s.station)/edge.speed;
++        if(c<cost[s.edge]){cost[s.edge]=c;origin[s.edge]=(int16_t)i;NavOffer(&queue,s.edge);}
+@@ -207 +245 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-        seen[at]=1;NavEdge edge=edges[at];
++        NavEdge edge=edges[at];
+@@ -210 +248 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
 -            float gap=simd_distance(points[edge.first+edge.count-1],points[b.first]);
 +            float gap=simd_distance(NavPointAt(points,edge.first+edge.count-1),NavPointAt(points,b.first));
-@@ -227 +242,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+@@ -219,2 +257,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-            float c=enter+b.length/b.speed;
+-            if(!seen[t.edge]&&c<cost[t.edge]){cost[t.edge]=c;prev[t.edge]=(int32_t)at;origin[t.edge]=origin[at];NavOffer(&queue,t.edge);}
++            float c=enter+NavLength(b,stations)/b.speed;
++            if(queue.position[t.edge]!=NavSettled&&c<cost[t.edge]){cost[t.edge]=c;prev[t.edge]=(int16_t)at;origin[t.edge]=origin[at];NavOffer(&queue,t.edge);}
+@@ -225,3 +263,8 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    NSMutableArray<NSNumber *> *chain=[NSMutableArray arrayWithObject:@(b.edge)];
+-    if(bestPrev>=0)for(NSInteger at=bestPrev;at>=0;at=prev[at]) [chain addObject:@(at)];
 -    NSMutableData *path=[NSMutableData data];NavAppend(path,a.point);
++    // The heap is dead. Reuse its storage for at most n predecessors
++    // plus the destination, which can revisit the starting edge.
++    uint16_t *chain=queue.heap;
++    NSInteger chainCount=0;
++    chain[chainCount++]=b.edge;
++    for (NSInteger at=bestPrev;at>=0;at=prev[at]) chain[chainCount++]=(uint16_t)at;
 +    simd_float3 startPoint=NavSnapPoint(a,edges,points),goalPoint=NavSnapPoint(b,edges,points);
 +    NSMutableData *path=[NSMutableData data];NavAppend(path,startPoint);
-@@ -232 +248 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+@@ -229,5 +272,5 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-    for(NSInteger i=chain.count-1;i>=0;i--) {
+-        uint32_t index=[chain[i] unsignedIntValue];NavEdge edge=edges[index];
+-        uint32_t first=i==chain.count-1?a.segment+1:0,last=i==0?b.segment+1:edge.count;
 -        for(uint32_t j=first;j<last;j++)NavAppend(path,points[edge.first+j]);
+-        float begin=i==chain.count-1?a.station:0,end=i==0?b.station:edge.length;
++    for(NSInteger i=chainCount-1;i>=0;i--) {
++        uint32_t index=chain[i];NavEdge edge=edges[index];
++        uint32_t first=i==chainCount-1?a.segment+1:0,last=i==0?b.segment+1:edge.count;
 +        for(uint32_t j=first;j<last;j++)NavAppend(path,NavPointAt(points,edge.first+j));
-@@ -237 +253 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
++        float begin=i==chainCount-1?a.station:0,end=i==0?b.station:NavLength(edge,stations);
+@@ -236,2 +279,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+-            uint32_t next=[chain[i-1] unsignedIntValue];NavEdge n=edges[next];
 -            float gap=simd_distance(points[edge.first+edge.count-1],points[n.first]);
++            uint32_t next=chain[i-1];NavEdge n=edges[next];
 +            float gap=simd_distance(NavPointAt(points,edge.first+edge.count-1),NavPointAt(points,n.first));
-@@ -242 +258 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+@@ -242 +285 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
 -    NavAppend(path,b.point);
 +    NavAppend(path,goalPoint);
-@@ -244,2 +260,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
+@@ -244,2 +287,2 @@ static void NavAppend(NSMutableData *list,simd_float3 point) {
 -    route.startAccess=simd_distance(NavXZ(start),NavXZ(a.point));route.goalAccess=simd_distance(NavXZ(destination),NavXZ(b.point));route.road=_roads[b.edge];
 -    route.goalLevelDelta=b.point.y-destination.y;
 +    route.startAccess=simd_distance(NavXZ(start),NavXZ(startPoint));route.goalAccess=simd_distance(NavXZ(destination),NavXZ(goalPoint));route.road=_roads[b.edge];
@@ -1294,7 +1444,7 @@ index cde7dd5..4035c84 100644
 +                CFRelease(original);CFRelease(actual);CGImageRelease(direct);
 +            }
 diff --git a/plugins/mesh/Mesh.h b/plugins/mesh/Mesh.h
-index 01c9326..da35064 100644
+index 01c9326..ac369f8 100644
 --- a/plugins/mesh/Mesh.h
 +++ b/plugins/mesh/Mesh.h
 @@ -3,0 +4 @@
@@ -1316,6 +1466,19 @@ index 01c9326..da35064 100644
 +- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
 +@end
 +
+@@ -99 +116,2 @@ static inline NSData * _Nullable MeshCompactTriangleIndices(NSData *indices, NSU
+-static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
++static inline SCNGeometryElement * _Nullable MeshCompactTriangleElementInPool(
++        NSData *indices, NSUInteger vertexCount, NSHashTable<NSData *> * _Nullable pool) {
+@@ -102 +120,7 @@ static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *
+-    return data ? MeshTriangles(data, width) : nil;
++    if (!data) return nil;
++    if (pool && width==sizeof(uint16_t)) return MeshPooledTriangleElement16(pool,data);
++    return MeshTriangles(data,width);
++}
++
++static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
++    return MeshCompactTriangleElementInPool(indices,vertexCount,nil);
 diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
 index 98cd4f7..2a04518 100644
 --- a/plugins/mesh/MeshPickableAttributes.m

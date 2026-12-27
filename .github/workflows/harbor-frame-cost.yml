@@ -40,18 +40,22 @@ jobs:
           cp -R "$review" "${review%/*}/Control/GrandMeridianReview"
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-          python3 tools/harbor-frame-cost/isolate.py
           bash tools/harbor-frame-cost/build.sh
           test -s build/HarborChecks/Optimized/Reviews/GrandMeridianReview/shaders/MeshSurface.metallib
           wait "$cook_pid"
+      - name: Compare numerical simulation and ownership
+        run: bash tools/harbor-frame-cost/simulation.sh
       - name: Run paired native measurements and view comparisons
-        run: bash tools/harbor-frame-cost/isolate.sh
+        if: always()
+        run: bash tools/harbor-frame-cost/compare.sh
       - name: Validate navigation and real route access
         if: always()
         run: |
           root=build/HarborChecks/Optimized
           make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=NavigationRouteReview "$root/Reviews/NavigationRouteReview/review"
           HARBOR_TEST_MAP=games/harbor-district/data/maps/smena "$root/Reviews/NavigationRouteReview/review"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=SignalSurfaceReview "$root/Reviews/SignalSurfaceReview/review"
+          "$root/Reviews/SignalSurfaceReview/review"
           make -f plugins/city/tests/RouteStorageReview.mk check
           make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 survey-ownership
       - name: Keep aggregate samples
