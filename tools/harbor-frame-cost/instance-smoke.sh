@@ -25,12 +25,19 @@ clang -O2 -Wall -fobjc-arc -framework Cocoa -framework SceneKit -framework Metal
 MTL_DEBUG_LAYER=1 "$out/check"
 file=plugins/city/render/RailInstances.metal
 cp "$file" "$out/base"
-for mode in multiply fma divide; do
+for mode in final position origin full end reversed; do
     echo "TEST $mode"
+    cp "$out/base" "$file"
     case $mode in
-        multiply) sed 's/dot(local,m.z.xyz)/(local.x*m.z.x+local.z*m.z.z)/;s/dot(local,m.x.xyz)/(local.x*m.x.x+local.z*m.x.z)/' "$out/base" > "$file" ;;
-        fma) sed 's/dot(local,m.z.xyz)/fma(local.x,m.z.x,local.z*m.z.z)/;s/dot(local,m.x.xyz)/fma(local.x,m.x.x,local.z*m.x.z)/' "$out/base" > "$file" ;;
-        divide) sed 's/dot(local,m.z.xyz)\/m.z.w/precise::divide(dot(local,m.z.xyz),m.z.w)/' "$out/base" > "$file" ;;
+        final|full) sed -i '' 's/p.xz+=(across-m.x.xz)\*dot(local,m.x.xyz);/p.xz=fma(across-m.x.xz,float2(dot(local,m.x.xyz)),p.xz);/' "$file" ;;
+    esac
+    case $mode in
+        position|full) sed -i '' 's/float3 p=origin+u.xyz\*a+w.xyz\*b;/float3 p=fma(w.xyz,float3(b),fma(u.xyz,float3(a),origin));/' "$file" ;;
+    esac
+    case $mode in
+        origin|full) sed -i '' 's/(normal.xyz\*normal.w-u.xyz\*u.w-w.xyz\*w.w)/(fma(-w.xyz,float3(w.w),fma(-u.xyz,float3(u.w),normal.xyz*normal.w)))/' "$file" ;;
+        end) sed -i '' 's/float2 across=m.across.xy+(m.across.zw-m.across.xy)\*t;/float2 across=fma(m.across.zw-m.across.xy,float2(t),m.across.xy);/' "$file" ;;
+        reversed) sed -i '' 's/dot(local,m.z.xyz)/fma(local.z,m.z.z,local.x*m.z.x)/;s/dot(local,m.x.xyz)/fma(local.z,m.x.z,local.x*m.x.x)/' "$file" ;;
     esac
     tools/build-rail-instances-shader.sh macosx "$out/shaders/RailInstances.metallib"
     "$out/check"
