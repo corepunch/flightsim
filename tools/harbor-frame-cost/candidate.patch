@@ -1311,6 +1311,32 @@ index 111f380..07f113e 100644
 @@ -370 +381 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 -    if (evidence && image) _overlay.evidence = [SKTexture textureWithImage:image];
 +    if (evidence && image) [_overlay setEvidenceImage:image];
+diff --git a/games/harbor-district/cgame/HTraffic.m b/games/harbor-district/cgame/HTraffic.m
+index 5553681..25fa589 100644
+--- a/games/harbor-district/cgame/HTraffic.m
++++ b/games/harbor-district/cgame/HTraffic.m
+@@ -364 +364,2 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-    void (^yieldTo)(simd_float2, float, float, float) = ^(simd_float2 point, float width, float gap, float contact) {
++    void (^yieldTo)(simd_float2, float, float, float, BOOL) =
++        ^(simd_float2 point, float width, float gap, float contact, BOOL pedestrian) {
+@@ -366,2 +367,6 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-        if (simd_dot(offset, nose) <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
+-        float separation = simd_length(offset);
++        float forward=simd_dot(offset,nose);
++        if (forward <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
++        // A walker must be able to pass the entire flat front of the car.
++        // Radial distance gives extra travel at a bumper corner and can trap
++        // a walker inside the 38 cm occupied-body margin during a hard stop.
++        float separation = pedestrian ? forward : simd_length(offset);
+@@ -375 +380 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-        yieldTo(player, 2, front + 1.6f, front + 0.3f);
++        yieldTo(player, 2, front + 1.6f, front + 0.3f, YES);
+@@ -377 +382 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
++        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.55f, YES);
+@@ -397 +402 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-                other->car == traffic.driver ? INFINITY : contact);
++                other->car == traffic.driver ? INFINITY : contact, NO);
 diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
 index 0d7d417..c7d463f 100644
 --- a/games/harbor-district/cgame/HVehicleArt.m
@@ -1814,7 +1840,7 @@ index 5ca7020..321dfb4 100644
 -int main(void){@autoreleasepool{Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
 +int main(void){@autoreleasepool{IndexLimits();Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
 diff --git a/games/harbor-district/tests/PedestrianTests.m b/games/harbor-district/tests/PedestrianTests.m
-index 885bb1e..2cf5194 100644
+index 885bb1e..804ab0a 100644
 --- a/games/harbor-district/tests/PedestrianTests.m
 +++ b/games/harbor-district/tests/PedestrianTests.m
 @@ -1466 +1466 @@ static void CheckSearchActual(void) {
@@ -1850,6 +1876,11 @@ index 885bb1e..2cf5194 100644
 @@ -1536 +1543 @@ static void CheckSearchActual(void) {
 -    free(d);free(prev);free(via);free(closed);
 +    free(d);free(oracleCongestion);free(prev);free(via);free(closed);
+@@ -2509 +2516,3 @@ static void CheckRealLaneCrossing(void) {
+-    HCheck(crossed && stopped && minGap>=.24f);
++    NSCAssert(crossed && stopped && minGap>=.24f,
++              @"Zebra flow %ld crossed=%d stopped=%d gap=%.3f pedestrian offset=%.3f car travel=%.3f speed=%.3f",
++              (long)flow,crossed,stopped,minGap,walker.position.x-intersection.x,simd_distance(car.position,carStart),car.speed);
 diff --git a/games/harbor-district/tests/Review.m b/games/harbor-district/tests/Review.m
 index 7003011..6debd38 100644
 --- a/games/harbor-district/tests/Review.m
@@ -1947,7 +1978,7 @@ index dc8ddfb..21e5409 100644
 @@ -106,0 +134 @@ void HCheckTerrainFrames(void) {
 +    CheckContactOwnership();
 diff --git a/games/harbor-district/tests/TrafficTests.m b/games/harbor-district/tests/TrafficTests.m
-index 7f5ce79..1579646 100644
+index 7f5ce79..8de45eb 100644
 --- a/games/harbor-district/tests/TrafficTests.m
 +++ b/games/harbor-district/tests/TrafficTests.m
 @@ -130,0 +131,65 @@ static void CheckTrafficStreaming(void) {
@@ -2016,7 +2047,18 @@ index 7f5ce79..1579646 100644
 +           (unsigned long)physical, (unsigned long)total);
 +}
 +
-@@ -635,0 +701 @@ void HCheckTraffic(int shard, int count) {
+@@ -185,0 +251,10 @@ static void CheckTrafficBroadphase(void) {
++    // Crossing at a bumper corner permits exactly the same longitudinal
++    // travel as crossing at its centre. Outside the swept lane it is clear.
++    float front=fmaxf(2.4f,car.model.halfSize.y);
++    for(int side=-2;side<=2;++side){
++        simd_float2 person=car.position+(simd_float2){side*(car.model.halfSize.x+.1f),-front-1};
++        HCarControls stop=[car trafficControls:1.f/60 player:(simd_float2){500,500}
++            traffic:(HTrafficSnapshot){.walkers=&person,.walkerCount=1} approach:nil];
++        if(abs(side)<=1)HCheck(fabsf(stop.clearance-.45f)<.001f);
++        else HCheck(isinf(stop.clearance));
++    }
+@@ -635,0 +711 @@ void HCheckTraffic(int shard, int count) {
 +    if (shard == 0) CheckBoundedChassis();
 diff --git a/games/harbor-district/tests/TriangleHUDReview.m b/games/harbor-district/tests/TriangleHUDReview.m
 new file mode 100644

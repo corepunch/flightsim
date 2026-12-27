@@ -167,6 +167,32 @@ index 553fc42..7145a19 100644
 -        [_chassis removeObjectForKey:identifier];
 -        changed = YES;
 -    }
+diff --git a/games/harbor-district/cgame/HTraffic.m b/games/harbor-district/cgame/HTraffic.m
+index 5553681..25fa589 100644
+--- a/games/harbor-district/cgame/HTraffic.m
++++ b/games/harbor-district/cgame/HTraffic.m
+@@ -364 +364,2 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-    void (^yieldTo)(simd_float2, float, float, float) = ^(simd_float2 point, float width, float gap, float contact) {
++    void (^yieldTo)(simd_float2, float, float, float, BOOL) =
++        ^(simd_float2 point, float width, float gap, float contact, BOOL pedestrian) {
+@@ -366,2 +367,6 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-        if (simd_dot(offset, nose) <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
+-        float separation = simd_length(offset);
++        float forward=simd_dot(offset,nose);
++        if (forward <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
++        // A walker must be able to pass the entire flat front of the car.
++        // Radial distance gives extra travel at a bumper corner and can trap
++        // a walker inside the 38 cm occupied-body margin during a hard stop.
++        float separation = pedestrian ? forward : simd_length(offset);
+@@ -375 +380 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-        yieldTo(player, 2, front + 1.6f, front + 0.3f);
++        yieldTo(player, 2, front + 1.6f, front + 0.3f, YES);
+@@ -377 +382 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
++        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.55f, YES);
+@@ -397 +402 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+-                other->car == traffic.driver ? INFINITY : contact);
++                other->car == traffic.driver ? INFINITY : contact, NO);
 diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
 index 9d0a3f3..df340b5 100644
 --- a/games/harbor-district/cgame/HWorld.m
