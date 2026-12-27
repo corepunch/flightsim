@@ -58,11 +58,15 @@ jobs:
           "$root/Reviews/SignalSurfaceReview/review"
           make -f plugins/city/tests/RouteStorageReview.mk check
           make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 survey-ownership
+      - name: Verify native pedestrian search against the independent graph
+        if: always()
+        run: |
+          HARBOR_TEST_MAP=games/harbor-district/data/maps/smena make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized startup_release=1 pedestrian-traffic
       - name: Keep aggregate samples
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/measure"
-          (cd "$RUNNER_TEMP" && zip -qr harbor-frame-cost.zip measure)
+          (cd "$RUNNER_TEMP" && zip -qr harbor-frame-cost.zip measure -x "*/state.bin")
       - name: Upload measurements
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

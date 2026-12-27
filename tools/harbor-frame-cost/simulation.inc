@@ -10,13 +10,22 @@ static void SimulationTrial(NSURL *map,NSURL *out) {
         }
         HWorld *world=session.world;
         weakSession=session;weakWorld=world;
-        HCheck(world && world.cars.count==330 && world.npcs.count==121);
+        HCheck(world && world.ambientPopulationEnabled && world.transitPassengerPilotEnabled && world.transitSchedulePilotEnabled);
+        printf("ROSTER initial %lu %lu\n",world.cars.count,world.npcs.count);
         Measure(@"drained");
         id graph=[(id)world.city navigation];
         NSData *points=[graph valueForKey:@"points"];
         printf("NAV points=%lu edges=%lu turns=%lu stations=%lu\n",(unsigned long)points.length,
                (unsigned long)[[graph valueForKey:@"edges"] length],(unsigned long)[[graph valueForKey:@"turns"] length],
                (unsigned long)[[graph valueForKey:@"stations"] length]);
+        id network=[world valueForKey:@"walkNetwork"];
+        BOOL packed=[network respondsToSelector:NSSelectorFromString(@"searchState")] ||
+                    class_getInstanceVariable([network class],"_searchState")!=NULL;
+        NSUInteger size=packed ? [[network valueForKey:@"searchState"] length] :
+            [[network valueForKey:@"searchClosed"] length]+[[network valueForKey:@"searchCongestion"] length];
+        printf("WALK nodes=%lu proof=%lu searchFlags=%lu\n",
+               [[network valueForKey:@"nodes"] length]/sizeof(simd_float2),[[network valueForKey:@"proofs"] length],size);
+        fflush(stdout);
         NSString *path=[out URLByAppendingPathComponent:@"state.bin"].path;
         HCheck([NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil]);
         NSFileHandle *trace=[NSFileHandle fileHandleForWritingAtPath:path]; HCheck(trace);

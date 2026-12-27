@@ -4,7 +4,6 @@ control=build/HarborChecks/Optimized/Reviews/Control/GrandMeridianReview/review
 candidate=build/HarborChecks/Optimized/Reviews/GrandMeridianReview/review
 map=games/harbor-district/data/maps/smena
 out="$RUNNER_TEMP/measure"
-photos=$(mktemp -d "$RUNNER_TEMP/test.XXXXXX")
 mkdir -p "$out"
 trial() {
     local key=$1 app=$2
