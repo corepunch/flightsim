@@ -54,7 +54,11 @@ Compact original source art: `women-face-atlas.jpg`, `women-top-atlas.jpg`.
 Their source and exact prompts are recorded in [ART.md](tools/characters/ART.md).
 
 The runtime has one `Body` mesh and one sRGB `Body.jpg` per USDZ. The
-player and civilians use 512² runtime atlases. The former 1024² stock
+player uses a 512 × 512 atlas and each civilian uses a 256 × 256 atlas.
+[HPeople](cgame/HPeople.m) shares the source rig, motion library and cloth
+mask for each appearance. A dye variant has one material and geometry
+recipe. All actors with that variant bind the same mesh to their own
+bones, pose, animation clock and blend weights. The former 1024² stock
 player master is retained in the external original-art archive. The
 [bounded replay](tools/characters/derive-stock-player-raster.py) keeps its
 exact authored geometry, skin and UVs, using Pillow 11.3.0 and the official
@@ -65,8 +69,8 @@ baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,092–3,584 triangles (player 3,428). No extra runtime
 material or extra texture allocation was added for hair. The twelve models
-and 28 cooked clips total about 4.7 MB, including all animations and
-vehicle entry/exit tracks. The renderer bounds active character count and
+and 39 motion archives total 5.32 MB on disk, including the bench and
+vehicle entry/exit takes. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
 ## Motion provenance and timing

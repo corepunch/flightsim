@@ -705,8 +705,15 @@ artwork is stored on disk. Existing material copies share these mask textures.
 
 Each [vehicle art library](cgame/HVehicleArt.m) crops a reflection strip once
 per URL and shares its six immutable faces across the fleet. Paint, window and
-chrome materials retain their own reflection settings. Each city palette also
-generates one glyph sheet on first use for garage markers and street signs.
+chrome materials retain their own reflection settings. The wheel material
+palette belongs to the pack. Models with matching wheel radius, width and
+segment counts share both wheel meshes for each disc style. Each car owns
+its hub transforms, lights and damage state. The finish index holds weak
+references to the paint and wear recipes held by mounted cars.
+[ActorSharingReview](tests/ActorSharingReview.m) checks reuse across models,
+paint changes and independent skeletons for every civilian appearance.
+
+Each city palette generates one glyph sheet on first use for garage markers and street signs.
 The parking material applies its own UV transform.
 
 [HVehicleArt](cgame/HVehicleArt.m) uses the already-authored body hardware atlas
