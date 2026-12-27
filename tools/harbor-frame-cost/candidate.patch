@@ -1,5 +1,5 @@
 diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
-index bce0b07..bcd27d8 100644
+index bce0b07..dcafb4c 100644
 --- a/ARCHITECTURE.md
 +++ b/ARCHITECTURE.md
 @@ -77 +77 @@ Libraries contribute build inputs without a startup hook.
@@ -11,6 +11,11 @@ index bce0b07..bcd27d8 100644
 @@ -127 +127 @@ headers only).
 -| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. `HARBOR_STOCK_TRACKS_DIR` opts Harbor District stock rigs into typed playback when a complete set of matching cooked tracks binds to the stock armature. Incomplete or incompatible sets use the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
 +| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. The macOS Harbor District bundle [cooks shared tracks](tools/characters/cook_stock_tracks.md) alongside the selected stock rigs. An absolute `HARBOR_STOCK_TRACKS_DIR` overrides that directory. An empty override, missing tracks or an incompatible armature selects the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
+@@ -371 +371,3 @@ if 6 at bottom_left 20 50 num 6 endif
+-  supplies a local layout and its own widgets to the same compiler.
++  uses this compiler for its legacy overlay. On macOS its
++  [triangle HUD](docs/rendering/final-drawable-hud.md) submits the instrument
++  panel and chart directly to the display drawable through `FXHUDCanvas`.
 diff --git a/build.sh b/build.sh
 index 5083d77..84cf741 100755
 --- a/build.sh
@@ -42,34 +47,92 @@ index 5083d77..84cf741 100755
 -    cp "$hud_build/FinalHUD.metallib" "$bundle_resources/shaders/FinalHUD.metallib"
 +    cp "$hud_build/$hud_name.metallib" "$bundle_resources/shaders/$hud_name.metallib"
 diff --git a/docs/rendering/final-drawable-hud.md b/docs/rendering/final-drawable-hud.md
-index c304e7e..db5d237 100644
+index c304e7e..a367280 100644
 --- a/docs/rendering/final-drawable-hud.md
 +++ b/docs/rendering/final-drawable-hud.md
-@@ -10,0 +11,6 @@ manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
-+Harbor District opts in on macOS. Its radar and map share a single set of
-+untextured polygon layers. Only the local chart window is tessellated while
-+driving or walking. The first map request builds the overview controls and
-+district labels, then reuses those nodes on later visits. Text and the small
-+evidence photo still use SpriteKit’s glyph and image resources.
+@@ -3,3 +3,8 @@
+-Local games can opt in to drawing their SpriteKit HUD directly into their final
+-display drawable. The default on every platform and for every game without a
+-manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
++Local games can opt in to an explicit Metal view through the game manifest.
++One MTKView presents the world from one SCNRenderer. Keyboard, mouse,
++capture, focus and pointer handling are shared with GameView. A resize
++changes the viewport while preserving a paused map and its waypoint.
++Games without an entry use the existing SceneKit presenter. iOS and tvOS
++are unchanged.
 +
-@@ -47,0 +54,13 @@ from any incidental difference between SCNView and the explicit scene host.
++## Triangle HUD
+@@ -8 +13 @@ manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
+-{"presentation":{"desktopHUD":"finalDrawable"}}
++{"presentation":{"desktopHUD":"triangles"}}
+@@ -11,5 +16,30 @@ manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
+-The desktop path is a single MTKView presenting a single SCNRenderer. It owns
+-one normal simulation update, the game camera and HUD tree. The usual AppKit
+-keyboard, mouse, capture, focus and pointer handling are shared with GameView.
+-Changing drawable size updates viewport dimensions; it does not restart the
+-game, advance a paused map, replace a waypoint or clear the current scene.
++Harbor District uses this path on macOS. The local mode provides an
++`FXPolygonHUD` controller. It receives input through `ScreenInput` and
++writes triangles to [FXHUDCanvas](../../sources/common/HUDCanvas.m).
++[FXTriangleHUD](../../sources/app/TriangleHUD.m) loads the world's sRGB
++drawable, blends directly into it and stores it for presentation in the
++same command buffer. The world alone uses depth, transient where available
++and private elsewhere. No SpriteKit scene, tile shader, color alias,
++stencil, full-screen overlay or extra render target is needed for this HUD.
++The packaged TriangleHUD library is required at startup.
 +
++Each dynamic vertex takes 16 bytes. Adjacent draws share a batch while the
++clip and vertex stream stay the same. Scissors convert logical points to
++drawable pixels. Shapes use solid colors. Text uses a single 512 × 512
++R8 glyph page and an optional evidence thumbnail lives only while in use.
++The current English glyph set falls back to a question mark for unknown
++characters. Extend the font coverage before adding other writing systems.
++
++[HPolygonChart](../../games/harbor-district/cgame/HPolygonChart.m)
++clips the packed city chart to the current radar or overview window.
++The tessellator uses nonzero winding and merges unchanged spans between
++scan lines. The chart keeps one Metal buffer of local points and compact
++layer ranges. Rotating and panning within that window change the transform.
++Leaving the overview replaces the large mesh with the local radar mesh.
++Submitted commands retain the previous buffer through completion.
++
++## Legacy SpriteKit presentation
++
++```json
++{"presentation":{"desktopHUD":"finalDrawable"}}
++```
+@@ -42,6 +72,18 @@ retains attachments still used by submitted command buffers until they finish.
+-**Native release gates:** compare actual window pixels at fixed ticks day and
+-night, verify keyboard/map/mouse/zoom/odd-size resize and waypoint persistence;
+-exercise missing library, preflight failure and encoder failure. Keep the
+-shadow map, camera, entity count, timing and original input behavior. Isolate
+-the savings from replacing two overlay attachments **on the same renderer**
+-from any incidental difference between SCNView and the explicit scene host.
 +## Harbor memory regression
 +
 +After a macOS build with `GAME=harbor-district ./build.sh`, run
-+`make -j4 -f games/harbor-district/tests/Checks.mk first-display-memory`.
-+This requires a compatible Mac GPU, the packaged HUD library and cooked
-+stock tracks. The native review renders into a reusable sRGB color target
-+with memoryless depth. Every frame checks that the HUD aliases that exact
-+target and uses memoryless stencil. It fails if the old SceneKit overlay is
-+also attached. The result is recorded in
-+`build/HarborChecks/DisplayStartup/resident-stages.plist`. The existing
-+`first-frame-memory` target keeps its historical SceneKit setup. Both
-+reviews exclude the AppKit window and swap chain.
++
++```sh
++make -j4 -f games/harbor-district/tests/Checks.mk chart-triangles triangle-hud
++make -j4 -f games/harbor-district/tests/Checks.mk first-display-memory
++```
++
++The first command checks winding, clips, holes, coverage and two frames of
++Metal pixel readback, including an upright glyph. The second runs the
++packaged shader library and stock animation tracks at noon. It checks for
++a single HUD with no SceneKit overlay, then records physical footprint,
++live heap and device allocation in
++`build/HarborChecks/DisplayStartup/resident-stages.plist`. Those counters
++overlap. The review reuses one sRGB display target and excludes the AppKit
++window and system swap chain. The older `first-frame-memory` target keeps
++its historical SceneKit setup.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..82bb73f 100644
+index 6218a0e..1d80c94 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
+@@ -25 +25 @@ flight server, loopback connection, snapshots or client prediction.
+-   and the [HUD](cgame/HHUD.m). The City plugin exposes the survey through
++   and the [HUD controller](cgame/HPolygonHUD.m). The City plugin exposes the survey through
 @@ -31,0 +32,7 @@ flight server, loopback connection, snapshots or client prediction.
 +The `review-session-startup` target runs the numerical and display sessions
 +in separate processes and compares 240 physics ticks byte for byte.
@@ -78,12 +141,29 @@ index 6218a0e..82bb73f 100644
 +after release. Neither arm draws a frame. Use `first-frame-memory` for the
 +completed GPU frame.
 +
-@@ -130,5 +137,15 @@ Only the offline authoring tool evaluates JavaScript.
+@@ -44 +51 @@ FlightSim Host → HMode → HSession
+-                                     └─ HUD → engine overlay
++                                     └─ HUD → display triangles on macOS
+@@ -56,3 +63,6 @@ total simulated time for this frame. It handles any photo capture and
+-refreshes the HUD. Its [local layout](cgame/HHUD.m) uses the engine's
+-[HUD compiler](../../ARCHITECTURE.md#hud-layout-strings). The first local
+-stat toggles the camera icon and framing marks in photo mode. Hints and notices use the [English catalog](strings/en.json).
++refreshes the HUD. The Mac [triangle controller](cgame/HPolygonHUD.m)
++draws the panel, markers, text and camera frame through the
++[engine canvas](../../docs/rendering/final-drawable-hud.md). The radar
++and [overview](cgame/HPolygonMap.m) share a [chart mesh](cgame/HPolygonChart.m).
++[HHUD](cgame/HHUD.m) provides the legacy SpriteKit layout for the other
++presenters and comparison reviews. Hints and notices use the [English catalog](strings/en.json).
+@@ -129,6 +139,18 @@ Only the offline authoring tool evaluates JavaScript.
+-[CarPhysics](cgame/HPhysics.m) owns one physics-only SceneKit scene.
 -Each moving car has a dynamic chassis and four suspension rays. A headless
 -`SCNRenderer` advances the scene on the mission clock. The car tests use
 -the same path and require a Metal device, with no view or window.
 -Each driver supplies steering, engine force and braking. SceneKit returns
 -the position, heading and signed speed used by the world and missions.
++[CarPhysics](cgame/HPhysics.m) creates its SceneKit solver on the first
++local body request. It retires outgoing vehicles before admitting their
++replacements and skips empty simulation steps.
 +The game admits at most 12 chassis with four suspension rays each. The driven
 +vehicle and the vehicle used during a seat transition have first priority,
 +followed by contacts on the same road level and then nearby traffic. The
@@ -99,7 +179,14 @@ index 6218a0e..82bb73f 100644
 +from its current pose and velocity. Remote traffic uses lane conflicts and
 +stopping distances without simulating suspension forces or impact impulses.
 +The display still fits each mounted car to the four road contact points.
-@@ -368,4 +385,4 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
+@@ -168 +190,5 @@ settle. Nearby walls, rails and street fixtures become static physics bodies
+-from the district footprints. SceneKit resolves contact, sliding and
++from district footprints within 6 m of a vehicle involved in contact.
++The shared survey stores collision records as polygon slices with 32-bit
++cell indices. A fixture index refers to the same fixture used by the game.
++Only callers requesting building objects expand the compatibility view.
++SceneKit resolves contact, sliding and
+@@ -368,4 +394,4 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 -Street workers store prefetched vertex and color streams with lossless LZ4
 -when smaller. Mounting restores the exact float data. Boundary cells keep the
 -original mesh for coastal extensions. The startup receipt records the stored
@@ -108,7 +195,7 @@ index 6218a0e..82bb73f 100644
 +with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
 +Boundary cells keep the original mesh for coastal extensions. The startup
 +receipt records the stored size separately from the decoded size.
-@@ -386 +403,7 @@ triangles; neither terrain nor collision is replaced.
+@@ -386 +412,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 +each curb. The 64-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
@@ -117,7 +204,10 @@ index 6218a0e..82bb73f 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -695,2 +718,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -654 +686 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
+-| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
++| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
+@@ -695,2 +727,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -1506,14 +1596,16 @@ index 327c176..1b873c7 100644
 +// Sample the process without opening a Metal device or walking the scene.
 +HReviewMemory HReviewProcessMemory(void);
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
-index 932a0af..6930056 100644
+index 932a0af..16e678c 100644
 --- a/games/harbor-district/tests/Checks.mk
 +++ b/games/harbor-district/tests/Checks.mk
-@@ -41,0 +42,12 @@ first-frame-memory:
+@@ -41,0 +42,14 @@ first-frame-memory:
 +# Use the shipped HUD library and stock animation set. Keep the historical
 +# scene-overlay measurement independently reproducible for regression diagnosis.
 +display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
-+.PHONY: first-display-memory
++.PHONY: first-display-memory first-compact-display-memory
++first-compact-display-memory:
++	@CITY_VIEW_METRES=100 $(MAKE) -f $(tests)/Checks.mk root=$(root) first-display-memory
 +first-display-memory:
 +	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
 +	@test -s "$(display_resources)/games/harbor-district/data/people/stock-tracks/walk.skl"
@@ -1522,19 +1614,19 @@ index 932a0af..6930056 100644
 +	    HARBOR_STOCK_TRACKS_DIR="$(display_resources)/games/harbor-district/data/people/stock-tracks" \
 +	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DisplayStartup --startup-display
 +
-@@ -184 +196 @@ $(build)/toolchain: FORCE
+@@ -184 +198 @@ $(build)/toolchain: FORCE
 -	@{ clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
 +	@{ echo "empty_models=$(empty_models)" && clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
-@@ -189 +201 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+@@ -189 +203 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 -	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 +	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
-@@ -192 +204 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+@@ -192 +206 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 -$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
 +$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
-@@ -194 +206 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
+@@ -194 +208 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
 -frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 +frameworks := -framework CoreText -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
-@@ -214,0 +227,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
+@@ -214,0 +229,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
 +.PHONY: triangle-hud
 +triangle-hud: $(build)/triangle-hud
 +	@$< "$(or $(hud_library),$(display_resources)/shaders/TriangleHUD.metallib)"
@@ -1549,20 +1641,20 @@ index 932a0af..6930056 100644
 +	@clang $(frameworks) $^ -o $@
 +-include $(build)/$(city)/tests/ChartTrianglesReview.d
 +
-@@ -269,0 +296,5 @@ review_dir := $(root)/Reviews/$(review)
+@@ -269,0 +298,5 @@ review_dir := $(root)/Reviews/$(review)
 +ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
 +review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
 +$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
 +	@tools/build-mesh-shader.sh macosx "$@"
 +endif
-@@ -273 +304 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
+@@ -273 +306 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
 -render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 +render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
-@@ -279,0 +311,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+@@ -279,0 +313,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
 +ifeq ($(review),GrandMeridianReview)
 +review_sources += sources/app/FinalHUD.m
 +endif
-@@ -293 +327 @@ review_objects := $(call objects,$(review_sources))
+@@ -293 +329 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
@@ -2318,7 +2410,7 @@ index 7674c3d..cf4e200 100644
 +BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
 +                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..f1be9b9 100644
+index 72dac0e..d24c55f 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
 @@ -1,0 +2 @@
@@ -2413,6 +2505,9 @@ index 72dac0e..f1be9b9 100644
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
 @@ -194,0 +223 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +- (float)viewDistance { return _scenery.viewDistance; }
+@@ -213 +242 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+-    [_rail update:time];
++    [_rail update:time eye:eye.xz];
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
 index 6a0f3f9..e26caa8 100644
 --- a/plugins/city/render/BlockPlantRenderer.m
@@ -2968,7 +3063,7 @@ index 26b6b5b..4a50703 100644
 +    [self updateEye:eye forward:forward];
 +    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];
 diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
-index 35c1373..b945093 100644
+index 35c1373..11b0dbd 100644
 --- a/plugins/city/render/CityMaterials.m
 +++ b/plugins/city/render/CityMaterials.m
 @@ -1,0 +2 @@
@@ -2982,6 +3077,12 @@ index 35c1373..b945093 100644
 +    [self bind:material named:url.lastPathComponent];
 +}
 +- (void)bind:(SCNMaterial *)material named:(NSString *)name {
+@@ -690 +695 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-            timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);
++            timber.diffuse.contents = LCCityTileSource(city.roots,@"street-props/wood2.jpg");
+@@ -708 +713 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-            courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
++            courtTape.diffuse.contents=LCCityTileSource(city.roots,@"street-props/fabric.jpg");
 @@ -823 +828,11 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
 -        } else material=[source makeElevationMaterial];
 +        } else {
@@ -3036,7 +3137,7 @@ index cc14cb0..54ce71c 100644
 +            LCUseVertexVisibility(material,NO);
 +            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
 diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index 1c0322a..70031cf 100644
+index 1c0322a..de0fef5 100644
 --- a/plugins/city/render/CityRender.h
 +++ b/plugins/city/render/CityRender.h
 @@ -17,0 +18,6 @@ typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } L
@@ -3046,7 +3147,9 @@ index 1c0322a..70031cf 100644
 +float LCCityViewDistance(void);
 +static inline BOOL LCCompactView(float metres) { return metres<=125; }
 +
-@@ -32,2 +38,9 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
+@@ -21,0 +28 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels);
++id LCCityTileSource(NSArray<NSURL *> *roots, NSString *path);
+@@ -32,2 +39,9 @@ NSArray<SCNGeometry *> *LCPropModelsOnDevice(NSArray<NSURL *> *roots,NSString *p
 -SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant);
 -SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant);
 +// A canopy calculation needs only the primary HPR vertex bounds.
@@ -3058,7 +3161,7 @@ index 1c0322a..70031cf 100644
 +- (SCNGeometry *)distantTree:(NSUInteger)variant;
 +- (void)setNight:(float)night;
 +@end
-@@ -110,0 +124,28 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+@@ -110,0 +125,28 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 +// A cell is 100 metres wide. The nearest point in an offset cell can
 +// touch the edge of the current one. Keep everything inside the fog end
 +// from *any* camera position in this cell, and one prefetch ring beyond.
@@ -3087,12 +3190,17 @@ index 1c0322a..70031cf 100644
 +- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
 +@end
 +
-@@ -111,0 +153,3 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+@@ -111,0 +154,3 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
 +@property(nonatomic,readonly) float viewDistance;
 +@property(nonatomic,readonly) LCSignalRenderer *signals;
 +@property(nonatomic,readonly) LCPlantCatalog *plants;
+@@ -155,0 +201,2 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
++- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
++            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
+@@ -178,0 +226 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
++- (void)update:(float)time eye:(simd_float2)eye;
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
-index 4adf046..962064f 100644
+index 4adf046..e2e6978 100644
 --- a/plugins/city/render/CityRender.m
 +++ b/plugins/city/render/CityRender.m
 @@ -1,0 +2 @@
@@ -3142,17 +3250,48 @@ index 4adf046..962064f 100644
 +        CFRelease(source);
 @@ -29 +52,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CFRelease(source);
-@@ -74,0 +98,6 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+@@ -74 +97,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
+-id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
++static id MaterialImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    // This convenience path binds ordinary material images; direct CGImage
 +    // callers keep their dimensions for land-cover sampling and image crops.
 +    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
-+    if(!tilePixels && LCCompactView(LCCityViewDistance()) &&
-+       ![path isEqual:@"street-props/wood2.jpg"] && ![path isEqual:@"street-props/fabric.jpg"])
-+        tilePixels=256;
-@@ -85,0 +115 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
+@@ -82,0 +109,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
++id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
++    if(!tilePixels && LCCompactView(LCCityViewDistance()))tilePixels=256;
++    return MaterialImage(roots,path,tilePixels);
++}
++
++// LCSurfaceTile derives physical repeat distances from source dimensions.
++id LCCityTileSource(NSArray<NSURL *> *roots, NSString *path) {
++    return MaterialImage(roots,path,0);
++}
++
+@@ -85,0 +122 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
 +    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
+diff --git a/plugins/city/render/ElevatedRailRenderer.m b/plugins/city/render/ElevatedRailRenderer.m
+index 51f66e0..23f6107 100644
+--- a/plugins/city/render/ElevatedRailRenderer.m
++++ b/plugins/city/render/ElevatedRailRenderer.m
+@@ -254,0 +255,3 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
++    LCRailSteelwork *_stream;
++    NSArray<SCNMaterial *> *_finishes;
++    id<MTLDevice> _device;
+@@ -286 +289,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+-    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
++    if(LCCompactView(LCCityViewDistance())){
++        _stream=steel;
++        _finishes=LCRailPalette(roots,palette);
++        _device=device;
++    } else [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
+@@ -289,0 +297,5 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
++- (void)update:(float)time eye:(simd_float2)eye {
++    [_stream mountAround:eye distance:LCCityViewDistance() parent:_root palette:_finishes device:_device];
++    [self update:time];
++}
++
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
-index 6ef40ad..043255b 100644
+index 6ef40ad..c3296dc 100644
 --- a/plugins/city/render/RailSteelwork.m
 +++ b/plugins/city/render/RailSteelwork.m
 @@ -157 +157 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
@@ -3161,12 +3300,131 @@ index 6ef40ad..043255b 100644
 @@ -181 +181 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
 +        SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,count,pool);
-@@ -297,0 +298 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -191,0 +192,31 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++static simd_float3 RailExtent(RailMember m) {
++    return (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
++            simd_abs(m.axes.columns[2])*m.size.z)/2;
++}
++
++static void RailIndexOccluder(RailMember m,NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors) {
++    simd_float3 extent=RailExtent(m)+HarborRailContactRadius;
++    simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
++    HarborRailOccluder box = {m.center,m.size/2,simd_transpose(m.axes)};
++    for (int x=low.x;x<=high.x;++x) {
++        for (int z=low.y;z<=high.y;++z) {
++            NSNumber *key = RailSection(x,z);
++            NSMutableData *bin = neighbors[key];
++            if (!bin) neighbors[key] = bin = [NSMutableData data];
++            [bin appendBytes:&box length:sizeof(box)];
++        }
++    }
++}
++
++// The small section index owns offsets into the original member array. It
++// never retains generated positions or normals for an unmounted section.
++@interface LCRailSection : NSObject {
++@public
++    simd_float2 low,high;
++    NSMutableData *indices;
++    SCNNode *node;
++}
++@end
++@implementation LCRailSection
++@end
++
+@@ -193,0 +225,3 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++    NSArray<LCRailSection *> *_sections;
++    simd_float2 _lastEye;
++    float _lastDistance;
+@@ -263,0 +298,68 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++- (void)indexSections {
++    NSMutableDictionary *groups=[NSMutableDictionary dictionary];
++    const RailMember *members=_members.bytes;
++    for(NSUInteger i=0;i<_members.length/sizeof(RailMember);++i) {
++        RailMember m=members[i];
++        NSNumber *key=RailSection(floorf(m.center.x/40),floorf(m.center.z/40));
++        LCRailSection *section=groups[key];
++        if(!section) {
++            groups[key]=section=[LCRailSection new];
++            section->low=section->high=m.center.xz;
++            section->indices=[NSMutableData data];
++        }
++        simd_float2 extent=RailExtent(m).xz;
++        if(m.mitred)extent+=simd_max(simd_abs(m.startAcross.xz),simd_abs(m.endAcross.xz))*m.size.x*.5f;
++        section->low=simd_min(section->low,m.center.xz-extent);
++        section->high=simd_max(section->high,m.center.xz+extent);
++        uint32_t index=(uint32_t)i;
++        [section->indices appendBytes:&index length:sizeof(index)];
++    }
++    _sections=groups.allValues;
++}
++
++// Preserve ambient occlusion across section edges by indexing the original
++// neighbors, including unloaded members in the surrounding two-metre bins.
++- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
++                   device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
++    const RailMember *members=_members.bytes;
++    NSMutableDictionary *neighbors=[NSMutableDictionary dictionary];
++    const float pad=2+HarborRailContactRadius;
++    for(LCRailSection *other in _sections){
++        if(simd_any(other->low>section->high+pad)||simd_any(other->high<section->low-pad))continue;
++        const uint32_t *ids=other->indices.bytes;
++        for(NSUInteger i=0;i<other->indices.length/sizeof(*ids);++i)RailIndexOccluder(members[ids[i]],neighbors);
++    }
++    LCMeshBatch *batch=[LCMeshBatch new];
++    const uint32_t *ids=section->indices.bytes;
++    for(NSUInteger i=0;i<section->indices.length/sizeof(*ids);++i)DrawMember(members[ids[i]],batch,neighbors);
++    LCMesh *mesh=batch.mesh;
++    if(!mesh)return nil;
++    NSUInteger count=mesh.vertices.length/LCMeshStride;
++    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex) options:MTLResourceStorageModeShared];
++    shading.label=@"Rail section normals and visibility";
++    return RailSectionNode(mesh,palette,shading,0,indices) ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices);
++}
++
++- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
++            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
++    if(!_sections)[self indexSections];
++    if(_lastDistance==distance && simd_distance_squared(eye,_lastEye)<8*8)return;
++    _lastEye=eye;
++    _lastDistance=distance;
++    // Leave room for both the next update and casters just outside the fog.
++    // The wider exit margin avoids rebuilding when crossing a boundary twice.
++    float enter=distance+8+42;
++    for(LCRailSection *section in _sections) {
++        if(section->node && simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter+40) {
++            [section->node removeFromParentNode];
++            section->node=nil;
++        }
++    }
++    NSHashTable *pool=MeshCreateIndexPool16();
++    for(LCRailSection *section in _sections) @autoreleasepool {
++        if(section->node || simd_distance(eye,simd_clamp(eye,section->low,section->high))>enter)continue;
++        section->node=[self buildSection:section palette:palette device:device pool:pool];
++        if(section->node)[root addChildNode:section->node];
++    }
++}
++
+@@ -274,12 +376 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+-        simd_float3 extent = (simd_abs(m.axes.columns[0])*m.size.x+simd_abs(m.axes.columns[1])*m.size.y+
+-                              simd_abs(m.axes.columns[2])*m.size.z)/2+HarborRailContactRadius;
+-        simd_float2 low = LCFloor2((m.center.xz-extent.xz)/2), high = LCFloor2((m.center.xz+extent.xz)/2);
+-        HarborRailOccluder box = {m.center,m.size/2,simd_transpose(m.axes)};
+-        for (int x=low.x;x<=high.x;++x) {
+-            for (int z=low.y;z<=high.y;++z) {
+-                NSNumber *key = RailSection(x,z);
+-                NSMutableData *bin = neighbors[key];
+-                if (!bin) neighbors[key] = bin = [NSMutableData data];
+-                [bin appendBytes:&box length:sizeof(box)];
+-            }
+-        }
++        RailIndexOccluder(m,neighbors);
+@@ -297,0 +389 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 +    NSHashTable *indices=MeshCreateIndexPool16();
-@@ -304 +305 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -304 +396 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
 +        SCNNode *node=RailSectionNode(mesh,palette,shading,first,indices);
-@@ -306 +307 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
+@@ -306 +398 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
 -        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
 +        [root addChildNode:node ?: LCSceneMeshNodeWithIndexPool(mesh,palette,indices)];
 diff --git a/plugins/city/render/SignalRenderer.m b/plugins/city/render/SignalRenderer.m
@@ -4649,6 +4907,35 @@ index ee74965..34b0120 100644
 @@ -155 +156 @@ int main(int argc,const char *argv[]) {
 -                SCNGeometry *far=LCStreetTree(city.roots,i).levelsOfDetail.firstObject.geometry;
 +                SCNGeometry *far=[plants distantTree:i];
+diff --git a/plugins/city/tests/MarketRailAccessReview.m b/plugins/city/tests/MarketRailAccessReview.m
+index 9acc35b..e82bc4b 100644
+--- a/plugins/city/tests/MarketRailAccessReview.m
++++ b/plugins/city/tests/MarketRailAccessReview.m
+@@ -220,0 +221,24 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
++    SCNNode *local=[SCNNode node];
++    // The nearest part of the second box is 199 m from the first eye.
++    // Bring it back from the other side, then cross the line a second time.
++    for(int pass=0;pass<3;++pass) {
++        simd_float2 eye={pass==1?220:-100,20};
++        [source mountAround:eye distance:100 parent:local palette:palette device:device];
++        SCNGeometry *g=local.childNodes.firstObject.geometry;
++        ReviewRequire(local.childNodes.count==1 && g.firstMaterial==palette[pass==1?LCRailGirder:LCRailConcrete],
++                      @"The rail window must retire the opposite section");
++        SCNGeometry *ref=nil;
++        for(SCNNode *node in packed.childNodes)if(node.geometry.firstMaterial==g.firstMaterial)ref=node.geometry;
++        for(NSString *semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,
++                                     SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor]){
++            SCNGeometrySource *v=[g geometrySourcesForSemantic:semantic].firstObject;
++            SCNGeometrySource *r=[ref geometrySourcesForSemantic:semantic].firstObject;
++            const uint8_t *actual=MeshAttributeBytes(g,v,NULL),*expected=MeshAttributeBytes(ref,r,NULL);
++            ReviewRequire(actual && expected && v.vectorCount==r.vectorCount && v.dataStride==r.dataStride,
++                          @"Reloaded rail section lost its vertex layout");
++            for(NSUInteger i=0;i<v.vectorCount;i++)
++                ReviewRequire(!memcmp(actual+v.dataOffset+i*v.dataStride,expected+r.dataOffset+i*r.dataStride,
++                                      v.componentsPerVector*v.bytesPerComponent),@"Reloaded rail attributes changed");
++        }
++    }
++    printf("PASS rail section mount, eviction, reload and packed attribute parity\n");
 diff --git a/plugins/city/tests/ParkLandscapeReview.m b/plugins/city/tests/ParkLandscapeReview.m
 index ccb22b2..c092fe3 100644
 --- a/plugins/city/tests/ParkLandscapeReview.m

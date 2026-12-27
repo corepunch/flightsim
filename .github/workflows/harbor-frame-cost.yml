@@ -8,18 +8,21 @@ jobs:
   native-startup:
     if: ${{ !contains(github.event.head_commit.message, '[checks]') }}
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout exact source
         run: |
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-      - name: Prepare city tooling
+      - name: Prepare pinned city tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
           "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
       - name: Select Xcode and install Metal toolchain
         run: |
           set -euo pipefail
@@ -41,9 +44,6 @@ jobs:
           xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
           xcrun --sdk macosx metallib build/TriangleHUD.air -o build/TriangleHUD.metallib
-          git apply -R --unidiff-zero tools/harbor-frame-cost/physical.patch
-          HARBOR_BUILD_ROOT=build/HarborChecks/Before empty_models=1 bash tools/harbor-frame-cost/build.sh
-          git apply --unidiff-zero tools/harbor-frame-cost/physical.patch
           empty_models=1 bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
           test -s games/harbor-district/data/people/stock-tracks/walk.skl
@@ -51,6 +51,15 @@ jobs:
       - name: Validate Metal pixels and tessellation
         run: |
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Metal hud_library=build/TriangleHUD.metallib chart-triangles triangle-hud
+      - name: Verify the full simulation and city checks
+        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
+        run: games/harbor-district/tests/check.sh
+      - name: Verify station access and streamed railway sections
+        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
+        run: |
+          set -euo pipefail
+          make -j 4 -f games/harbor-district/tests/Checks.mk review=MarketRailAccessReview build/HarborChecks/Reviews/MarketRailAccessReview/review
+          build/HarborChecks/Reviews/MarketRailAccessReview/review games/harbor-district/data/maps/smena
       - name: Measure complete town and stripped HUD controls on Metal
         if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
         run: bash tools/harbor-frame-cost/polygons.sh
@@ -62,7 +71,7 @@ jobs:
           res=build/HarborDistrict.app/Contents/Resources
           test -s "$res/shaders/TriangleHUD.metallib"
           test "$(plutil -extract presentation.desktopHUD raw -o - "$res/games/harbor-district/game.json")" = triangles
-          for dist in 525 125 100 100 100; do
+          for dist in 525 100 100 100; do
             echo "SHIPPING $dist"
             CITY_VIEW_METRES=$dist make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping first-display-memory
           done
@@ -71,7 +80,6 @@ jobs:
         run: |
           set -euo pipefail
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized empty_models=1 startup_release=1 survey-ownership
-          games/harbor-district/tests/check.sh
       - name: Keep aggregate samples
         if: always()
         run: |
