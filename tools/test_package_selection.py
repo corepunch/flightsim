@@ -345,6 +345,8 @@ class ProductSelection(unittest.TestCase):
             ):
                 with self.subTest(game=game):
                     packages = run("tools/packages.py", "folders", game).split()
+                    if game == "HarborDistrict":
+                        self.assertIn("mesh", packages)
                     run("zsh", "-ec", 'source tools/flight-packs.sh; bundle_package_shaders "$@"',
                         "--", work, *packages)
                     root = Path(work) / "plugins"

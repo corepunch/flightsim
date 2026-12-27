@@ -141,7 +141,7 @@ else
     [[ -f "$game_icon" ]] || game_icon=resources/AppIcon.icns
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
-/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
+/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
 # A local game opts in through the same manifest the host reads at runtime.
 # Build once for this SDK/architecture; never ship source or per-material variants.
 if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)" == finalDrawable ]]; then

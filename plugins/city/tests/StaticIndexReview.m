@@ -45,11 +45,29 @@ static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
     }
 }
 
+static void CheckSurfaceTable(id<MTLDevice> device) {
+    ReviewRequire(!MeshSurfaceLibrary(nil),@"Unexpected shader without a device");
+    NSURL *bin=NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent;
+    if (![NSFileManager.defaultManager fileExistsAtPath:[bin URLByAppendingPathComponent:@"shaders/MeshSurface.metallib"].path]) return;
+    id<MTLLibrary> library=MeshSurfaceLibrary(device);
+    ReviewRequire(library!=nil,@"Cannot open compiled surface functions");
+    MeshSurfacePalette *page=[[MeshSurfacePalette alloc] initWithLibrary:library];
+    ReviewRequire([page reserveRows:0]==NSNotFound && [page reserveRows:2]==0 &&
+                  [page reserveRows:MeshSurfaceCapacity]==NSNotFound &&
+                  [page reserveRows:MeshSurfaceCapacity-2]==2 && [page reserveRows:1]==NSNotFound,
+                  @"Row allocation crossed a page boundary");
+    MeshSurfaceRecord row={{1,1,1,1},{0,0,0,1}};
+    [page setRows:&row range:NSMakeRange(MeshSurfaceCapacity-1,1)];
+    ReviewRequire(page.material.program.opaque && page.material.writesToDepthBuffer &&
+                  page.material.blendMode==SCNBlendModeReplace,@"Incorrect opaque surface state");
+}
+
 int main(void) { @autoreleasepool {
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Native Metal required");
     NSArray *palette=@[SCNMaterial.material,SCNMaterial.material,SCNMaterial.material,SCNMaterial.material];
     CheckCompactSources(device,palette);
+    CheckSurfaceTable(device);
     SCNNode *original=Panel(palette),*packed=Panel(palette);
     SCNGeometry *untouched=packed.geometry;
     ReviewRequire(!MeshPoolStaticIndices(@[packed],nil) && untouched==packed.geometry,@"Nil-device fallback changed geometry");

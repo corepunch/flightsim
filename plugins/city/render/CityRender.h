@@ -115,7 +115,16 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
     return LCStreamBase|(next<=8 ? LCStreamPrefetchDetail : 0);
 }
 
+// MARK: - Signal presentation
+
+@interface LCSignalRenderer : NSObject
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street device:(id<MTLDevice>)device;
+- (void)update:(float)time;
+- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
+@end
+
 @interface LCCityScenery : NSObject <WorldRenderer>
+@property(nonatomic,readonly) LCSignalRenderer *signals;
 @property(nonatomic,readonly) LCPlantCatalog *plants;
 @property(nonatomic,readonly) LCStreetPropCatalog *streetProps;
 @property(nonatomic,readonly) NSArray<SCNMaterial *> *palette;

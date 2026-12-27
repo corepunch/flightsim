@@ -267,6 +267,11 @@ $(build)/cook-vehicle-logos: $(logos)
 
 ifneq ($(review),)
 review_dir := $(root)/Reviews/$(review)
+ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
+review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
+$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
+	@tools/build-mesh-shader.sh macosx "$@"
+endif
 review_frameworks += -framework MetalKit
 render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
 ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview LandmarkStreetReview,$(review)),)
@@ -290,7 +295,7 @@ endif
 endif
 review_objects := $(call objects,$(review_sources))
 -include $(review_objects:.o=.d) $(support:.o=.d)
-$(review_dir)/review: $(review_objects) $(support) $(libraries)
+$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 	@mkdir -p $(@D)
 	@clang $(frameworks) $(review_frameworks) $^ -o $@
 endif
