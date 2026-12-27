@@ -396,6 +396,23 @@ with lossless LZ4 when smaller. Mounting restores the exact bytes and index widt
 Boundary cells keep the original mesh for coastal extensions. The startup
 receipt records the stored size separately from the decoded size.
 
+The City renderer reads `CITY_VIEW_METRES` once at startup. The default
+525 m keeps the full window. Values from 96 to 525 scale the fog and
+building LOD distances. Stream coverage uses the nearest possible point
+in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
+and missions continue across the entire survey.
+
+Use `CITY_VIEW_METRES=100` for the low-memory profile. The camera keeps
+a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
+ordinary city material images use up to 256 pixels on the longest edge
+where the texture dimensions do not set physical scale. Shadow resolution
+and distance change together from 1536 pixels over 84 m to 768 over 42 m.
+The stock packed façade photos, cropped sources, actor atlases and
+land-cover lookup keep their own recipes. These settings trade distant
+visibility and some surface detail for lower residency. After building
+the app, run `make -f games/harbor-district/tests/Checks.mk first-compact-display-memory`
+to measure the 100 m profile or `first-display-memory` for the full view.
+
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
 and subtracts asphalt from all sidewalks and paths. [driveway_ramps](../../plugins/city/tools/city/streets/driveways.py)

@@ -164,10 +164,12 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     // shaft can vanish from the sidewalk shadow while its housing still casts.
     // One 1536² map retains the full 84m range; the original two-location
     // lamp contrast gate passes at independent morning/noon/afternoon angles.
-    sun.light.shadowMapSize = CGSizeMake(1536,1536);
+    BOOL compact=LCCompactView(_scenery.viewDistance);
+    CGFloat shadowSide=compact?768:1536;
+    sun.light.shadowMapSize = CGSizeMake(shadowSide,shadowSide);
     sun.light.shadowSampleCount = 8;
     sun.light.shadowCascadeCount = 1;
-    sun.light.maximumShadowDistance = 84;
+    sun.light.maximumShadowDistance = compact?42:84;
     sun.light.shadowColor = LCCityPaint(0,.95);
     sun.eulerAngles = SCNVector3Make(-.84,-2.15,0);
     SCNNode *fill = _fill=CityLight(parent,SCNLightTypeDirectional,0xb2c2d6,320);
@@ -194,6 +196,9 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     BOOL weatherChanged=initial||LCWeatherDelta(desired,_weather)>0;
     _weather=desired;_actualSky=requested.sky;
     _day=LCCityWeatherDayState(baseline,_weather);
+    float ratio=_scenery.viewDistance/525.f;
+    _day.fogStart*=ratio;
+    _day.fogEnd*=ratio;
     _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);
     _sun.light.intensity=_day.sun;_sun.light.color=ClockColor(_day.sunColor);
     _sun.eulerAngles=SCNVector3Make(_day.sunPitch,_day.sunYaw,0);
@@ -215,6 +220,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 }
 
 - (float)nightLighting { return _day.street; }
+- (float)viewDistance { return _scenery.viewDistance; }
 
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom {
     return _rail ? [_rail.cameraClearance fit:focus boom:boom] : boom;

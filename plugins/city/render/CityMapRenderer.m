@@ -173,7 +173,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 @property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
 @property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
 @property(nonatomic,strong) LCHousingJob *job;
-@property(nonatomic) float distance;
+@property(nonatomic) float distance,detailScale;
 @property(nonatomic) BOOL dirty;
 - (void)measure:(simd_float3)eye;
 - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette;
@@ -186,7 +186,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
         LCRegionalBuilding *plan = _plans[i];
         float d = simd_distance(eye,simd_clamp(eye,plan.low,plan.high));
         _distance = fminf(_distance,d);
-        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d))];
+        [levels addObject:@(LCBuildingDetailLevel(_requested[i].integerValue,d*_detailScale))];
     }
     _requested = levels;
 }
@@ -265,6 +265,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _city = city;
+    _viewDistance=LCCityViewDistance();
     _skipHouses=HReviewSkip(HReviewHouses); _skipRoads=HReviewSkip(HReviewRoads);
     _skipGround=HReviewSkip(HReviewGround); _skipTrees=HReviewSkip(HReviewTrees);
     _skipProps=HReviewSkip(HReviewProps);
@@ -496,6 +497,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     cell.streams = _buildingStreams;
     cell.device = _meshDevice;
     cell.plans = plans;
+    cell.detailScale=fminf(3.f,525.f/_viewDistance);
     NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
     cell.requested = initial;
@@ -596,7 +598,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     StreamCell cells[15*15];NSUInteger count=0;
     for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
         for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
-            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
+            LCCityStreamDemand demand=LCCityDemandForView((simd_int2){(int)(x-center.x),(int)(z-center.y)},_viewDistance);
             if(!demand)continue;
             // Trim only far rear base cells. Keep two full survey rings beyond
             // detail demand, plus a wide angular margin, for the 84 m sun
@@ -646,7 +648,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         @autoreleasepool {
             StreamCell cell=cells[i];NSInteger key=cell.key,x=cell.x,z=cell.z;NSNumber *box=@(key);
             if(!(cell.demand&LCStreamBase)) {
-                if(!_emptyModels && cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
+                if(!_emptyModels && (cell.demand&LCStreamPrefetchBase))[self prepareStreet:key detail:NO];
+                if(!_emptyModels && (cell.demand&LCStreamPrefetchDetail))[self prepareStreet:key detail:YES];
                 continue;
             }
             SCNNode *terrain = _loaded[box];

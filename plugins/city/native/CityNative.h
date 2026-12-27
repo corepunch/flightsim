@@ -217,7 +217,7 @@ static inline HShadow HShadowValue(NSValue *value) {
     return shadow;
 }
 @protocol HCityPresentation <NSObject>
-@property(nonatomic,readonly) float nightLighting;
+@property(nonatomic,readonly) float nightLighting,viewDistance;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end

@@ -1,4 +1,5 @@
 #import "../native/CityNative.h"
+#import "../render/CityRender.h"
 #import <assert.h>
 
 static void Rectangle(NSMutableData *data,uint32_t x,uint32_t y,uint32_t w,uint32_t h,BOOL reverse) {
@@ -39,6 +40,15 @@ int main(void) {
         chart.length-=4;
         assert(!HCityChartTriangles(chart,(simd_float2){100,100},CGRectInfinite,
             ^(uint32_t rgb,const simd_float2 *v,NSUInteger count){}));
-        puts("PASS chart winding, courtyard, clip, independent spans and truncation");
+        for(int x=-9;x<=9;x++)for(int z=-9;z<=9;z++){
+            simd_int2 d={x,z};
+            assert(LCCityDemandForView(d,525)==LCCityStreamDemandAt(d));
+            for(int range=96;range<525;range+=4){
+                LCCityStreamDemand mask=LCCityDemandForView(d,range);
+                if(hypot(MAX(abs(x)-1,0),MAX(abs(z)-1,0))*100<range)assert(mask&LCStreamBase);
+                if(mask&LCStreamDetail)assert(mask&LCStreamBase);
+            }
+        }
+        puts("PASS chart winding, courtyard, clip, independent spans, truncation and fog coverage");
     }
 }

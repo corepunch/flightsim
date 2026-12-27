@@ -361,6 +361,7 @@ static SCNMaterial *Enamel(uint32_t color) {
 static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
     NSURL *url = LCBuildingTextureFile(file);
     if (optional && ![NSFileManager.defaultManager fileExistsAtPath:url.path]) return nil;
+    if(!tile && LCCompactView(LCCityViewDistance()))tile=256;
     CGImageRef image = LCCityImageAtURL(url,tile);
     if (!image) [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
     return CFBridgingRelease(image);
@@ -691,7 +692,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
         case LCMeshWoodWalk: {
             SCNMaterial *timber=SCNMaterial.material;
             timber.lightingModelName=SCNLightingModelLambert;
-            timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);
+            timber.diffuse.contents = LCCityTileSource(city.roots,@"street-props/wood2.jpg");
             LCSurfaceTile(timber,(simd_float2){1,1});
             return timber;
         }
@@ -709,7 +710,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
         case LCMeshCourtTape: {
             SCNMaterial *courtTape=SCNMaterial.material;
             courtTape.lightingModelName=SCNLightingModelLambert;
-            courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);
+            courtTape.diffuse.contents=LCCityTileSource(city.roots,@"street-props/fabric.jpg");
             LCSurfaceTile(courtTape,(simd_float2){1,1});
             return courtTape;
         }
