@@ -77,6 +77,14 @@ static void Measure(NSString *name) {
            [r[@"mallocLiveBytes"] unsignedLongLongValue],[r[@"deviceAllocatedBytes"] unsignedLongLongValue],
            [r[@"mallocAllocatedBytes"] unsignedLongLongValue]);fflush(stdout);
 }
+// No object walks, readbacks or allocator queries while timing these boundaries.
+static void RailPhase(const char *phase) {
+    task_vm_info_data_t vm={0};
+    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS);
+    printf("RAIL phase=%s now=%llu peak=%lld metal=%lu\n",phase,(unsigned long long)vm.phys_footprint,
+           (long long)vm.ledger_phys_footprint_peak,(unsigned long)ReviewDevice.currentAllocatedSize);
+}
 static void Milestone(const char *point) {
     LedgerReport(point);
     CountSources(point);Survivors(point);
@@ -85,6 +93,7 @@ static void Milestone(const char *point) {
     }
 }
 static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL first) {
+    BOOL returning=[name isEqualToString:@"rail-return"];
     double gpu=0;
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
@@ -108,10 +117,12 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
             gpu+=commands.GPUEndTime-commands.GPUStartTime;
         }
+        if (returning && !frame) RailPhase("rendered");
         if (first && !frame) {Measure(@"first");Milestone("first");}
         if (first && frame==1) Milestone("second");
     }
     Measure(name);
+    if (!first && LedgerOn) { LedgerReport(name.UTF8String);CountSources(name.UTF8String); }
     if(!first){
         NSUInteger n=0;
         for(HCar *car in session.world.cars)if([session.world.physics rideFor:car.identifier])n++;
@@ -209,6 +220,9 @@ static void Launch(NSURL *map,NSURL *out) {
         HCheck(stations.count>=3);
         simd_float4x4 original=cam.simdTransform;
         float railHeight=[city.elevatedRail[@"height"] floatValue];
+        int circuits=getenv("RAIL_REPEAT")?atoi(getenv("RAIL_REPEAT")):1;
+        for(int trip=1;trip<=circuits;trip++) @autoreleasepool {
+        printf("RAIL trip=%d\n",trip);
         for(NSUInteger i=0;i<3;i++) {
             NSDictionary *station=stations[i];
             NSArray *point=station[@"center"],*direction=station[@"along"];
@@ -224,9 +238,12 @@ static void Launch(NSURL *map,NSURL *out) {
             PhotoCheck(name);
             printf("RAIL %s center=%.2f,%.2f height=%.2f\n",name.UTF8String,center.x,center.y,railHeight);fflush(stdout);
         }
+        RailPhase("leaving");
         Settle(session,presentation,&original);
+        RailPhase("assembled");
         Draw(session,renderer,@"rail-return",NO);
         printf("RAIL rail-return\n");fflush(stdout);
+        }
     }
     if (getenv("HARBOR_COMPARE_TICKS")) {
         CompareTicks(session,cam,out);

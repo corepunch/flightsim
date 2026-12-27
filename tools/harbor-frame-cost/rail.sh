@@ -19,7 +19,7 @@ trial() {
         tail -20 "$out/$label.log"
         failures=$((failures+1))
     fi
-    grep -E '^(LAUNCH |VM |MEM |TEX |TEST |BLANK |ROSTER |SIM |WALK |NAV |GPU_MS |DRIVE |ALIVE |PHOTODIFF |RAIL |LEDGER( |_(TYPE|SMALL) ))' "$out/$label.log" || true
+    grep -E '^(LAUNCH |VM |MEM |SOURCES |TEST |BLANK |ROSTER |SIM |WALK |NAV |GPU_MS |DRIVE |ALIVE |PHOTODIFF |RAIL |LEDGER( |_(TYPE|SMALL) ))' "$out/$label.log" || true
 }
 
 # Reverse the order in half the pairs. Each arm starts a fresh process.
@@ -38,9 +38,6 @@ paired() {
 }
 
 paired rail
-for i in 1 2 3; do
-    trial "imageonly-$i" "$after" COMPARE_IMAGE_ONLY=1
-done
 unset RAIL_STATIONS
 paired road HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
 # Baseline-to-baseline rerender controls the whole-frame comparison.
@@ -49,5 +46,7 @@ mkdir -p "$out/photos"
 trial rail-photos-before "$before" HARBOR_PHOTO_MODE=control HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-repeat "$before" HARBOR_PHOTO_MODE=repeat HARBOR_PHOTO_DIR="$out/photos"
 trial rail-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/photos"
-trial imageonly-photos "$after" COMPARE_IMAGE_ONLY=1 HARBOR_PHOTO_MODE=uncached HARBOR_PHOTO_DIR="$out/photos"
+# Track resource types and repeat the same route in separate processes.
+trial inventory "$after" HARBOR_LEDGER=1 HARBOR_SOURCES=1
+trial circuits "$after" RAIL_REPEAT=3
 test "$failures" = 0

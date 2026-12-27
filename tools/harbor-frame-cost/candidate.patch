@@ -2270,25 +2270,21 @@ index 3663ac8..15e0845 100644
 @@ -76,0 +80 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
 +    if (usesOriginal) *usesOriginal=original;
 diff --git a/plugins/buildings/src/LCTextureCatalog.m b/plugins/buildings/src/LCTextureCatalog.m
-index aa573bb..d1b093f 100644
+index aa573bb..e6d9890 100644
 --- a/plugins/buildings/src/LCTextureCatalog.m
 +++ b/plugins/buildings/src/LCTextureCatalog.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -121 +122,2 @@ static CGImageRef LCOriginalMaterialPhoto(CGImageSourceRef src) {
--    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,NULL);
-+    NSDictionary *read=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
-+    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,(__bridge CFDictionaryRef)read);
-@@ -247,0 +250,4 @@ static LCColor *LCFallbackPhotoColor(void) {
+@@ -247,0 +249,4 @@ static LCColor *LCFallbackPhotoColor(void) {
 +    if (HReviewSkip(HReviewTextures)) {
 +        if (original) *original = NO;
 +        return LCTexturedPhotoMaterial(record,(__bridge CGImageRef)HReviewWhitePixel());
 +    }
-@@ -251,0 +258,3 @@ static LCColor *LCFallbackPhotoColor(void) {
+@@ -251,0 +257,3 @@ static LCColor *LCFallbackPhotoColor(void) {
 +    // A renderer or a review may substitute another binding. A masonry
 +    // crop may reuse only the exact original image, with its source extent.
 +    if (original && material.diffuse.contents != (__bridge id)image) *original = NO;
-@@ -263,0 +273,8 @@ static LCColor *LCFallbackPhotoColor(void) {
+@@ -263,0 +272,8 @@ static LCColor *LCFallbackPhotoColor(void) {
 +    if (HReviewSkip(HReviewTextures)) {
 +        // Geometry uses the authored/calibrated ratio even when the photo
 +        // raster is omitted from a measurement.
@@ -3410,7 +3406,7 @@ index 1c0322a..c7170a0 100644
 +void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
 +
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
-index 4adf046..f2094d5 100644
+index 4adf046..514bfa0 100644
 --- a/plugins/city/render/CityRender.m
 +++ b/plugins/city/render/CityRender.m
 @@ -1,0 +2 @@
@@ -3431,7 +3427,7 @@ index 4adf046..f2094d5 100644
 +
 +float LCCityViewDistance(void) { return HCityConfigureView(nil); }
 +
-@@ -19,9 +35,26 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -19,9 +35,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
 -    if (!source) return NULL;
 -    CGImageRef image;
@@ -3443,10 +3439,7 @@ index 4adf046..f2094d5 100644
 -        image = CGImageSourceCreateImageAtIndex(source,0,NULL);
 +    CGImageRef image = NULL;
 +    @autoreleasepool {
-+        // SceneKit owns the sampled textures. Keep the source image for
-+        // subsequent users without pinning a second decoded ImageIO raster.
-+        NSDictionary *read=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
-+        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,(__bridge CFDictionaryRef)read);
++        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
 +        if (!source) return NULL;
 +        BOOL needsThumbnail=tilePixels>0;
 +        if (needsThumbnail) {
@@ -3460,22 +3453,21 @@ index 4adf046..f2094d5 100644
 +        }
 +        if (needsThumbnail) {
 +            NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-+                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels),
-+                                      (__bridge NSString *)kCGImageSourceShouldCache:@NO};
++                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
 +            image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
 +        } else {
-+            image = CGImageSourceCreateImageAtIndex(source,0,(__bridge CFDictionaryRef)read);
++            image = CGImageSourceCreateImageAtIndex(source,0,NULL);
 +        }
 +        CFRelease(source);
-@@ -29 +61,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -29 +57,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CFRelease(source);
-@@ -74 +106,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
+@@ -74 +102,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
 -id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +static id MaterialImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    // This convenience path binds ordinary material images; direct CGImage
 +    // callers keep their dimensions for land-cover sampling and image crops.
 +    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
-@@ -82,0 +118,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+@@ -82,0 +114,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    if(!tilePixels && LCCompactView(LCCityViewDistance()))tilePixels=256;
 +    return MaterialImage(roots,path,tilePixels);
@@ -3486,7 +3478,7 @@ index 4adf046..f2094d5 100644
 +    return MaterialImage(roots,path,0);
 +}
 +
-@@ -85,0 +131 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
+@@ -85,0 +127 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
 +    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
 diff --git a/plugins/city/render/ElevatedRailRenderer.m b/plugins/city/render/ElevatedRailRenderer.m
 index 51f66e0..b2dafd9 100644
