@@ -127,7 +127,7 @@ index c304e7e..a367280 100644
 +window and system swap chain. The older `first-frame-memory` target keeps
 +its historical SceneKit setup.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..1d80c94 100644
+index 6218a0e..2d5706d 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -25 +25 @@ flight server, loopback connection, snapshots or client prediction.
@@ -186,7 +186,7 @@ index 6218a0e..1d80c94 100644
 +cell indices. A fixture index refers to the same fixture used by the game.
 +Only callers requesting building objects expand the compatibility view.
 +SceneKit resolves contact, sliding and
-@@ -368,4 +394,4 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
+@@ -368,4 +394,34 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 -Street workers store prefetched vertex and color streams with lossless LZ4
 -when smaller. Mounting restores the exact float data. Boundary cells keep the
 -original mesh for coastal extensions. The startup receipt records the stored
@@ -195,7 +195,37 @@ index 6218a0e..1d80c94 100644
 +with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
 +Boundary cells keep the original mesh for coastal extensions. The startup
 +receipt records the stored size separately from the decoded size.
-@@ -386 +412,7 @@ triangles; neither terrain nor collision is replaced.
++
++On macOS Harbor requests 100 m in `presentation.cityViewMetres` in
++[game.json](game.json). The City renderer reads the launch override
++`CITY_VIEW_METRES` once at startup. Set it to 525 for the full window.
++Tools without a manifest and other platforms keep 525 m by default. Values from 96 to 525 scale the fog and
++building LOD distances. Stream coverage uses the nearest possible point
++in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
++and missions continue across the entire survey.
++
++At the standard 100 m setting the camera keeps
++a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
++ordinary city material images use up to 256 pixels on the longest edge
++where the texture dimensions do not set physical scale. Shadow resolution
++and distance change together from 1536 pixels over 84 m to 768 over 42 m.
++The stock packed façade photos, cropped sources, actor atlases and
++land-cover lookup keep their own recipes. These settings trade distant
++visibility and some surface detail for lower residency. After building
++the app, run `make -f games/harbor-district/tests/Checks.mk first-compact-display-memory`
++to force 100 m, `first-display-memory` to use the manifest, or prefix the
++latter command with `CITY_VIEW_METRES=525` to measure the full view.
++
++In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
++keeps the original member descriptions and a 32-bit index per member.
++It builds geometry in 40 m sections at the camera range plus 42 m of
++shadow margin and 8 m of movement. Unloading adds another 40 m of
++hysteresis. Neighboring unmounted members still contribute to ambient
++occlusion. Train positions, clearance volumes, station access and street
++collision stay independent of mesh residency. The
++[station review](../../plugins/city/tests/MarketRailAccessReview.m)
++checks section eviction, reload and packed vertex attributes.
+@@ -386 +442,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 +each curb. The 64-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
@@ -204,10 +234,10 @@ index 6218a0e..1d80c94 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -654 +686 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
+@@ -654 +716 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 -| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 +| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
-@@ -695,2 +727,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -695,2 +757,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -315,7 +345,7 @@ index c99ea3e..5303a68 100644
 @@ -252,0 +265 @@ static CGPoint ClampPoint(CGPoint p,CGPoint low,CGPoint high) {
 +    if(!_cartography)[self buildOverview];
 diff --git a/games/harbor-district/cgame/HMode.m b/games/harbor-district/cgame/HMode.m
-index 485b016..b89b0e9 100644
+index 485b016..e87c4bd 100644
 --- a/games/harbor-district/cgame/HMode.m
 +++ b/games/harbor-district/cgame/HMode.m
 @@ -6,0 +7,13 @@
@@ -345,21 +375,23 @@ index 485b016..b89b0e9 100644
 +}
 +#endif
 +- (instancetype)initWithRefresh:(SceneKitRefresh *)refresh size:(CGSize)size hudClass:(Class)hudClass {
-@@ -54 +78 @@ static NSData *HarborReadQuestPack(void) {
+@@ -50,0 +75 @@ static NSData *HarborReadQuestPack(void) {
++    HCityConfigureView(FSGameManifest(FSGame())[@"presentation"]);
+@@ -54 +79 @@ static NSData *HarborReadQuestPack(void) {
 -        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene];
 +        scene:refresh.scene camera:refresh.cameraNode parent:refresh.localWorld worldScene:refresh.worldScene hudClass:hudClass];
-@@ -56,0 +81,3 @@ static NSData *HarborReadQuestPack(void) {
+@@ -56,0 +82,3 @@ static NSData *HarborReadQuestPack(void) {
 +#if TARGET_OS_OSX
 +        if(hudClass==HPolygonHUD.class){ _polygonHUD=[HPolygonProblem new]; return self; }
 +#endif
-@@ -67,0 +95,3 @@ static NSData *HarborReadQuestPack(void) {
+@@ -67,0 +96,3 @@ static NSData *HarborReadQuestPack(void) {
 +#if TARGET_OS_OSX
 +    if(hudClass==HPolygonHUD.class)_polygonHUD=(HPolygonHUD *)_session.hudController;
 +#endif
-@@ -73 +103 @@ static NSData *HarborReadQuestPack(void) {
+@@ -73 +104 @@ static NSData *HarborReadQuestPack(void) {
 -- (BOOL)requiresPlayControls { return _session&& !((HHUD *)_session.hud).mapOpen; }
 +- (BOOL)requiresPlayControls { return _session&& !_session.hudController.mapOpen; }
-@@ -86 +116 @@ static NSData *HarborReadQuestPack(void) {
+@@ -86 +117 @@ static NSData *HarborReadQuestPack(void) {
 -    HHUD *hud=(HHUD *)_session.hud;
 +    id<HGameplayHUD> hud=_session.hudController;
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
@@ -1490,12 +1522,12 @@ index 534d1c1..c3633ed 100644
 +                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass;
 +@property(nonatomic,readonly,nullable) id<HGameplayHUD> hudController;
 diff --git a/games/harbor-district/game.json b/games/harbor-district/game.json
-index 5662910..9d5c1b9 100644
+index 5662910..2c2b277 100644
 --- a/games/harbor-district/game.json
 +++ b/games/harbor-district/game.json
 @@ -1 +1 @@
 -{"textureSets": ["ts_people_civilian"],"title":"Harbor District","mode":"local","packages":["buildings","city","mesh","vehicle","vehicle-damage","locomotion","sandbox","character-pack","bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"developmentOnly":true}
-+{"textureSets": ["ts_people_civilian"],"title":"Harbor District","mode":"local","presentation":{"desktopHUD":"triangles"},"packages":["buildings","city","mesh","vehicle","vehicle-damage","locomotion","sandbox","character-pack","bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"developmentOnly":true}
++{"textureSets": ["ts_people_civilian"],"title":"Harbor District","mode":"local","presentation":{"desktopHUD":"triangles","cityViewMetres":100},"packages":["buildings","city","mesh","vehicle","vehicle-damage","locomotion","sandbox","character-pack","bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"developmentOnly":true}
 diff --git a/games/harbor-district/tests/ActorSharingReview.m b/games/harbor-district/tests/ActorSharingReview.m
 new file mode 100644
 index 0000000..7cf4adf
@@ -1658,7 +1690,7 @@ index 932a0af..16e678c 100644
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
-index 4db3ee6..fd72f6a 100644
+index 4db3ee6..3566bf9 100644
 --- a/games/harbor-district/tests/GrandMeridianReview.m
 +++ b/games/harbor-district/tests/GrandMeridianReview.m
 @@ -3,0 +4 @@
@@ -1721,34 +1753,37 @@ index 4db3ee6..fd72f6a 100644
 @@ -332 +338 @@ int main(int argc,char **argv){@autoreleasepool {
 -        StartupMode=!strcmp(argv[3],"--startup");
 +        StartupMode=!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
-@@ -339,0 +346,8 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -339,0 +346,11 @@ int main(int argc,char **argv){@autoreleasepool {
 +    if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
-+        HCheck([FSGameManifest(FSGame())[@"presentation"][@"desktopHUD"] isEqual:@"triangles"]);
++        NSDictionary *presentation=FSGameManifest(FSGame())[@"presentation"];
++        HCheck([presentation[@"desktopHUD"] isEqual:@"triangles"]);
++        float distance=HCityConfigureView(presentation);
++        printf("City view distance %.0f m\n",distance);
 +        NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
 +        HCheck(file.isAbsolutePath);
 +        id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:file] error:NULL];
 +        DisplayHUD=[[FXTriangleHUD alloc] initWithDevice:device library:library];
 +        HCheck(DisplayHUD);
 +    }
-@@ -343 +357 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -343 +360 @@ int main(int argc,char **argv){@autoreleasepool {
 -        PrepareResidentTarget(device);
 +        PrepareResidentTarget(device,DisplayHUD!=nil,DisplayHUD!=nil,NO);
-@@ -351 +365,2 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -351 +368,2 @@ int main(int argc,char **argv){@autoreleasepool {
 -        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
 +        session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil
 +            scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:DisplayHUD?HPolygonHUD.class:HHUD.class];
-@@ -360 +375 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -360 +378 @@ int main(int argc,char **argv){@autoreleasepool {
 -            renderer.overlaySKScene=session.hud;
 +            if(!DisplayHUD)renderer.overlaySKScene=session.hud;
-@@ -381,0 +397 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -381,0 +400 @@ int main(int argc,char **argv){@autoreleasepool {
 +        ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
-@@ -403 +419 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -403 +422 @@ int main(int argc,char **argv){@autoreleasepool {
 -    NSData *before=Trace(w);uint64_t exteriorRAM=Footprint();
 +    NSData *before=Trace(w);uint64_t exteriorRAM=HReviewProcessMemory().physical;
-@@ -426 +442 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -426 +445 @@ int main(int argc,char **argv){@autoreleasepool {
 -    uint64_t interiorRAM=Footprint();
 +    uint64_t interiorRAM=HReviewProcessMemory().physical;
-@@ -505 +521 @@ int main(int argc,char **argv){@autoreleasepool {
+@@ -505 +524 @@ int main(int argc,char **argv){@autoreleasepool {
 -    uint64_t restoredRAM=Footprint();
 +    uint64_t restoredRAM=HReviewProcessMemory().physical;
 diff --git a/games/harbor-district/tests/NavigationReview.m b/games/harbor-district/tests/NavigationReview.m
@@ -2400,13 +2435,17 @@ index 0000000..db6ba5d
 +    return end>1;
 +}
 diff --git a/plugins/city/native/CityNative.h b/plugins/city/native/CityNative.h
-index 7674c3d..cf4e200 100644
+index 7674c3d..42d14a4 100644
 --- a/plugins/city/native/CityNative.h
 +++ b/plugins/city/native/CityNative.h
-@@ -220 +220 @@ static inline HShadow HShadowValue(NSValue *value) {
+@@ -218,0 +219,3 @@ static inline HShadow HShadowValue(NSValue *value) {
++// Select the process-wide city budget before creating presentation assets.
++// Tools without a game manifest keep the full range unless explicitly overridden.
++float HCityConfigureView(NSDictionary * _Nullable presentation);
+@@ -220 +223 @@ static inline HShadow HShadowValue(NSValue *value) {
 -@property(nonatomic,readonly) float nightLighting;
 +@property(nonatomic,readonly) float nightLighting,viewDistance;
-@@ -225,0 +226,2 @@ NSData * _Nullable HCityChartData(id<HCity> map);
+@@ -225,0 +229,2 @@ NSData * _Nullable HCityChartData(id<HCity> map);
 +BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
 +                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
@@ -3200,23 +3239,28 @@ index 1c0322a..de0fef5 100644
 @@ -178,0 +226 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 +- (void)update:(float)time eye:(simd_float2)eye;
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m
-index 4adf046..e2e6978 100644
+index 4adf046..514bfa0 100644
 --- a/plugins/city/render/CityRender.m
 +++ b/plugins/city/render/CityRender.m
 @@ -1,0 +2 @@
 +#import "../../../sources/render/ReviewModels.h"
-@@ -4,0 +6,10 @@
-+float LCCityViewDistance(void) {
+@@ -4,0 +6,15 @@
++float HCityConfigureView(NSDictionary *presentation) {
 +    static float metres;
 +    static dispatch_once_t once;
 +    dispatch_once(&once,^{
++        id configured=presentation[@"cityViewMetres"];
++        float fallback=[configured isKindOfClass:NSNumber.class] ? [configured floatValue] : 525;
 +        float requested=[NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"] floatValue];
++        if(!isfinite(requested) || requested<96)requested=fallback;
 +        metres=isfinite(requested) && requested>=96 ? fminf(525,requested) : 525;
 +    });
 +    return metres;
 +}
 +
-@@ -19,9 +30,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
++float LCCityViewDistance(void) { return HCityConfigureView(nil); }
++
+@@ -19,9 +35,22 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
 -    if (!source) return NULL;
 -    CGImageRef image;
@@ -3248,15 +3292,15 @@ index 4adf046..e2e6978 100644
 +            image = CGImageSourceCreateImageAtIndex(source,0,NULL);
 +        }
 +        CFRelease(source);
-@@ -29 +52,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
+@@ -29 +57,0 @@ static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
 -    CFRelease(source);
-@@ -74 +97,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
+@@ -74 +102,4 @@ CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) {
 -id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +static id MaterialImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    // This convenience path binds ordinary material images; direct CGImage
 +    // callers keep their dimensions for land-cover sampling and image crops.
 +    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
-@@ -82,0 +109,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
+@@ -82,0 +114,10 @@ id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels) {
 +    if(!tilePixels && LCCompactView(LCCityViewDistance()))tilePixels=256;
 +    return MaterialImage(roots,path,tilePixels);
@@ -3267,7 +3311,7 @@ index 4adf046..e2e6978 100644
 +    return MaterialImage(roots,path,0);
 +}
 +
-@@ -85,0 +122 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
+@@ -85,0 +127 @@ void LCSurfaceTile(SCNMaterial *material, simd_float2 metresPerUV) {
 +    if (!image || !CGImageGetWidth(image) || !CGImageGetHeight(image)) return;
 diff --git a/plugins/city/render/ElevatedRailRenderer.m b/plugins/city/render/ElevatedRailRenderer.m
 index 51f66e0..23f6107 100644
@@ -5230,6 +5274,19 @@ index cde7dd5..4035c84 100644
 +                NSCAssert(CFEqual(original,actual),@"Unexpected change to native source pixels");
 +                CFRelease(original);CFRelease(actual);CGImageRelease(direct);
 +            }
+diff --git a/plugins/city/tests/check-architecture.py b/plugins/city/tests/check-architecture.py
+index 5467dfe..1f66f88 100644
+--- a/plugins/city/tests/check-architecture.py
++++ b/plugins/city/tests/check-architecture.py
+@@ -287,3 +287,5 @@ assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
+-city_images = re.findall(r'\b\w+\.diffuse\.contents\s*=\s*LCCityImage\([^;]+;', source)
+-assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);',
+-                       'courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);']
++city_images = re.findall(r'\b(\w+)\.diffuse\.contents\s*=\s*(LCCityImage|LCCityTileSource)\(([^;]+)\);', source)
++assert city_images == [
++    ('timber', 'LCCityTileSource', 'city.roots,@"street-props/wood2.jpg"'),
++    ('courtTape', 'LCCityTileSource', 'city.roots,@"street-props/fabric.jpg"'),
++], city_images
 diff --git a/plugins/mesh/Mesh.h b/plugins/mesh/Mesh.h
 index 01c9326..ac369f8 100644
 --- a/plugins/mesh/Mesh.h
