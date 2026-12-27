@@ -392,7 +392,9 @@ triangles; neither terrain nor collision is replaced.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
 each curb. The 64-cell physics cache keeps immutable triangles and a local
 contact index with one, two or four bytes per face reference. Only contact
-queries build the index. The eight-entry decode cache shares triangles with
+queries build the index. Quay walls use the same height lookup with temporary
+indices local to one mesh job, so coastal streaming cannot evict physics
+contacts. The eight-entry decode cache shares triangles with
 physics and supplies lighting, road signs and markings to mesh workers.
 [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph

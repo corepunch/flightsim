@@ -27,7 +27,7 @@ enum { SkyGrid = 101, SkyTolerance = 16 }; // two steps in the five-bit bake
 // MARK: - Contact geometry
 
 // Physics keeps the query data, without retaining a visual patch, its
-// lighting grid, road signs, stamps or ramps. Render-only tiles need no bins.
+// lighting grid, road signs, stamps or ramps. Coastline probes own temporary bins.
 @interface LCGroundContacts : NSObject {
 @public
     simd_float2 origin;
@@ -345,10 +345,9 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
     return @(height);
 }
 
-- (float)bed:(simd_float2)point {
-    simd_float2 p = simd_clamp(point,_low,_high);
-    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
-    if (!tile) return [self relief:p];
+// Keep first-hit and nearest-edge behavior identical for physics and quay walls.
+static float GroundBed(LCTerrainPlan *plan,LCGroundContacts *tile,simd_float2 p) {
+    if (!tile) return [plan relief:p];
 
     int bin=GroundBinForPoint(tile,p);
     simd_float2 origin=tile->origin;
@@ -357,7 +356,7 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
         float height=LCTriangleHeight(LCGroundCellTriangle(ContactFace(tile,i),origin),p);
         if(isfinite(height))return height;
     }
-    float best = INFINITY, height = [self relief:p];
+    float best = INFINITY, height = [plan relief:p];
     for(NSUInteger i=begin;i<end;++i){
         LCCityTriangle face=LCGroundCellTriangle(ContactFace(tile,i),origin);
         simd_float3 corners[]={face.a,face.b,face.c};
@@ -372,6 +371,12 @@ static float PlayableContactHeight(LCCityTriangle face,simd_float2 p) {
         }
     }
     return height;
+}
+
+- (float)bed:(simd_float2)point {
+    simd_float2 p = simd_clamp(point,_low,_high);
+    __attribute__((objc_precise_lifetime)) LCGroundContacts *tile=[self contactsAt:p];
+    return GroundBed(self,tile,p);
 }
 
 - (NSArray<LCRoadSign *> *)signsForKey:(NSInteger)key { return [self tile:key error:NULL].signs ?: @[]; }
@@ -725,7 +730,7 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
 }
 // Water planes are deliberately level. Their noded contour may meet a
 // raised coastline; close that actual vertical interface with a quay wall.
-static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *batch) {
+static void DrawCoastEdges(LCTerrainPlan *plan,NSInteger tileKey,LCGroundPatch *tile,LCMeshBatch *batch) {
     simd_float2 origin=tile.origin;const GroundFace *faces=tile.faces.bytes;
     NSMutableDictionary<NSData *,NSData *> *edges=nil;
     for (NSUInteger i=0;i<tile.faces.length/sizeof(*faces);++i) {
@@ -746,12 +751,26 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
             }
         }
     }
+    if (!edges.count) return;
+    // A coastline can sample both sides of a cell border. Keep those queries
+    // local to this mesh job so streaming never evicts physics contacts.
+    NSMutableDictionary<NSNumber *, LCGroundContacts *> *shore=[NSMutableDictionary dictionary];
     for (NSData *value in edges.allValues) {
         simd_float2 p[3];memcpy(p,value.bytes,sizeof(p));
         simd_float2 a=p[0],b=p[1],mid=(a+b)*.5f,side=simd_normalize((simd_float2){b.y-a.y,a.x-b.x});
         if (simd_dot(side,p[2]-mid)>0) side=-side;
         simd_float2 q=mid+side*.025f;
-        if (!LCInside(q,plan.low,plan.high) || [plan bed:q]<.05f) continue;
+        if (!LCInside(q,plan.low,plan.high)) continue;
+        simd_int2 cell=[plan cell:q];
+        NSNumber *key=@(LCSurveyGridKey(plan.grid,cell.x,cell.y));
+        LCGroundContacts *contact=shore[key];
+        if (!contact) {
+            LCGroundPatch *patch=key.integerValue==tileKey
+                ? tile : [plan tile:key.integerValue error:NULL];
+            contact=[[LCGroundContacts alloc] initWithPatch:patch];
+            if (contact) shore[key]=contact;
+        }
+        if (GroundBed(plan,contact,q)<.05f) continue;
         float ha=[plan relief:a],hb=[plan relief:b];
         if (fmaxf(ha,hb)<.32f) continue; // the shallow beach remains sand, not a retaining wall
         simd_float3 n={-side.x,0,-side.y};float w=simd_distance(a,b);
@@ -856,7 +875,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
         } else DrawSurfaceFace(self,tile,walks,batch,vertices,walkVertices,face,slot);
     }
     DrawTerrainCurbs(self,tile,walks,banks,batch);
-    DrawCoastEdges(self,tile,batch);
+    DrawCoastEdges(self,key,tile,batch);
     return [batch mesh];
 }
 @end
