@@ -198,93 +198,6 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
 }
 @end
 
-@interface LCSignalBank : NSObject
-@property(nonatomic) LCSignalCycle cycle;
-@property(nonatomic) NSInteger stage, shown;
-@property(nonatomic,strong) NSDictionary<NSNumber *,SCNMaterial *> *lamps;
-@end
-@implementation LCSignalBank
-@end
-
-typedef struct { simd_float3 center,right,normal; } SignalFace;
-
-static void SignalPlate(LCMeshBatch *batch,SignalFace face,NSInteger slot,const simd_float2 *points,int count,float depth) {
-    for (int i=2;i<count;++i) {
-        const simd_float2 triangle[] = {points[0],points[i-1],points[i]};
-        for (int j=0;j<3;++j) {
-            simd_float2 q = triangle[j];
-            simd_float3 p = face.center+face.right*q.x+face.normal*depth+(simd_float3){0,q.y,0};
-            [batch vertex:p normal:face.normal uv:q light:1];
-        }
-        [batch triangle:slot];
-    }
-}
-
-static void SignalRect(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float w,float h,float depth) {
-    simd_float2 points[] = {{x-w/2,y-h/2},{x+w/2,y-h/2},{x+w/2,y+h/2},{x-w/2,y+h/2}};
-    SignalPlate(batch,face,slot,points,4,depth);
-}
-
-static void SignalDisc(LCMeshBatch *batch,SignalFace face,NSInteger slot,float x,float y,float radius,float depth,int count) {
-    simd_float2 points[12];
-    for (int i=0;i<count;++i) {
-        float t = (float)i*2*M_PI/count;
-        points[i] = (simd_float2){x+radius*cosf(t),y+radius*sinf(t)};
-    }
-    SignalPlate(batch,face,slot,points,count,depth);
-}
-
-static void SignalBody(LCMeshBatch *batch,SignalFace face,float w,float d,float h) {
-    SignalRect(batch,face,41,0,0,w,h,d+.001f);
-    SignalFace back = {face.center,-face.right,-face.normal};
-    SignalRect(batch,back,41,0,0,w,h,d+.001f);
-    simd_float2 corners[] = {{-w/2,d},{w/2,d},{w/2,-d},{-w/2,-d}};
-    for (int i=0;i<4;++i) {
-        simd_float2 a = corners[(i+3)%4], b = corners[i];
-        simd_float3 n = simd_normalize(face.right*(a.y-b.y)+face.normal*(b.x-a.x));
-        simd_float3 pa = face.center+face.right*a.x+face.normal*a.y, pb = face.center+face.right*b.x+face.normal*b.y;
-        simd_float3 y = {0,h/2,0};
-        [batch vertex:pa-y normal:n uv:(simd_float2){a.x,-h/2} light:1];
-        [batch vertex:pb-y normal:n uv:(simd_float2){b.x,-h/2} light:1];
-        [batch vertex:pb+y normal:n uv:(simd_float2){b.x,h/2} light:1];
-        [batch vertex:pa+y normal:n uv:(simd_float2){a.x,h/2} light:1];
-        [batch quad:41];
-    }
-}
-
-static void SignalHead(LCMeshBatch *batch,LCCityMap *city,NSDictionary *head,NSInteger stage) {
-    simd_float2 p = LCJSONRenderPoint(head[@"point"]), travel = LCJSONRenderPoint(head[@"travel"]);
-    simd_float3 base = LCAtHeight(p,[city bed:p]), center = base+(simd_float3){0,stage<0 ? 2.15f : 3.25f,0};
-    simd_float3 normal = LCAtHeight(-travel,0);
-    SignalFace face = {center+normal*.25f,{-travel.y,0,travel.x},normal};
-    LCRenderMember(batch,base-(simd_float3){0,.12f,0},center,.065f,11,NO);
-    LCRenderMember(batch,center,center+normal*.18f,.055f,11,NO);
-    if (stage<0) {
-        SignalBody(batch,face,.66f,.125f,.54f);
-        SignalRect(batch,face,LCMeshHand,-.13f,-.02f,.13f,.15f,.134f);
-        for (int i=0;i<4;++i) SignalRect(batch,face,LCMeshHand,i*.034f-.18f,.11f,.023f,.12f,.134f);
-        SignalDisc(batch,face,LCMeshWalk,.13f,.13f,.04f,.134f,8);
-        SignalRect(batch,face,LCMeshWalk,.13f,.02f,.06f,.13f,.134f);
-        for (int side=-1;side<=1;side+=2) {
-            float x = .13f+.07f*side;
-            const simd_float2 points[] = {{.11f,-.03f},{x-.02f,-.15f},{x+.02f,-.15f},{.15f,-.03f}};
-            SignalPlate(batch,face,LCMeshWalk,points,4,.134f);
-        }
-    } else {
-        SignalBody(batch,face,.46f,.13f,1.14f);
-        for (int i=0;i<3;++i) {
-            float y = .34f-i*.34f;
-            SignalDisc(batch,face,42+i,0,y,.135f,.146f,12);
-            const simd_float2 visor[] = {{-.15f,.14f},{-.15f,.32f},{.15f,.32f},{.15f,.14f}};
-            for (int j=0;j<4;++j) {
-                simd_float3 v = face.center+face.right*visor[j].x+face.normal*visor[j].y+(simd_float3){0,y+.15f,0};
-                [batch vertex:v normal:(simd_float3){0,1,0} uv:visor[j] light:1];
-            }
-            [batch quad:41];
-        }
-    }
-}
-
 // Survey geometry is in global metres. Re-centre each landmark cell before
 // attaching a SceneKit distance LOD, so the distance is to the actual
 // bridge rather than the city origin.
@@ -321,7 +234,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
     LCBuildingStreams *_buildingStreams;
     id<MTLDevice> _meshDevice;
-    NSMutableArray<LCSignalBank *> *_banks;
     NSMutableDictionary<NSNumber *,SCNNode *> *_loaded,*_close;
     NSMutableDictionary<NSNumber *,LCHousingCell *> *_housing;
     NSMutableDictionary<NSNumber *,LCBuildingDamage *> *_damage;
@@ -363,7 +275,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
     [_streetProps setLampIntensity:0];
     _pending = [NSMutableArray array];
-    _banks = [NSMutableArray array];
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
@@ -398,7 +309,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _buildingStreams.didResolve=materials.didResolve;
     if (_buildingPalette!=materials)
         ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
-    [self installSignals];
+    // Keep custom programs opt-in until SceneKit's daytime shadow pass
+    // matches the native materials in a complete outdoor frame.
+    BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
+    _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
     return self;
 }
 
@@ -425,56 +339,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
 }
 
-- (void)installSignals {
-    [_city.signals enumerateObjectsUsingBlock:^(NSDictionary *junction, NSUInteger index, BOOL *stop) {
-        NSMutableDictionary<NSNumber *,NSMutableArray *> *headsByStage = [NSMutableDictionary dictionary];
-        for (NSDictionary *head in junction[@"heads"]) {
-            NSNumber *key = head[@"stage"];
-            if (!headsByStage[key]) headsByStage[key] = [NSMutableArray array];
-            [headsByStage[key] addObject:head];
-        }
-        [headsByStage enumerateKeysAndObjectsUsingBlock:^(NSNumber *stage, NSArray *heads,BOOL *stopStages) {
-            LCMeshBatch *batch = [LCMeshBatch new];
-            for (NSDictionary *head in heads) SignalHead(batch,self->_city,head,stage.integerValue);
-            LCSignalBank *bank = [LCSignalBank new];
-            bank.cycle = [self->_city signalCycle:index];
-            bank.stage = stage.integerValue;
-            bank.shown = -1;
-            NSMutableDictionary *overrides=[NSMutableDictionary dictionary];
-            NSMutableDictionary *lamps = [NSMutableDictionary dictionary];
-            NSArray *slots = bank.stage<0 ? @[@(LCMeshHand),@(LCMeshWalk)] : @[@42,@43,@44];
-            NSArray *aspects = bank.stage<0 ? @[@(LCSignalRed),@(LCSignalWalk)] : @[@(LCSignalRed),@(LCSignalAmber),@(LCSignalGreen)];
-            for (NSUInteger i=0;i<slots.count;++i) {
-                SCNMaterial *bulb = LCCityMaterial(0x343a3f,YES);
-                overrides[slots[i]] = bulb;
-                lamps[aspects[i]] = bulb;
-            }
-            NSArray *street=self->_streetPalette;
-            LCMaterialSlots *palette=[[LCMaterialSlots alloc] initWithCount:street.count resolve:^SCNMaterial *(NSArray *unused,NSUInteger i) {
-                return overrides[@(i)] ?: street[i];
-            }];
-            bank.lamps = lamps;
-            [self->_banks addObject:bank];
-            LCMesh *mesh = batch.mesh;
-            if (mesh) [self->_node addChildNode:LCSceneMeshNode(mesh,palette)];
-        }];
-    }];
-    [self updateSignals:0];
-}
-
-- (void)updateSignals:(float)time {
-    static const uint32_t colors[] = {0xff2519,0xff9010,0x00ff79,0x36ff92};
-    for (LCSignalBank *bank in _banks) {
-        LCSignalAspect aspect = LCSignalAspectAt(bank.cycle,bank.stage,time);
-        if (bank.shown==aspect) continue;
-        bank.shown = aspect;
-        [bank.lamps enumerateKeysAndObjectsUsingBlock:^(NSNumber *key,SCNMaterial *lens,BOOL *stop) {
-            BOOL on = key.integerValue==aspect;
-            lens.diffuse.contents = LCCityPaint(on ? colors[aspect] : 0x343a3f,1);
-            lens.emission.contents = LCCityPaint(on ? colors[aspect] : 0,1);
-        }];
-    }
-}
+- (void)updateSignals:(float)time { [_signals update:time]; }
 
 - (void)prepareStreet:(NSInteger)key detail:(BOOL)detail {
     NSNumber *request = @(2*key+detail);

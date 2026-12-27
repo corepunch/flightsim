@@ -1,10 +1,27 @@
 #pragma once
 
 #import <SceneKit/SceneKit.h>
+#import <Metal/Metal.h>
 #import <simd/simd.h>
 #import <math.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+// MARK: - Opaque constant surfaces
+
+// A page shares one material across immutable geometry. Vertex color.xyz
+// supplies the baked tint and color.w is an exact row index (float4 only).
+// Reserve contiguous rows on the publication thread, then update in place.
+enum { MeshSurfaceCapacity = 120 };
+typedef struct { simd_float4 base, emission; } MeshSurfaceRecord;
+id<MTLLibrary> _Nullable MeshSurfaceLibrary(id<MTLDevice> _Nullable device);
+@interface MeshSurfacePalette : NSObject
+@property(nonatomic,readonly) SCNMaterial *material;
+- (instancetype)initWithLibrary:(id<MTLLibrary>)library;
+- (NSUInteger)reserveRows:(NSUInteger)count; // NSNotFound on overflow
+- (void)setRows:(const MeshSurfaceRecord *)rows range:(NSRange)range;
+- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
+@end
 
 // MARK: - Geometry Buffers
 
