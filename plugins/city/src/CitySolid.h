@@ -2,6 +2,7 @@
 #import "City.h"
 
 NS_ASSUME_NONNULL_BEGIN
+@class LCRailWalkway;
 
 // Collision geometry is owned by a survey, not by each Objective-C solid.
 // A view is borrowed for the duration of a query. Its pointers may move while
@@ -11,6 +12,7 @@ typedef struct {
     const uint32_t * _Nullable loopEnds; // nil for a single loop, whose end is pointCount
     uint32_t pointCount, loopCount;
 } LCSolidPolygonView;
+typedef struct { uint32_t firstPoint, pointCount, firstEnd, loopCount; } LCSolidSlice;
 static inline uint32_t LCSolidLoopEnd(LCSolidPolygonView polygon, uint32_t loop) {
     return polygon.loopEnds ? polygon.loopEnds[loop] : polygon.pointCount;
 }
@@ -22,7 +24,10 @@ static inline uint32_t LCSolidLoopEnd(LCSolidPolygonView polygon, uint32_t loop)
 /// Prevent further appends before publishing the immutable survey. Fails if
 /// an allocation/size bound failed during construction; shrinking is optional.
 - (BOOL)seal;
+- (LCSolidPolygonView)view:(LCSolidSlice)slice;
 @end
+BOOL LCSolidRecordBlocks(LCSolidPointStore *store,LCSolidSlice slice,simd_float2 low,simd_float2 high,
+                         simd_float2 point,float radius);
 
 @interface LCCitySolid (PackedGeometry)
 @property(nonatomic, readonly) LCSolidPointStore *pointStore;
@@ -33,6 +38,11 @@ static inline uint32_t LCSolidLoopEnd(LCSolidPolygonView polygon, uint32_t loop)
 - (nullable instancetype)initWithStore:(LCSolidPointStore *)store points:(const simd_float2 *)points
                                 count:(NSUInteger)count ends:(const NSUInteger *)ends loopCount:(NSUInteger)loops
                                bottom:(float)bottom top:(float)top;
+/// A compatibility object view over already-owned immutable packed geometry.
+- (nullable instancetype)initWithStore:(LCSolidPointStore *)store slice:(LCSolidSlice)slice
+                                   low:(simd_float2)low high:(simd_float2)high
+                                 bottom:(float)bottom top:(float)top walkway:(nullable LCRailWalkway *)walkway;
+@property(nonatomic, readonly) LCSolidSlice slice;
 @end
 
 @interface LCCityMap (PackedSolids)

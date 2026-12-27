@@ -46,6 +46,27 @@ static uint64_t Digest(LCCityMap *city){
     }
     return h;
 }
+static void CollisionIndex(LCCityMap *city){
+    NSUInteger overlaps=0,fixtureOverlaps=0;NSMutableIndexSet *solidIDs=[NSMutableIndexSet indexSet],*fixtureIDs=[NSMutableIndexSet indexSet];
+    for(id block in [[city valueForKey:@"cells"] allValues]){
+        NSData *ids=[block valueForKey:@"solids"];
+        overlaps+=ids.length/sizeof(uint32_t);
+        const uint32_t *solidIndices=ids.bytes;
+        for(NSUInteger i=0;i<ids.length/sizeof(uint32_t);++i)[solidIDs addIndex:solidIndices[i]];
+        NSData *fixtures=[block valueForKey:@"fixtures"];
+        const uint32_t *indices=fixtures.bytes;
+        fixtureOverlaps+=fixtures.length/sizeof(uint32_t);
+        for(NSUInteger i=0;i<fixtures.length/sizeof(uint32_t);++i)[fixtureIDs addIndex:indices[i]];
+    }
+    printf("collision index records=%lu cell-overlaps=%lu packed-index=%luB legacy-pointer-index=%luB saved=%luB; compatibility views=%lu solids\n",
+           (unsigned long)solidIDs.count,(unsigned long)overlaps,(unsigned long)(overlaps*sizeof(uint32_t)),
+           (unsigned long)(overlaps*sizeof(void *)),(unsigned long)(overlaps*(sizeof(void *)-sizeof(uint32_t))),
+           (unsigned long)city.buildings.count);
+    printf("fixture collision index records=%lu cell-overlaps=%lu packed-index=%luB legacy-pointer-index=%luB saved=%luB\n",
+           (unsigned long)fixtureIDs.count,(unsigned long)fixtureOverlaps,(unsigned long)(fixtureOverlaps*sizeof(uint32_t)),
+           (unsigned long)(fixtureOverlaps*sizeof(void *)),
+           (unsigned long)(fixtureOverlaps*(sizeof(void *)-sizeof(uint32_t))));
+}
 static BOOL SameSurvey(LCCityMap *a,LCCityMap *b){return a!=b&&a.architecture==b.architecture&&a.traffic==b.traffic&&a.buildings==b.buildings&&a.solidPointStore==b.solidPointStore&&a.fixtures==b.fixtures&&[a valueForKey:@"terrain"]==[b valueForKey:@"terrain"]&&[a valueForKey:@"routes"]==[b valueForKey:@"routes"];}
 static void HitActualGlass(LCCityMap *a,LCCityMap *b,NSData *layout){
     NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:layout options:0 error:NULL];NSArray *p=doc[@"player"][@"position"];simd_int2 at=[a cell:(simd_float2){[p[0] floatValue],[p[1] floatValue]}];
@@ -79,7 +100,7 @@ static void Lifecycle(NSURL *map,NSArray<NSURL *> *roots,NSData *layout,BOOL leg
         LCCityMap *second=Open(map,roots,layout);printf("linked_open_ms=%.3f\n",(Now()-reuse)*1000.);CHECK(SameSurvey(first,second));
         terrain=[first valueForKey:@"terrain"];routes=[first valueForKey:@"routes"];architecture=first.architecture;solids=first.buildings;fixtures=first.fixtures;solidStore=first.solidPointStore;
         printf("solid store points=%u nontrivial loop ends=%u logical=%lu allocated=%lu\n",first.solidPointStore.pointCount,first.solidPointStore.loopEndCount,(unsigned long)first.solidPointStore.logicalBytes,(unsigned long)first.solidPointStore.allocatedBytes);
-        digest=Digest(first);CHECK(Digest(second)==digest);HitActualGlass(first,second,layout);CHECK(Digest(first)==digest);Memory("two-live-clients");
+        digest=Digest(first);CHECK(Digest(second)==digest);HitActualGlass(first,second,layout);CHECK(Digest(first)==digest);CollisionIndex(first);Memory("two-live-clients");
         first=nil;CHECK(terrain&&routes&&architecture&&solids&&fixtures&&solidStore);SamePhysical(second,digest);
         printf("same survey retained by last independent client digest=%016llx floors=%ld traffic=%ld walks=%ld parking=%ld\n",digest,(long)second.buildings.count,(long)second.flowCount,(long)second.walkCount,(long)second.parkingCount);
     }
