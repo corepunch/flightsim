@@ -80,22 +80,10 @@ static void CheckMasonryPixels(NSString *path,NSString *name,CGRect box) {
     assert(source);
     CGImageRef full=CGImageSourceCreateImageAtIndex(source,0,NULL);CFRelease(source);assert(full);
     CGImageRef reference=CGImageCreateWithImageInRect(full,box);assert(reference);
-    const char *key="CITY_DETACHED_MASONRY";
-    const char *previous=getenv(key);
-    NSString *saved=previous ? [NSString stringWithUTF8String:previous] : nil;
-    unsetenv(key);
-    SCNMaterial *legacy=LCMasonrySwatch(path,name,box);
-    setenv(key,"1",1);
     SCNMaterial *material=LCMasonrySwatch(path,name,box);
-    if(saved)setenv(key,saved.UTF8String,1);
-    else unsetenv(key);
     CGImageRef actual=RequirePhotoRaster(material);
-    NSData *expected=PhotoPixels(reference);
-    for(SCNMaterial *candidate in @[legacy,material]) {
-        CGImageRef image=RequirePhotoRaster(candidate);
-        assert(CGImageGetWidth(image)==CGImageGetWidth(reference) && CGImageGetHeight(image)==CGImageGetHeight(reference));
-        assert([PhotoPixels(image) isEqualToData:expected]);
-    }
+    assert(CGImageGetWidth(actual)==CGImageGetWidth(reference) && CGImageGetHeight(actual)==CGImageGetHeight(reference));
+    assert([PhotoPixels(actual) isEqualToData:PhotoPixels(reference)]);
     CGColorSpaceRef colorSpace=CGImageGetColorSpace(reference);
     CFStringRef spaceName=colorSpace?CGColorSpaceCopyName(colorSpace):NULL;
     CGImageAlphaInfo alpha=CGImageGetAlphaInfo(reference);

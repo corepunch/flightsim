@@ -488,14 +488,14 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
 }
 
 #if TARGET_OS_OSX
-// The cooker stores the BC1 mip chain for each eligible opaque photograph.
+// The cooker stores a BC1 or BC7 mip chain for each eligible opaque photograph.
 // This file mapping is shared across the palette. Unused payloads stay on disk.
 typedef struct {
     char name[64];
     uint16_t width,height;
-    uint32_t offset,length;
+    uint32_t offset,length,codec;
 } LCPhotoBlock;
-_Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+_Static_assert(sizeof(LCPhotoBlock)==80,"BCP2 directory entry");
 
 @interface LCPhotoBlocks : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device roots:(NSArray<NSURL *> *)roots;
@@ -505,8 +505,15 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 @implementation LCPhotoBlocks {
     id<MTLDevice> _device;
     NSData *_file;
+    NSUInteger _stride;
     NSDictionary<NSString *,NSNumber *> *_entries;
     NSMapTable<NSString *,id<MTLTexture>> *_live;
+}
+- (LCPhotoBlock)entryAtIndex:(NSUInteger)index {
+    // BCP1 is the same little-endian prefix without the format field.
+    LCPhotoBlock entry={.codec=1};
+    memcpy(&entry,(const uint8_t *)_file.bytes+8+index*_stride,_stride);
+    return entry;
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device roots:(NSArray<NSURL *> *)roots {
     if (!(self=[super init]) || !device.hasUnifiedMemory || !device.supportsBCTextureCompression) return nil;
@@ -516,17 +523,20 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
         _file=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedAlways error:NULL];
         if (_file) break;
     }
-    if (_file.length<8 || memcmp(_file.bytes,"BCP1",4)) return nil;
+    if (_file.length<8) return nil;
+    if (!memcmp(_file.bytes,"BCP2",4)) _stride=sizeof(LCPhotoBlock);
+    else if (!memcmp(_file.bytes,"BCP1",4)) _stride=offsetof(LCPhotoBlock,codec);
+    else return nil;
     uint32_t count;
     memcpy(&count,(const uint8_t *)_file.bytes+4,4);
-    if (count>4096 || count>(_file.length-8)/sizeof(LCPhotoBlock)) return nil;
-    const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
+    if (count>4096 || count>(_file.length-8)/_stride) return nil;
     NSMutableDictionary *entries=[NSMutableDictionary dictionaryWithCapacity:count];
     for (uint32_t i=0;i<count;++i) {
-        const LCPhotoBlock *r=&records[i];
+        LCPhotoBlock entry=[self entryAtIndex:i];
+        const LCPhotoBlock *r=&entry;
         if (r->name[63] || !r->width || !r->height || r->width>512 || r->height>512 ||
-            r->width%4 || r->height%4 || r->offset<8+count*sizeof(*r) || r->offset>_file.length ||
-            r->length>_file.length-r->offset) return nil;
+            r->width%4 || r->height%4 || r->offset<8+count*_stride || r->offset>_file.length ||
+            r->length>_file.length-r->offset || (r->codec!=1 && r->codec!=7)) return nil;
         NSString *name=[NSString stringWithUTF8String:r->name];
         if (!name.length || entries[name]) return nil;
         entries[name]=@(i);
@@ -538,7 +548,9 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 
 - (id<MTLTexture>)texture:(LCPhotoBlock)entry {
     NSUInteger w=entry.width,h=entry.height;
-    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBC1_RGBA_sRGB
+    MTLPixelFormat format=entry.codec==7 ? MTLPixelFormatBC7_RGBAUnorm_sRGB : MTLPixelFormatBC1_RGBA_sRGB;
+    NSUInteger blockBytes=entry.codec==7 ? 16 : 8;
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
                                                                                 width:w height:h mipmapped:YES];
     desc.storageMode=MTLStorageModeShared;
     desc.usage=MTLTextureUsageShaderRead;
@@ -547,7 +559,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
     const uint8_t *blocks=(const uint8_t *)_file.bytes+entry.offset;
     NSUInteger left=entry.length;
     for (NSUInteger i=0;i<texture.mipmapLevelCount;++i) {
-        NSUInteger row=((w+3)/4)*8,bytes=row*((h+3)/4);
+        NSUInteger row=((w+3)/4)*blockBytes,bytes=row*((h+3)/4);
         if (left<bytes) return nil;
         [texture replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:i withBytes:blocks bytesPerRow:row];
         left-=bytes;
@@ -564,8 +576,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
     @synchronized (_live) {
         id<MTLTexture> texture=[_live objectForKey:name];
         if (!texture) {
-            const LCPhotoBlock *records=(const void *)((const uint8_t *)_file.bytes+8);
-            texture=[self texture:records[slot.unsignedIntegerValue]];
+            texture=[self texture:[self entryAtIndex:slot.unsignedIntegerValue]];
             if (!texture) return nil;
             texture.label=name;
             [_live setObject:texture forKey:name];
@@ -833,7 +844,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
             // Only untouched source photos qualify for the cooked mip chain.
             // Repaired backdrops, transformed thumbnails and missing entries
             // retain the same calibrated raster and sampler as before.
-            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS")) {
+            if (original) {
                 id<MTLTexture> blocks=[library.photos textureNamed:source.record.path.lastPathComponent];
                 if(blocks)material.diffuse.contents=blocks;
             }
