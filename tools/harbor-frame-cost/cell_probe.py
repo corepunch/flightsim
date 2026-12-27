@@ -7,7 +7,7 @@ s=s[:a]+r'''
 #import <mach/mach.h>
 #include <malloc/malloc.h>
 #include <stdio.h>
-extern int CellSurvey;
+int CellSurvey;
 static BOOL Omit(const char *producer) {
     return CellSurvey && getenv("CELL_OMIT") && strstr(getenv("CELL_OMIT"),producer);
 }

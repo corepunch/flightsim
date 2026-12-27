@@ -8,7 +8,7 @@
 #include "ledger.inc"
 #include "shaders.inc"
 
-int CellSurvey;
+extern int CellSurvey;
 static __weak id weakSession,weakScene,weakRenderer,weakWorld;
 static NSMutableSet<NSString *> *PhotoViews;
 #import "../../sources/app/FinalHUD.m"
