@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../render/RailInstances.h"
 #import "../../mesh/MeshPickableAttributes.h"
 
 // Native player input and actual rendered station steel, on the same cooked map.
@@ -166,6 +167,51 @@ static void WalkStation(HWorld *world,LCCityMap *city,NSDictionary *station,NSDi
         WalkTo(world,spawn,station[@"name"]);
         ReviewRequire(fabsf(world.playerBase-ground)<.03f,@"Player did not walk back to the street");
     }
+}
+
+// Two instances of the same open girder turn through 90 degrees. Both
+// the shared seam and the middle row distinguish the sweep from a rigid box.
+static void CheckRailMetal(id<MTLDevice> device) {
+    LCRailInstances *renderer=[[LCRailInstances alloc] initWithDevice:device];
+    ReviewRequire(renderer!=nil,@"Missing native rail vertex pipeline");
+    RailMember m={.size={2,2,2},.axes=matrix_identity_float3x3,.divisions={1,1,2},
+                  .startAcross={1,0,0},.endAcross={1,0,1},.slot=LCRailGirder,.mitred=YES};
+    RailMember spans[]={m,m};
+    spans[1].center=(simd_float3){-1,0,1};
+    spans[1].axes.columns[0]=(simd_float3){0,0,1};
+    spans[1].axes.columns[2]=(simd_float3){-1,0,0};
+    spans[1].startAcross=m.endAcross;
+    spans[1].endAcross=spans[1].axes.columns[0];
+    NSData *input=[NSData dataWithBytes:spans length:sizeof(spans)];
+    NSData *surface=[renderer surfaces:@[input]].firstObject;
+    ReviewRequire(surface.length==48*sizeof(MeshPickableVertex),@"Wrong native rail grid");
+    const MeshPickableVertex *p=surface.bytes;
+    ReviewRequire(p[2].xyz[2]==.5f && p[26].xyz[0]==-.5f && p[2].uv[1]==1,@"Rigid span on a bend");
+    for(int side=0;side<2;++side)for(int col=0;col<2;++col) {
+        int i=side*6+col;
+        ReviewRequire(!memcmp(p[i+4].xyz,p[i+24].xyz,sizeof(p->xyz)),@"Crack at rail joint");
+    }
+    spans[0].divisions.z=0;
+    ReviewRequire(![renderer surfaces:@[input,[NSData dataWithBytes:spans length:sizeof(spans)]]],
+                  @"Published an incomplete set of sections");
+
+    if(device.hasUnifiedMemory) {
+        LCRailCover covers[]={{{2,3},{0,1},{1,2},5},{{5,6},{1,0},{1,2},5}};
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+                                                                                  width:8 height:8 mipmapped:NO];
+        d.usage=MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        d.storageMode=MTLStorageModeShared;
+        id<MTLTexture> target=[device newTextureWithDescriptor:d];
+        ReviewRequire(LCRailDrawCovers(target,[NSData dataWithBytes:covers length:sizeof(covers)],(simd_float2){0,0}),
+                      @"Rail shadow instances did not render");
+        uint8_t bytes[64];
+        [target getBytes:bytes bytesPerRow:8 fromRegion:MTLRegionMake2D(0,0,8,8) mipmapLevel:0];
+        for(int y=0;y<8;++y)for(int x=0;x<8;++x) {
+            BOOL inside=(x>=1 && x<3 && y>=1 && y<5) || (x>=3 && x<7 && y>=5 && y<7);
+            ReviewRequire(bytes[8*y+x]==(inside?255:0),@"Rail shade raster changed");
+        }
+    }
+    printf("PASS Metal girder instances, curve joints, atomic rejection and ground coverage\n");
 }
 
 // Keep the two fixtures in separate 40 m sections with distinct finishes.
@@ -349,6 +395,7 @@ int main(int argc,const char *argv[]) {
         LCRailCoach *coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&error];
         ReviewRequire(coach!=nil,error.localizedDescription);
         NSArray *palette=ReviewPalette(city),*steelPalette=LCRailPalette(city.roots,palette);
+        CheckRailMetal(MTLCreateSystemDefaultDevice());
         CheckPackedSteel(steelPalette,MTLCreateSystemDefaultDevice());
         LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach device:MTLCreateSystemDefaultDevice()];
         SCNNode *steel=[scene.root childNodeWithName:@"Elevated steelwork" recursively:YES];

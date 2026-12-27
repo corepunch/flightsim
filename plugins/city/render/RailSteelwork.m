@@ -1,3 +1,4 @@
+#import "RailInstances.h"
 #import "CityRender.h"
 #import "../../mesh/Mesh.h"
 #import "../../mesh/MeshPickableAttributes.h"
@@ -67,14 +68,6 @@ static inline float HarborRailVisibility(simd_float3 p, simd_float3 n,
 }
 
 typedef struct {
-    simd_float3 center,size,startAcross,endAcross;
-    simd_float3x3 axes;
-    simd_int3 divisions;
-    LCRailFinish slot;
-    BOOL capped,mitred;
-} RailMember;
-
-typedef struct {
     simd_float3 normal,u,v;
     float depth,width,height;
     int columns,rows;
@@ -108,8 +101,12 @@ static NSNumber *MemberSection(RailMember m) {
 }
 @end
 
-static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
-    const HarborRailOccluder *boxes=grid->boxes.bytes;
+static float RailLight(LCRailOcclusion *grid,simd_float3 p,simd_float3 n) {
+    NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
+    return HarborRailVisibility(p,n,grid->boxes.bytes,ids.bytes,ids.length/sizeof(uint32_t));
+}
+
+static void RailFaces(RailMember m,void (^visit)(RailFace,LCRailFinish,float)) {
     simd_float3 x = m.axes.columns[0], y = m.axes.columns[1], z = m.axes.columns[2];
     simd_float3 size = m.size;
     simd_int3 d = m.divisions;
@@ -126,6 +123,13 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
         LCRailFinish slot = m.slot;
         if (slot==LCRailWall && !painted) slot = LCRailTile;
         if (slot==LCRailTread && simd_dot(f.normal,y)<.99f) slot = LCRailBoards;
+        visit(f,slot,side);
+    }
+}
+
+static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
+    simd_float3 x=m.axes.columns[0],z=m.axes.columns[2],size=m.size;
+    RailFaces(m,^(RailFace f,LCRailFinish slot,float side) {
         simd_float3 origin = m.center+(f.normal*f.depth-f.u*f.width-f.v*f.height)/2;
         uint32_t first = batch.vertexCount, stride = f.columns+1;
         for (int row=0;row<=f.rows;++row) {
@@ -134,21 +138,20 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
                 float a = (float)col*f.width/f.columns;
                 simd_float3 p = origin+f.u*a+f.v*b;
                 if (m.mitred) {
-                    simd_float3 local = p-m.center;
-                    float t = simd_dot(local,z)/size.z+.5f;
+                    BOOL vertical=fabsf(side)>.99f;
+                    BOOL reverse=vertical ? side<0 : simd_dot(f.u,z)<0;
+                    float t=RailCurveWeight(vertical,reverse,col,row,f.columns,f.rows);
                     simd_float3 across = m.startAcross+(m.endAcross-m.startAcross)*t;
-                    p += (across-x)*simd_dot(local,x);
+                    p += (across-x)*RailCurveOffset(vertical,reverse,b,size.x);
                 }
                 simd_float2 uv = {a,b};
-                if (painted) {
+                if (slot==LCRailWall) {
                     float s = b/f.height, t = a/f.width;
                     uv = side>0 ? (simd_float2){1-s,(1-t)/2} : (simd_float2){s,(1+t)/2};
                 } else if (slot==LCRailTile && fabsf(side)>.99f) {
                     uv = (simd_float2){b,a};
                 }
-                NSData *ids=grid->bins[RailSection(floorf(p.x/2),floorf(p.z/2))];
-                float light=HarborRailVisibility(p,f.normal,boxes,ids.bytes,ids.length/sizeof(uint32_t));
-                [batch vertex:p normal:f.normal uv:uv light:light];
+                [batch vertex:p normal:f.normal uv:uv light:RailLight(grid,p,f.normal)];
             }
         }
         for (int row=0;row<f.rows;++row) {
@@ -158,7 +161,7 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,LCRailOcclusion *grid) {
                 [batch triangle:slot a:a b:a+stride+1 c:a+stride];
             }
         }
-    }
+    });
 }
 
 // Normals and baked visibility are the only non-pickable attributes of
@@ -210,6 +213,57 @@ static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
     }
     SCNGeometry *geometry=MeshPickableGeometryRange(surface,0,shading,first,count,elements);
     if (!geometry) return nil;
+    geometry.materials=materials;
+    return [SCNNode nodeWithGeometry:geometry];
+}
+
+// Keep SceneKit's survey order for hit triangle IDs and all material
+// boundaries. Shading reads the finished pick surface directly. There is
+// no float normal/color scratch stream or 32-bit index conversion here.
+static SCNNode *FinishInstances(NSData *surface,NSData *members,LCRailOcclusion *grid,
+                                 NSArray<SCNMaterial *> *palette,id<MTLDevice> device,NSHashTable *pool) {
+    const MeshPickableVertex *points=surface.bytes;
+    NSUInteger count=surface.length/sizeof(*points);
+    if(!count || count>UINT16_MAX+1u)return nil;
+    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex) options:MTLResourceStorageModeShared];
+    if(!shading)return nil;
+    MeshShadingVertex *values=shading.contents;
+    NSMutableDictionary<NSNumber *,NSMutableData *> *groups=[NSMutableDictionary dictionary];
+    const RailMember *items=members.bytes;
+    __block NSUInteger at=0;
+    for(NSUInteger i=0;i<members.length/sizeof(*items);++i) {
+        RailFaces(items[i],^(RailFace f,LCRailFinish slot,float side) {
+            NSUInteger first=at,stride=f.columns+1,end=first+stride*(f.rows+1);
+            if(end>count) { at=count+1;return; }
+            MeshShadingVertex value={0};
+            for(int j=0;j<3;++j)value.normal[j]=(int8_t)lrintf(f.normal[j]*127);
+            for(;at<end;++at) {
+                const float *xyz=points[at].xyz;
+                simd_float3 p={xyz[0],xyz[1],xyz[2]};
+                value.ambientVisibility=(uint8_t)lrintf(RailLight(grid,p,f.normal)*255);
+                values[at]=value;
+            }
+            NSMutableData *indices=groups[@(slot)];
+            if(!indices)groups[@(slot)]=indices=[NSMutableData data];
+            for(int row=0;row<f.rows;++row)for(int col=0;col<f.columns;++col) {
+                uint16_t a=first+row*stride+col,b=a+1,c=b+stride,d=a+stride;
+                uint16_t quad[]={a,b,c,a,c,d};
+                [indices appendBytes:quad length:sizeof(quad)];
+            }
+        });
+    }
+    if(at!=count)return nil;
+    NSMutableArray *elements=[NSMutableArray arrayWithCapacity:groups.count];
+    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:groups.count];
+    for(NSNumber *slot in [groups.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if(slot.unsignedIntegerValue>=palette.count)return nil;
+        SCNGeometryElement *element=MeshPooledTriangleElement16(pool,groups[slot]);
+        if(!element)return nil;
+        [elements addObject:element];
+        [materials addObject:palette[slot.unsignedIntegerValue]];
+    }
+    SCNGeometry *geometry=MeshPickableGeometry(surface,shading,0,count,elements);
+    if(!geometry)return nil;
     geometry.materials=materials;
     return [SCNNode nodeWithGeometry:geometry];
 }
@@ -386,6 +440,8 @@ static void EmitRun(RailRun run,LCRailPattern pattern,LCRailSteelwork *builder) 
 
 @implementation LCRailAssembly {
     LCRailSteelwork *_builder;
+    LCRailInstances *_instances;
+    __weak id<MTLDevice> _instanceDevice;
     NSMutableArray<LCRailPattern> *_patterns;
     NSMutableData *_runs;
     NSMutableDictionary<NSNumber *,LCRailSection *> *_groups;
@@ -494,7 +550,8 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
     }];
 }
 
-- (SCNNode *)buildSection:(LCRailSection *)section palette:(NSArray<SCNMaterial *> *)palette
+- (SCNNode *)buildSection:(LCRailSection *)section surface:(NSData *)surface
+                  palette:(NSArray<SCNMaterial *> *)palette
                    device:(id<MTLDevice>)device pool:(NSHashTable *)indices {
     LCRailOcclusion *neighbors=[LCRailOcclusion new];
     // Clip only the bin writes. Keep the actual beam and all its rays
@@ -505,6 +562,10 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
         if(!RailNeighbors(section,other))continue;
         const RailMember *members=other->members.bytes;
         for(NSUInteger i=0;i<other->members.length/sizeof(*members);++i)RailIndexOccluder(members[i],neighbors);
+    }
+    if(surface) {
+        SCNNode *node=FinishInstances(surface,section->members,neighbors,palette,device,indices);
+        if(node)return node;
     }
     LCMeshBatch *batch=[LCMeshBatch new];
     const RailMember *members=section->members.bytes;
@@ -538,9 +599,17 @@ static BOOL RailNeighbors(LCRailSection *section,LCRailSection *other) {
             [pending addObject:section];
     if(!pending.count)return;
     [self expandFor:pending];
+    if(_instanceDevice!=device) {
+        _instanceDevice=device;
+        _instances=device ? [[LCRailInstances alloc] initWithDevice:device] : nil;
+    }
+    NSMutableArray *sections=[NSMutableArray arrayWithCapacity:pending.count];
+    for(LCRailSection *section in pending)[sections addObject:section->members];
+    NSArray<NSData *> *surfaces=[_instances surfaces:sections];
     NSHashTable *pool=MeshCreateIndexPool16();
-    for(LCRailSection *section in pending) @autoreleasepool {
-        section->node=[self buildSection:section palette:palette device:device pool:pool];
+    for(NSUInteger i=0;i<pending.count;++i) @autoreleasepool {
+        LCRailSection *section=pending[i];
+        section->node=[self buildSection:section surface:surfaces[i] palette:palette device:device pool:pool];
         if(section->node)[root addChildNode:section->node];
     }
     for(LCRailSection *section in _sections)section->members=nil;

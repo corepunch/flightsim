@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "RailInstances.h"
 #import <Accelerate/Accelerate.h>
 #import "../../buildings/src/LCBuilding.h"
 
@@ -87,12 +88,20 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
                                                                                             width:width height:height mipmapped:NO];
     descriptor.usage = MTLTextureUsageShaderRead;
+    if(device.hasUnifiedMemory) {
+        descriptor.usage |= MTLTextureUsageRenderTarget;
+        descriptor.storageMode=MTLStorageModeShared;
+    }
     id<MTLTexture> texture = [device newTextureWithDescriptor:descriptor];
     if (!texture) return nil;
     NSMutableData *footprint = [NSMutableData dataWithLength:width*height];
     NSMutableData *shade = [NSMutableData dataWithLength:width*height];
     uint8_t *pixels = footprint.mutableBytes;
-    for (NSUInteger i=0;i<count;++i) {
+    if (device.hasUnifiedMemory && LCRailDrawCovers(texture,covers,*origin)) {
+        // Reuse the final R8 texture as the intermediate render target.
+        // Keep vImage's exact tent kernel, including its rounding at edges.
+        [texture getBytes:pixels bytesPerRow:width fromRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0];
+    } else for (NSUInteger i=0;i<count;++i) {
         simd_float2 center = cover[i].center-*origin, extent = CoverExtent(cover[i]);
         simd_float2 a = LCFloor2(center-extent), b = LCCeil2(center+extent);
         simd_float2 across = {cover[i].along.y,-cover[i].along.x};
