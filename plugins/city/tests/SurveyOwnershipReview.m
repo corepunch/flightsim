@@ -33,7 +33,17 @@ static uint64_t Digest(LCCityMap *city){
         const NSUInteger *e=ends.bytes;for(uint32_t i=0;i<view.loopCount;++i)CHECK(e[i]==LCSolidLoopEnd(view,i));
         h=Data(Data(h,points),ends);h=Float(Float(h,solid.bottom),solid.top);
     }
-    for(LCFixture *fixture in city.fixtures){h=Value(h,fixture.kind);h=Float(Float(Float(h,fixture.position.x),fixture.position.y),fixture.position.z);h=Float(Float(h,fixture.yaw),fixture.scale);h=Text(h,fixture.decorationName);}
+    for(LCFixture *fixture in city.fixtures){
+        CHECK(fixture.kind<=LCFixtureBush && fixture.lamp>=0 && fixture.lamp<=9);
+        CHECK(fixture.seatFinish>=-1 && fixture.seatFinish<=2 && fixture.treeModel>=0 && fixture.treeModel<3);
+        CHECK(fixture.containerVariant>=0 && fixture.containerVariant<8);
+        if(fixture.kind!=LCFixtureBench)CHECK(fixture.seatFinish==-1);
+        h=Value(h,fixture.kind);h=Float(Float(Float(h,fixture.position.x),fixture.position.y),fixture.position.z);
+        h=Float(Float(h,fixture.yaw),fixture.scale);h=Text(h,fixture.decorationName);
+        h=Value(Value(Value(h,fixture.lamp),fixture.treeModel),fixture.containerVariant);
+        h=Value(Value(h,fixture.seatFinish),fixture.backrest);h=Text(h,fixture.transitLabel);
+        h=Float(Float(h,fixture.canopy.x),fixture.canopy.y);
+    }
     return h;
 }
 static BOOL SameSurvey(LCCityMap *a,LCCityMap *b){return a!=b&&a.architecture==b.architecture&&a.traffic==b.traffic&&a.buildings==b.buildings&&a.solidPointStore==b.solidPointStore&&a.fixtures==b.fixtures&&[a valueForKey:@"terrain"]==[b valueForKey:@"terrain"]&&[a valueForKey:@"routes"]==[b valueForKey:@"routes"];}

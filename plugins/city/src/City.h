@@ -6,7 +6,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, LCFixtureKind) {
+// File kinds are validated as uint32_t before narrowing. Render variants
+// come from a single byte. Preserve -1 for an unspecified bench finish.
+typedef NS_ENUM(uint8_t, LCFixtureKind) {
     LCFixtureLamp, LCFixtureBin, LCFixtureBench, LCFixtureHydrant, LCFixtureMeter,
     LCFixtureNews, LCFixtureTree, LCFixturePost, LCFixtureStop, LCFixturePhone,
     LCFixturePalm, LCFixtureBollard, LCFixtureShelter,
@@ -16,7 +18,7 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
 };
 @interface LCFixture : NSObject
 @property(nonatomic, readonly) LCFixtureKind kind;
-@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
+@property(nonatomic, readonly) int8_t lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic, readonly) BOOL backrest;
 @property(nonatomic, readonly, nullable) NSString *decorationName;
 @property(nonatomic, readonly, nullable) NSString *transitLabel; // real service IDs only; nil on ordinary/unserved fixtures
