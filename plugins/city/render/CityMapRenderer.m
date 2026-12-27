@@ -1,7 +1,9 @@
 #import "CityRender.h"
+#import "../../../sources/render/ReviewModels.h"
 #import "../../mesh/MeshPickableAttributes.h"
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
+#include <stdlib.h>
 
 void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NSInteger slot,BOOL capped) {
     if (simd_distance(a,b)<=.01f) return;
@@ -249,6 +251,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     simd_float3 _lastEye;
     simd_int2 _lastCell;
     BOOL _hasLastEye,_hasLastCell;
+    BOOL _emptyModels;
     NSInteger _seenHits;
 }
 
@@ -259,10 +262,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _city = city;
-    NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
-    _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
-    _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
-    _garages = garages;
+    _emptyModels = HReviewEmptyModels();
+    if (!_emptyModels) {
+        NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
+        _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
+        _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
+        _garages = garages;
+    }
     _node = [SCNNode node];
     _node.name = @"City";
     _loaded = [NSMutableDictionary dictionary];
@@ -271,16 +277,19 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _damage = [NSMutableDictionary dictionary];
     _streetJobs = [NSMutableDictionary dictionary];
     _streetRequests = [NSMutableSet set];
+    _pending = [NSMutableArray array];
+    _meshDevice = device;
+    if (_emptyModels) {
+        return self;
+    }
     _plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
     _streetProps=[[LCStreetPropCatalog alloc] initWithRoots:city.roots device:device];
     [_streetProps setLampIntensity:0];
-    _pending = [NSMutableArray array];
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
     LCMaterialSlots *materials = LCCityPalette(city,landCover);
     _palette = materials;
-    _meshDevice = device;
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     // Keep the CPU-pickable control until native hit, shadow and image
     // equivalence have been qualified for Metal-backed positions.
@@ -612,75 +621,95 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         @autoreleasepool {
             StreamCell cell=cells[i];NSInteger key=cell.key,x=cell.x,z=cell.z;NSNumber *box=@(key);
             if(!(cell.demand&LCStreamBase)) {
-                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
+                if(!_emptyModels && cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
                 continue;
             }
             SCNNode *terrain = _loaded[box];
             if (!terrain) {
-                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
-                LCMesh *base = nil;
-                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
-                NSAssert(terrain,@"Missing ground geometry for cell %@",box);
-                terrain.name = @"CityMap:terrain";
-                if (terrain) MeshPoolStaticIndices(@[terrain],_meshDevice);
-                if (boundary) {
-                    LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
-                    if (horizon) {
-                        SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
-                        sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
-                        [terrain addChildNode:sea];
+                if (_emptyModels) {
+                    terrain = [SCNNode node];
+                    terrain.name = @"CityMap:terrain";
+                    terrain.castsShadow = NO;
+                    SCNNode *buildingRoot = [SCNNode node];
+                    buildingRoot.name = @"CityMap:buildings";
+                    [terrain addChildNode:buildingRoot];
+                    LCHousingCell *housing = [LCHousingCell new];
+                    housing.key = key;
+                    housing.node = buildingRoot;
+                    housing.plans = @[];
+                    housing.levels = @[];
+                    housing.requested = @[];
+                    _housing[box] = housing;
+                    [_node addChildNode:terrain];
+                    _loaded[box] = terrain;
+                } else {
+                    BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
+                    LCMesh *base = nil;
+                    terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
+                    NSAssert(terrain,@"Missing ground geometry for cell %@",box);
+                    terrain.name = @"CityMap:terrain";
+                    if (terrain) MeshPoolStaticIndices(@[terrain],_meshDevice);
+                    if (boundary) {
+                        LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
+                        if (horizon) {
+                            SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
+                            sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
+                            [terrain addChildNode:sea];
+                        }
+                        LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
+                        if (land) {
+                            SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
+                            outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
+                            [terrain addChildNode:outside];
+                        }
+                        // Explicit far-only broadleaf kit; all roots lie on
+                        // the sampled visual extension beyond the actual map.
+                        for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
+                            SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
+                            if(!far)continue;
+                            SCNNode *plant=[SCNNode nodeWithGeometry:far];
+                            plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
+                            plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
+                            float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
+                            plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
+                            [terrain addChildNode:plant];
+                        }
+                        LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
+                        if (industry) {
+                            SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
+                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
+                            [terrain addChildNode:sheds];
+                        }
                     }
-                    LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
-                    if (land) {
-                        SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
-                        outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
-                        [terrain addChildNode:outside];
+                    terrain.castsShadow = NO;
+                    LCMesh *bridges = [_city bridgeGeometry:key];
+                    if (bridges) {
+                        SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
+                        spans.name = @"CityMap:bridges";
+                        [terrain addChildNode:spans];
                     }
-                    // Explicit far-only broadleaf kit; all roots lie on
-                    // the sampled visual extension beyond the actual map.
-                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
-                        SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
-                        if(!far)continue;
-                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
-                        plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
-                        plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
-                        float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
-                        plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
-                        [terrain addChildNode:plant];
-                    }
-                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
-                    if (industry) {
-                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
-                        sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
-                        [terrain addChildNode:sheds];
-                    }
+                    LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
+                    if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
+                    [self industrialLandmarks:key parent:terrain];
+                    [self loadHousing:box parent:terrain eye:eye];
+                    [_node addChildNode:terrain];
+                    _loaded[box] = terrain;
                 }
-                terrain.castsShadow = NO;
-                LCMesh *bridges = [_city bridgeGeometry:key];
-                if (bridges) {
-                    SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
-                    spans.name = @"CityMap:bridges";
-                    [terrain addChildNode:spans];
-                }
-                LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
-                if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
-                [self industrialLandmarks:key parent:terrain];
-                [self loadHousing:box parent:terrain eye:eye];
-                [_node addChildNode:terrain];
-                _loaded[box] = terrain;
             }
             if(!(cell.demand&LCStreamDetail)) {
-                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
+                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
                 continue;
             }
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
-                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
-                if (controls) {
-                    MeshPoolStaticIndices(@[controls],_meshDevice);
-                    [node addChildNode:controls];
+                if (!_emptyModels) {
+                    SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
+                    if (controls) {
+                        MeshPoolStaticIndices(@[controls],_meshDevice);
+                        [node addChildNode:controls];
+                    }
+                    [self fixtures:key parent:node];
                 }
-                [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
                 [terrain addChildNode:node];
                 _close[box] = node;
@@ -697,10 +726,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
-    [self updateTunnelLights:eye];
-    [self updateGlass:(float)time];
+    if (!_emptyModels) {
+        [self updateTunnelLights:eye];
+        [self updateGlass:(float)time];
+    }
     [self updateEye:eye];
-    [self updateHousing:eye];
+    if (!_emptyModels) [self updateHousing:eye];
 }
 
 - (void)updateTunnelLights:(simd_float3)eye {
