@@ -248,6 +248,16 @@ static void CheckTrafficBroadphase(void) {
     HCarControls a=[car trafficControls:1.f/60 player:(simd_float2){500,500} traffic:all approach:nil];
     HCarControls b=[other trafficControls:1.f/60 player:(simd_float2){500,500} traffic:nearby approach:nil];
     HCheck(a.steering==b.steering && a.drive==b.drive && a.brake==b.brake && a.clearance==b.clearance);
+    // Crossing at a bumper corner permits exactly the same longitudinal
+    // travel as crossing at its centre. Outside the swept lane it is clear.
+    float front=fmaxf(2.4f,car.model.halfSize.y);
+    for(int side=-2;side<=2;++side){
+        simd_float2 person=car.position+(simd_float2){side*(car.model.halfSize.x+.1f),-front-1};
+        HCarControls stop=[car trafficControls:1.f/60 player:(simd_float2){500,500}
+            traffic:(HTrafficSnapshot){.walkers=&person,.walkerCount=1} approach:nil];
+        if(abs(side)<=1)HCheck(fabsf(stop.clearance-.45f)<.001f);
+        else HCheck(isinf(stop.clearance));
+    }
 }
 
 // Only these two city queries are used by grade-aware broadphase fixtures.
