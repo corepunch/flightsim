@@ -462,7 +462,7 @@ sewer and storm-drain rectangles after actual road markings and curb cuts are
 known. The same near-detail `LCRoadStamp` clipper fits them to the surface
 triangles; neither terrain nor collision is replaced.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
-each curb. The 64-cell physics cache keeps immutable triangles and a local
+each curb. The 32-cell physics cache keeps immutable triangles and a local
 contact index with one, two or four bytes per face reference. Only contact
 queries build the index. Quay walls use the same height lookup with temporary
 indices local to one mesh job, so coastal streaming cannot evict physics

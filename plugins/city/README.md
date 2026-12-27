@@ -70,10 +70,11 @@ may run the same review executable with `legacy` instead of `live`.
 offsets; the decoded face array is the sole owner of triangle coordinates.
 The index order follows the original decoded faces, so overlapping layers,
 water/cut exclusions, closest-edge fallback, and contact at bin and tile
-boundaries keep their existing behavior. Both the render cache and hot
-physics cache hold complete patches; a contact query keeps the patch alive
-until it has finished reading its immutable buffers, even if it is evicted
-concurrently. No render distance, LOD, mesh or collision thresholds change.
+boundaries keep their existing behavior. The render cache holds up to eight
+decoded patches. The separate 32-cell physics cache retains just the
+immutable face array, origin and contact index for each queried tile.
+An active query keeps its contact data alive across concurrent eviction.
+No render distance, LOD, mesh or collision thresholds change.
 
 [TerrainStorageReview](tests/TerrainStorageReview.m) is a CPU-only native
 probe of a cooked map. It prints independent digests for every base/detail

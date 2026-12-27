@@ -124,9 +124,12 @@ static void CheckContactOwnership(void) {
     for (int i=1;i<=64;++i) @autoreleasepool {
         simd_float2 q=point+(simd_float2){100*(i%10),100*(i/10)};
         HCheck(fabsf([p bed:q]-2.7f)<.001f);
+        HCheck(contacts.count==(NSUInteger)MIN(i+1,32));
+        if (i==31) HCheck(contacts[@0]);
+        if (i==32) HCheck(!contacts[@0] && contacts[@1]);
     }
-    HCheck(contacts.count==64 && !contacts[@0]);
-    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==64);
+    HCheck(contacts.count==32 && !contacts[@0]);
+    HCheck(fabsf([p bed:point]-2.7f)<.001f && contacts.count==32);
     puts("PASS: terrain contacts survive visual eviction and rebuild from the same survey.");
 }
 
