@@ -5,10 +5,21 @@ app=build/HarborChecks/After/Reviews/GrandMeridianReview/review
 map=games/harbor-district/data/maps/smena
 dir="$RUNNER_TEMP/cells"
 mkdir -p "$dir"
-for group in full houses base detail props trees halo full2 props,trees base,detail,halo full3; do
+trial() {
+    group=$1
+    shift
     echo "SAMPLE $group"
-    CELL_OMIT="$group" "$app" "$map" "$dir/$group" > "$dir/$group.log" 2>&1 || { tail -30 "$dir/$group.log";exit 1; }
-    grep -E '^(CELL |RAIL phase|MEM rail-return|VM rail-return|ROSTER |MEM station-2|VM station-2)' "$dir/$group.log"
-done
+    env "$@" "$app" "$map" "$dir/$group" > "$dir/$group.log" 2>&1 || { tail -30 "$dir/$group.log";exit 1; }
+    grep -E '^(CELL (start|end)|PHOTO |RAIL phase|MEM rail-return|VM rail-return|ROSTER |MEM station-2|VM station-2)' "$dir/$group.log"
+}
+trial full PHOTO_BUDGET=1
+trial elevations PHOTO_SKIP=elevation
+trial swatches PHOTO_SKIP=piers,masonry
+trial urls PHOTO_SKIP=fitted,bays,panels
+trial direct DIRECT_URL=1 PHOTO_BUDGET=1
+trial detached CITY_DETACHED_MASONRY=1
+trial blocks CITY_BLOCK_ELEVATIONS=1
+trial both DIRECT_URL=1 CITY_BLOCK_ELEVATIONS=1 CITY_DETACHED_MASONRY=1
+trial full2
 echo SAMPLE inventory
-python3 tools/harbor-frame-cost/cell_heap.py "$app" "$map" "$dir/heap"
+DIRECT_URL=1 CITY_BLOCK_ELEVATIONS=1 CITY_DETACHED_MASONRY=1 python3 tools/harbor-frame-cost/cell_heap.py "$app" "$map" "$dir/heap"
