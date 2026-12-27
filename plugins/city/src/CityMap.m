@@ -365,14 +365,15 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     LCTerrainPlan *wallTerrain = _terrain;
     _architecture.siteGround = ^float(simd_float2 point) { return [wallTerrain bed:point]; };
     if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
-    _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
-    if (!_routes) return nil;
+    // The JSON reader expands routes into temporary boxed coordinates.
+    // Release them before allocating the collision and fixture stores.
+    NSError *failure=nil;
+    @autoreleasepool {
+        _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:&failure];
+    }
+    if (!_routes) { if(error)*error=failure; return nil; }
     NSData *traffic = CityRead(directory,@"traffic.bin",error);
     if (!traffic || !(_traffic = [[LCTrafficRules alloc] initWithData:traffic error:error])) return nil;
-    NSData *solids = CityRead(directory,@"buildings.bin",error);
-    if (!solids) return nil;
-    NSData *world = CityRead(directory,@"world.bin",error);
-    if (!world) return nil;
     _cells = [NSMutableDictionary dictionary];
     _bridges = [NSMutableDictionary dictionary];
     _roadside = [NSMutableDictionary dictionary];
@@ -387,7 +388,19 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     _solidRecords = [NSMutableData data];
     _infrastructureRecords = [NSMutableData data];
     _allFixtures = [NSMutableArray array];
-    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
+    BOOL valid;
+    @autoreleasepool {
+        NSData *solids=CityRead(directory,@"buildings.bin",&failure);
+        valid=solids && [self loadSolids:solids];
+    }
+    if (!valid) { if (failure && error) *error=failure; else LCCityCorrupt(error); return nil; }
+    @autoreleasepool {
+        NSData *world=CityRead(directory,@"world.bin",&failure);
+        valid=world && [self loadWorld:world];
+    }
+    if (!valid) { if (failure && error) *error=failure; else LCCityCorrupt(error); return nil; }
+    if (![self loadWayfinding:wayfinding]) { LCCityCorrupt(error); return nil; }
+    if (![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
     if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
     NSUInteger beforeRail = _solidRecords.length/sizeof(LCCollisionSolid);
     if (![self loadElevatedRail:error]) return nil;
@@ -464,7 +477,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
     // Reuse two parser scratch buffers. The survey store copies validated
     // ranges synchronously; it never retains an individual polygon packet.
     NSMutableData *points=[NSMutableData data],*ends=[NSMutableData data];
-    for (uint32_t i = 0; i < count; ++i) {
+    for (uint32_t i = 0; i < count; ++i) @autoreleasepool {
         float bottom = LCCityFloat(&r), top = LCCityFloat(&r);
         int loops = LCCityShort(&r);
         if (!loops || !isfinite(bottom) || !isfinite(top) || top <= bottom) return NO;
@@ -870,7 +883,9 @@ static NSString *TransitSite(float x,float z) {
     NSMutableData *bridgeRails = [NSMutableData data];
     for (uint32_t i = 0; i < spans; ++i) if (![self readBridge:&r rails:bridgeRails layered:layered]) return NO;
     if (props > (r.length-r.offset)/(surveyed ? 25 : 24)) return NO;
-    for (uint32_t i = 0; i < props; ++i) if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
+    for (uint32_t i = 0; i < props; ++i) @autoreleasepool {
+        if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
+    }
     if (surveyed) {
         uint32_t lines = LCCityWord(&r);
         const Rail *edges = bridgeRails.bytes;
@@ -1107,7 +1122,9 @@ static NSString *TransitSite(float x,float z) {
     NSMutableArray *validated=[NSMutableArray array];
     NSArray *rows=[decks arrayByAddingObjectsFromArray:grounds];
 #define ZEBRA_REJECT() do { NSLog(@"Invalid physical local crossing certificate row %lu at validation line %d",(unsigned long)rowIndex,__LINE__);return NO; } while(0)
-    for(NSUInteger rowIndex=0;rowIndex<rows.count;rowIndex++){
+    // Route and surface probes live only until this crossing is certified.
+    // The validated approaches are retained by their crossing and cell.
+    for(NSUInteger rowIndex=0;rowIndex<rows.count;rowIndex++) @autoreleasepool {
         id item=rows[rowIndex];
         if(![item isKindOfClass:NSDictionary.class])ZEBRA_REJECT();
         NSDictionary *row=item;NSInteger w,mark=-1;BOOL ground=rowIndex>=decks.count;
@@ -1206,7 +1223,8 @@ static NSString *TransitSite(float x,float z) {
             const float *posted=profile.bytes;float maximumPosted=0;
             NSInteger segment=-1;float offset=0;simd_float2 lane=0,actual=0;
             for(NSUInteger i=0;i+1<line.count;i++){
-                simd_float2 from=HVec(line[i]),v=HVec(line[i+1])-from;float d=simd_length(v);
+                simd_float2 from=HRoutePointAt(line,i),v=HRoutePointAt(line,i+1)-from;
+                float d=simd_length(v);
                 if(d<.015f||!isfinite(d))ZEBRA_REJECT();
                 if(segment<0&&stop<=at+d+.001f){
                     segment=i;offset=(float)fmax(0.,fmin((double)d,stop-at));lane=v/d;actual=from+lane*offset;

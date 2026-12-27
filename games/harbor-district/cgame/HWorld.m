@@ -287,7 +287,10 @@ static const float StreamExit = 480, StreamCatchment = 84;
     _missions = [[HMissionLog alloc] initWithDefinitions:@[]];
     self.ambientPopulationEnabled=YES;
     if (_city.pedestrianNetwork) {
-        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+        // Drain graph validation scratch before populating the fleet.
+        @autoreleasepool {
+            _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+        }
         if (!_walkNetwork) { HInvalid(error,@"Invalid pedestrian network");return nil; }
     }
     [self populate:YES];
@@ -1305,7 +1308,9 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     _ward=_pike=nil;_exchangeStart=_wrapAt=0;
     for(NSString *identifier in [actors.allKeys sortedArrayUsingSelector:@selector(compare:)])
         [_people addObject:actors[identifier]];
-    if(_city.pedestrianNetwork)_walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+    if (_city.pedestrianNetwork) @autoreleasepool {
+        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+    }
     [self retainMissionActors];[self beginStep];
     // #88's day clock derives from elapsed; re-seed fresh schedules at the
     // restored simulation hour, not a copied ambient fleet or wall clock.
