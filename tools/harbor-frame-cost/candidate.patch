@@ -1241,7 +1241,7 @@ index 0000000..419ca62
 +
 +#endif
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
-index ad8b63a..9ff16a3 100644
+index ad8b63a..07138bd 100644
 --- a/games/harbor-district/cgame/HRenderer.m
 +++ b/games/harbor-district/cgame/HRenderer.m
 @@ -1,0 +2 @@
@@ -1271,47 +1271,68 @@ index ad8b63a..9ff16a3 100644
 +    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
 @@ -338,0 +344 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 +    if(HReviewSkip(HReviewCars)) return;
-@@ -452,6 +458 @@ static int HSeatCompare(const void *a,const void *b) {
--- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
--    if (cameraPose) {
--        _cameraBoomScale=1;
--        _camera.simdTransform = *cameraPose;
--    } else [self updateCamera:world dt:dt];
--    simd_float3 eye = _camera.simdPosition;
-+- (void)updateActors:(HWorld *)world dt:(float)dt eye:(simd_float3)eye {
-@@ -483,0 +485,3 @@ static int HSeatCompare(const void *a,const void *b) {
-+    // Keep a margin for the footprint of coaches and for motion before
-+    // entering the fog. Story and parked cars keep their simulation state.
-+    float limit=_district.viewDistance+20;
-@@ -485 +489,2 @@ static int HSeatCompare(const void *a,const void *b) {
--        if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
-+        float reach=car.flow?fminf(205,limit):limit;
-+        if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
-@@ -500 +505 @@ static int HSeatCompare(const void *a,const void *b) {
--        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
-+        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
-@@ -559 +564 @@ static int HSeatCompare(const void *a,const void *b) {
--        if (!_exchangeEnvelope) {
-+        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
-@@ -577 +582 @@ static int HSeatCompare(const void *a,const void *b) {
--    if (previous && (door != previous || panel != _openPanel)) {
-+    if (previous && previous.art && (door != previous || panel != _openPanel)) {
-@@ -582 +587 @@ static int HSeatCompare(const void *a,const void *b) {
--    [door.art setOpening:opening forPanel:panel on:door.mounted];
-+    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
-@@ -611,0 +617,11 @@ static int HSeatCompare(const void *a,const void *b) {
-+}
-+
-+- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
+@@ -439,0 +446,7 @@ static int HSeatCompare(const void *a,const void *b) {
++- (void)placeCameraForWorld:(HWorld *)world dt:(float)dt pose:(const simd_float4x4 *)cameraPose {
 +    if (cameraPose) {
 +        _cameraBoomScale=1;
 +        _camera.simdTransform = *cameraPose;
 +    } else [self updateCamera:world dt:dt];
-+    simd_float3 eye = _camera.simdPosition;
-+    // On a camera jump, finish actor imports and discard their temporaries
-+    // before streaming the new district. Keep one atomic scene transaction.
-+    @autoreleasepool { [self updateActors:world dt:dt eye:eye]; }
-@@ -613,0 +630 @@ static int HSeatCompare(const void *a,const void *b) {
++}
++
+@@ -441 +453,0 @@ static int HSeatCompare(const void *a,const void *b) {
+-    // Publish visual changes at the end of this frame, before the next physics step.
+@@ -444,2 +456,18 @@ static int HSeatCompare(const void *a,const void *b) {
+-    [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
+-    [SCNTransaction commit];
++    [self placeCameraForWorld:world dt:dt pose:cameraPose];
++    BOOL retired;
++    @autoreleasepool { retired=[_district retireDisjointWindowForCamera:_camera]; }
++    // A single commit would hold the old district through construction of
++    // the replacement. Publish both in the same frame and hold the scene
++    // lock across the boundary so observers cannot see a partial district.
++    if (retired) [SCNTransaction lock];
++    @try {
++        if (retired) {
++            @autoreleasepool { [SCNTransaction commit]; }
++            [SCNTransaction begin];
++            SCNTransaction.disableActions = YES;
++        }
++        [self updateScene:world dt:dt viewport:viewport];
++        [SCNTransaction commit];
++    } @finally {
++        if (retired) [SCNTransaction unlock];
++    }
+@@ -453,4 +481,5 @@ static int HSeatCompare(const void *a,const void *b) {
+-    if (cameraPose) {
+-        _cameraBoomScale=1;
+-        _camera.simdTransform = *cameraPose;
+-    } else [self updateCamera:world dt:dt];
++    [self placeCameraForWorld:world dt:dt pose:cameraPose];
++    [self updateScene:world dt:dt viewport:viewport];
++}
++
++- (void)updateScene:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
+@@ -483,0 +513,3 @@ static int HSeatCompare(const void *a,const void *b) {
++    // Keep a margin for the footprint of coaches and for motion before
++    // entering the fog. Story and parked cars keep their simulation state.
++    float limit=_district.viewDistance+20;
+@@ -485 +517,2 @@ static int HSeatCompare(const void *a,const void *b) {
+-        if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
++        float reach=car.flow?fminf(205,limit):limit;
++        if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
+@@ -500 +533 @@ static int HSeatCompare(const void *a,const void *b) {
+-        [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
++        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
+@@ -559 +592 @@ static int HSeatCompare(const void *a,const void *b) {
+-        if (!_exchangeEnvelope) {
++        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
+@@ -577 +610 @@ static int HSeatCompare(const void *a,const void *b) {
+-    if (previous && (door != previous || panel != _openPanel)) {
++    if (previous && previous.art && (door != previous || panel != _openPanel)) {
+@@ -582 +615 @@ static int HSeatCompare(const void *a,const void *b) {
+-    [door.art setOpening:opening forPanel:panel on:door.mounted];
++    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
+@@ -613,0 +647 @@ static int HSeatCompare(const void *a,const void *b) {
 +        if (!vehicle.art) continue;
 diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
 index 111f380..07f113e 100644
@@ -2540,7 +2561,7 @@ index 0000000..db6ba5d
 +    return end>1;
 +}
 diff --git a/plugins/city/native/CityNative.h b/plugins/city/native/CityNative.h
-index 7674c3d..42d14a4 100644
+index 7674c3d..a8d4f9b 100644
 --- a/plugins/city/native/CityNative.h
 +++ b/plugins/city/native/CityNative.h
 @@ -218,0 +219,3 @@ static inline HShadow HShadowValue(NSValue *value) {
@@ -2550,11 +2571,14 @@ index 7674c3d..42d14a4 100644
 @@ -220 +223 @@ static inline HShadow HShadowValue(NSValue *value) {
 -@property(nonatomic,readonly) float nightLighting;
 +@property(nonatomic,readonly) float nightLighting,viewDistance;
-@@ -225,0 +229,2 @@ NSData * _Nullable HCityChartData(id<HCity> map);
+@@ -221,0 +225,2 @@ static inline HShadow HShadowValue(NSValue *value) {
++// When true, publish retirement before the matching camera update in this frame.
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera;
+@@ -225,0 +231,2 @@ NSData * _Nullable HCityChartData(id<HCity> map);
 +BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
 +                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
-index 72dac0e..ecbfe1f 100644
+index 72dac0e..09f44c7 100644
 --- a/plugins/city/native/CityPresentation.m
 +++ b/plugins/city/native/CityPresentation.m
 @@ -1,0 +2 @@
@@ -2713,10 +2737,15 @@ index 72dac0e..ecbfe1f 100644
 +    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
 @@ -194,0 +278 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 +- (float)viewDistance { return _scenery.viewDistance; }
-@@ -213 +297 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+@@ -199,0 +284,4 @@ static LCPaint *ClockColor(simd_float3 rgb) {
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera {
++    return [_scenery retireDisjointWindowForCamera:camera];
++}
++
+@@ -213 +301 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 -    [_rail update:time];
 +    [_rail update:time eye:eye.xz];
-@@ -301 +385 @@ id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNN
+@@ -301 +389 @@ id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNN
 -    LCCityPresentationResources *resources = PresentationResources(city);
 +    LCCityPresentationResources *resources = PresentationResources(city,worldScene.device);
 diff --git a/plugins/city/render/BlockPlantRenderer.m b/plugins/city/render/BlockPlantRenderer.m
@@ -2825,7 +2854,7 @@ index cb05149..a99c34d 100644
 -            }
 +            if (!tops[model]) tops[model]=LCStreetTreeTop(city.roots,model);
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 26b6b5b..d9ec276 100644
+index 26b6b5b..06ef093 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
 @@ -1,0 +2 @@
@@ -3092,61 +3121,60 @@ index 26b6b5b..d9ec276 100644
 +    if (_skipHouses) return;
 @@ -646,0 +500 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    cell.detailScale=fminf(3.f,525.f/_viewDistance);
-@@ -703 +557 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    for (LCHousingCell *cell in _pending) {
-+    for (LCHousingCell *cell in _pending) @autoreleasepool {
-@@ -731,25 +585 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -731 +585,39 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -- (void)updateEye:(simd_float3)eye {
--    simd_int2 center = [_city cell:eye.xz];
--    if (_hasLastCell && simd_all(center==_lastCell)) return;
--    _lastCell = center;
--    _hasLastCell = YES;
--    LCSurveyGrid grid = _city.grid;
--    NSMutableSet *visible=[NSMutableSet set],*detailed=[NSMutableSet set],*usefulJobs=[NSMutableSet set];
--    typedef struct { NSInteger key,x,z; LCCityStreamDemand demand; } StreamCell;
--    StreamCell cells[15*15];NSUInteger count=0;
--    for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
--        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
--            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
--            if(!demand)continue;
--            NSInteger key=LCSurveyGridKey(grid,x,z);NSNumber *box=@(key);
--            cells[count++]=(StreamCell){key,x,z,demand};
--            if(demand&LCStreamBase)[visible addObject:box];
--            if(demand&LCStreamDetail)[detailed addObject:box];
--            if(demand&(LCStreamBase|LCStreamPrefetchBase))[usefulJobs addObject:@(2*key)];
--            if(demand&(LCStreamDetail|LCStreamPrefetchDetail))[usefulJobs addObject:@(2*key+1)];
--        }
--    }
--    // Detach the old out-of-window geometry and cancel obsolete work before
--    // generating the next ring. No old+new mesh crest on camera jumps, and
--    // no discarded cell kept alive by the LOD upload queue. This is purely
--    // presentation residency: the city survey and collision remain available.
-+- (void)retireOutside:(NSSet *)visible detailed:(NSSet *)detailed usefulJobs:(NSSet *)usefulJobs {
-@@ -777,4 +607,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    // Preserve the original ordered demand/prefetch requests. The synchronous
--    // path still installs every required cell (a missing prefetch is a rebuild,
--    // never a hole). Completed outputs retain their geometry, temporary
--    // decoding/building/SceneKit objects end at this one-cell boundary.
++- (void)detachOutside:(NSSet<NSNumber *> *)visible detailed:(NSSet<NSNumber *> *)detailed {
++    for(NSNumber *key in _close.allKeys) {
++        if([detailed containsObject:key])continue;
++        [_close[key] removeFromParentNode];
++        [_close removeObjectForKey:key];
++    }
++    for(NSNumber *key in _loaded.allKeys) {
++        if([visible containsObject:key])continue;
++        LCHousingCell *housing=_housing[key];
++        [housing.job cancel];
++        if(housing)[_pending removeObjectIdenticalTo:housing];
++        [_housing removeObjectForKey:key];
++        [_damage removeObjectForKey:key];
++        _hasLastEye=NO;
++        [_loaded[key] removeFromParentNode];
++        [_loaded removeObjectForKey:key];
++    }
++}
++
++// Only split a complete change of scenery. Adjacent steps keep every shared
++// node, and the normal demand pass still consumes any usable prefetch jobs.
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera {
++    if (!_hasLastCell || !LCCompactView(_viewDistance) || !_loaded.count) return NO;
++    simd_float3 eye=[_node simdConvertPosition:(simd_float3){0} fromNode:camera];
++    simd_int2 center=[_city cell:eye.xz];
++    if (simd_all(center==_lastCell)) return NO;
++    NSInteger columns=_city.grid.columns;
++    for (NSNumber *key in _loaded) {
++        NSInteger index=key.integerValue;
++        simd_int2 cell={(int)(index%columns),(int)(index/columns)};
++        if (LCCityDemandForView(cell-center,_viewDistance)&LCStreamBase) return NO;
++    }
++    NSSet *empty=[NSSet set];
++    [self detachOutside:empty detailed:empty];
++    _hasLastCell=NO;
++    return YES;
 +}
 +
 +- (void)updateEye:(simd_float3)eye forward:(simd_float2)forward {
-+    simd_int2 center = [_city cell:eye.xz];
+@@ -733 +625,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    if (_hasLastCell && simd_all(center==_lastCell)) return;
 +    BOOL directionChanged=_directionalStream && (!_hasLastStreamForward ||
 +        (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
 +        (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
 +    if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
-+    _lastCell = center;
-+    _hasLastCell = YES;
+@@ -735,0 +631,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +    _lastStreamForward=forward;
 +    _hasLastStreamForward=_directionalStream;
-+    LCSurveyGrid grid = _city.grid;
-+    NSMutableSet *visible=[NSMutableSet set],*detailed=[NSMutableSet set],*usefulJobs=[NSMutableSet set];
-+    typedef struct { NSInteger key,x,z; LCCityStreamDemand demand; } StreamCell;
-+    StreamCell cells[15*15];NSUInteger count=0;
-+    for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
-+        for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
+@@ -742 +639 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-            LCCityStreamDemand demand=LCCityStreamDemandAt((simd_int2){(int)(x-center.x),(int)(z-center.y)});
 +            LCCityStreamDemand demand=LCCityDemandForView((simd_int2){(int)(x-center.x),(int)(z-center.y)},_viewDistance);
-+            if(!demand)continue;
+@@ -743,0 +641,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +            // Trim only far rear base cells. Keep two full survey rings beyond
 +            // detail demand, plus a wide angular margin, for the 84 m sun
 +            // shadow range. Orthographic, wide-FOV and steep views disable it.
@@ -3154,27 +3182,34 @@ index 26b6b5b..d9ec276 100644
 +                simd_float2 delta={(float)(x-center.x),(float)(z-center.y)};
 +                if(simd_length_squared(delta)>=25.0f && simd_dot(delta,forward)<-3.0f) continue;
 +            }
-+            NSInteger key=LCSurveyGridKey(grid,x,z);NSNumber *box=@(key);
-+            cells[count++]=(StreamCell){key,x,z,demand};
-+            if(demand&LCStreamBase)[visible addObject:box];
-+            if(demand&LCStreamDetail)[detailed addObject:box];
-+            if(demand&(LCStreamBase|LCStreamPrefetchBase))[usefulJobs addObject:@(2*key)];
-+            if(demand&(LCStreamDetail|LCStreamPrefetchDetail))[usefulJobs addObject:@(2*key+1)];
-+        }
-+    }
-+    // End the lifetime of detached nodes, cancelled jobs and any temporary
-+    // references from collection lookups before building the replacement.
-+    @autoreleasepool {
-+        [self retireOutside:visible detailed:detailed usefulJobs:usefulJobs];
-+    }
-+    // Consume ready work first. A missing prefetch still rebuilds immediately.
-@@ -784,4 +651 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--            if(!(cell.demand&LCStreamBase)) {
+@@ -753,3 +657 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    // generating the next ring. No old+new mesh crest on camera jumps, and
+-    // no discarded cell kept alive by the LOD upload queue. This is purely
+-    // presentation residency: the city survey and collision remain available.
++    // generating the next ring. The physical survey remains available.
+@@ -761,16 +663 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-    for(NSNumber *key in _close.allKeys) {
+-        if([detailed containsObject:key])continue;
+-        [_close[key] removeFromParentNode];
+-        [_close removeObjectForKey:key];
+-    }
+-    for(NSNumber *key in _loaded.allKeys) {
+-        if([visible containsObject:key])continue;
+-        LCHousingCell *housing=_housing[key];
+-        [housing.job cancel];
+-        if(housing)[_pending removeObjectIdenticalTo:housing];
+-        [_housing removeObjectForKey:key];
+-        [_damage removeObjectForKey:key];
+-        _hasLastEye=NO;
+-        [_loaded[key] removeFromParentNode];
+-        [_loaded removeObjectForKey:key];
+-    }
++    [self detachOutside:visible detailed:detailed];
+@@ -785 +672,2 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
--                continue;
--            }
-+            if(!(cell.demand&LCStreamBase))continue;
-@@ -790,12 +654,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++                if(!_emptyModels && (cell.demand&LCStreamPrefetchBase))[self prepareStreet:key detail:NO];
++                if(!_emptyModels && (cell.demand&LCStreamPrefetchDetail))[self prepareStreet:key detail:YES];
+@@ -790,18 +678,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
 -                LCMesh *base = nil;
 -                terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
@@ -3187,6 +3222,12 @@ index 26b6b5b..d9ec276 100644
 -                        SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
 -                        sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
 -                        [terrain addChildNode:sea];
+-                    }
+-                    LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
+-                    if (land) {
+-                        SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
+-                        outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
+-                        [terrain addChildNode:outside];
 +                if (_emptyModels || (_skipGround && _skipRoads)) {
 +                    terrain = [SCNNode node];
 +                    terrain.name = @"CityMap:terrain";
@@ -3201,12 +3242,18 @@ index 26b6b5b..d9ec276 100644
 +                        housing.key = key; housing.node = buildingRoot;
 +                        housing.plans = @[]; housing.levels = @[]; housing.requested = @[];
 +                        _housing[box] = housing;
-@@ -803,5 +669,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--                    LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
--                    if (land) {
--                        SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
--                        outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
--                        [terrain addChildNode:outside];
+@@ -809,11 +693,41 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                    // Explicit far-only broadleaf kit; all roots lie on
+-                    // the sampled visual extension beyond the actual map.
+-                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
+-                        SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
+-                        if(!far)continue;
+-                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
+-                        plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
+-                        plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
+-                        float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
+-                        plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
+-                        [terrain addChildNode:plant];
 +                    [_node addChildNode:terrain];
 +                    _loaded[box] = terrain;
 +                } else {
@@ -3248,58 +3295,43 @@ index 26b6b5b..d9ec276 100644
 +                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
 +                            [terrain addChildNode:sheds];
 +                        }
-@@ -809,11 +711,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--                    // Explicit far-only broadleaf kit; all roots lie on
--                    // the sampled visual extension beyond the actual map.
--                    for(NSArray *row in LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon)){
--                        SCNGeometry *far=[self scenePlant:[row[4] unsignedIntegerValue] bush:NO].levelsOfDetail.firstObject.geometry;
--                        if(!far)continue;
--                        SCNNode *plant=[SCNNode nodeWithGeometry:far];
--                        plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
--                        plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
--                        float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
--                        plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
--                        [terrain addChildNode:plant];
+@@ -821,5 +735,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
+-                    if (industry) {
+-                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
+-                        sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
+-                        [terrain addChildNode:sheds];
 +                    terrain.castsShadow = NO;
 +                    LCMesh *bridges = _skipRoads ? nil : [_city bridgeGeometry:key];
 +                    if (bridges) {
 +                        SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
 +                        spans.name = @"CityMap:bridges";
 +                        [terrain addChildNode:spans];
-@@ -821,13 +718,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--                    LCMesh *industry=LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
--                    if (industry) {
--                        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
--                        sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
--                        [terrain addChildNode:sheds];
--                    }
--                }
--                terrain.castsShadow = NO;
--                LCMesh *bridges = [_city bridgeGeometry:key];
--                if (bridges) {
--                    SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
--                    spans.name = @"CityMap:bridges";
--                    [terrain addChildNode:spans];
+@@ -826,0 +742,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 +                    LCMesh *landmark=_skipRoads ? nil : [_city landmarkBridgeGeometry:key detail:YES];
 +                    if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
 +                    [self industrialLandmarks:key parent:terrain];
 +                    [self loadHousing:box parent:terrain eye:eye];
 +                    [_node addChildNode:terrain];
 +                    _loaded[box] = terrain;
-@@ -835,10 +724,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -828,13 +748,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+-                terrain.castsShadow = NO;
+-                LCMesh *bridges = [_city bridgeGeometry:key];
+-                if (bridges) {
+-                    SCNNode *spans = LCSceneMeshNode(bridges,_streetPalette);
+-                    spans.name = @"CityMap:bridges";
+-                    [terrain addChildNode:spans];
+-                }
 -                LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
 -                if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
 -                [self industrialLandmarks:key parent:terrain];
 -                [self loadHousing:box parent:terrain eye:eye];
 -                [_node addChildNode:terrain];
 -                _loaded[box] = terrain;
--            }
--            if(!(cell.demand&LCStreamDetail)) {
+@@ -843 +751 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
--                continue;
-@@ -845,0 +726 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
-+            if(!(cell.demand&LCStreamDetail))continue;
-@@ -848,4 +729,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
+@@ -848,4 +756,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
 -                if (controls) {
 -                    MeshPoolStaticIndices(@[controls],_meshDevice);
@@ -3311,17 +3343,9 @@ index 26b6b5b..d9ec276 100644
 +                        [node addChildNode:controls];
 +                    }
 +                    [self fixtures:key parent:node];
-@@ -853 +736,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -853 +763,0 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -                [self fixtures:key parent:node];
-@@ -859,0 +743,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
-+    // Start speculative builds only after foreground builders released their
-+    // scratch. The order and extent of the one-cell prefetch halo stay intact.
-+    if (!_emptyModels) for (NSUInteger i=0;i<count;++i) {
-+        StreamCell cell=cells[i];
-+        if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:cell.key detail:NO];
-+        if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:cell.key detail:YES];
-+    }
-@@ -870,4 +760,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+@@ -870,4 +780,13 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    [self updateTunnelLights:eye];
 -    [self updateGlass:(float)time];
 -    [self updateEye:eye];
@@ -3414,7 +3438,7 @@ index cc14cb0..54ce71c 100644
 +            LCUseVertexVisibility(material,NO);
 +            [counts addObject:@(ix)];[materials addObject:material];total+=ix;
 diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
-index 1c0322a..c7170a0 100644
+index 1c0322a..9debd7c 100644
 --- a/plugins/city/render/CityRender.h
 +++ b/plugins/city/render/CityRender.h
 @@ -17,0 +18,6 @@ typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } L
@@ -3471,7 +3495,10 @@ index 1c0322a..c7170a0 100644
 +@property(nonatomic,readonly) float viewDistance;
 +@property(nonatomic,readonly) LCSignalRenderer *signals;
 +@property(nonatomic,readonly) LCPlantCatalog *plants;
-@@ -159,0 +205,14 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
+@@ -117,0 +163,2 @@ static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
++// When true, publish retirement before the matching camera update in this frame.
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera;
+@@ -159,0 +207,14 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
 +// A pattern emits one sample of a track, support row or station. The
 +// compact view keeps ranges of samples and evaluates them on section load.
 +// A pattern must emit the same members on every invocation. Use the supplied
@@ -3486,9 +3513,9 @@ index 1c0322a..c7170a0 100644
 +            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 +@end
 +
-@@ -178,0 +238 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
+@@ -178,0 +240 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 +- (void)update:(float)time eye:(simd_float2)eye;
-@@ -191,0 +252,2 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
+@@ -191,0 +254,2 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
 +void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
 +
 diff --git a/plugins/city/render/CityRender.m b/plugins/city/render/CityRender.m

@@ -46,7 +46,7 @@ def trace(path,flag,points):
     for needle,name in points:
         assert body.count(needle)==1,needle
         body=body.replace(needle,needle+'\n    CityPhase("'+name+'");')
-    if 'retireOutside:' in body:
+    if 'detachOutside:' in body:
         target='    [_streetRequests removeAllObjects];'
         body=body.replace(target,r'''    if(getenv("RAIL_REPEAT")) {
         NSUInteger expected=0;
@@ -62,12 +62,12 @@ def trace(path,flag,points):
     }
 '''+target)
     file.write_text(meter+body)
-trace('plugins/city/render/CityMapRenderer.m','retireOutside:',[
+trace('plugins/city/render/CityMapRenderer.m','retireDisjointWindowForCamera:',[
     ('_hasLastStreamForward=_directionalStream;', 'begin-window'),
-    ('[self retireOutside:visible detailed:detailed usefulJobs:usefulJobs];\n    }','evicted'),
-    ('    // Start speculative builds only after foreground builders released their\n    // scratch. The order and extent of the one-cell prefetch halo stay intact.', 'foreground'),
-    ('    [_streetRequests removeAllObjects];','scheduled'),
+    ('    [self detachOutside:visible detailed:detailed];','evicted'),
+    ('    [_streetRequests removeAllObjects];','foreground'),
     ('    if (!_emptyModels && !_skipHouses) [self updateHousing:eye];','housing')])
-trace('games/harbor-district/cgame/HRenderer.m','updateActors:',[
-    ('    @autoreleasepool { [self updateActors:world dt:dt eye:eye]; }','actors'),
-    ('    [SCNTransaction commit];','published')])
+trace('games/harbor-district/cgame/HRenderer.m','retireDisjointWindowForCamera:',[
+    ('    @autoreleasepool { retired=[_district retireDisjointWindowForCamera:_camera]; }','detached'),
+    ('            @autoreleasepool { [SCNTransaction commit]; }','retired'),
+    ('        [SCNTransaction commit];\n    } @finally {','published')])

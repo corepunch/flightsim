@@ -1,41 +1,70 @@
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
-index cb13e52..9ff16a3 100644
+index cb13e52..07138bd 100644
 --- a/games/harbor-district/cgame/HRenderer.m
 +++ b/games/harbor-district/cgame/HRenderer.m
-@@ -458,6 +458 @@ static int HSeatCompare(const void *a,const void *b) {
--- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
--    if (cameraPose) {
--        _cameraBoomScale=1;
--        _camera.simdTransform = *cameraPose;
--    } else [self updateCamera:world dt:dt];
--    simd_float3 eye = _camera.simdPosition;
-+- (void)updateActors:(HWorld *)world dt:(float)dt eye:(simd_float3)eye {
-@@ -621,0 +617,11 @@ static int HSeatCompare(const void *a,const void *b) {
-+}
-+
-+- (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
+@@ -445,0 +446,7 @@ static int HSeatCompare(const void *a,const void *b) {
++- (void)placeCameraForWorld:(HWorld *)world dt:(float)dt pose:(const simd_float4x4 *)cameraPose {
 +    if (cameraPose) {
 +        _cameraBoomScale=1;
 +        _camera.simdTransform = *cameraPose;
 +    } else [self updateCamera:world dt:dt];
-+    simd_float3 eye = _camera.simdPosition;
-+    // On a camera jump, finish actor imports and discard their temporaries
-+    // before streaming the new district. Keep one atomic scene transaction.
-+    @autoreleasepool { [self updateActors:world dt:dt eye:eye]; }
++}
++
+@@ -447 +453,0 @@ static int HSeatCompare(const void *a,const void *b) {
+-    // Publish visual changes at the end of this frame, before the next physics step.
+@@ -450,2 +456,18 @@ static int HSeatCompare(const void *a,const void *b) {
+-    [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
+-    [SCNTransaction commit];
++    [self placeCameraForWorld:world dt:dt pose:cameraPose];
++    BOOL retired;
++    @autoreleasepool { retired=[_district retireDisjointWindowForCamera:_camera]; }
++    // A single commit would hold the old district through construction of
++    // the replacement. Publish both in the same frame and hold the scene
++    // lock across the boundary so observers cannot see a partial district.
++    if (retired) [SCNTransaction lock];
++    @try {
++        if (retired) {
++            @autoreleasepool { [SCNTransaction commit]; }
++            [SCNTransaction begin];
++            SCNTransaction.disableActions = YES;
++        }
++        [self updateScene:world dt:dt viewport:viewport];
++        [SCNTransaction commit];
++    } @finally {
++        if (retired) [SCNTransaction unlock];
++    }
+@@ -459,4 +481,5 @@ static int HSeatCompare(const void *a,const void *b) {
+-    if (cameraPose) {
+-        _cameraBoomScale=1;
+-        _camera.simdTransform = *cameraPose;
+-    } else [self updateCamera:world dt:dt];
++    [self placeCameraForWorld:world dt:dt pose:cameraPose];
++    [self updateScene:world dt:dt viewport:viewport];
++}
++
++- (void)updateScene:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
+diff --git a/plugins/city/native/CityNative.h b/plugins/city/native/CityNative.h
+index 42d14a4..a8d4f9b 100644
+--- a/plugins/city/native/CityNative.h
++++ b/plugins/city/native/CityNative.h
+@@ -224,0 +225,2 @@ float HCityConfigureView(NSDictionary * _Nullable presentation);
++// When true, publish retirement before the matching camera update in this frame.
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera;
+diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
+index ecbfe1f..09f44c7 100644
+--- a/plugins/city/native/CityPresentation.m
++++ b/plugins/city/native/CityPresentation.m
+@@ -283,0 +284,4 @@ static LCPaint *ClockColor(simd_float3 rgb) {
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera {
++    return [_scenery retireDisjointWindowForCamera:camera];
++}
++
 diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
-index 4a50703..d9ec276 100644
+index 4a50703..06ef093 100644
 --- a/plugins/city/render/CityMapRenderer.m
 +++ b/plugins/city/render/CityMapRenderer.m
-@@ -557 +557 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    for (LCHousingCell *cell in _pending) {
-+    for (LCHousingCell *cell in _pending) @autoreleasepool {
-@@ -584,0 +585,24 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
-+- (void)retireOutside:(NSSet *)visible detailed:(NSSet *)detailed usefulJobs:(NSSet *)usefulJobs {
-+    for(NSNumber *request in _streetJobs.allKeys) {
-+        if([usefulJobs containsObject:request])continue;
-+        [_streetJobs[request] cancel];
-+        [_streetJobs removeObjectForKey:request];
-+    }
+@@ -584,0 +585,38 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
++- (void)detachOutside:(NSSet<NSNumber *> *)visible detailed:(NSSet<NSNumber *> *)detailed {
 +    for(NSNumber *key in _close.allKeys) {
 +        if([detailed containsObject:key])continue;
 +        [_close[key] removeFromParentNode];
@@ -54,16 +83,31 @@ index 4a50703..d9ec276 100644
 +    }
 +}
 +
-@@ -618,24 +642,4 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    // Detach the old out-of-window geometry and cancel obsolete work before
++// Only split a complete change of scenery. Adjacent steps keep every shared
++// node, and the normal demand pass still consumes any usable prefetch jobs.
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera {
++    if (!_hasLastCell || !LCCompactView(_viewDistance) || !_loaded.count) return NO;
++    simd_float3 eye=[_node simdConvertPosition:(simd_float3){0} fromNode:camera];
++    simd_int2 center=[_city cell:eye.xz];
++    if (simd_all(center==_lastCell)) return NO;
++    NSInteger columns=_city.grid.columns;
++    for (NSNumber *key in _loaded) {
++        NSInteger index=key.integerValue;
++        simd_int2 cell={(int)(index%columns),(int)(index/columns)};
++        if (LCCityDemandForView(cell-center,_viewDistance)&LCStreamBase) return NO;
++    }
++    NSSet *empty=[NSSet set];
++    [self detachOutside:empty detailed:empty];
++    _hasLastCell=NO;
++    return YES;
++}
++
+@@ -619,3 +657 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    // generating the next ring. No old+new mesh crest on camera jumps, and
 -    // no discarded cell kept alive by the LOD upload queue. This is purely
 -    // presentation residency: the city survey and collision remain available.
--    for(NSNumber *request in _streetJobs.allKeys) {
--        if([usefulJobs containsObject:request])continue;
--        [_streetJobs[request] cancel];
--        [_streetJobs removeObjectForKey:request];
--    }
++    // generating the next ring. The physical survey remains available.
+@@ -627,16 +663 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 -    for(NSNumber *key in _close.allKeys) {
 -        if([detailed containsObject:key])continue;
 -        [_close[key] removeFromParentNode];
@@ -79,34 +123,12 @@ index 4a50703..d9ec276 100644
 -        _hasLastEye=NO;
 -        [_loaded[key] removeFromParentNode];
 -        [_loaded removeObjectForKey:key];
-+    // End the lifetime of detached nodes, cancelled jobs and any temporary
-+    // references from collection lookups before building the replacement.
-+    @autoreleasepool {
-+        [self retireOutside:visible detailed:detailed usefulJobs:usefulJobs];
-@@ -643,4 +647 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--    // Preserve the original ordered demand/prefetch requests. The synchronous
--    // path still installs every required cell (a missing prefetch is a rebuild,
--    // never a hole). Completed outputs retain their geometry, temporary
--    // decoding/building/SceneKit objects end at this one-cell boundary.
-+    // Consume ready work first. A missing prefetch still rebuilds immediately.
-@@ -650,5 +651 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--            if(!(cell.demand&LCStreamBase)) {
--                if(!_emptyModels && (cell.demand&LCStreamPrefetchBase))[self prepareStreet:key detail:NO];
--                if(!_emptyModels && (cell.demand&LCStreamPrefetchDetail))[self prepareStreet:key detail:YES];
--                continue;
--            }
-+            if(!(cell.demand&LCStreamBase))continue;
-@@ -729,4 +726 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
--            if(!(cell.demand&LCStreamDetail)) {
--                if(!_emptyModels && cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
--                continue;
--            }
-+            if(!(cell.demand&LCStreamDetail))continue;
-@@ -748,0 +743,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
-+    // Start speculative builds only after foreground builders released their
-+    // scratch. The order and extent of the one-cell prefetch halo stay intact.
-+    if (!_emptyModels) for (NSUInteger i=0;i<count;++i) {
-+        StreamCell cell=cells[i];
-+        if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:cell.key detail:NO];
-+        if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:cell.key detail:YES];
-+    }
+-    }
++    [self detachOutside:visible detailed:detailed];
+diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
+index c7170a0..9debd7c 100644
+--- a/plugins/city/render/CityRender.h
++++ b/plugins/city/render/CityRender.h
+@@ -162,0 +163,2 @@ static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metr
++// When true, publish retirement before the matching camera update in this frame.
++- (BOOL)retireDisjointWindowForCamera:(SCNNode *)camera;

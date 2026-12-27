@@ -3,6 +3,7 @@
 #import "../../games/harbor-district/tests/GrandMeridianReview.m"
 #undef main
 #import <mach/mach.h>
+#include <unistd.h>
 #include "variants.inc"
 #include "ledger.inc"
 #include "shaders.inc"
@@ -149,6 +150,7 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
 #include "owners.inc"
 #include "sharing.inc"
 static void Launch(NSURL *map,NSURL *out) {
+    alarm(90);
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     ResidentStages=[NSMutableDictionary dictionary];Measure(@"boot");
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
