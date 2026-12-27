@@ -159,6 +159,7 @@ static void Launch(NSURL *map,NSURL *out) {
     ResidentStages=[NSMutableDictionary dictionary];Measure(@"boot");
     id device=MTLCreateSystemDefaultDevice();HCheck(device);ReviewDevice=device;
     Measure(@"metal");
+    if(getenv("HARBOR_WHITE")) EarlyStart(device);
     StartSources(device);LedgerStart(device);
     PrepareResidentTarget(device,YES,YES,NO);
     Measure(@"target");
