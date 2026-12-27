@@ -1,0 +1,578 @@
+Harbor first complete frame: 519.24 MB physical (target 300 MB), 195.50 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+MEMSTEP main.entry 2360192 110272 945
+MEMSTEP main.pool 2360192 126656 946
+MEMSTEP main.review-slot 2425728 137424 1026
+MEMSTEP main.game-files 2573184 157520 1183
+MEMSTEP main.bsp 2589568 159232 1221
+MEMSTEP main.paths 2589568 161632 1243
+MEMSTEP main.scene-camera 4392000 785280 2772
+MEMSTEP main.device 4572224 794608 2903
+MEMSTEP main.presentation 4572224 794944 2910
+MEMSTEP main.target 4588608 811536 3030
+MEMSTEP 00-target-before-world 4588608 812480 3039
+MEMSTEP main.before-session 4588608 812480 3039
+MEMSTEP session.simulation.begin 4588608 812880 3044
+MEMSTEP session.character-library 4621376 817536 3071
+MEMSTEP world.init.begin 4621376 819680 3075
+MEMSTEP world.survey.begin 4621376 819680 3075
+MEMSTEP survey.init.begin 4621376 819840 3079
+MEMSTEP survey.layout.read.begin 4621376 819840 3079
+MEMSTEP survey.layout.read 5031040 1182224 3093
+MEMSTEP survey.layout.decoded 6128768 2316896 28576
+MEMSTEP survey.city-open.begin 6128768 2316896 28576
+MEMSTEP map.init.begin 7373952 3481168 54296
+MEMSTEP map.garages.ready 7390336 3485824 54361
+MEMSTEP map.terrain.read.begin 7390336 3485824 54361
+MEMSTEP map.terrain.ready 8193152 4491056 54808
+MEMSTEP map.buildings-plan.read.begin 8193152 4491056 54808
+MEMSTEP map.buildings-plan.ready 8209536 4515408 55226
+MEMSTEP map.routes.read.begin 8209536 4515584 55229
+MEMSTEP map.routes.ready 28067008 24198064 518555
+MEMSTEP map.traffic.read.begin 28067008 24198064 518555
+MEMSTEP map.traffic.ready 28738752 24757872 524288
+MEMSTEP map.solids.read.begin 28738752 24757872 524288
+MEMSTEP map.solids.read 28738752 24758560 524294
+MEMSTEP map.world.read.begin 28738752 24758560 524294
+MEMSTEP map.world.read 28738752 24759216 524299
+MEMSTEP map.decode.index.begin 28738752 24759856 524317
+MEMSTEP map.solids.decoded 29836480 25945648 540334
+MEMSTEP map.world.decoded 32720064 28939136 564578
+MEMSTEP map.solids-world-wayfinding.ready 63374528 60907456 812283
+MEMSTEP map.transit-fixtures.ready 63390912 60917920 812489
+MEMSTEP map.rail.read.begin 63390912 60917920 812489
+MEMSTEP map.rail.ready 63423680 60969168 813103
+MEMSTEP map.building-projections.ready 64341184 61566368 824253
+MEMSTEP map.solids.sealed 64341184 61564848 824254
+MEMSTEP survey.city-open.ready 41436352 16777280 114071
+MEMSTEP survey.gates.ready 41878720 20724608 137998
+MEMSTEP world.survey.ready 41878720 20724560 137997
+MEMSTEP world.missions.begin 41878720 20724560 137997
+MEMSTEP survey.missions.read.begin 41878720 20724560 137997
+MEMSTEP survey.missions.read 41878720 20731872 138004
+MEMSTEP world.missions.bytes-ready 41878720 20731872 138004
+MEMSTEP world.vehicle-models.begin 41878720 20732480 138014
+MEMSTEP world.vehicle-models.ready 41878720 20784592 138787
+MEMSTEP world.vehicle-tracks.begin 41878720 20784592 138787
+MEMSTEP world.vehicle-tracks-fitted 41878720 20852640 140310
+MEMSTEP world.parking-models.ready 41878720 20871376 140317
+MEMSTEP world.local-traffic-models.begin 41878720 20885456 140336
+MEMSTEP world.local-traffic-models.ready 41878720 20885552 140339
+MEMSTEP world.walk-network.begin 41878720 20885984 140349
+MEMSTEP world.walk-network.ready 48694464 31285616 142257
+MEMSTEP world.populate.begin 48694464 31285616 142257
+MEMSTEP world.populate.ready 49661120 35960224 184543
+MEMSTEP world.missions-load.begin 49661120 35960224 184543
+MEMSTEP world.missions-load.ready 49562816 35983856 188821
+MEMSTEP world.init.ready 49562816 35983856 188821
+MEMSTEP session.world-and-city-load 49562816 35981472 188817
+MEMSTEP session.quest-and-checkpoint 49562816 35981472 188817
+MEMSTEP session.service-response-pilot 49562816 35981472 188817
+MEMSTEP session.traffic-start 49759424 42142496 249741
+MEMSTEP session.scheduled-passengers 52200640 45750560 265692
+MEMSTEP renderer.player-rig 59246272 53099280 323882
+MEMSTEP presentation.cover 59246272 53110448 323960
+MEMSTEP presentation.coach 61359808 56403488 357459
+MEMSTEP presentation.sky.ready 62408512 56649248 358725
+MEMSTEP city.street-props 62539584 57790240 384211
+MEMSTEP city.base-palette 62539584 57794672 384238
+MEMSTEP city.palettes.ready 73697088 64771392 386031
+MEMSTEP city.signals.ready 81020736 69668224 409540
+MEMSTEP presentation.scenery.ready 81020736 69667856 409538
+MEMSTEP presentation.garages.ready 87394176 77859200 424490
+MEMSTEP presentation.rail.ready 124667776 100619776 444165
+MEMSTEP renderer.district 124667776 100627088 444233
+MEMSTEP renderer.first-update.begin 124667776 100637920 444345
+MEMSTEP renderer.first-update.pedestrian-scan 124667776 100642288 444358
+MEMSTEP renderer.first-update.vehicle-scan 124667776 100643008 444365
+MEMSTEP renderer.first-update.vehicles 141248384 101640640 519099
+MEMSTEP renderer.first-update.occupants 141248384 101640816 519102
+MEMSTEP renderer.first-update.pedestrians.begin 141248384 101640880 519104
+MEMSTEP renderer.first-update.pedestrians 161646592 123723120 606582
+MEMSTEP renderer.first-update.before-city 161646592 123732160 606656
+MEMSTEP presentation.camera.lighting 161679360 123744528 606672
+MEMSTEP presentation.camera.garages 161679360 123745120 606684
+MEMSTEP presentation.camera.rail 161679360 123750176 606766
+MEMSTEP presentation.camera.signals 161679360 123750176 606766
+MEMSTEP city.first.camera.begin 161679360 123750176 606766
+MEMSTEP city.first.visible-cells-complete 225757312 148676032 653814
+MEMSTEP city.first.housing-dispatched 225757312 149159712 653818
+MEMSTEP presentation.camera.scenery 225757312 149159760 653819
+MEMSTEP renderer.first-update.city-presentation 225757312 149159760 653819
+MEMSTEP renderer.first-update.complete 225773696 149157040 653926
+MEMSTEP session.renderer-and-first-actors 225773696 149140384 653858
+MEMSTEP session.portals 226986112 151531248 687856
+MEMSTEP session.hud-construction 228345984 152264000 690295
+MEMSTEP session.initial-hud-update 228853888 153265952 694701
+MEMSTEP main.session-live 228853888 153266032 694700
+MEMSTEP main.session-drained 218417280 109661152 423988
+MEMSTEP 00-outdoor-CPU-before-draw 218417280 109554640 422317
+MEMSTEP main.scnrenderer 219662464 110614656 419837
+MEMSTEP main.overlay 219728000 110673760 420156
+MEMSTEP main.first-tick 224626944 118787968 478122
+MEMSTEP 00-ready-before-draw 224626944 118788880 478133
+ENCODE before 224626944 118788880 478133 13172736
+ENCODE command 224626944 118789760 478134 13172736
+ENCODE encoded 315804160 159136624 568740 135938048
+ENCODE submitted 315804160 159136624 568740 135938048
+ENCODE completed 340806144 158877584 567480 128352256
+MEMSTEP 01-first-completed-frame 340740608 155822768 532924
+ENCODE drained 340740608 155822768 532924 128286720
+MEMSTEP 02-twelfth-completed-frame 335563264 155624944 533098
+MEMSTEP main.frame-12 335563264 155624944 533098
+ENCODE twelfth 335563264 155624944 533098 129499136
+Harbor first complete frame: 340.74 MB physical (target 300 MB), 155.82 MB live heap, 128.29 MB Metal, 330 cars, 121 NPCs
+OWNERS full main.target 4621376 792112
+VMDIRTY full main.target 3 0K
+VMDIRTY full main.target 4 4529K
+VMDIRTY full main.target 5 1600K
+OWNERS full map.routes.ready 27821248 23626608
+VMDIRTY full map.routes.ready 2 208K
+VMDIRTY full map.routes.ready 3 0K
+VMDIRTY full map.routes.ready 4 26.5M
+VMDIRTY full map.routes.ready 5 23.4M
+OWNERS full map.solids.sealed 64177344 61165744
+VMDIRTY full map.solids.sealed 2 3600K
+VMDIRTY full map.solids.sealed 3 0K
+VMDIRTY full map.solids.sealed 4 61.2M
+VMDIRTY full map.solids.sealed 5 54.7M
+OWNERS full survey.city-open.ready 40027328 16800640
+VMDIRTY full survey.city-open.ready 2 2608K
+VMDIRTY full survey.city-open.ready 3 0K
+VMDIRTY full survey.city-open.ready 4 38.2M
+VMDIRTY full survey.city-open.ready 5 32.7M
+OWNERS full session.scheduled-passengers 57869504 45000048
+VMDIRTY full session.scheduled-passengers 2 2448K
+VMDIRTY full session.scheduled-passengers 3 0K
+VMDIRTY full session.scheduled-passengers 4 55.2M
+VMDIRTY full session.scheduled-passengers 5 49.8M
+OWNERS full renderer.player-rig 64456192 53262224
+VMDIRTY full renderer.player-rig 0 1040K
+VMDIRTY full renderer.player-rig 2 2448K
+VMDIRTY full renderer.player-rig 3 0K
+VMDIRTY full renderer.player-rig 4 61.5M
+VMDIRTY full renderer.player-rig 5 54.0M
+OWNERS full presentation.sky.ready 67782272 56798688
+VMDIRTY full presentation.sky.ready 0 2288K
+VMDIRTY full presentation.sky.ready 1 112K
+VMDIRTY full presentation.sky.ready 2 2448K
+VMDIRTY full presentation.sky.ready 3 848K
+VMDIRTY full presentation.sky.ready 4 64.7M
+VMDIRTY full presentation.sky.ready 5 54.9M
+OWNERS full city.palettes.ready 78939776 64941312
+VMDIRTY full city.palettes.ready 0 3744K
+VMDIRTY full city.palettes.ready 1 112K
+VMDIRTY full city.palettes.ready 2 2448K
+VMDIRTY full city.palettes.ready 3 4944K
+VMDIRTY full city.palettes.ready 4 75.3M
+VMDIRTY full city.palettes.ready 5 60.1M
+OWNERS full city.signals.ready 83232384 69672768
+VMDIRTY full city.signals.ready 0 4016K
+VMDIRTY full city.signals.ready 1 384K
+VMDIRTY full city.signals.ready 2 2896K
+VMDIRTY full city.signals.ready 3 4944K
+VMDIRTY full city.signals.ready 4 79.4M
+VMDIRTY full city.signals.ready 5 63.2M
+OWNERS full presentation.garages.ready 88524480 77863808
+VMDIRTY full presentation.garages.ready 0 5312K
+VMDIRTY full presentation.garages.ready 1 1680K
+VMDIRTY full presentation.garages.ready 2 2896K
+VMDIRTY full presentation.garages.ready 3 4944K
+VMDIRTY full presentation.garages.ready 4 84.4M
+VMDIRTY full presentation.garages.ready 5 65.6M
+OWNERS full presentation.rail.ready 122898176 101309312
+VMDIRTY full presentation.rail.ready 0 8336K
+VMDIRTY full presentation.rail.ready 1 2768K
+VMDIRTY full presentation.rail.ready 2 13.0M
+VMDIRTY full presentation.rail.ready 3 4992K
+VMDIRTY full presentation.rail.ready 4 117.2M
+VMDIRTY full presentation.rail.ready 5 84.1M
+OWNERS full renderer.first-update.vehicles 139757312 101629824
+VMDIRTY full renderer.first-update.vehicles 0 16.5M
+VMDIRTY full renderer.first-update.vehicles 1 4224K
+VMDIRTY full renderer.first-update.vehicles 2 13.2M
+VMDIRTY full renderer.first-update.vehicles 3 4992K
+VMDIRTY full renderer.first-update.vehicles 4 133.3M
+VMDIRTY full renderer.first-update.vehicles 5 90.2M
+OWNERS full renderer.first-update.pedestrians 160647040 123793616
+VMDIRTY full renderer.first-update.pedestrians 0 22.3M
+VMDIRTY full renderer.first-update.pedestrians 1 4224K
+VMDIRTY full renderer.first-update.pedestrians 2 13.2M
+VMDIRTY full renderer.first-update.pedestrians 3 4992K
+VMDIRTY full renderer.first-update.pedestrians 4 153.2M
+VMDIRTY full renderer.first-update.pedestrians 5 104.2M
+OWNERS full city.first.visible-cells-complete 222185472 149743728
+VMDIRTY full city.first.visible-cells-complete 0 34.8M
+VMDIRTY full city.first.visible-cells-complete 1 8784K
+VMDIRTY full city.first.visible-cells-complete 2 35.8M
+VMDIRTY full city.first.visible-cells-complete 3 5248K
+VMDIRTY full city.first.visible-cells-complete 4 213.3M
+VMDIRTY full city.first.visible-cells-complete 5 124.6M
+OWNERS full session.initial-hud-update 225822784 152974432
+VMDIRTY full session.initial-hud-update 0 34.8M
+VMDIRTY full session.initial-hud-update 1 8784K
+VMDIRTY full session.initial-hud-update 2 35.8M
+VMDIRTY full session.initial-hud-update 3 5248K
+VMDIRTY full session.initial-hud-update 4 215.4M
+VMDIRTY full session.initial-hud-update 5 126.6M
+OWNERS full main.session-drained 211306560 109214896
+VMDIRTY full main.session-drained 0 34.8M
+VMDIRTY full main.session-drained 1 8784K
+VMDIRTY full main.session-drained 2 35.2M
+VMDIRTY full main.session-drained 3 5248K
+VMDIRTY full main.session-drained 4 201.5M
+VMDIRTY full main.session-drained 5 113.3M
+OWNERS full 00-ready-before-draw 217499840 118766960
+VMDIRTY full 00-ready-before-draw 0 34.8M
+VMDIRTY full 00-ready-before-draw 1 8784K
+VMDIRTY full 00-ready-before-draw 2 35.2M
+VMDIRTY full 00-ready-before-draw 3 5296K
+VMDIRTY full 00-ready-before-draw 4 207.4M
+VMDIRTY full 00-ready-before-draw 5 119.1M
+OWNERS full 01-first-completed-frame 346606016 155786448
+VMDIRTY full 01-first-completed-frame 0 7584K
+VMDIRTY full 01-first-completed-frame 1 8784K
+VMDIRTY full 01-first-completed-frame 2 35.2M
+VMDIRTY full 01-first-completed-frame 3 125.8M
+VMDIRTY full 01-first-completed-frame 4 330.6M
+VMDIRTY full 01-first-completed-frame 5 148.4M
+OWNERS full 02-twelfth-completed-frame 341412288 155538960
+VMDIRTY full 02-twelfth-completed-frame 0 7584K
+VMDIRTY full 02-twelfth-completed-frame 1 8784K
+VMDIRTY full 02-twelfth-completed-frame 2 35.2M
+VMDIRTY full 02-twelfth-completed-frame 3 120.8M
+VMDIRTY full 02-twelfth-completed-frame 4 325.6M
+VMDIRTY full 02-twelfth-completed-frame 5 148.4M
+Harbor first complete frame: 346.61 MB physical (target 300 MB), 155.79 MB live heap, 128.29 MB Metal, 330 cars, 121 NPCs
+RESOURCES before buffer.other.length.small 10 14336 163840
+RESOURCES before texture.single 4 0 98304
+RESOURCES before buffer.other.length.large 9 53488 147456
+RESOURCES before texture.mip 1 0 704512
+RESOURCES before main.color 1 0 3932160
+RESOURCES before main.depth 1 0 3932160
+RESOURCES before texture.volume 1 0 4194304
+DEVICE before 13172736
+RESOURCES command buffer.other.length.small 10 14336 163840
+RESOURCES command texture.single 4 0 98304
+RESOURCES command buffer.other.length.large 9 53488 147456
+RESOURCES command texture.mip 1 0 704512
+RESOURCES command main.color 1 0 3932160
+RESOURCES command main.depth 1 0 3932160
+RESOURCES command texture.volume 1 0 4194304
+DEVICE command 13172736
+RESOURCES encoded shadow 1 0 9437184
+RESOURCES encoded buffer.other.length.small 325 88304 5324800
+RESOURCES encoded texture.single 21 0 2670592
+RESOURCES encoded buffer.other.bytes.large 504 17049606 21299200
+RESOURCES encoded buffer.other.length.large 144 6921350 7782400
+RESOURCES encoded texture.mip 108 0 37683200
+RESOURCES encoded buffer.other.bytes.small 1514 1315110 24805376
+RESOURCES encoded target.other 3 0 11796480
+RESOURCES encoded main.color 1 0 3932160
+RESOURCES encoded main.depth 1 0 3932160
+RESOURCES encoded texture.volume 1 0 4194304
+DEVICE encoded 136003584
+RESOURCES submitted shadow 1 0 9437184
+RESOURCES submitted buffer.other.length.small 325 88304 5324800
+RESOURCES submitted texture.single 21 0 2670592
+RESOURCES submitted buffer.other.bytes.large 504 17049606 21299200
+RESOURCES submitted buffer.other.length.large 144 6921350 7782400
+RESOURCES submitted texture.mip 108 0 37683200
+RESOURCES submitted buffer.other.bytes.small 1514 1315110 24805376
+RESOURCES submitted target.other 3 0 11796480
+RESOURCES submitted main.color 1 0 3932160
+RESOURCES submitted main.depth 1 0 3932160
+RESOURCES submitted texture.volume 1 0 4194304
+DEVICE submitted 136003584
+RESOURCES completed shadow 1 0 9437184
+RESOURCES completed buffer.other.length.small 325 88304 5324800
+RESOURCES completed texture.single 21 0 2670592
+RESOURCES completed buffer.other.bytes.large 487 16648984 20807680
+RESOURCES completed buffer.other.length.large 144 6921350 7782400
+RESOURCES completed texture.mip 108 0 37683200
+RESOURCES completed buffer.other.bytes.small 1275 1243820 20889600
+RESOURCES completed target.other 3 0 11796480
+RESOURCES completed main.color 1 0 3932160
+RESOURCES completed main.depth 1 0 3932160
+RESOURCES completed texture.volume 1 0 4194304
+DEVICE completed 131596288
+RESOURCES drained shadow 1 0 9437184
+RESOURCES drained buffer.other.length.small 317 79810 5193728
+RESOURCES drained texture.single 21 0 2670592
+RESOURCES drained buffer.other.bytes.large 438 15589216 19464192
+RESOURCES drained buffer.other.length.large 144 6921350 7782400
+RESOURCES drained texture.mip 108 0 37683200
+RESOURCES drained buffer.other.bytes.small 1163 1190886 19054592
+RESOURCES drained target.other 3 0 11796480
+RESOURCES drained main.color 1 0 3932160
+RESOURCES drained main.depth 1 0 3932160
+RESOURCES drained texture.volume 1 0 4194304
+DEVICE drained 128286720
+RESOURCES twelfth shadow 1 0 9437184
+RESOURCES twelfth buffer.other.length.small 320 82402 5242880
+RESOURCES twelfth texture.single 21 0 2670592
+RESOURCES twelfth buffer.other.bytes.large 438 15589216 19464192
+RESOURCES twelfth buffer.other.length.large 154 8035254 8945664
+RESOURCES twelfth texture.mip 108 0 37683200
+RESOURCES twelfth buffer.other.bytes.small 1163 1190886 19054592
+RESOURCES twelfth target.other 3 0 11796480
+RESOURCES twelfth main.color 1 0 3932160
+RESOURCES twelfth main.depth 1 0 3932160
+RESOURCES twelfth texture.volume 1 0 4194304
+DEVICE twelfth 129499136
+Harbor first complete frame: 347.08 MB physical (target 300 MB), 156.36 MB live heap, 128.29 MB Metal, 330 cars, 121 NPCs
+BUFFERMATCH SceneKit bytes noMatch 359 514452 5881856
+BUFFERMATCH SceneKit bytes vehiclesOther 66 55344 1081344
+BUFFERMATCH SceneKit bytes rail 84 137256 1376256
+BUFFERMATCH game length noBytes 6 13096 98304
+BUFFERMATCH other length noBytes 27 7794 442368
+BUFFERMATCH SceneKit length noBytes 287 61512 4702208
+BUFFERMATCH SceneKit bytes terrain 251 381408 4112384
+BUFFERMATCH SceneKit bytes other 297 59664 4866048
+BUFFERMATCH SceneKit bytes fixtures 106 42762 1736704
+Harbor first complete frame: 350.42 MB physical (target 300 MB), 157.54 MB live heap, 128.29 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 524.05 MB physical (target 300 MB), 195.48 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+MEMSTEP main.entry 2442112 108224 960
+MEMSTEP main.pool 2458496 124608 961
+MEMSTEP main.review-slot 2524032 139472 1041
+MEMSTEP main.game-files 2638720 158544 1201
+MEMSTEP main.bsp 2655104 160256 1239
+MEMSTEP main.paths 2655104 162656 1261
+MEMSTEP main.scene-camera 4375552 788864 2792
+MEMSTEP main.device 4555776 790512 2922
+MEMSTEP main.presentation 4555776 790848 2929
+MEMSTEP main.target 4572160 804880 3048
+MEMSTEP 00-target-before-world 4572160 805808 3056
+MEMSTEP main.before-session 4572160 805808 3056
+MEMSTEP session.simulation.begin 4572160 806208 3061
+MEMSTEP session.character-library 4621312 810864 3088
+MEMSTEP world.init.begin 4621312 813008 3092
+MEMSTEP world.survey.begin 4621312 813008 3092
+MEMSTEP survey.init.begin 4621312 813168 3096
+MEMSTEP survey.layout.read.begin 4621312 813168 3096
+MEMSTEP survey.layout.read 4981760 1175552 3110
+MEMSTEP survey.layout.decoded 6079488 2311248 28593
+MEMSTEP survey.city-open.begin 6079488 2311248 28593
+MEMSTEP map.init.begin 7242752 3476608 54312
+MEMSTEP map.garages.ready 7291904 3487408 54378
+MEMSTEP map.terrain.read.begin 7291904 3487408 54378
+MEMSTEP map.terrain.ready 8127552 4492640 54826
+MEMSTEP map.buildings-plan.read.begin 8127552 4492640 54826
+MEMSTEP map.buildings-plan.ready 8143936 4516992 55244
+MEMSTEP map.routes.read.begin 8143936 4517168 55247
+MEMSTEP map.routes.ready 28067008 24192992 518575
+MEMSTEP map.traffic.read.begin 28067008 24192992 518575
+MEMSTEP map.traffic.ready 28624064 24727200 524307
+MEMSTEP map.solids.read.begin 28624064 24727200 524307
+MEMSTEP map.solids.read 28624064 24727888 524313
+MEMSTEP map.world.read.begin 28624064 24727888 524313
+MEMSTEP map.world.read 28624064 24728544 524318
+MEMSTEP map.decode.index.begin 28624064 24729184 524336
+MEMSTEP map.solids.decoded 29607104 25914976 540352
+MEMSTEP map.world.decoded 32376000 28777392 564595
+MEMSTEP map.solids-world-wayfinding.ready 62997696 60550832 812347
+MEMSTEP map.transit-fixtures.ready 63030464 60560784 812553
+MEMSTEP map.rail.read.begin 63030464 60560784 812553
+MEMSTEP map.rail.ready 63063232 60603840 813167
+MEMSTEP map.building-projections.ready 64210112 61580432 824155
+MEMSTEP map.solids.sealed 64210112 61577376 824156
+MEMSTEP survey.city-open.ready 40158400 16860720 113972
+MEMSTEP survey.gates.ready 41043136 21165936 137896
+MEMSTEP world.survey.ready 41043136 21165888 137895
+MEMSTEP world.missions.begin 41043136 21165888 137895
+MEMSTEP survey.missions.read.begin 41043136 21165888 137895
+MEMSTEP survey.missions.read 41043136 21173200 137902
+MEMSTEP world.missions.bytes-ready 41043136 21173200 137902
+MEMSTEP world.vehicle-models.begin 41043136 21173808 137912
+MEMSTEP world.vehicle-models.ready 41043136 21225920 138685
+MEMSTEP world.vehicle-tracks.begin 41043136 21225920 138685
+MEMSTEP world.vehicle-tracks-fitted 41043136 21293968 140208
+MEMSTEP world.parking-models.ready 41043136 21312704 140215
+MEMSTEP world.local-traffic-models.begin 41043136 21326784 140234
+MEMSTEP world.local-traffic-models.ready 41043136 21326880 140237
+MEMSTEP world.walk-network.begin 41043136 21327312 140247
+MEMSTEP world.walk-network.ready 48301248 31282528 142156
+MEMSTEP world.populate.begin 48301248 31282528 142156
+MEMSTEP world.populate.ready 49169600 35257888 184433
+MEMSTEP world.missions-load.begin 49169600 35257888 184433
+MEMSTEP world.missions-load.ready 49136832 35674224 188709
+MEMSTEP world.init.ready 49136832 35674224 188709
+MEMSTEP session.world-and-city-load 49136832 35659552 188705
+MEMSTEP session.quest-and-checkpoint 49136832 35659552 188705
+MEMSTEP session.service-response-pilot 49136832 35659552 188705
+MEMSTEP session.traffic-start 49808576 41830816 249608
+MEMSTEP session.scheduled-passengers 52315328 45438880 265565
+MEMSTEP renderer.player-rig 60098176 53151024 323739
+MEMSTEP presentation.cover 60098176 53160144 323816
+MEMSTEP presentation.coach 62097024 56447040 357314
+MEMSTEP presentation.sky.ready 63112896 56736576 358738
+MEMSTEP city.street-props 63162048 57880640 384224
+MEMSTEP city.base-palette 63162048 57885072 384251
+MEMSTEP city.palettes.ready 74221248 64865376 386045
+MEMSTEP city.signals.ready 79103680 69720288 409568
+MEMSTEP presentation.scenery.ready 79103680 69719920 409566
+MEMSTEP presentation.garages.ready 86198080 77917856 424508
+MEMSTEP presentation.rail.ready 121227136 101441440 444077
+MEMSTEP renderer.district 121227136 101448752 444145
+MEMSTEP renderer.first-update.begin 121243520 101459584 444257
+MEMSTEP renderer.first-update.pedestrian-scan 121243520 101453200 444270
+MEMSTEP renderer.first-update.vehicle-scan 121243520 101453920 444277
+MEMSTEP renderer.first-update.vehicles 141100928 101810656 519034
+MEMSTEP renderer.first-update.occupants 141100928 101810832 519037
+MEMSTEP renderer.first-update.pedestrians.begin 141100928 101810896 519039
+MEMSTEP renderer.first-update.pedestrians 162203648 123913392 606546
+MEMSTEP renderer.first-update.before-city 162203648 123922432 606620
+MEMSTEP presentation.camera.lighting 162252800 123934800 606636
+MEMSTEP presentation.camera.garages 162252800 123935392 606648
+MEMSTEP presentation.camera.rail 162252800 123940448 606730
+MEMSTEP presentation.camera.signals 162252800 123940448 606730
+MEMSTEP city.first.camera.begin 162252800 123940448 606730
+MEMSTEP city.first.visible-cells-complete 226216064 149156608 654405
+MEMSTEP city.first.housing-dispatched 226216064 149647168 654417
+MEMSTEP presentation.camera.scenery 226216064 149659456 654419
+MEMSTEP renderer.first-update.city-presentation 226216064 149667136 654420
+MEMSTEP renderer.first-update.complete 226216064 149724848 654530
+MEMSTEP session.renderer-and-first-actors 226216064 149684096 654475
+MEMSTEP session.portals 227346560 151738096 688273
+MEMSTEP session.hud-construction 228214912 152211952 691910
+MEMSTEP session.initial-hud-update 229034112 153821536 695837
+MEMSTEP main.session-live 229034112 153820816 695837
+MEMSTEP main.session-drained 215926912 108994256 418945
+MEMSTEP 00-outdoor-CPU-before-draw 215926912 108994384 418946
+MEMSTEP main.scnrenderer 216893568 110645440 420489
+MEMSTEP main.overlay 216959104 110711200 420808
+MEMSTEP main.first-tick 222267648 118912128 478786
+MEMSTEP 00-ready-before-draw 222267648 118913040 478797
+ENCODE before 222267648 118913040 478797 13172736
+ENCODE command 222267648 118913920 478798 13172736
+ENCODE encoded 319277504 159190320 569500 135938048
+ENCODE submitted 319293888 159190320 569500 135938048
+ENCODE completed 344263104 158922384 568235 128352256
+MEMSTEP 01-first-completed-frame 344197568 155882928 533679
+ENCODE drained 344197568 155882928 533679 128286720
+MEMSTEP 02-twelfth-completed-frame 345295296 155711728 533855
+MEMSTEP main.frame-12 345295296 155711728 533855
+ENCODE twelfth 345295296 155711728 533855 129499136
+Harbor first complete frame: 344.20 MB physical (target 300 MB), 155.88 MB live heap, 128.29 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 524.47 MB physical (target 300 MB), 195.39 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+MEMSTEP main.entry 2245504 108224 954
+MEMSTEP main.pool 2245504 124608 955
+MEMSTEP main.review-slot 2442112 136912 1035
+MEMSTEP main.game-files 2556800 152336 1190
+MEMSTEP main.bsp 2573184 154048 1228
+MEMSTEP main.paths 2573184 156448 1250
+MEMSTEP main.scene-camera 4424768 785216 2780
+MEMSTEP main.device 4621376 793520 2910
+MEMSTEP main.presentation 4621376 793856 2917
+MEMSTEP main.target 4637760 813584 3040
+MEMSTEP 00-target-before-world 4637760 814512 3048
+MEMSTEP main.before-session 4637760 814512 3048
+MEMSTEP session.simulation.begin 4637760 814912 3053
+MEMSTEP session.character-library 4637760 819056 3080
+MEMSTEP world.init.begin 4637760 821200 3084
+MEMSTEP world.survey.begin 4637760 821200 3084
+MEMSTEP survey.init.begin 4637760 821360 3088
+MEMSTEP survey.layout.read.begin 4637760 821360 3088
+MEMSTEP survey.layout.read 5047424 1183744 3102
+MEMSTEP survey.layout.decoded 6145152 2318928 28586
+MEMSTEP survey.city-open.begin 6145152 2318928 28586
+MEMSTEP map.init.begin 7341184 3484288 54308
+MEMSTEP map.garages.ready 7357568 3495088 54374
+MEMSTEP map.terrain.read.begin 7357568 3495088 54374
+MEMSTEP map.terrain.ready 8144000 4500320 54822
+MEMSTEP map.buildings-plan.read.begin 8144000 4500320 54822
+MEMSTEP map.buildings-plan.ready 8176768 4524672 55240
+MEMSTEP map.routes.read.begin 8176768 4524848 55243
+MEMSTEP map.routes.ready 27952320 23627232 518564
+MEMSTEP map.traffic.read.begin 27952320 23627232 518564
+MEMSTEP map.traffic.ready 28443840 24161440 524296
+MEMSTEP map.solids.read.begin 28443840 24161440 524296
+MEMSTEP map.solids.read 28443840 24162128 524302
+MEMSTEP map.world.read.begin 28443840 24162128 524302
+MEMSTEP map.world.read 28443840 24162784 524307
+MEMSTEP map.decode.index.begin 28443840 24163424 524325
+MEMSTEP map.solids.decoded 29230272 25349152 540341
+MEMSTEP map.world.decoded 32015552 28341616 564579
+MEMSTEP map.solids-world-wayfinding.ready 63227072 60909040 812293
+MEMSTEP map.transit-fixtures.ready 63243456 60919504 812499
+MEMSTEP map.rail.read.begin 63243456 60919504 812499
+MEMSTEP map.rail.ready 63276224 60970752 813113
+MEMSTEP map.building-projections.ready 64177344 61563856 824295
+MEMSTEP map.solids.sealed 64177344 61560800 824296
+MEMSTEP survey.city-open.ready 41223360 16778864 114113
+MEMSTEP survey.gates.ready 41583808 20513712 138026
+MEMSTEP world.survey.ready 41583808 20513664 138025
+MEMSTEP world.missions.begin 41583808 20513664 138025
+MEMSTEP survey.missions.read.begin 41583808 20513664 138025
+MEMSTEP survey.missions.read 41583808 20520976 138032
+MEMSTEP world.missions.bytes-ready 41583808 20520976 138032
+MEMSTEP world.vehicle-models.begin 41583808 20521584 138042
+MEMSTEP world.vehicle-models.ready 41583808 20573696 138815
+MEMSTEP world.vehicle-tracks.begin 41583808 20573696 138815
+MEMSTEP world.vehicle-tracks-fitted 41583808 20641744 140338
+MEMSTEP world.parking-models.ready 41583808 20660480 140345
+MEMSTEP world.local-traffic-models.begin 41583808 20674560 140364
+MEMSTEP world.local-traffic-models.ready 41583808 20674656 140367
+MEMSTEP world.walk-network.begin 41583808 20675088 140377
+MEMSTEP world.walk-network.ready 52298944 30304160 142283
+MEMSTEP world.populate.begin 52298944 30304160 142283
+MEMSTEP world.populate.ready 53429440 35235040 184561
+MEMSTEP world.missions-load.begin 53429440 35235040 184561
+MEMSTEP world.missions-load.ready 53396672 35259696 188839
+MEMSTEP world.init.ready 53396672 35259696 188839
+MEMSTEP session.world-and-city-load 53396672 35257312 188835
+MEMSTEP session.quest-and-checkpoint 53396672 35257312 188835
+MEMSTEP session.service-response-pilot 53396672 35257312 188835
+MEMSTEP session.traffic-start 55837888 41812064 249737
+MEMSTEP session.scheduled-passengers 58508480 45420256 265688
+MEMSTEP renderer.player-rig 65046144 53100976 323836
+MEMSTEP presentation.cover 65046144 53112656 323914
+MEMSTEP presentation.coach 67110528 56399616 357414
+MEMSTEP presentation.sky.ready 68191936 56689600 358845
+MEMSTEP city.street-props 68306624 57833664 384331
+MEMSTEP city.base-palette 68306624 57838096 384358
+MEMSTEP city.palettes.ready 79365824 64816352 386150
+MEMSTEP city.signals.ready 87672576 69699488 409545
+MEMSTEP presentation.scenery.ready 87672576 69699120 409543
+MEMSTEP presentation.garages.ready 92997440 77908832 424517
+MEMSTEP presentation.rail.ready 127551360 101276512 444255
+MEMSTEP renderer.district 127584128 101283824 444323
+MEMSTEP renderer.first-update.begin 127600512 101294656 444435
+MEMSTEP renderer.first-update.pedestrian-scan 127600512 101299024 444448
+MEMSTEP renderer.first-update.vehicle-scan 127600512 101299744 444455
+MEMSTEP renderer.first-update.vehicles 144246656 102166944 519206
+MEMSTEP renderer.first-update.occupants 144246656 102167120 519209
+MEMSTEP renderer.first-update.pedestrians.begin 144246656 102167184 519211
+MEMSTEP renderer.first-update.pedestrians 166266880 123748128 606733
+MEMSTEP renderer.first-update.before-city 166266880 123757168 606807
+MEMSTEP presentation.camera.lighting 166299648 123769536 606823
+MEMSTEP presentation.camera.garages 166299648 123770128 606835
+MEMSTEP presentation.camera.rail 166299648 123775184 606917
+MEMSTEP presentation.camera.signals 166299648 123775184 606917
+MEMSTEP city.first.camera.begin 166299648 123775184 606917
+MEMSTEP city.first.visible-cells-complete 227510400 149175536 654438
+MEMSTEP city.first.housing-dispatched 227510400 149648704 654449
+MEMSTEP presentation.camera.scenery 227510400 149652784 654451
+MEMSTEP renderer.first-update.city-presentation 227510400 149657392 654452
+MEMSTEP renderer.first-update.complete 227510400 149699744 654561
+MEMSTEP session.renderer-and-first-actors 227510400 149698960 654495
+MEMSTEP session.portals 228690048 151740240 688232
+MEMSTEP session.hud-construction 229574784 152234784 692206
+MEMSTEP session.initial-hud-update 230246528 153862240 695889
+MEMSTEP main.session-live 230377600 153832704 695890
+MEMSTEP main.session-drained 216189056 109315328 418983
+MEMSTEP 00-outdoor-CPU-before-draw 216189056 109315456 418984
+MEMSTEP main.scnrenderer 217532544 111001904 420525
+MEMSTEP main.overlay 217598080 111159312 420845
+MEMSTEP main.first-tick 224135424 118923184 478823
+MEMSTEP 00-ready-before-draw 224135424 118924096 478834
+ENCODE before 224135424 118924096 478834 13172736
+ENCODE command 224135424 118924976 478835 13172736
+ENCODE encoded 328878656 159218464 569581 135938048
+ENCODE submitted 328878656 159218560 569583 135938048
+ENCODE completed 353864256 158952288 568319 128352256
+MEMSTEP 01-first-completed-frame 353798720 155904128 533763
+ENCODE drained 353798720 155904128 533763 128286720
+MEMSTEP 02-twelfth-completed-frame 354912832 155770304 533942
+MEMSTEP main.frame-12 354912832 155770304 533942
+ENCODE twelfth 354912832 155770304 533942 129499136
+Harbor first complete frame: 353.80 MB physical (target 300 MB), 155.90 MB live heap, 128.29 MB Metal, 330 cars, 121 NPCs

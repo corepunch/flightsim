@@ -1,0 +1,539 @@
+diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
+index fe6741c..4171c5d 100644
+--- a/games/harbor-district/ARCHITECTURE.md
++++ b/games/harbor-district/ARCHITECTURE.md
+@@ -320,8 +320,10 @@ and garage clearance. The output contains optional shell, upper, street and balc
+ meshes. [BuildingTests](tests/BuildingTests.m) exercises the same API as
+ [LCCityScenery](../../plugins/city/render/CityMapRenderer.m) without loading SceneKit.
+ The standalone catalogue and the district both call this generator.
+-[LCPlateSurface](../../plugins/buildings/src/LCPlate.m) cuts the
+-walls and fits the openings. The game tracks hits in [LCCityMap.strike](../../plugins/city/src/CityMap.m).
++[LCPlateSurface and LCUpperPhotoSurface](../../plugins/buildings/src/LCPlate.m)
++fit openings to walls. At Flat detail, intact upper windows share the facade
++quad when UVs and lighting allow. The game tracks hits on measured bays in
++[LCCityMap.strike](../../plugins/city/src/CityMap.m).
+ [Deck and wall exposure](../../plugins/buildings/src/LCRoof.m)
+ build decks and split window courses at blind bands. [BuildingRoofs](../../plugins/buildings/src/LCRoof.m) supplies
+ roof finishes, placement and capped parapets along exposed flat roof edges. [LCLayoutStoreys](../../plugins/buildings/src/LCBuilding.h)
+@@ -335,7 +337,7 @@ fraction to [LCRollingShutter.setOpen](../../plugins/buildings/src/LCRollingShut
+ | Door positions, shop bays | [frontage](../../plugins/city/tools/city/buildings/compiler.py), [street_plan](../../plugins/city/tools/city/buildings/architecture.py) |
+ | First floor, shops, entrances and shutters | [LCStreetTiles and LCGroundFront](../../plugins/buildings/src/LCStorefrontPhoto.m) fit whole shop photographs and use the [catalogue](../../plugins/buildings/textures/catalog.json) window grids and door atlas on non-retail sides. |
+ | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](../../plugins/city/tools/city/buildings/compiler.py) |
+-| Balcony decks and rails | [ElevationBuilder.balcony](../../plugins/buildings/src/LCBalcony.m) uses measured door thresholds. [Output.install](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds concrete and metal in a separate node. Check with `tests/check.sh geometry`. |
++| Balcony boxes | [LCBalcony](../../plugins/buildings/src/LCBalcony.m) builds five exposed faces at each surveyed door threshold at every LOD. [LCSceneInstallBuilding](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds one concrete material. Check with `tests/check.sh geometry`. |
+ | Upper floors, hotel façades, LOD | [upperFloors](../../plugins/buildings/src/LCBuildingGenerator.m), [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m), [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) |
+ | Tileable façade selection and window alignment | [FacadeImage and FacadeFit](../../plugins/buildings/src/LCArchitecture.m), [StorefrontPhoto](../../plugins/buildings/src/LCStorefrontPhoto.m), [façade workflow](FACADE_WORKFLOW.md) |
+ | Shared panels and contact shading | [facadePanel, shade, finishWall](../../plugins/buildings/src/LCWallMesh.m) |
+diff --git a/games/harbor-district/tests/BuildingTests.m b/games/harbor-district/tests/BuildingTests.m
+index 3b3fe9a..8f3ab4a 100644
+--- a/games/harbor-district/tests/BuildingTests.m
++++ b/games/harbor-district/tests/BuildingTests.m
+@@ -128,7 +128,7 @@ static LCRegionalBuilding *HMarqueePlan(HMarqueeExample example, BOOL mirrored,
+ 
+ typedef struct {
+     int profile;
+-    BOOL blank;
++    BOOL blank, shadedCorner;
+     LCBuildingRoofFinish finish;
+     BOOL pitched;
+     float core;
+@@ -168,7 +168,7 @@ static LCRegionalBuilding *HConfiguredWallPlan(LCBuildingStyle style, LCBuilding
+     HPlanBytes(4,0);
+     HPlanFloats(0,0,width,0,width,5,0,5);
+     HPlanFloats(0,0,width,0,-1,floors*4);
+-    HPlanBytes((options.blank ? 0 : 1) | (facingRoof ? 128 : 0),255,255,255,255);
++    HPlanBytes((options.blank ? 0 : 1) | (facingRoof ? 128 : 0),options.shadedCorner ? 128 : 255,255,255,255);
+     if (facingRoof) HPlanFloats(facingRoof);
+     if (LCDetachedUse(use)) HPlanFloats(0,0);
+     if (options.blank) return HReadTestPlan(data);
+@@ -316,28 +316,29 @@ static void HCheckMeasuredOpening(LCRegionalBuilding *plan, LCWindowBay opening)
+     HCheck(!LCBuildingWallWindow(wall, (simd_float2){box.l-0.01f,LCFacadeRectCenter(box).y}, plan, &matched));
+ }
+ 
+-static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings, LCBuildingDetail detail) {
++static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings) {
+     const LCPlateBalcony *doors = balconies.bytes;
+     const LCPlateOpening *cuts = openings.bytes;
+     NSUInteger count = balconies.length/sizeof(*doors);
+-    HCheck(mesh.groups.count == (count ? (detail == LCBuildingDetailSkyline ? 1 : 2) : 0));
++    HCheck(mesh.groups.count == (count ? 1 : 0));
+     if (!count) return;
+     NSMutableSet<NSData *> *corners = [NSMutableSet set];
+     const HBuildingVertex *p = mesh.vertices.bytes;
+-    for (LCMeshGroup *group in mesh.groups) {
+-        HCheck(group.slot == 0 || group.slot == 1);
+-        const uint32_t *ids = group.indices.bytes;
+-        if (!group.slot) HCheck(group.indices.length == 30*count*sizeof(*ids));
+-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
+-            HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
+-            simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
+-            HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
+-            HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
+-            if (!group.slot && a.ny == 1) {
+-                for (NSUInteger j = 0; j < 3; j++) {
+-                    HBuildingVertex v = p[ids[i+j]];
+-                    [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
+-                }
++    // Each mark owns one wall-backed box with a single concrete finish.
++    LCMeshGroup *group = mesh.groups.firstObject;
++    HCheck(group.slot == 0 && mesh.vertices.length == 20*count*sizeof(*p));
++    const uint32_t *ids = group.indices.bytes;
++    HCheck(group.indices.length == 30*count*sizeof(*ids));
++    for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
++        HCheck(ids[i] < 20*count && ids[i+1] < 20*count && ids[i+2] < 20*count);
++        HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
++        simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
++        HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
++        HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
++        if (a.ny == 1) {
++            for (NSUInteger j = 0; j < 3; j++) {
++                HBuildingVertex v = p[ids[i+j]];
++                [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
+             }
+         }
+     }
+@@ -434,16 +435,17 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
+     for (NSUInteger i = 0; i < 3; i++) {
+         LCBuildingDetail detail = HBuildingLevels[i];
+         LCBuildingOutput *mesh = LCBuildingGenerateAtDetail(@[plan], detail);
+-        HCheckBalconies(mesh.balconies, balconies, openings, detail);
++        HCheckBalconies(mesh.balconies, balconies, openings);
+         NSUInteger count = HCheckPhotoMesh(mesh.shell, slots, photographed, nil, YES);
+-        if (i == 2) {
++        if (detail != LCBuildingDetailClose) {
+             HCheck(count == 6*photographed.count);
++            for (NSNumber *slot in slots) HCheck(!HBuildingGroup(mesh.upper,slot.integerValue));
+             LCMeshGroup *swatch=HBuildingGroup(mesh.shell,representative.source.masonrySlot);
+             HCheck(swatch.indices.length==piers.count*6*sizeof(uint32_t));
+         }
+         else {
+             HCheck(count > 6);
+-            HCheck(HCheckPhotoMesh(mesh.upper, slots, photographed, i == 0 ? openings : nil, NO) == cutCount*(i == 0 ? 5 : 1)*6);
++            HCheck(HCheckPhotoMesh(mesh.upper, slots, photographed, openings, NO) == cutCount*5*6);
+         }
+         if (!damage || i == 2) continue;
+         LCWindowBay bay = cuts[0].bay;
+@@ -454,7 +456,8 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
+         LCMesh *upper = LCBuildingGenerate(@[plan], @[@(detail)], broken, @[]).upper;
+         __block NSUInteger bars = 0;
+         LCWindowBayBars(bay, ^(LCFacadeRect rect, BOOL vertical) { bars++; });
+-        NSUInteger backs = cutCount-1+panes.length/sizeof(hit)-1;
++        // Only the damaged bay needs a cut in the otherwise flat print.
++        NSUInteger backs = (i == 0 ? cutCount-1 : 0)+panes.length/sizeof(hit)-1;
+         HCheck(HBuildingGroup(upper, LCMeshWindowRecess) != nil);
+         NSUInteger samples = 0;
+         const HBuildingVertex *vertices = upper.vertices.bytes;
+@@ -467,6 +470,31 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
+     return slots;
+ }
+ 
++static void HCheckFlatPhotoCuts(void) {
++    for (int shaded = 0; shaded < 2; shaded++) {
++        LCRegionalBuilding *plan = HConfiguredWallPlan(LCBuildingStyleModern, LCBuildingUseHotel, 3, 1, 0, 12, 0,
++                                                       (HWallPlanOptions){.shadedCorner = shaded});
++        LCBuildingWall *wall = plan.walls.firstObject;
++        LCFacadeRect area = {0, 12, 4, 8}, rect = {2, 4, 5, 7};
++        LCPlate *plate = [LCPlate new];
++        NSInteger slot = HWallTiles(plan, NSMakeRange(1,2)).firstObject.source.slot;
++        plate.photo = (LCPlatePhoto){slot, {1, 0}, {-1, 1}};
++        LCPlatePhoto crop = LCPlateCrop(plate.photo,rect,area);
++        for (int shifted = 0; shifted < 2; shifted++) {
++            plate.openings.length = 0;
++            crop.origin.x -= shifted*.05f;
++            [plate insert:rect depth:.2f photo:crop lining:NSNotFound area:area];
++            LCMeshBatch *shell = [LCMeshBatch new], *upper = [LCMeshBatch new];
++            LCElevation e = {.plan=plan,.wall=wall,.shell=shell,.upper=upper,.detail=LCBuildingDetailFlat};
++            LCUpperPhotoSurface(e,plate,area);
++            BOOL split = shaded || shifted;
++            HCheck(HBuildingGroup(shell.mesh,slot).indices.length == (split ? 24 : 6)*sizeof(uint32_t));
++            HCheck(HBuildingGroup(upper.mesh,slot).indices.length == (split ? 6 : 0)*sizeof(uint32_t));
++            HCheck(plate.openings.length == sizeof(LCPlateOpening));
++        }
++    }
++}
++
+ static void HCheckPhotoElevations(void) {
+     NSMutableSet<NSNumber *> *slots = [NSMutableSet set];
+     for (NSNumber *floors in @[@5,@6,@7,@9,@13]) for (uint8_t seed = 1; seed <= 4; seed++) {
+@@ -774,8 +802,9 @@ static void HCheckFacadeSelection(void) {
+         float first = [plan floorBase:1];
+         NSInteger source = HWallTiles(plan, NSMakeRange(1,plan.floors-1)).firstObject.source.slot;
+         for (NSUInteger i = 0; i < 2; i++) {
+-            LCMesh *upper = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]).upper;
+-            HCheck(HBuildingGroup(upper, source) != nil);
++            LCBuildingOutput *geometry = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]);
++            LCMesh *upper = geometry.upper;
++            HCheck(HBuildingGroup(i == 0 ? upper : geometry.shell, source) != nil);
+             const HBuildingVertex *p = upper.vertices.bytes;
+             // A fascia touching the top of its photo ends exactly at the floor seam.
+             for (NSUInteger j = 0; j < upper.vertices.length/sizeof(*p); j++) HCheck(p[j].y <= first || p[j].z >= 0);
+@@ -1229,7 +1258,7 @@ static void HCheckWallProfiles(void) {
+         for (NSUInteger i = 0; i < 3; i++) {
+             LCBuildingOutput *geometry = LCBuildingGenerateAtDetail(@[surveyed], HBuildingLevels[i]);
+             HCheck(HBuildingGroup(geometry.shell, photo) != nil);
+-            if (i != 2) HCheck(HBuildingGroup(geometry.upper, photo) != nil);
++            HCheck((HBuildingGroup(geometry.upper, photo) != nil) == (i == 0));
+             LCMesh *blind = LCBuildingGenerateAtDetail(@[blank], HBuildingLevels[i]).shell;
+             NSData *mesh = HBuildingVertices(blind, finish);
+             const HBuildingVertex *p = mesh.bytes;
+@@ -1359,6 +1388,7 @@ void HCheckGeometry(void) {
+     HCheckWallContacts();
+     HCheckAuthoredAddress();
+     HCheckPhotoElevations();
++    HCheckFlatPhotoCuts();
+     HCheckFacingRoofs();
+     HCheckMuralPolicies();
+     HCheckRoofFittings();
+@@ -1433,6 +1463,7 @@ static float HLandmarkSurfaceArea(LCMesh *mesh, NSInteger slot) {
+ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
+     BOOL upper=NO;
+     float clockTrim[3]={0};
++    NSUInteger gothicTriangles[3]={0};
+     for (NSUInteger i=0;i<sizeof(HBuildingLevels)/sizeof(*HBuildingLevels);i++) {
+         @autoreleasepool {
+             LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
+@@ -1491,6 +1522,8 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
+             HCheck(high>=plan.top-.02f);
+             *crest=fmaxf(*crest,high);
+             if(plan.style==LCBuildingStyleGothic) {
++                for(LCMeshGroup *group in geometry.shell.groups)
++                    gothicTriangles[HBuildingLevels[i]]+=group.indices.length/(3*sizeof(uint32_t));
+                 for(LCBuildingWall *wall in plan.walls) if(wall.front.openings.count) {
+                     NSData *wood=HBuildingVertices(geometry.shell,LCMeshWoodWalk);
+                     HCheck(wood.length);
+@@ -1549,6 +1582,10 @@ static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
+         }
+     }
+     HCheck(LCRoofEquipmentPlan(plan).length==0);
++    if(plan.style==LCBuildingStyleGothic) {
++        HCheck(gothicTriangles[LCBuildingDetailSkyline]*4 <= gothicTriangles[LCBuildingDetailFlat]*3);
++        HCheck(gothicTriangles[LCBuildingDetailFlat] <= gothicTriangles[LCBuildingDetailClose]);
++    }
+     if(plan.style==LCBuildingStyleCivicClock) {
+         HCheck(clockTrim[LCBuildingDetailSkyline]>0);
+         HCheck(clockTrim[LCBuildingDetailFlat]>clockTrim[LCBuildingDetailSkyline]);
+@@ -1725,9 +1762,10 @@ void HCheckBuildings(void) {
+             for (LCMeshGroup *group in mesh.groups) HCheck(group.slot >= 0 && group.slot < LCMeshMaterialCount());
+         }
+         NSSet<NSNumber *> *upper = HElevationSlots(flat.upper), *shell = HElevationSlots(flat.shell);
+-        HCheck(upper.count > 0 && [upper isEqualToSet:HElevationSlots(close.upper)]);
++        NSSet<NSNumber *> *windows = HElevationSlots(close.upper);
++        HCheck(windows.count > 0 && [upper isSubsetOfSet:windows]);
+         HCheck([shell isEqualToSet:HElevationSlots(close.shell)] && [shell isEqualToSet:HElevationSlots(skyline.shell)]);
+-        HCheck([upper isSubsetOfSet:shell]);
++        HCheck([windows isSubsetOfSet:shell]);
+         HCheck(HBuildingIndexBytes(flat.upper) < HBuildingIndexBytes(close.upper));
+     }
+     HCheckGroundCourses(map);
+diff --git a/games/harbor-district/tests/GlassTests.m b/games/harbor-district/tests/GlassTests.m
+index a940b88..72e25f5 100644
+--- a/games/harbor-district/tests/GlassTests.m
++++ b/games/harbor-district/tests/GlassTests.m
+@@ -232,18 +232,23 @@ void HCheckInteriors(void) {
+     NSArray *plans=[map.architecture plansForKey:LCSurveyGridKey(map.grid,cell.x,cell.y) error:NULL];
+     CheckSecondaryGroundFloors(plans);
+     for (LCBuildingDetail level = LCBuildingDetailFlat; level <= LCBuildingDetailClose; ++level) {
+-        LCMesh *upper = LCBuildingGenerateAtDetail(plans,level).upper;
+-        const float *v = upper.vertices.bytes;
++        LCBuildingOutput *output = LCBuildingGenerateAtDetail(plans,level);
++        LCMesh *parts[] = {output.upper,output.shell};
+         BOOL photos = NO;
+-        for (LCMeshGroup *group in upper.groups) {
+-            HCheck(!LCMeshIsFittedWindow(group.slot));
+-            HCheck(group.slot!=(level==LCBuildingDetailClose ? LCMeshWindowRecess : 45));
+-            if (!LCMeshIsElevation(group.slot)) continue;
+-            photos = YES;
+-            const uint32_t *ix = group.indices.bytes;
+-            for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); ++i) {
+-                const float *uv = v+ix[i]*8+6;
+-                HCheck(uv[0]>=-.0001f && uv[0]<=1.0001f && uv[1]>=-.0001f && uv[1]<=1.0001f);
++        for (NSUInteger part = 0; part < 2; part++) {
++            const float *v = parts[part].vertices.bytes;
++            for (LCMeshGroup *group in parts[part].groups) {
++                if (part == 0) {
++                    HCheck(!LCMeshIsFittedWindow(group.slot));
++                    HCheck(group.slot!=(level==LCBuildingDetailClose ? LCMeshWindowRecess : 45));
++                }
++                if (!LCMeshIsElevation(group.slot)) continue;
++                if (part == 0 || level == LCBuildingDetailFlat) photos = YES;
++                const uint32_t *ix = group.indices.bytes;
++                for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); ++i) {
++                    const float *uv = v+ix[i]*8+6;
++                    HCheck(uv[0]>=-.0001f && uv[0]<=1.0001f && uv[1]>=-.0001f && uv[1]<=1.0001f);
++                }
+             }
+         }
+         HCheck(photos);
+diff --git a/plugins/buildings/README.md b/plugins/buildings/README.md
+index 072e793..3e24c45 100644
+--- a/plugins/buildings/README.md
++++ b/plugins/buildings/README.md
+@@ -44,9 +44,11 @@ and full release across repeated map traversal.
+   and sill extend the narrow trim along each opening into the recess.
+   [LCRevealBounds](src/LCPlate.m) limits the strip to 1/256 of
+   the photograph on each axis, stopping at adjacent openings and wall edges.
+-  The skyline keeps the same photograph on one quad. Both use
+-  [LCPlateSurface](src/LCPlate.m) for panel cuts,
+-  recessed openings and marquee geometry.
++  The skyline keeps the same photograph on one quad. Flat upper walls also
++  keep intact window prints on that quad when their UVs match and lighting
++  varies along at most one axis. [LCPlate](src/LCPlate.m) retains cuts for
++  broken panes, repairs, through openings and independent crops. The measured
++  openings remain available for glass hits and facade trim.
+   [LCStreetTiles](src/LCStorefrontPhoto.m) fits complete shop, entrance and shutter
+   photographs across each tenant’s span. All detail levels use the same UVs.
+   The studio survey and Harbor share the street projection and marquee placement.
+@@ -57,11 +59,9 @@ and full release across repeated map traversal.
+   The skyline omits marquee geometry.
+   [LCRollingShutter](src/LCRollingShutter.m) handles moving garage gates.
+ - [LCBalcony](src/LCBalcony.m) reads the slab width,
+-  door threshold, lintel and projection from each balcony mark. Leave the
+-  wall shadow and doors in the photo. The separate mesh uses the concrete
+-  and metal photographs from [Architecture](textures). Nearby
+-  railings include individual bars. The middle distance keeps corner posts
+-  and handrails. The skyline keeps the projecting slabs.
++  door threshold, lintel and projection from each balcony mark. Each LOD
++  uses the same concrete box with five exposed faces (10 triangles).
++  The wall closes the back. Doors and contact shadows stay in the photo.
+ - [FlightBuildings](flight/FlightBuildings.m) supplies contours and terrain
+   texture scale to [LCBuildFootprint](src/LCFootprint.m) for flight terrain.
+ 
+diff --git a/plugins/buildings/scene-kit/LCSceneMesh.m b/plugins/buildings/scene-kit/LCSceneMesh.m
+index dfaadec..4d7b804 100644
+--- a/plugins/buildings/scene-kit/LCSceneMesh.m
++++ b/plugins/buildings/scene-kit/LCSceneMesh.m
+@@ -110,14 +110,10 @@ static NSArray *BalconyMaterials(void) {
+     static NSArray *materials;
+     static dispatch_once_t once;
+     dispatch_once(&once, ^{
+-        NSMutableArray *slots = [NSMutableArray array];
+-        for (NSString *file in @[@"concrete_floor_02.jpg",@"metal_plate_02.jpg"]) {
+-            SCNMaterial *m = LCSceneTexture(file,YES);
+-            LCUseVertexVisibility(m,NO);
+-            if (!slots.count) m.diffuse.contentsTransform = SCNMatrix4MakeScale(.5,.5,1);
+-            [slots addObject:m];
+-        }
+-        materials = [slots copy];
++        SCNMaterial *concrete = LCSceneTexture(@"concrete_floor_02.jpg",YES);
++        LCUseVertexVisibility(concrete,NO);
++        concrete.diffuse.contentsTransform = SCNMatrix4MakeScale(.5,.5,1);
++        materials = @[concrete];
+     });
+     return materials;
+ }
+diff --git a/plugins/buildings/src/LCBalcony.m b/plugins/buildings/src/LCBalcony.m
+index b9425d6..baf911b 100644
+--- a/plugins/buildings/src/LCBalcony.m
++++ b/plugins/buildings/src/LCBalcony.m
+@@ -1,52 +1,9 @@
+ #import "LCBuilding.h"
+ 
+-static void LCBalconyRail(LCElevation e, vector_float3 a, vector_float3 b, vector_float3 first, vector_float3 next,
+-                          float base, float size) {
+-    vector_float3 up = LC3(0, 1, 0), offset = up * (2 * size);
+-    a += base * up;
+-    b += base * up;
+-    vector_float3 outside = simd_normalize(simd_cross(up, b - a));
+-    vector_float3 p = a + first * size, q = b + next * size, s = a - first * size, t = b - next * size;
+-    vector_float2 uv = LC2(simd_length(b - a), 2 * size), start = LC2(a.x + a.z, base);
+-    LCMeshBatch *batch = e.balconies;
+-    LCEmitFace(e, batch, 1, p, p + offset, q + offset, q, outside, uv, start, LCWHITE);
+-    LCEmitFace(e, batch, 1, t, t + offset, s + offset, s, -outside, uv, start, LCWHITE);
+-    LCEmitFace(e, batch, 1, p + offset, s + offset, t + offset, q + offset, up, uv, start, LCWHITE);
+-    LCEmitFace(e, batch, 1, s, p, q, t, -up, uv, start, LCWHITE);
+-}
+-
+-static void LCBalconyUpright(LCElevation e, vector_float3 point, float half, float base, float end) {
+-    float a = point.x - half, b = point.x + half, front = point.z - half, back = point.z + half;
+-    vector_float2 uv = LC2(2 * half, end - base), origin = LC2(a + front, base);
+-    LCMeshBatch *batch = e.balconies;
+-    LCPanelMesh(e, batch, 1, a, b, base, end, front, uv, origin, LCWHITE);
+-    LCEmitFace(e, batch, 1, LC3(b, base, back), LC3(b, end, back), LC3(a, end, back), LC3(a, base, back),
+-           LC3(0, 0, 1), uv, origin, LCWHITE);
+-    LCEmitSide(e, batch, 1, a, base, end, back, front, LCUNIT);
+-    LCEmitSide(e, batch, 1, b, base, end, front, back, LCUNIT);
+-}
+-
+ void LCBalcony(LCElevation e, LCFacadeRect door, float depth) {
++    // One concrete box at every distance. The wall closes the back and the
++    // facade photograph already carries the contact shadow at the threshold.
+     float span = fminf(LCFacadeRectHeight(door), fminf(LCFacadeRectWidth(door), depth * 3));
+-    float h = fminf(1.04f, span * 0.52f), thickness = fminf(0.17f, span * 0.085f);
++    float thickness = fminf(0.17f, span * 0.085f);
+     LCLedgeAO(e, e.balconies, door.l, door.r, door.b, depth, thickness, 0, 0, YES, NULL, LCZERO, nil);
+-    if (e.detail == LCBuildingDetailSkyline) return;
+-    float radius = h * 0.028f, inset = radius * 2;
+-    float l = door.l + inset, r = door.r - inset, z = inset - depth;
+-    float floor = door.b, level = floor + h - 2 * radius;
+-    const vector_float3 path[] = {{l, 0, 0}, {l, 0, z}, {r, 0, z}, {r, 0, 0}};
+-    const vector_float3 corners[] = {{-1, 0, 0}, {-1, 0, -1}, {1, 0, -1}, {1, 0, 0}};
+-    for (int i = 0; i < 3; i++) {
+-        LCBalconyRail(e, path[i], path[i + 1], corners[i], corners[i + 1], level, radius);
+-        if (i > 0) LCBalconyUpright(e, path[i], radius, floor, level);
+-        if (LCClose(e)) {
+-            LCBalconyRail(e, path[i], path[i + 1], corners[i], corners[i + 1], floor + 0.09f * h, radius * 0.58f);
+-            vector_float3 delta = path[i + 1] - path[i];
+-            int count = MAX(1, (int)ceilf(simd_length(delta) / 0.18f));
+-            for (int j = 1; j < count; j++) {
+-                LCBalconyUpright(e, path[i] + delta * ((float)j / count), radius * 0.47f,
+-                                  floor + 0.09f * h + 1.16f * radius, level);
+-            }
+-        }
+-    }
+ }
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index 2cb3441..abdc684 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -1005,6 +1005,7 @@ void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger
+ BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay);
+ void LCDrawWindowRepair(LCElevation e, LCMeshBatch *batch, LCWindowBay bay, float depth, NSSet * _Nullable damage);
+ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
++void LCUpperPhotoSurface(LCElevation e, LCPlate *plate, LCFacadeRect area);
+ void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
+ void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
+              float thickness, float z, NSInteger slot, void (^ _Nullable front)(void));
+diff --git a/plugins/buildings/src/LCBuildingGenerator.m b/plugins/buildings/src/LCBuildingGenerator.m
+index 6427336..e8cc58a 100644
+--- a/plugins/buildings/src/LCBuildingGenerator.m
++++ b/plugins/buildings/src/LCBuildingGenerator.m
+@@ -248,11 +248,11 @@ static void LCUpperFloors(LCElevation e, NSInteger first) {
+             if (!run.count) {
+                 LCFacadePanel(e, run.left, run.right, [e.plan floorBase:floor], [e.plan floorBase:NSMaxRange(range)], 0);
+             } else {
+-                LCMeshBatch *batch = floor == 0 ? e.street : e.upper;
+                 for (LCPhotoTile *tile in LCPhotoElevationTiles(e.plan, run, range)) {
+                     NSInteger course=repair.finish?[e.plan floorIndexAt:LCFacadeRectCenter(tile.area).y]:0;
+                     LCPlate *plate=LCPhotoElevationPlateForWall(tile,e.detail,repair,course);
+-                    LCPlateSurface(e,plate,tile.area,batch);
++                    if (floor == 0) LCPlateSurface(e,plate,tile.area,e.street);
++                    else LCUpperPhotoSurface(e,plate,tile.area);
+                     LCArtDecoRibs(e,tile,plate);
+                 }
+             }
+@@ -304,11 +304,13 @@ static void LCRosetteRing(LCElevation e,simd_float2 center,float outer,float inn
+ }
+ static void LCRosette(LCElevation e,float x,float y,float radius) {
+     simd_float2 center={x,y};float rim=fminf(.19f,radius*.14f),inner=radius-rim;
+-    LCRosetteRing(e,center,radius+rim,inner,-.045f,24);
+-    LCRosetteRing(e,center,inner*.66f,inner*.66f-rim*.55f,.08f,20);
+-    LCRosetteRing(e,center,inner*.21f,inner*.11f,.075f,16);
+-    for(int i=0;i<12;i++) {
+-        float angle=2*M_PI*i/12;simd_float2 u=LC2(cosf(angle),sinf(angle)),v=LC2(-u.y,u.x)*rim*.30f;
++    int scale=e.detail==LCBuildingDetailSkyline?1:2;
++    LCRosetteRing(e,center,radius+rim,inner,-.045f,12*scale);
++    LCRosetteRing(e,center,inner*.66f,inner*.66f-rim*.55f,.08f,10*scale);
++    LCRosetteRing(e,center,inner*.21f,inner*.11f,.075f,8*scale);
++    int spokes=6*scale;
++    for(int i=0;i<spokes;i++) {
++        float angle=2*M_PI*i/spokes;simd_float2 u=LC2(cosf(angle),sinf(angle)),v=LC2(-u.y,u.x)*rim*.30f;
+         simd_float2 a=center+u*inner*.18f-v,b=a+2*v,c=center+u*inner+v,d=c-2*v;
+         LCLandmarkFace(e,LCMeshPlasterTrim(),LC3(a.x,a.y,.09f),LC3(b.x,b.y,.09f),LC3(c.x,c.y,.09f),LC3(d.x,d.y,.09f));
+     }
+@@ -324,7 +326,11 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float
+     float l=center-half,r=center+half,frame=fminf(.14f,half*.15f);
+     NSInteger stone=LCMeshLandmarkAshlar(),trim=LCMeshPlasterTrim();
+     LCAshlar(e,left,l,bottom,top);LCAshlar(e,r,right,bottom,top);
+-    int strips=rose?24:12;
++    // Keep an even strip count so both arches meet at the apex. A straight
++    // sill needs only one stone panel across the entire distant opening.
++    BOOL skyline=e.detail==LCBuildingDetailSkyline;
++    int strips=skyline ? (rose?12:4) : (rose?24:12);
++    if(skyline && !rose)LCAshlar(e,l,r,bottom,sill);
+     for(int i=0;i<strips;i++) {
+         float u0=-1.f+2.f*i/strips,u1=-1.f+2.f*(i+1)/strips;
+         float x0=center+half*u0,x1=center+half*u1;
+@@ -332,7 +338,7 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float
+         float a1=rose?sqrtf(fmaxf(.0004f,1-u1*u1)):LCGothicPoint(u1);
+         float b0=rose?sill-rise*a0:sill,b1=rose?sill-rise*a1:sill;
+         float t0=spring+rise*a0,t1=spring+rise*a1;
+-        LCLandmarkStrip(e,stone,x0,x1,bottom,bottom,b0,b1,0);
++        if(!skyline || rose)LCLandmarkStrip(e,stone,x0,x1,bottom,bottom,b0,b1,0);
+         LCLandmarkStrip(e,stone,x0,x1,t0,t1,top,top,0);
+         LCLandmarkStrip(e,LCMeshLandmarkStainedGlass(),x0,x1,b0,b1,t0,t1,.20f);
+         // Real reveal geometry surrounds the recessed fixed glazing.
+@@ -343,7 +349,7 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float
+             dy=b1-b0;
+             LCEmitFace(e,e.shell,stone,LC3(x0,b0,0),LC3(x0,b0,.20f),LC3(x1,b1,.20f),LC3(x1,b1,0),
+                        simd_normalize(LC3(-dy,dx,0)),LC2(hypotf(dx,dy),.20f),LCZERO,LCWHITE);
+-        } else {
++        } else if(!skyline) {
+             LCLandmarkStrip(e,trim,x0,x1,t0-frame*.50f,t1-frame*.50f,t0+frame,t1+frame,-.065f);
+         }
+     }
+@@ -351,6 +357,9 @@ static void LCGothicBay(LCElevation e,float left,float right,float bottom,float
+     LCEmitSide(e,e.shell,stone,l,sill,spring,0,.20f,LCUNIT);
+     LCEmitSide(e,e.shell,stone,r,sill,spring,.20f,0,LCUNIT);
+     LCSlab(e,e.shell,stone,l,r,sill,0,.20f,LCUNIT);
++    // The recess is closed on all sides. Omit the narrow applied mouldings
++    // in the skyline while retaining the glass, stone and buttresses.
++    if(skyline)return;
+     // Actual molded jambs, sill ledge, a thick central mullion and a pair
+     // of transoms. Vertical divisions remain in the physical glass plane.
+     LCPost(e,l-frame,l+frame*.55f,sill,spring,-.075f,0,trim);
+@@ -410,7 +419,7 @@ static void LCGothicDoorway(LCElevation e,float l,float r,float b,float t,float
+         LCAshlar(e,l,r,t,top);LCSlab(e,e.shell,stone,l,r,t,depth,0,LCUNIT);
+         return;
+     }
+-    const int count=LCClose(e)?12:8;
++    const int count=LCClose(e)?12:(e.detail==LCBuildingDetailSkyline?6:8);
+     for(int j=0;j<count;j++){
+         float u=-1.f+2.f*j/count,v=-1.f+2.f*(j+1)/count;
+         float y0=LCGothicPoint(u),y1=LCGothicPoint(v);
+diff --git a/plugins/buildings/src/LCPlate.m b/plugins/buildings/src/LCPlate.m
+index 45b66a6..f3f61fe 100644
+--- a/plugins/buildings/src/LCPlate.m
++++ b/plugins/buildings/src/LCPlate.m
+@@ -170,13 +170,21 @@ static void LCPlatePanel(LCElevation e, LCMeshBatch *batch, LCFacadeRect r, floa
+     LCPanelMesh(e, batch, photo.slot, r.l, r.r, r.b, r.t, z, photo.size, photo.origin, (vector_float4){1, 1, 1, 1});
+ }
+ 
+-void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch) {
++static void LCDrawPlate(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch, BOOL flatPhoto) {
+     NSData *pieces = [NSData dataWithBytes:&area length:sizeof(area)];
+     const LCPlateOpening *openings = plate.openings.bytes;
+     for (NSUInteger i = 0; i < plate.openings.length / sizeof(*openings); i++) {
+         LCPlateOpening opening = openings[i];
+         LCWindowBay bay = opening.bay;
+         LCFacadeRect r = bay.rect;
++        NSSet *damage = !opening.through && e.broken.count ? e.broken[LCWindowBayKey(bay, e.wall)] : nil;
++        // An intact, flush crop already appears at these UVs on the wall.
++        // Leave the measured opening in the plan for glass hits and trim.
++        if (flatPhoto && !opening.through && !damage && bay.finish == LCWindowOriginal &&
++            opening.photo.slot == plate.photo.slot) {
++            LCPlatePhoto crop = LCPlateCrop(plate.photo, r, area);
++            if (simd_all(crop.origin == opening.photo.origin) && simd_all(crop.size == opening.photo.size)) continue;
++        }
+         pieces = LCExclude(pieces, r);
+         if (opening.through) continue;
+         float depth = LCClose(e) ? bay.depth : 0;
+@@ -195,7 +203,6 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
+                 });
+             }
+         }
+-        NSSet *damage = e.broken[LCWindowBayKey(bay, e.wall)];
+         if (bay.finish!=LCWindowOriginal) {
+             // The skyline's upper/street batches can be detached by the renderer.
+             // Sparse far-LOD repairs therefore belong to its permanent shell.
+@@ -232,6 +239,21 @@ void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatc
+     }
+ }
+ 
++void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch) {
++    LCDrawPlate(e, plate, area, batch, NO);
++}
++
++void LCUpperPhotoSurface(LCElevation e, LCPlate *plate, LCFacadeRect area) {
++    // LCShade interpolates the four survey samples bilinearly. A single
++    // quad preserves a horizontal or vertical gradient. Keep the original
++    // cuts for a two-axis gradient or a change of slope at the wall ends.
++    vector_float4 light = e.wall.light;
++    BOOL horizontal = light.x == light.z && light.y == light.w;
++    BOOL vertical = light.x == light.y && light.z == light.w && area.b >= e.wall.base && area.t <= e.wall.top;
++    BOOL flatPhoto = e.detail == LCBuildingDetailFlat && (horizontal || vertical);
++    LCDrawPlate(e, plate, area, e.upper, flatPhoto);
++}
++
+ static float LCLinearPaint(uint32_t channel) {
+     float c = (channel & 255) / 255.f;
+     return c <= .04045f ? c / 12.92f : powf((c + .055f) / 1.055f, 2.4f);

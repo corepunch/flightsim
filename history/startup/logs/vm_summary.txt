@@ -1,0 +1,156 @@
+VM checkpoint 00-ready-before-draw: 331549248 physical bytes
+Native VM category sample at 00-ready-before-draw
+footprint (filtered aggregate rows)
+Dirty      Clean  Reclaimable    Regions    Category
+108 MB        0 B          0 B        344    CG image
+50 MB        0 B          0 B        408    Foundation
+50 MB        0 B      7344 KB         10    MALLOC_SMALL
+46 MB        0 B        16 MB          3    MALLOC_MEDIUM
+29 MB        0 B        22 MB          1    MALLOC_NANO
+11 MB        0 B          0 B         15    MALLOC_TINY
+9776 KB        0 B          0 B        103    CG raster data
+6992 KB        0 B          0 B         83    IOAccelerator (graphics)
+1257 KB        0 B          0 B        410    __DATA
+675 KB        0 B          0 B          1    page table
+513 KB        0 B          0 B        129    __DATA_DIRTY
+368 KB        0 B        80 KB         14    stack
+336 KB        0 B          0 B         27    untagged (VM_ALLOCATE)
+334 KB        0 B          0 B        979    unused dyld shared cache area
+279 KB        0 B          0 B        265    __AUTH
+272 KB        0 B          0 B         14    ColorSync
+240 KB        0 B          0 B         27    MALLOC metadata
+144 KB        0 B          0 B          6    IOKit
+128 KB        0 B          0 B          3    IOAccelerator
+96 KB     176 KB          0 B        439    __DATA_CONST
+48 KB        0 B          0 B          2    __TPRO_CONST
+32 KB        0 B          0 B          1    Activity Tracing
+16 KB        0 B      9168 KB         26    MALLOC_LARGE
+16 KB        0 B          0 B          1    os_alloc_once
+0 B        0 B        43 MB        242    ImageIO
+0 B    7856 KB          0 B         69    mapped file
+0 B    2000 KB          0 B        452    __TEXT
+0 B      32 KB          0 B          4    __LINKEDIT
+0 B        0 B          0 B          1    __FONT_DATA
+0 B        0 B          0 B          1    __CTF
+0 B        0 B          0 B        431    __AUTH_CONST
+314 MB      10 MB        97 MB       4513    TOTAL
+vmmap (filtered aggregate rows)
+Version:         0
+Report Version:  7
+Physical footprint:         314.3M
+Physical footprint (peak):  321.8M
+VIRTUAL RESIDENT    DIRTY  SWAPPED VOLATILE   NONVOL    EMPTY   REGION
+REGION TYPE                        SIZE     SIZE     SIZE     SIZE     SIZE     SIZE     SIZE    COUNT (non-coalesced)
+Activity Tracing                   256K      32K      32K       0K       0K      32K       0K        1
+CG image                         107.5M   107.5M   107.5M       0K       0K       0K       0K      344
+CG raster data                     9.8M    9776K    9776K       0K       0K       0K       0K      103
+ColorSync                          272K     272K     272K       0K       0K       0K       0K       14
+Foundation                        49.9M    49.9M    49.9M       0K       0K       0K       0K      408
+IOAccelerator                      128K     128K     128K       0K       0K       0K       0K        2
+IOAccelerator (graphics)          14.4M    6992K    6992K       0K     128K    6864K       0K       83
+IOKit                              144K     144K     144K       0K       0K       0K       0K        6
+Image IO                          45.2M       0K       0K       0K       0K       0K       0K      242
+Kernel Alloc Once                   32K      16K      16K       0K       0K       0K       0K        1
+MALLOC guard page                  192K       0K       0K       0K       0K       0K       0K       12
+MALLOC metadata                    240K     240K     240K       0K       0K       0K       0K       15
+STACK GUARD                        112K       0K       0K       0K       0K       0K       0K        7
+Stack                             74.2M     448K     368K       0K       0K       0K       0K        7
+VM_ALLOCATE                      767.7M     128K     128K       0K       0K       0K       0K        8
+__AUTH                            1709K     893K     279K       0K       0K       0K       0K      265
+__AUTH_CONST                      31.9M    12.4M       0K       0K       0K       0K       0K      431
+__CTF                               824      824       0K       0K       0K       0K       0K        1
+__DATA                            8413K    4815K    1321K       0K       0K       0K       0K      411
+__DATA_CONST                      16.9M    9771K      32K       0K       0K       0K       0K      438
+__DATA_DIRTY                       850K     736K     513K       0K       0K       0K       0K      129
+__FONT_DATA                        2352       0K       0K       0K       0K       0K       0K        1
+__LINKEDIT                       617.6M    95.8M       0K       0K       0K       0K       0K        3
+__OBJC_RO                         61.4M    48.9M       0K       0K       0K       0K       0K        1
+__OBJC_RW                         2397K    1997K      45K       0K       0K       0K       0K        1
+__TEXT                           453.8M   207.4M       0K       0K       0K       0K       0K      452
+__TPRO_CONST                       128K     128K      48K       0K       0K       0K       0K        2
+mapped file                       63.2M    7968K       0K       0K       0K       0K       0K       68
+page table in kernel               675K     675K     675K       0K       0K       0K       0K        1
+shared memory                      720K     208K     208K       0K       0K       0K       0K       11
+unused but dirty shlib __DATA      338K     338K     338K       0K       0K       0K       0K      292
+TOTAL                              3.3G   747.5M   314.4M       0K     128K    6896K       0K     3818
+TOTAL, minus reserved VM space     3.3G   747.5M   314.4M       0K     128K    6896K       0K     3818
+VIRTUAL   RESIDENT      DIRTY    SWAPPED ALLOCATION      BYTES DIRTY+SWAP          REGION
+TOTAL                                        1.0G     181.0M     135.9M         0K     487919     130.1M      5937K      5%      55
+VM checkpoint 01-first-completed-frame: 509856576 physical bytes
+Native VM category sample at 01-first-completed-frame
+footprint (filtered aggregate rows)
+Dirty      Clean  Reclaimable    Regions    Category
+221 MB        0 B      6784 KB       4018    IOAccelerator (graphics)
+70 MB        0 B        16 MB          3    MALLOC_MEDIUM
+51 MB        0 B      7344 KB         10    MALLOC_SMALL
+50 MB        0 B          0 B        408    Foundation
+33 MB        0 B        22 MB          1    MALLOC_NANO
+28 MB        0 B          0 B         92    CG image
+14 MB        0 B          0 B         17    MALLOC_TINY
+9776 KB        0 B          0 B        103    CG raster data
+1321 KB      96 KB          0 B        411    __DATA
+992 KB        0 B          0 B         21    IOAccelerator
+739 KB        0 B          0 B          1    page table
+513 KB        0 B          0 B        129    __DATA_DIRTY
+448 KB        0 B          0 B         29    untagged (VM_ALLOCATE)
+368 KB        0 B        80 KB         14    stack
+334 KB        0 B          0 B        979    unused dyld shared cache area
+279 KB        0 B          0 B        265    __AUTH
+272 KB        0 B          0 B         14    ColorSync
+240 KB        0 B          0 B         27    MALLOC metadata
+160 KB        0 B          0 B          7    IOKit
+48 KB        0 B          0 B          2    __TPRO_CONST
+32 KB      80 KB          0 B        438    __DATA_CONST
+32 KB        0 B          0 B          1    Activity Tracing
+16 KB        0 B      9168 KB         26    MALLOC_LARGE
+16 KB        0 B          0 B          1    os_alloc_once
+0 B        0 B        43 MB        242    ImageIO
+0 B      17 MB          0 B         70    mapped file
+0 B    2016 KB          0 B        452    __TEXT
+0 B      32 KB          0 B          4    __LINKEDIT
+0 B        0 B          0 B          1    __FONT_DATA
+0 B        0 B          0 B          1    __CTF
+0 B        0 B          0 B        431    __AUTH_CONST
+482 MB      19 MB       104 MB       8220    TOTAL
+vmmap (filtered aggregate rows)
+Version:         0
+Report Version:  7
+Physical footprint:         482.1M
+Physical footprint (peak):  502.0M
+VIRTUAL RESIDENT    DIRTY  SWAPPED VOLATILE   NONVOL    EMPTY   REGION
+REGION TYPE                        SIZE     SIZE     SIZE     SIZE     SIZE     SIZE     SIZE    COUNT (non-coalesced)
+Activity Tracing                   256K      32K      32K       0K       0K      32K       0K        1
+CG image                          27.9M    27.9M    27.9M       0K       0K       0K       0K       92
+CG raster data                     9.8M    9776K    9776K       0K       0K       0K       0K      103
+ColorSync                          272K     272K     272K       0K       0K       0K       0K       14
+Foundation                        49.9M    49.9M    49.9M       0K       0K       0K       0K      408
+IOAccelerator                      992K     992K     992K       0K       0K       0K       0K       20
+IOAccelerator (graphics)         231.6M   221.0M   221.0M       0K       0K   221.0M       0K     4018
+IOKit                              160K     160K     160K       0K       0K       0K       0K        7
+Image IO                          45.2M       0K       0K       0K       0K       0K       0K      242
+Kernel Alloc Once                   32K      16K      16K       0K       0K       0K       0K        1
+MALLOC guard page                  192K       0K       0K       0K       0K       0K       0K       12
+MALLOC metadata                    240K     240K     240K       0K       0K       0K       0K       15
+STACK GUARD                        112K       0K       0K       0K       0K       0K       0K        7
+Stack                             74.2M     448K     368K       0K       0K       0K       0K        7
+VM_ALLOCATE                      767.8M     240K     240K       0K       0K       0K       0K       11
+__AUTH                            1709K     893K     279K       0K       0K       0K       0K      265
+__AUTH_CONST                      31.9M    12.4M       0K       0K       0K       0K       0K      431
+__CTF                               824      824       0K       0K       0K       0K       0K        1
+__DATA                            8413K    4815K    1321K       0K       0K       0K       0K      411
+__DATA_CONST                      16.9M    9771K      32K       0K       0K       0K       0K      438
+__DATA_DIRTY                       850K     704K     513K       0K       0K       0K       0K      129
+__FONT_DATA                        2352       0K       0K       0K       0K       0K       0K        1
+__LINKEDIT                       617.6M    95.8M       0K       0K       0K       0K       0K        3
+__OBJC_RO                         61.4M    48.9M       0K       0K       0K       0K       0K        1
+__OBJC_RW                         2397K    1997K      45K       0K       0K       0K       0K        1
+__TEXT                           453.8M   207.0M       0K       0K       0K       0K       0K      452
+__TPRO_CONST                       128K      64K      48K       0K       0K       0K       0K        2
+mapped file                       73.1M    17.3M       0K       0K       0K       0K       0K       69
+page table in kernel               739K     739K     739K       0K       0K       0K       0K        1
+shared memory                      720K     208K     208K       0K       0K       0K       0K       11
+unused but dirty shlib __DATA      338K     338K     338K       0K       0K       0K       0K      292
+TOTAL                              3.4G   924.2M   482.1M       0K       0K   221.1M       0K     7525
+TOTAL, minus reserved VM space     3.4G   924.2M   482.1M       0K       0K   221.1M       0K     7525
+VIRTUAL   RESIDENT      DIRTY    SWAPPED ALLOCATION      BYTES DIRTY+SWAP          REGION
+TOTAL                                        1.0G     213.1M     168.0M         0K     561413     185.0M         0K      0%      57

@@ -1,0 +1,798 @@
+Harbor first complete frame: 524.09 MB physical (target 300 MB), 195.78 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4588608 795472 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 327321792 130572512 14811136 7864320
+OWNERS base 00-ready-before-draw 337086848 0
+VMDIRTY base 00-ready-before-draw 0 107.5M
+VMDIRTY base 00-ready-before-draw 1 9776K
+VMDIRTY base 00-ready-before-draw 2 51.8M
+VMDIRTY base 00-ready-before-draw 3 6992K
+VMDIRTY base 00-ready-before-draw 4 321.5M
+VMDIRTY base 00-ready-before-draw 5 141.2M
+TRIAL base 12 00-ready-before-draw 337086848 137749584 14909440 7864320
+OWNERS base 01-first-completed-frame 520096640 0
+VMDIRTY base 01-first-completed-frame 0 27.9M
+VMDIRTY base 01-first-completed-frame 1 9776K
+VMDIRTY base 01-first-completed-frame 2 51.8M
+VMDIRTY base 01-first-completed-frame 3 221.0M
+VMDIRTY base 01-first-completed-frame 4 491.4M
+VMDIRTY base 01-first-completed-frame 5 175.4M
+TRIAL base 12 01-first-completed-frame 520358784 195258880 234930176 7864320
+OWNERS base 02-twelfth-completed-frame 516492160 0
+VMDIRTY base 02-twelfth-completed-frame 0 27.9M
+VMDIRTY base 02-twelfth-completed-frame 1 9776K
+VMDIRTY base 02-twelfth-completed-frame 2 49.9M
+VMDIRTY base 02-twelfth-completed-frame 3 224.1M
+VMDIRTY base 02-twelfth-completed-frame 4 492.6M
+VMDIRTY base 02-twelfth-completed-frame 5 175.4M
+TRIAL base 12 02-twelfth-completed-frame 516492160 194190832 237453312 7864320
+TRIALTIME base 8247.3010
+Harbor first complete frame: 520.36 MB physical (target 300 MB), 195.26 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+TRIAL top 12 00-target-before-world 4588608 795392 7864320 7864320
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 512 1409024
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 384 224 458752
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 256 256 360448
+PHOTOLOADED top 81 320 256 442368
+PHOTOLOADED top 81 288 256 393216
+PHOTOLOADED top 81 368 256 507904
+PHOTOLOADED top 81 352 256 491520
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 512 256 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 128 180224
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+PHOTOLOADED top 81 256 512 704512
+TRIAL top 12 00-outdoor-CPU-before-draw 338659648 128546624 77561856 7864320
+OWNERS top 00-ready-before-draw 347572800 0
+VMDIRTY top 00-ready-before-draw 0 61.2M
+VMDIRTY top 00-ready-before-draw 1 9776K
+VMDIRTY top 00-ready-before-draw 2 51.8M
+VMDIRTY top 00-ready-before-draw 3 66.7M
+VMDIRTY top 00-ready-before-draw 4 331.5M
+VMDIRTY top 00-ready-before-draw 5 137.4M
+TRIAL top 12 00-ready-before-draw 347572800 136561744 77660160 7864320
+OWNERS top 01-first-completed-frame 530353024 0
+VMDIRTY top 01-first-completed-frame 0 16.1M
+VMDIRTY top 01-first-completed-frame 1 9776K
+VMDIRTY top 01-first-completed-frame 2 51.8M
+VMDIRTY top 01-first-completed-frame 3 234.5M
+VMDIRTY top 01-first-completed-frame 4 500.7M
+VMDIRTY top 01-first-completed-frame 5 183.0M
+TRIAL top 12 01-first-completed-frame 530615168 195873632 249020416 7864320
+OWNERS top 02-twelfth-completed-frame 525994880 0
+VMDIRTY top 02-twelfth-completed-frame 0 16.1M
+VMDIRTY top 02-twelfth-completed-frame 1 9776K
+VMDIRTY top 02-twelfth-completed-frame 2 50.0M
+VMDIRTY top 02-twelfth-completed-frame 3 237.3M
+VMDIRTY top 02-twelfth-completed-frame 4 501.6M
+VMDIRTY top 02-twelfth-completed-frame 5 183.0M
+TRIAL top 12 02-twelfth-completed-frame 525994880 194842032 251281408 7864320
+TRIALTIME top 8242.8600
+PHOTODIFF top 12 40 0 2 47
+Harbor first complete frame: 530.62 MB physical (target 300 MB), 195.87 MB live heap, 249.02 MB Metal, 330 cars, 121 NPCs
+TRIAL bottom 12 00-target-before-world 4604992 792320 7864320 7864320
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 512 1409024
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 384 224 458752
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 256 256 360448
+PHOTOLOADED bottom 81 320 256 442368
+PHOTOLOADED bottom 81 288 256 393216
+PHOTOLOADED bottom 81 368 256 507904
+PHOTOLOADED bottom 81 352 256 491520
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 512 256 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 128 180224
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+PHOTOLOADED bottom 81 256 512 704512
+TRIAL bottom 12 00-outdoor-CPU-before-draw 335939904 128532688 77561856 7864320
+OWNERS bottom 00-ready-before-draw 345819648 0
+VMDIRTY bottom 00-ready-before-draw 0 61.2M
+VMDIRTY bottom 00-ready-before-draw 1 9776K
+VMDIRTY bottom 00-ready-before-draw 2 51.8M
+VMDIRTY bottom 00-ready-before-draw 3 66.7M
+VMDIRTY bottom 00-ready-before-draw 4 329.8M
+VMDIRTY bottom 00-ready-before-draw 5 135.9M
+TRIAL bottom 12 00-ready-before-draw 345819648 136550640 77660160 7864320
+OWNERS bottom 01-first-completed-frame 517229312 0
+VMDIRTY bottom 01-first-completed-frame 0 16.1M
+VMDIRTY bottom 01-first-completed-frame 1 9776K
+VMDIRTY bottom 01-first-completed-frame 2 51.8M
+VMDIRTY bottom 01-first-completed-frame 3 234.5M
+VMDIRTY bottom 01-first-completed-frame 4 490.4M
+VMDIRTY bottom 01-first-completed-frame 5 172.9M
+TRIAL bottom 12 01-first-completed-frame 517753600 196035344 249020416 7864320
+OWNERS bottom 02-twelfth-completed-frame 515230464 0
+VMDIRTY bottom 02-twelfth-completed-frame 0 16.1M
+VMDIRTY bottom 02-twelfth-completed-frame 1 9776K
+VMDIRTY bottom 02-twelfth-completed-frame 2 49.9M
+VMDIRTY bottom 02-twelfth-completed-frame 3 237.3M
+VMDIRTY bottom 02-twelfth-completed-frame 4 491.4M
+VMDIRTY bottom 02-twelfth-completed-frame 5 172.9M
+TRIAL bottom 12 02-twelfth-completed-frame 515230464 195008960 251281408 7864320
+TRIALTIME bottom 7968.3759
+PHOTODIFF bottom 12 508198 299053 185 10093993
+Harbor first complete frame: 517.75 MB physical (target 300 MB), 196.04 MB live heap, 249.02 MB Metal, 330 cars, 121 NPCs
+TRIAL cg 12 00-target-before-world 4604992 792832 7864320 7864320
+TRIAL cg 12 00-outdoor-CPU-before-draw 330336640 133111824 14811136 7864320
+OWNERS cg 00-ready-before-draw 338971200 0
+VMDIRTY cg 00-ready-before-draw 0 107.5M
+VMDIRTY cg 00-ready-before-draw 1 9776K
+VMDIRTY cg 00-ready-before-draw 2 51.8M
+VMDIRTY cg 00-ready-before-draw 3 6992K
+VMDIRTY cg 00-ready-before-draw 4 323.3M
+VMDIRTY cg 00-ready-before-draw 5 143.0M
+TRIAL cg 12 00-ready-before-draw 338971200 141340208 14909440 7864320
+OWNERS cg 01-first-completed-frame 523651968 0
+VMDIRTY cg 01-first-completed-frame 0 27.9M
+VMDIRTY cg 01-first-completed-frame 1 9776K
+VMDIRTY cg 01-first-completed-frame 2 51.8M
+VMDIRTY cg 01-first-completed-frame 3 221.0M
+VMDIRTY cg 01-first-completed-frame 4 493.3M
+VMDIRTY cg 01-first-completed-frame 5 177.3M
+TRIAL cg 12 01-first-completed-frame 523651968 199062240 234930176 7864320
+OWNERS cg 02-twelfth-completed-frame 518491008 0
+VMDIRTY cg 02-twelfth-completed-frame 0 27.9M
+VMDIRTY cg 02-twelfth-completed-frame 1 9776K
+VMDIRTY cg 02-twelfth-completed-frame 2 49.9M
+VMDIRTY cg 02-twelfth-completed-frame 3 224.1M
+VMDIRTY cg 02-twelfth-completed-frame 4 494.5M
+VMDIRTY cg 02-twelfth-completed-frame 5 177.3M
+TRIAL cg 12 02-twelfth-completed-frame 518491008 197899664 237453312 7864320
+TRIALTIME cg 12155.4600
+PHOTODIFF cg 12 5 0 1 5
+Harbor first complete frame: 523.65 MB physical (target 300 MB), 199.06 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+TRIAL noBays 12 00-target-before-world 4621376 798976 7864320 7864320
+TRIAL noBays 12 00-outdoor-CPU-before-draw 297634048 129681056 14811136 7864320
+OWNERS noBays 00-ready-before-draw 309905856 0
+VMDIRTY noBays 00-ready-before-draw 0 82.8M
+VMDIRTY noBays 00-ready-before-draw 1 9776K
+VMDIRTY noBays 00-ready-before-draw 2 51.8M
+VMDIRTY noBays 00-ready-before-draw 3 6992K
+VMDIRTY noBays 00-ready-before-draw 4 295.6M
+VMDIRTY noBays 00-ready-before-draw 5 140.0M
+TRIAL noBays 12 00-ready-before-draw 309905856 137833216 14909440 7864320
+OWNERS noBays 01-first-completed-frame 493488960 0
+VMDIRTY noBays 01-first-completed-frame 0 24.4M
+VMDIRTY noBays 01-first-completed-frame 1 9776K
+VMDIRTY noBays 01-first-completed-frame 2 51.8M
+VMDIRTY noBays 01-first-completed-frame 3 193.8M
+VMDIRTY noBays 01-first-completed-frame 4 466.5M
+VMDIRTY noBays 01-first-completed-frame 5 181.3M
+TRIAL noBays 12 01-first-completed-frame 493751104 198221200 206340096 7864320
+OWNERS noBays 02-twelfth-completed-frame 490408768 0
+VMDIRTY noBays 02-twelfth-completed-frame 0 24.4M
+VMDIRTY noBays 02-twelfth-completed-frame 1 9776K
+VMDIRTY noBays 02-twelfth-completed-frame 2 49.9M
+VMDIRTY noBays 02-twelfth-completed-frame 3 196.8M
+VMDIRTY noBays 02-twelfth-completed-frame 4 467.7M
+VMDIRTY noBays 02-twelfth-completed-frame 5 181.3M
+TRIAL noBays 12 02-twelfth-completed-frame 490408768 197173120 208863232 7864320
+TRIALTIME noBays 7626.4061
+PHOTODIFF noBays 12 546610 544773 237 49555455
+Harbor first complete frame: 493.75 MB physical (target 300 MB), 198.22 MB live heap, 206.34 MB Metal, 330 cars, 121 NPCs
+TRIAL noFit 12 00-target-before-world 4637824 798528 7864320 7864320
+TRIAL noFit 12 00-outdoor-CPU-before-draw 308299968 127494384 14811136 7864320
+OWNERS noFit 00-ready-before-draw 317868416 0
+VMDIRTY noFit 00-ready-before-draw 0 91.5M
+VMDIRTY noFit 00-ready-before-draw 1 9776K
+VMDIRTY noFit 00-ready-before-draw 2 51.8M
+VMDIRTY noFit 00-ready-before-draw 3 6992K
+VMDIRTY noFit 00-ready-before-draw 4 303.2M
+VMDIRTY noFit 00-ready-before-draw 5 138.9M
+TRIAL noFit 12 00-ready-before-draw 317868416 135918816 14909440 7864320
+OWNERS noFit 01-first-completed-frame 502434624 0
+VMDIRTY noFit 01-first-completed-frame 0 21.7M
+VMDIRTY noFit 01-first-completed-frame 1 9776K
+VMDIRTY noFit 01-first-completed-frame 2 51.8M
+VMDIRTY noFit 01-first-completed-frame 3 208.3M
+VMDIRTY noFit 01-first-completed-frame 4 474.5M
+VMDIRTY noFit 01-first-completed-frame 5 177.5M
+TRIAL noFit 12 01-first-completed-frame 502696768 194903104 221544448 7864320
+OWNERS noFit 02-twelfth-completed-frame 498797376 0
+VMDIRTY noFit 02-twelfth-completed-frame 0 21.7M
+VMDIRTY noFit 02-twelfth-completed-frame 1 9776K
+VMDIRTY noFit 02-twelfth-completed-frame 2 49.9M
+VMDIRTY noFit 02-twelfth-completed-frame 3 211.3M
+VMDIRTY noFit 02-twelfth-completed-frame 4 475.7M
+VMDIRTY noFit 02-twelfth-completed-frame 5 177.5M
+TRIAL noFit 12 02-twelfth-completed-frame 498797376 193745472 224067584 7864320
+TRIALTIME noFit 6515.6820
+PHOTODIFF noFit 12 5442 5396 122 253911
+Harbor first complete frame: 502.70 MB physical (target 300 MB), 194.90 MB live heap, 221.54 MB Metal, 330 cars, 121 NPCs
+TRIAL noPanels 12 00-target-before-world 4555776 799104 7864320 7864320
+TRIAL noPanels 12 00-outdoor-CPU-before-draw 319670592 130274080 14811136 7864320
+OWNERS noPanels 00-ready-before-draw 328239616 0
+VMDIRTY noPanels 00-ready-before-draw 0 102.2M
+VMDIRTY noPanels 00-ready-before-draw 1 9776K
+VMDIRTY noPanels 00-ready-before-draw 2 51.8M
+VMDIRTY noPanels 00-ready-before-draw 3 6992K
+VMDIRTY noPanels 00-ready-before-draw 4 313.0M
+VMDIRTY noPanels 00-ready-before-draw 5 138.0M
+TRIAL noPanels 12 00-ready-before-draw 328239616 137789632 14909440 7864320
+OWNERS noPanels 01-first-completed-frame 527092608 0
+VMDIRTY noPanels 01-first-completed-frame 0 26.1M
+VMDIRTY noPanels 01-first-completed-frame 1 9776K
+VMDIRTY noPanels 01-first-completed-frame 2 51.8M
+VMDIRTY noPanels 01-first-completed-frame 3 216.5M
+VMDIRTY noPanels 01-first-completed-frame 4 496.6M
+VMDIRTY noPanels 01-first-completed-frame 5 187.0M
+TRIAL noPanels 12 01-first-completed-frame 527092608 195999696 230113280 7864320
+OWNERS noPanels 02-twelfth-completed-frame 521800576 0
+VMDIRTY noPanels 02-twelfth-completed-frame 0 26.1M
+VMDIRTY noPanels 02-twelfth-completed-frame 1 9776K
+VMDIRTY noPanels 02-twelfth-completed-frame 2 49.9M
+VMDIRTY noPanels 02-twelfth-completed-frame 3 219.5M
+VMDIRTY noPanels 02-twelfth-completed-frame 4 497.6M
+VMDIRTY noPanels 02-twelfth-completed-frame 5 187.0M
+TRIAL noPanels 12 02-twelfth-completed-frame 521800576 194985568 232570880 7864320
+TRIALTIME noPanels 7700.7960
+PHOTODIFF noPanels 12 8 0 1 8
+Harbor first complete frame: 527.09 MB physical (target 300 MB), 196.00 MB live heap, 230.11 MB Metal, 330 cars, 121 NPCs
+TRIAL noURLs 12 00-target-before-world 4588608 793856 7864320 7864320
+TRIAL noURLs 12 00-outdoor-CPU-before-draw 279251200 128202288 14811136 7864320
+OWNERS noURLs 00-ready-before-draw 290752960 0
+VMDIRTY noURLs 00-ready-before-draw 0 61.5M
+VMDIRTY noURLs 00-ready-before-draw 1 9776K
+VMDIRTY noURLs 00-ready-before-draw 2 51.8M
+VMDIRTY noURLs 00-ready-before-draw 3 6992K
+VMDIRTY noURLs 00-ready-before-draw 4 277.3M
+VMDIRTY noURLs 00-ready-before-draw 5 143.0M
+TRIAL noURLs 12 00-ready-before-draw 290752960 136370672 14909440 7864320
+OWNERS noURLs 01-first-completed-frame 475482944 0
+VMDIRTY noURLs 01-first-completed-frame 0 16.4M
+VMDIRTY noURLs 01-first-completed-frame 1 9776K
+VMDIRTY noURLs 01-first-completed-frame 2 51.8M
+VMDIRTY noURLs 01-first-completed-frame 3 176.4M
+VMDIRTY noURLs 01-first-completed-frame 4 447.3M
+VMDIRTY noURLs 01-first-completed-frame 5 187.5M
+TRIAL noURLs 12 01-first-completed-frame 475482944 196846720 188137472 7864320
+OWNERS noURLs 02-twelfth-completed-frame 470240064 0
+VMDIRTY noURLs 02-twelfth-completed-frame 0 16.4M
+VMDIRTY noURLs 02-twelfth-completed-frame 1 9776K
+VMDIRTY noURLs 02-twelfth-completed-frame 2 49.9M
+VMDIRTY noURLs 02-twelfth-completed-frame 3 179.4M
+VMDIRTY noURLs 02-twelfth-completed-frame 4 448.5M
+VMDIRTY noURLs 02-twelfth-completed-frame 5 187.5M
+TRIAL noURLs 12 02-twelfth-completed-frame 470240064 195781152 190595072 7864320
+TRIALTIME noURLs 8597.6870
+PHOTODIFF noURLs 12 552007 550169 237 49809314
+Harbor first complete frame: 475.48 MB physical (target 300 MB), 196.85 MB live heap, 188.14 MB Metal, 330 cars, 121 NPCs
+TRIAL city0 12 00-target-before-world 4670592 797952 7864320 7864320
+TRIAL city0 12 00-outdoor-CPU-before-draw 216385536 110090048 13074432 7864320
+OWNERS city0 00-ready-before-draw 223561920 0
+VMDIRTY city0 00-ready-before-draw 0 34.8M
+VMDIRTY city0 00-ready-before-draw 1 8784K
+VMDIRTY city0 00-ready-before-draw 2 35.2M
+VMDIRTY city0 00-ready-before-draw 3 5296K
+VMDIRTY city0 00-ready-before-draw 4 213.2M
+VMDIRTY city0 00-ready-before-draw 5 124.9M
+TRIAL city0 12 00-ready-before-draw 223561920 119102512 13172736 7864320
+OWNERS city0 01-first-completed-frame 344246656 0
+VMDIRTY city0 01-first-completed-frame 0 7584K
+VMDIRTY city0 01-first-completed-frame 1 8784K
+VMDIRTY city0 01-first-completed-frame 2 35.2M
+VMDIRTY city0 01-first-completed-frame 3 119.2M
+VMDIRTY city0 01-first-completed-frame 4 321.7M
+VMDIRTY city0 01-first-completed-frame 5 146.1M
+TRIAL city0 12 01-first-completed-frame 344246656 155974864 128286720 7864320
+OWNERS city0 02-twelfth-completed-frame 339085696 0
+VMDIRTY city0 02-twelfth-completed-frame 0 7584K
+VMDIRTY city0 02-twelfth-completed-frame 1 8784K
+VMDIRTY city0 02-twelfth-completed-frame 2 35.2M
+VMDIRTY city0 02-twelfth-completed-frame 3 120.8M
+VMDIRTY city0 02-twelfth-completed-frame 4 323.4M
+VMDIRTY city0 02-twelfth-completed-frame 5 146.1M
+TRIAL city0 12 02-twelfth-completed-frame 339085696 155808272 129499136 7864320
+TRIALTIME city0 6276.9589
+TRIAL city1 12 00-target-before-world 4621376 796416 7864320 7864320
+TRIAL city1 12 00-outdoor-CPU-before-draw 215877760 109770176 13074432 7864320
+OWNERS city1 00-ready-before-draw 225200448 0
+VMDIRTY city1 00-ready-before-draw 0 34.8M
+VMDIRTY city1 00-ready-before-draw 1 8784K
+VMDIRTY city1 00-ready-before-draw 2 35.2M
+VMDIRTY city1 00-ready-before-draw 3 5296K
+VMDIRTY city1 00-ready-before-draw 4 214.8M
+VMDIRTY city1 00-ready-before-draw 5 126.4M
+TRIAL city1 12 00-ready-before-draw 225200448 118932048 13172736 7864320
+OWNERS city1 01-first-completed-frame 319441280 0
+VMDIRTY city1 01-first-completed-frame 0 7728K
+VMDIRTY city1 01-first-completed-frame 1 8784K
+VMDIRTY city1 01-first-completed-frame 2 35.2M
+VMDIRTY city1 01-first-completed-frame 3 111.4M
+VMDIRTY city1 01-first-completed-frame 4 304.2M
+VMDIRTY city1 01-first-completed-frame 5 136.3M
+TRIAL city1 12 01-first-completed-frame 319441280 146858320 115179520 7864320
+OWNERS city1 02-twelfth-completed-frame 315574656 0
+VMDIRTY city1 02-twelfth-completed-frame 0 7728K
+VMDIRTY city1 02-twelfth-completed-frame 1 8784K
+VMDIRTY city1 02-twelfth-completed-frame 2 35.2M
+VMDIRTY city1 02-twelfth-completed-frame 3 108.2M
+VMDIRTY city1 02-twelfth-completed-frame 4 301.0M
+VMDIRTY city1 02-twelfth-completed-frame 5 136.3M
+TRIAL city1 12 02-twelfth-completed-frame 315574656 146665648 116391936 7864320
+TRIALTIME city1 8978.5210
+TRIAL city2 12 00-target-before-world 4621376 792320 7864320 7864320
+TRIAL city2 12 00-outdoor-CPU-before-draw 213862464 110089392 13074432 7864320
+OWNERS city2 00-ready-before-draw 220383424 0
+VMDIRTY city2 00-ready-before-draw 0 34.8M
+VMDIRTY city2 00-ready-before-draw 1 8784K
+VMDIRTY city2 00-ready-before-draw 2 35.2M
+VMDIRTY city2 00-ready-before-draw 3 5248K
+VMDIRTY city2 00-ready-before-draw 4 210.2M
+VMDIRTY city2 00-ready-before-draw 5 121.9M
+TRIAL city2 12 00-ready-before-draw 220383424 119005664 13074432 7864320
+OWNERS city2 01-first-completed-frame 308939008 0
+VMDIRTY city2 01-first-completed-frame 0 7728K
+VMDIRTY city2 01-first-completed-frame 1 8784K
+VMDIRTY city2 01-first-completed-frame 2 35.2M
+VMDIRTY city2 01-first-completed-frame 3 97.8M
+VMDIRTY city2 01-first-completed-frame 4 294.5M
+VMDIRTY city2 01-first-completed-frame 5 140.3M
+TRIAL city2 12 01-first-completed-frame 308939008 146687536 97107968 7864320
+OWNERS city2 02-twelfth-completed-frame 304908544 0
+VMDIRTY city2 02-twelfth-completed-frame 0 7728K
+VMDIRTY city2 02-twelfth-completed-frame 1 8784K
+VMDIRTY city2 02-twelfth-completed-frame 2 35.2M
+VMDIRTY city2 02-twelfth-completed-frame 3 94.1M
+VMDIRTY city2 02-twelfth-completed-frame 4 290.8M
+VMDIRTY city2 02-twelfth-completed-frame 5 140.3M
+TRIAL city2 12 02-twelfth-completed-frame 304908544 146495568 98156544 7864320
+TRIALTIME city2 5191.5679
+TRIAL city3 12 00-target-before-world 4654144 795392 7864320 7864320
+TRIAL city3 12 00-outdoor-CPU-before-draw 196200384 92208320 13074432 7864320
+OWNERS city3 00-ready-before-draw 196298688 0
+VMDIRTY city3 00-ready-before-draw 0 28.9M
+VMDIRTY city3 00-ready-before-draw 1 8784K
+VMDIRTY city3 00-ready-before-draw 2 35.2M
+VMDIRTY city3 00-ready-before-draw 3 5248K
+VMDIRTY city3 00-ready-before-draw 4 187.2M
+VMDIRTY city3 00-ready-before-draw 5 104.9M
+TRIAL city3 12 00-ready-before-draw 196298688 95213264 13074432 7864320
+OWNERS city3 01-first-completed-frame 268077184 0
+VMDIRTY city3 01-first-completed-frame 0 5280K
+VMDIRTY city3 01-first-completed-frame 1 8784K
+VMDIRTY city3 01-first-completed-frame 2 35.2M
+VMDIRTY city3 01-first-completed-frame 3 85.1M
+VMDIRTY city3 01-first-completed-frame 4 255.7M
+VMDIRTY city3 01-first-completed-frame 5 116.6M
+TRIAL city3 12 01-first-completed-frame 268208256 121342512 88489984 7864320
+OWNERS city3 02-twelfth-completed-frame 268896384 0
+VMDIRTY city3 02-twelfth-completed-frame 0 5280K
+VMDIRTY city3 02-twelfth-completed-frame 1 8784K
+VMDIRTY city3 02-twelfth-completed-frame 2 35.2M
+VMDIRTY city3 02-twelfth-completed-frame 3 85.9M
+VMDIRTY city3 02-twelfth-completed-frame 4 256.5M
+VMDIRTY city3 02-twelfth-completed-frame 5 116.6M
+TRIAL city3 12 02-twelfth-completed-frame 268896384 121172496 89538560 7864320
+TRIALTIME city3 5855.9010
+TRIAL city4 12 00-target-before-world 4637760 795456 7864320 7864320
+TRIAL city4 12 00-outdoor-CPU-before-draw 175114304 85650080 13074432 7864320
+OWNERS city4 00-ready-before-draw 177850432 0
+VMDIRTY city4 00-ready-before-draw 0 19.6M
+VMDIRTY city4 00-ready-before-draw 1 6304K
+VMDIRTY city4 00-ready-before-draw 2 34.9M
+VMDIRTY city4 00-ready-before-draw 3 5248K
+VMDIRTY city4 00-ready-before-draw 4 169.6M
+VMDIRTY city4 00-ready-before-draw 5 99.4M
+TRIAL city4 12 00-ready-before-draw 177850432 87158400 13074432 7864320
+OWNERS city4 01-first-completed-frame 235030656 0
+VMDIRTY city4 01-first-completed-frame 0 1856K
+VMDIRTY city4 01-first-completed-frame 1 6304K
+VMDIRTY city4 01-first-completed-frame 2 34.9M
+VMDIRTY city4 01-first-completed-frame 3 69.5M
+VMDIRTY city4 01-first-completed-frame 4 224.0M
+VMDIRTY city4 01-first-completed-frame 5 106.9M
+TRIAL city4 12 01-first-completed-frame 235030656 106497264 72204288 7864320
+OWNERS city4 02-twelfth-completed-frame 235145344 0
+VMDIRTY city4 02-twelfth-completed-frame 0 1856K
+VMDIRTY city4 02-twelfth-completed-frame 1 6304K
+VMDIRTY city4 02-twelfth-completed-frame 2 34.9M
+VMDIRTY city4 02-twelfth-completed-frame 3 69.7M
+VMDIRTY city4 02-twelfth-completed-frame 4 224.3M
+VMDIRTY city4 02-twelfth-completed-frame 5 106.9M
+TRIAL city4 12 02-twelfth-completed-frame 235145344 106465712 72728576 7864320
+TRIALTIME city4 5399.6720
+TRIAL city5 12 00-target-before-world 4637760 793856 7864320 7864320
+TRIAL city5 12 00-outdoor-CPU-before-draw 143394752 81054480 13025280 7864320
+OWNERS city5 00-ready-before-draw 147376064 0
+VMDIRTY city5 00-ready-before-draw 0 16.0M
+VMDIRTY city5 00-ready-before-draw 1 5376K
+VMDIRTY city5 00-ready-before-draw 2 25.0M
+VMDIRTY city5 00-ready-before-draw 3 5200K
+VMDIRTY city5 00-ready-before-draw 4 140.6M
+VMDIRTY city5 00-ready-before-draw 5 84.7M
+TRIAL city5 12 00-ready-before-draw 147376064 82546400 13025280 7864320
+OWNERS city5 01-first-completed-frame 193562560 0
+VMDIRTY city5 01-first-completed-frame 0 1584K
+VMDIRTY city5 01-first-completed-frame 1 5376K
+VMDIRTY city5 01-first-completed-frame 2 25.0M
+VMDIRTY city5 01-first-completed-frame 3 55.4M
+VMDIRTY city5 01-first-completed-frame 4 184.6M
+VMDIRTY city5 01-first-completed-frame 5 92.6M
+TRIAL city5 12 01-first-completed-frame 193562560 97786736 57311232 7864320
+OWNERS city5 02-twelfth-completed-frame 193677248 0
+VMDIRTY city5 02-twelfth-completed-frame 0 1584K
+VMDIRTY city5 02-twelfth-completed-frame 1 5376K
+VMDIRTY city5 02-twelfth-completed-frame 2 25.0M
+VMDIRTY city5 02-twelfth-completed-frame 3 55.5M
+VMDIRTY city5 02-twelfth-completed-frame 4 184.7M
+VMDIRTY city5 02-twelfth-completed-frame 5 92.6M
+TRIAL city5 12 02-twelfth-completed-frame 193677248 97750064 57835520 7864320
+TRIALTIME city5 6003.0990
+TRIAL city6 12 00-target-before-world 4670656 810240 7864320 7864320
+TRIAL city6 12 00-outdoor-CPU-before-draw 139134912 78345072 13025280 7864320
+OWNERS city6 00-ready-before-draw 142018560 0
+VMDIRTY city6 00-ready-before-draw 0 16.0M
+VMDIRTY city6 00-ready-before-draw 1 5376K
+VMDIRTY city6 00-ready-before-draw 2 23.8M
+VMDIRTY city6 00-ready-before-draw 3 5200K
+VMDIRTY city6 00-ready-before-draw 4 135.5M
+VMDIRTY city6 00-ready-before-draw 5 80.9M
+TRIAL city6 12 00-ready-before-draw 142018560 75922400 13025280 7864320
+OWNERS city6 01-first-completed-frame 186517568 0
+VMDIRTY city6 01-first-completed-frame 0 1584K
+VMDIRTY city6 01-first-completed-frame 1 5376K
+VMDIRTY city6 01-first-completed-frame 2 23.8M
+VMDIRTY city6 01-first-completed-frame 3 48.8M
+VMDIRTY city6 01-first-completed-frame 4 177.9M
+VMDIRTY city6 01-first-completed-frame 5 93.9M
+TRIAL city6 12 01-first-completed-frame 186517568 89626272 50413568 7864320
+OWNERS city6 02-twelfth-completed-frame 186632256 0
+VMDIRTY city6 02-twelfth-completed-frame 0 1584K
+VMDIRTY city6 02-twelfth-completed-frame 1 5376K
+VMDIRTY city6 02-twelfth-completed-frame 2 23.8M
+VMDIRTY city6 02-twelfth-completed-frame 3 48.9M
+VMDIRTY city6 02-twelfth-completed-frame 4 178.0M
+VMDIRTY city6 02-twelfth-completed-frame 5 93.9M
+TRIAL city6 12 02-twelfth-completed-frame 186632256 89607008 50937856 7864320
+TRIALTIME city6 4705.2981
+TRIAL city7 12 00-target-before-world 4670592 797952 7864320 7864320
+TRIAL city7 12 00-outdoor-CPU-before-draw 132613952 67467680 13025280 7864320
+OWNERS city7 00-ready-before-draw 135186240 0
+VMDIRTY city7 00-ready-before-draw 0 16.0M
+VMDIRTY city7 00-ready-before-draw 1 5376K
+VMDIRTY city7 00-ready-before-draw 2 23.8M
+VMDIRTY city7 00-ready-before-draw 3 5200K
+VMDIRTY city7 00-ready-before-draw 4 128.9M
+VMDIRTY city7 00-ready-before-draw 5 74.5M
+TRIAL city7 12 00-ready-before-draw 135186240 70355344 13025280 7864320
+OWNERS city7 01-first-completed-frame 174917504 0
+VMDIRTY city7 01-first-completed-frame 0 1584K
+VMDIRTY city7 01-first-completed-frame 1 5376K
+VMDIRTY city7 01-first-completed-frame 2 23.8M
+VMDIRTY city7 01-first-completed-frame 3 48.8M
+VMDIRTY city7 01-first-completed-frame 4 166.8M
+VMDIRTY city7 01-first-completed-frame 5 82.9M
+TRIAL city7 12 01-first-completed-frame 174917504 84100032 50413568 7864320
+OWNERS city7 02-twelfth-completed-frame 175032192 0
+VMDIRTY city7 02-twelfth-completed-frame 0 1584K
+VMDIRTY city7 02-twelfth-completed-frame 1 5376K
+VMDIRTY city7 02-twelfth-completed-frame 2 23.8M
+VMDIRTY city7 02-twelfth-completed-frame 3 48.9M
+VMDIRTY city7 02-twelfth-completed-frame 4 166.9M
+VMDIRTY city7 02-twelfth-completed-frame 5 82.9M
+TRIAL city7 12 02-twelfth-completed-frame 175032192 84077440 50937856 7864320
+TRIALTIME city7 4860.9049
+TRIAL city8 12 00-target-before-world 4424768 793856 7864320 7864320
+TRIAL city8 12 00-outdoor-CPU-before-draw 112789248 68164304 12779520 7864320
+OWNERS city8 00-ready-before-draw 113035008 0
+VMDIRTY city8 00-ready-before-draw 0 9936K
+VMDIRTY city8 00-ready-before-draw 1 1440K
+VMDIRTY city8 00-ready-before-draw 2 23.1M
+VMDIRTY city8 00-ready-before-draw 3 4960K
+VMDIRTY city8 00-ready-before-draw 4 107.8M
+VMDIRTY city8 00-ready-before-draw 5 64.3M
+TRIAL city8 12 00-ready-before-draw 113035008 71069536 12779520 7864320
+OWNERS city8 01-first-completed-frame 143755072 0
+VMDIRTY city8 01-first-completed-frame 0 1728K
+VMDIRTY city8 01-first-completed-frame 1 1440K
+VMDIRTY city8 01-first-completed-frame 2 23.1M
+VMDIRTY city8 01-first-completed-frame 3 37.2M
+VMDIRTY city8 01-first-completed-frame 4 137.1M
+VMDIRTY city8 01-first-completed-frame 5 69.2M
+TRIAL city8 12 01-first-completed-frame 143755072 78813584 38240256 7864320
+OWNERS city8 02-twelfth-completed-frame 144148288 0
+VMDIRTY city8 02-twelfth-completed-frame 0 1728K
+VMDIRTY city8 02-twelfth-completed-frame 1 1440K
+VMDIRTY city8 02-twelfth-completed-frame 2 23.1M
+VMDIRTY city8 02-twelfth-completed-frame 3 37.3M
+VMDIRTY city8 02-twelfth-completed-frame 4 137.2M
+VMDIRTY city8 02-twelfth-completed-frame 5 69.2M
+TRIAL city8 12 02-twelfth-completed-frame 144148288 78813808 38764544 7864320
+TRIALTIME city8 4309.6900
+TRIAL city9 12 00-target-before-world 4572224 794368 7864320 7864320
+TRIAL city9 12 00-outdoor-CPU-before-draw 70027008 42647792 12779520 7864320
+OWNERS city9 00-ready-before-draw 70387456 0
+VMDIRTY city9 00-ready-before-draw 0 2496K
+VMDIRTY city9 00-ready-before-draw 2 2288K
+VMDIRTY city9 00-ready-before-draw 3 4960K
+VMDIRTY city9 00-ready-before-draw 4 67.1M
+VMDIRTY city9 00-ready-before-draw 5 53.2M
+TRIAL city9 12 00-ready-before-draw 70387456 45854320 12779520 7864320
+OWNERS city9 01-first-completed-frame 81856256 0
+VMDIRTY city9 01-first-completed-frame 0 1456K
+VMDIRTY city9 01-first-completed-frame 2 2288K
+VMDIRTY city9 01-first-completed-frame 3 16.3M
+VMDIRTY city9 01-first-completed-frame 4 78.1M
+VMDIRTY city9 01-first-completed-frame 5 53.7M
+TRIAL city9 12 01-first-completed-frame 81856256 48022432 16302080 7864320
+OWNERS city9 02-twelfth-completed-frame 82380544 0
+VMDIRTY city9 02-twelfth-completed-frame 0 1456K
+VMDIRTY city9 02-twelfth-completed-frame 2 2288K
+VMDIRTY city9 02-twelfth-completed-frame 3 16.8M
+VMDIRTY city9 02-twelfth-completed-frame 4 78.6M
+VMDIRTY city9 02-twelfth-completed-frame 5 53.7M
+TRIAL city9 12 02-twelfth-completed-frame 82380544 48023936 16826368 7864320
+TRIALTIME city9 3726.0309
+TRIAL omitRAIL 12 00-target-before-world 4687040 791808 7864320 7864320
+TRIAL omitRAIL 12 00-outdoor-CPU-before-draw 186206272 105543712 13025280 7864320
+TRIAL omitRAIL 12 00-ready-before-draw 194545920 114450464 13123584 7864320
+TRIAL omitRAIL 12 01-first-completed-frame 301828608 146226848 114393088 7864320
+TRIAL omitRAIL 12 02-twelfth-completed-frame 302909952 145979872 115605504 7864320
+TRIALTIME omitRAIL 2631.4230
+TRIAL omitGROUND 12 00-target-before-world 4572224 792320 7864320 7864320
+TRIAL omitGROUND 12 00-outdoor-CPU-before-draw 144017408 84165392 12828672 7864320
+TRIAL omitGROUND 12 00-ready-before-draw 151914688 93961152 12926976 7864320
+TRIAL omitGROUND 12 01-first-completed-frame 250120576 117984432 93765632 7864320
+TRIAL omitGROUND 12 02-twelfth-completed-frame 250841472 117805936 94453760 7864320
+TRIALTIME omitGROUND 1155.7230
+TRIAL omitCARS 12 00-target-before-world 4457536 791936 7864320 7864320
+TRIAL omitCARS 12 00-outdoor-CPU-before-draw 195872704 102871936 13074432 7864320
+TRIAL omitCARS 12 00-ready-before-draw 202016896 112289824 13172736 7864320
+TRIAL omitCARS 12 01-first-completed-frame 305564032 137075856 109527040 7864320
+TRIAL omitCARS 12 02-twelfth-completed-frame 306776448 136891984 110739456 7864320
+TRIALTIME omitCARS 1364.0040
+TRIAL omitPEOPLE 12 00-target-before-world 4555840 795904 7864320 7864320
+TRIAL omitPEOPLE 12 00-outdoor-CPU-before-draw 189712256 94453664 13074432 7864320
+TRIAL omitPEOPLE 12 00-ready-before-draw 190498752 95285776 13172736 7864320
+TRIAL omitPEOPLE 12 01-first-completed-frame 301385920 130795456 119013376 7864320
+TRIAL omitPEOPLE 12 02-twelfth-completed-frame 302614720 130618112 120225792 7864320
+TRIALTIME omitPEOPLE 1783.2739
+TRIAL omitSTREET 12 00-target-before-world 4588608 790272 7864320 7864320
+TRIAL omitSTREET 12 00-outdoor-CPU-before-draw 196921408 109551296 12828672 7864320
+TRIAL omitSTREET 12 00-ready-before-draw 204736768 119049264 12926976 7864320
+TRIAL omitSTREET 12 01-first-completed-frame 316983808 148728096 115605504 7864320
+TRIAL omitSTREET 12 02-twelfth-completed-frame 318097920 148348512 116817920 7864320
+TRIALTIME omitSTREET 1605.5770
+TRIAL omitSIGNALS 12 00-target-before-world 4637760 797952 7864320 7864320
+TRIAL omitSIGNALS 12 00-outdoor-CPU-before-draw 204589184 103047904 13074432 7864320
+TRIAL omitSIGNALS 12 00-ready-before-draw 215468352 112324512 13172736 7864320
+TRIAL omitSIGNALS 12 01-first-completed-frame 337725952 147449520 121389056 7864320
+TRIAL omitSIGNALS 12 02-twelfth-completed-frame 338954752 147375088 122601472 7864320
+TRIALTIME omitSIGNALS 1833.4920
+INSTRUMENTS templates 0 True
+INSTRUMENTS recorded 0 True
+INSTRUMENTS allocation schemas 
+Harbor first complete frame: 524.75 MB physical (target 300 MB), 195.85 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 514.12 MB physical (target 300 MB), 195.45 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs

@@ -1,0 +1,1283 @@
+RAMP art 1280x768 process 2229056 136512 1252 10813440 0 4358144
+RAMP art 1280x768 device 3752832 328720 2210 28999680 0 7700480
+RAMP art 1280x768 queue 3769216 331472 2237 29032448 0 7716864
+RAMP art 1280x768 targets 3818368 347888 2331 29048832 7864320 7782400
+RAMP art 1280x768 metal-clear.before 3867584 350320 2359 29081600 7864320 7880704
+RAMP art 1280x768 metal-clear.1 12190784 537680 2501 29081600 7864320 8388608
+RAMP art 1280x768 metal-clear.12 12190784 547728 2508 29081600 7864320 8388608
+RAMP art 1280x768 renderer 12453056 682736 4063 29130752 7864320 9289728
+RAMP art 1280x768 scene-camera 13190464 1187584 4888 29130752 7864320 10436608
+RAMP art 1280x768 empty.before 13190464 1187584 4888 29130752 7864320 10436608
+RAMP art 1280x768 empty.1 23430528 1465024 6257 29245440 17563648 15532032
+RAMP art 1280x768 empty.12 23479680 1468720 6253 29245440 18087936 15581184
+RAMP art 1280x768 triangle.before 23496064 1481008 6334 29245440 18087936 15613952
+RAMP art 1280x768 triangle.1 25609600 2551536 7058 29294592 18382848 17399808
+RAMP art 1280x768 triangle.12 26101120 2548464 7056 29294592 18382848 17399808
+RAMP art 1280x768 triangle-hero.before 36226816 10446960 65166 42958848 18382848 30425088
+RAMP art 1280x768 triangle-hero.1 38160128 11090816 65507 42975232 20381696 31686656
+RAMP art 1280x768 triangle-hero.12 38160128 11089536 65513 42975232 20381696 31686656
+RAMP art 1280x768 road.before 38160128 10919392 65548 42975232 20381696 31686656
+RAMP art 1280x768 road.1 38192896 10923856 65580 42975232 20414464 31719424
+RAMP art 1280x768 road.12 38192896 10926736 65587 42975232 20414464 31719424
+RAMP art 1280x768 house1.before 43583232 16408464 75855 48300032 20414464 42254336
+RAMP art 1280x768 house1.1 46958336 17293680 76592 48349184 27099136 44204032
+RAMP art 1280x768 house1.12 46958336 17288880 76599 48349184 27099136 44204032
+RAMP art 1280x768 house4.before 46958336 17372000 76922 48349184 27099136 44204032
+RAMP art 1280x768 house4.1 47728384 17412288 77226 48365568 27836416 44974080
+RAMP art 1280x768 house4.12 47728384 17411936 77232 48365568 27836416 44974080
+RAMP art 1280x768 house16.before 48203520 18014240 78466 48463872 27836416 45449216
+RAMP art 1280x768 house16.1 51332864 18186624 79680 48513024 30785536 48562176
+RAMP art 1280x768 house16.12 51332864 18185344 79686 48513024 30785536 48627712
+RAMP art 1280x768 released 27182848 14125040 53141 48594944 7536640 39731200
+RAMP plain 1280x768 process 2245440 136576 1254 10813440 0 4374528
+RAMP plain 1280x768 device 3801984 329744 2208 29048832 0 7749632
+RAMP plain 1280x768 queue 3818368 332496 2235 29048832 0 7766016
+RAMP plain 1280x768 targets 3818368 349424 2328 29065216 7864320 7782400
+RAMP plain 1280x768 metal-clear.before 3867584 351856 2356 29081600 7864320 7880704
+RAMP plain 1280x768 metal-clear.1 12141632 538608 2495 29081600 7864320 8339456
+RAMP plain 1280x768 metal-clear.12 12141632 545168 2505 29081600 7864320 8339456
+RAMP plain 1280x768 renderer 12403904 685296 4061 29147136 7864320 9240576
+RAMP plain 1280x768 scene-camera 13141248 1190144 4886 29163520 7864320 10403840
+RAMP plain 1280x768 empty.before 13141248 1190144 4886 29163520 7864320 10403840
+RAMP plain 1280x768 empty.1 23348544 1512640 6530 29261824 17563648 15400960
+RAMP plain 1280x768 empty.12 23381312 1519408 6526 29261824 18087936 15433728
+RAMP plain 1280x768 triangle.before 23414080 1630000 6608 29261824 18087936 15482880
+RAMP plain 1280x768 triangle.1 25511296 2789936 7298 29278208 18382848 17235968
+RAMP plain 1280x768 triangle.12 26002816 2794544 7296 29278208 18382848 17235968
+RAMP plain 1280x768 triangle-hero.before 36652736 10382608 65399 43057152 18382848 30818304
+RAMP plain 1280x768 triangle-hero.1 38225664 11024448 65710 43089920 20381696 31735808
+RAMP plain 1280x768 triangle-hero.12 38225664 11026752 65717 43089920 20381696 31735808
+RAMP plain 1280x768 road.before 38225664 10854048 65751 43089920 20381696 31735808
+RAMP plain 1280x768 road.1 38258432 10861584 65783 43089920 20414464 31768576
+RAMP plain 1280x768 road.12 38258432 10861392 65789 43089920 20414464 31768576
+RAMP plain 1280x768 house1.before 38700800 11459584 75462 43515904 20414464 32473088
+RAMP plain 1280x768 house1.1 39552768 11885104 75683 43532288 20660224 33423360
+RAMP plain 1280x768 house1.12 39552768 11880816 75690 43532288 20660224 33423360
+RAMP plain 1280x768 house4.before 39667456 11970592 76009 43565056 20660224 33538048
+RAMP plain 1280x768 house4.1 40404736 12015616 76313 43565056 21397504 34275328
+RAMP plain 1280x768 house4.12 40404736 12015264 76319 43565056 21397504 34275328
+RAMP plain 1280x768 house16.before 40863488 12654816 77542 43614208 21397504 34734080
+RAMP plain 1280x768 house16.1 43861760 12828448 78759 43663360 24346624 37732352
+RAMP plain 1280x768 house16.12 43861760 12833824 78767 43663360 24346624 37732352
+RAMP plain 1280x768 released 26183424 8864240 52664 43778048 7536640 33734656
+RAMCASE noHouses
+RAMFULL noHouses 00-target-before-world 4604992 792880 7864320
+RAMFULL noHouses 00-outdoor-CPU-before-draw 217876736 109116080 13074432
+RAMFULL noHouses 00-ready-before-draw 222284160 118665328 13172736
+RAMFULL noHouses 01-first-completed-frame 343100032 155748032 128286720
+RAMFULL noHouses 02-twelfth-completed-frame 343820928 155620352 129499136
+RAMCASE plain
+RAMFULL plain 00-target-before-world 4588608 796512 7864320
+RAMFULL plain 00-outdoor-CPU-before-draw 242927872 121614816 8880128
+RAMFULL plain 00-ready-before-draw 251742592 131204976 8978432
+RAMFULL plain 01-first-completed-frame 396937792 170723344 147505152
+RAMFULL plain 02-twelfth-completed-frame 390285888 169304464 149241856
+RAMCASE detached
+RAMFULL detached 00-target-before-world 4637760 825568 7864320
+RAMFULL detached 00-outdoor-CPU-before-draw 325273856 128938544 14811136
+RAMFULL detached 00-ready-before-draw 332122496 136425824 14909440
+RAMFULL detached 01-first-completed-frame 519293760 194087648 234930176
+RAMFULL detached 02-twelfth-completed-frame 514116416 193007824 237453312
+RAMCASE packed
+RAMFULL packed 00-target-before-world 4588608 796384 7864320
+RAMFULL packed 00-outdoor-CPU-before-draw 325290176 125907632 28721152
+RAMFULL packed 00-ready-before-draw 333056448 132962272 31539200
+RAMFULL packed 01-first-completed-frame 534629184 202672736 254656512
+RAMFULL packed 02-twelfth-completed-frame 530991936 202463008 255246336
+RAMCASE normal
+RAMFULL normal 00-target-before-world 4604992 798944 7864320
+RAMFULL normal 00-outdoor-CPU-before-draw 330287360 130440256 14811136
+RAMFULL normal 00-ready-before-draw 338856320 138585312 14909440
+RAMFULL normal 01-first-completed-frame 519719680 196195568 234930176
+RAMFULL normal 02-twelfth-completed-frame 514542336 195123424 237453312
+RAMP verify 1280x768 process 2589568 153392 1256 28835840 0 4702208
+RAMP verify 1280x768 device 3752832 329728 2219 29032448 0 7684096
+RAMP verify 1280x768 queue 3769216 332480 2246 29032448 0 7700480
+RAMP verify 1280x768 targets 3801984 349408 2339 29048832 7864320 7749632
+RAMP verify 1280x768 metal-clear.before 3851200 351840 2367 29048832 7864320 7847936
+RAMP verify 1280x768 metal-clear.1 12108864 538304 2513 29048832 7864320 8323072
+VISIBLE verify metal-clear 1 0 00000000
+RAMP verify 1280x768 metal-clear.12 12141632 551504 2558 29048832 7864320 8355840
+VISIBLE verify metal-clear 12 0 00000000
+RAMP verify 1280x768 renderer 12436672 699024 4120 29114368 7864320 9306112
+RAMP verify 1280x768 scene-camera 13174016 1207456 4946 29163520 7864320 10469376
+RAMP verify 1280x768 empty.before 13174016 1207456 4946 29163520 7864320 10469376
+RAMP verify 1280x768 empty.1 23364928 1591152 7325 29278208 17563648 15450112
+VISIBLE verify empty 1 0 00000000
+RAMP verify 1280x768 empty.12 23414080 1595104 7319 29278208 18087936 15499264
+VISIBLE verify empty 12 0 00000000
+RAMP verify 1280x768 triangle.before 23446848 1705696 7401 29278208 18087936 15548416
+RAMP verify 1280x768 triangle.1 25560384 2813568 8554 29343744 18382848 17334272
+VISIBLE verify triangle 1 40265 36fe9337
+RAMP verify 1280x768 triangle.12 26051904 2816128 8552 29343744 18382848 17334272
+VISIBLE verify triangle 12 40265 36fe9337
+RAMP verify 1280x768 triangle-hero.before 36767424 10687600 66644 42942464 18382848 30949376
+RAMP verify 1280x768 triangle-hero.1 38389440 11055584 66957 42991616 20381696 31899648
+VISIBLE verify triangle-hero 1 40265 a1b8f778
+RAMP verify 1280x768 triangle-hero.12 38389440 11059936 66964 42991616 20381696 31899648
+VISIBLE verify triangle-hero 12 40265 a1b8f778
+RAMP verify 1280x768 road.before 38389440 11051072 66999 43008000 20381696 31899648
+RAMP verify 1280x768 road.1 38422208 11055536 67031 43008000 20414464 31932416
+VISIBLE verify road 1 80332 6d9f7981
+RAMP verify 1280x768 road.12 38422208 11055344 67037 43008000 20414464 31932416
+VISIBLE verify road 12 80332 6d9f7981
+RAMP verify 1280x768 house1.before 43943680 16511984 77308 48349184 20414464 42582016
+RAMP verify 1280x768 house1.1 46876416 17333504 77985 48381952 27099136 44089344
+VISIBLE verify house1 1 94209 831b2a2e
+RAMP verify 1280x768 house1.12 46876416 17333312 77991 48381952 27099136 44089344
+VISIBLE verify house1 12 94209 831b2a2e
+RAMP verify 1280x768 house4.before 47007488 17416432 78310 48398336 27099136 44220416
+RAMP verify 1280x768 house4.1 47761152 17459280 78614 48398336 27836416 44974080
+VISIBLE verify house4 1 135671 8b72d331
+RAMP verify 1280x768 house4.12 47761152 17458928 78620 48398336 27836416 44974080
+VISIBLE verify house4 12 135671 8b72d331
+RAMP verify 1280x768 house16.before 48383744 18066288 79868 48480256 27836416 45596672
+RAMP verify 1280x768 house16.1 51529472 18238672 81082 48545792 30785536 48726016
+VISIBLE verify house16 1 294293 b33f46aa
+RAMP verify 1280x768 house16.12 51529472 18237392 81088 48545792 30785536 48791552
+VISIBLE verify house16 12 294293 b33f46aa
+RAMP verify 1280x768 released 27297536 14242112 54543 48594944 7536640 39878656
+RAMCASE stages
+RAMCPU session.characters-ready 4686976 800640 29097984
+RAMCPU session.world-created 55330048 35262720 39550976
+RAMCPU renderer.player-ready 65848896 53332560 55328768
+RAMCPU city.palettes-ready 80021184 65067312 59981824
+RAMCPU city.signals-ready 86673088 69879776 70385664
+RAMCPU renderer.city-presentation-created 121898816 101847024 94552064
+RAMCPU renderer.initial-traffic-mounted 142296960 102257440 92028928
+RAMCPU renderer.initial-people-mounted 163923968 124327728 115343360
+RAMCPU city.first-camera-update-begin 163956736 124354784 115359744
+RAMCPU city.first-stream-requests-issued 332433728 170314384 136282112
+RAMCPU city.first-camera-update-complete 332433728 171125312 136282112
+RAMCPU renderer.first-update-complete 332433728 170604192 136282112
+RAMDRAW base-sky-static 0 334105024 136483760 14843904
+RAMDRAW base-sky-static 1 361957888 139536144 38256640
+RAMDRAW base-sky-static 12 360532480 137809744 38780928
+RAMCOUNT terrain 137
+RAMDRAW terrain 0 360532480 137811408 38780928
+RAMDRAW terrain 1 376556096 143405024 60358656
+RAMDRAW terrain 12 376556096 143403328 60358656
+RAMCOUNT fixtures 25
+RAMDRAW fixtures 0 376556096 143463872 60358656
+RAMDRAW fixtures 1 384059968 148498048 72581120
+RAMDRAW fixtures 12 384059968 148474880 72581120
+RAMCOUNT housing 131
+RAMDRAW housing 0 384076352 148526208 72581120
+RAMDRAW housing 1 438012608 160911648 171524096
+RAMDRAW housing 12 439323328 161203632 172834816
+RAMCOUNT player 1
+RAMDRAW player 0 439323328 161600688 172834816
+RAMDRAW player 1 440912576 162229120 174653440
+RAMDRAW player 12 440912576 162253568 174653440
+RAMCOUNT vehicles-other 59
+RAMDRAW vehicles-other 0 440912576 162304816 174653440
+RAMDRAW vehicles-other 1 454838976 169476112 191823872
+RAMDRAW vehicles-other 12 454888128 169476144 191823872
+RAMCOUNT people 87
+RAMDRAW people 0 456428224 177555056 191823872
+RAMDRAW people 1 466815680 178614640 200704000
+RAMDRAW people 12 467339968 178391056 201228288
+RAMCOUNT lights 1
+RAMDRAW shadows 0 467339968 178423856 201228288
+RAMDRAW shadows 1 543181696 230570656 232374272
+RAMDRAW shadows 12 541608832 230551680 232374272
+RAMDRAW hud 0 541625216 230673856 232439808
+RAMDRAW hud 1 560974720 230964368 250413056
+RAMDRAW hud 12 561138560 230908976 250576896
+RAMFULL stages 00-target-before-world 4686976 795344 7864320
+RAMFULL stages 00-outdoor-CPU-before-draw 325159232 131279664 14811136
+RAMFULL stages 00-ready-before-draw 561138560 230882592 250576896
+RAMFULL stages 01-first-completed-frame 561138560 230882784 250576896
+RAMFULL stages 02-twelfth-completed-frame 561138560 230890080 250576896
+RAMSOURCE all references 8748 materials 1153 URLslots 169 URLobjects 142 paths 142 CGslots 254 CGobjects 134 nominal 38423392
+RAMSOURCE houses references 3171 materials 216 URLslots 131 URLobjects 130 paths 130 CGslots 90 CGobjects 80 nominal 26986336
+RAMCASE metal
+RAMFULL metal 00-target-before-world 4637824 866048 7864320
+RAMFULL metal 00-outdoor-CPU-before-draw 324569472 130740560 14811136
+RAMFULL metal 00-ready-before-draw 334563840 138903248 14909440
+RAMFULL metal 01-first-completed-frame 522783552 197496528 234930176
+RAMFULL metal 02-twelfth-completed-frame 517851968 196342560 237453312
+METAL_LEDGER calls textures=337 buffers_length=1087 buffers_bytes=3407 live_objects=4009 live_allocated=233259008
+METAL_LEDGER LIVE count=1 buffer-bytes length=10016 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=100672 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=100736 options=0 bytes=114688
+METAL_LEDGER LIVE count=8 buffer-bytes length=1008 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=101568 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=101664 options=0 bytes=114688
+METAL_LEDGER LIVE count=2 buffer-bytes length=102 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1020 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=1024 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=102592 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=1032 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=103360 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=10352 options=0 bytes=16384
+METAL_LEDGER LIVE count=11 buffer-bytes length=10368 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=104096 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=104512 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=104640 options=0 bytes=114688
+METAL_LEDGER LIVE count=2 buffer-bytes length=1050 options=0 bytes=16384
+METAL_LEDGER LIVE count=11 buffer-bytes length=1056 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=10688 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=107136 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=107328 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=107872 options=0 bytes=114688
+METAL_LEDGER LIVE count=37 buffer-bytes length=108 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1080 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=108160 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=108576 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=108672 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=108704 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=1088 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=10880 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=1092 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=109440 options=0 bytes=114688
+METAL_LEDGER LIVE count=2 buffer-bytes length=1104 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=110464 options=0 bytes=114688
+METAL_LEDGER LIVE count=2 buffer-bytes length=11088 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1116 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=11208 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=112448 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=1128 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=113152 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=113536 options=0 bytes=114688
+METAL_LEDGER LIVE count=2 buffer-bytes length=114 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=114240 options=0 bytes=114688
+METAL_LEDGER LIVE count=1 buffer-bytes length=11472 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=114880 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=115008 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=115072 options=0 bytes=131072
+METAL_LEDGER LIVE count=7 buffer-bytes length=1152 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=115552 options=0 bytes=131072
+METAL_LEDGER LIVE count=3 buffer-bytes length=1158 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1176 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1182 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=118784 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=11904 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1194 options=0 bytes=16384
+METAL_LEDGER LIVE count=260 buffer-bytes length=12 options=0 bytes=16384
+METAL_LEDGER LIVE count=29 buffer-bytes length=120 options=0 bytes=16384
+METAL_LEDGER LIVE count=8 buffer-bytes length=1200 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=120288 options=0 bytes=131072
+METAL_LEDGER LIVE count=3 buffer-bytes length=12096 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=121152 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=1212 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=122720 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=1242 options=0 bytes=16384
+METAL_LEDGER LIVE count=6 buffer-bytes length=1248 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=12480 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=126 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=126784 options=0 bytes=131072
+METAL_LEDGER LIVE count=6 buffer-bytes length=1272 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=12768 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=127680 options=0 bytes=131072
+METAL_LEDGER LIVE count=2 buffer-bytes length=127936 options=0 bytes=131072
+METAL_LEDGER LIVE count=2 buffer-bytes length=128 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1280 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=12864 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1288 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=128960 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=12940 options=0 bytes=16384
+METAL_LEDGER LIVE count=10 buffer-bytes length=1296 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1302 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=130400 options=0 bytes=131072
+METAL_LEDGER LIVE count=1 buffer-bytes length=1308 options=0 bytes=16384
+METAL_LEDGER LIVE count=7 buffer-bytes length=132 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1320 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=133376 options=0 bytes=147456
+METAL_LEDGER LIVE count=1 buffer-bytes length=13428 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=134304 options=0 bytes=147456
+METAL_LEDGER LIVE count=5 buffer-bytes length=1344 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1350 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1352 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1356 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=13584 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1368 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1374 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1376 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1380 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1384 options=0 bytes=16384
+METAL_LEDGER LIVE count=7 buffer-bytes length=1392 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=13960 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1398 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1400 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=1416 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1422 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1428 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=14336 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1434 options=0 bytes=16384
+METAL_LEDGER LIVE count=38 buffer-bytes length=144 options=0 bytes=16384
+METAL_LEDGER LIVE count=11 buffer-bytes length=1440 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=14400 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=14464 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1452 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1456 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1464 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=146752 options=0 bytes=147456
+METAL_LEDGER LIVE count=1 buffer-bytes length=1470 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=14784 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1480 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1488 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1494 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=150 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=1500 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=150304 options=0 bytes=163840
+METAL_LEDGER LIVE count=1 buffer-bytes length=1504 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=15072 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=1512 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=151408 options=0 bytes=163840
+METAL_LEDGER LIVE count=1 buffer-bytes length=15168 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1518 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=15264 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=152656 options=0 bytes=163840
+METAL_LEDGER LIVE count=3 buffer-bytes length=1536 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=155360 options=0 bytes=163840
+METAL_LEDGER LIVE count=3 buffer-bytes length=15552 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=156 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1560 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=15616 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1566 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1572 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=157824 options=0 bytes=163840
+METAL_LEDGER LIVE count=3 buffer-bytes length=1584 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1600 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1602 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=160896 options=0 bytes=163840
+METAL_LEDGER LIVE count=15 buffer-bytes length=16128 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1614 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1616 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=162 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1624 options=0 bytes=16384
+METAL_LEDGER LIVE count=8 buffer-bytes length=1632 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1650 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1656 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=165824 options=0 bytes=180224
+METAL_LEDGER LIVE count=1 buffer-bytes length=16608 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1674 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=167968 options=0 bytes=180224
+METAL_LEDGER LIVE count=7 buffer-bytes length=168 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=1680 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=16800 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=1686 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=16860 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1692 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1698 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=171328 options=0 bytes=180224
+METAL_LEDGER LIVE count=1 buffer-bytes length=1716 options=0 bytes=16384
+METAL_LEDGER LIVE count=10 buffer-bytes length=1728 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=17340 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=17424 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=17536 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=17544 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=17616 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1764 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=176416 options=0 bytes=180224
+METAL_LEDGER LIVE count=5 buffer-bytes length=1776 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=17808 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=17856 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=1788 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1792 options=0 bytes=16384
+METAL_LEDGER LIVE count=14 buffer-bytes length=180 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=1800 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=18048 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=1812 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=1824 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=18240 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=18256 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1830 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1836 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1842 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=1848 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=185088 options=0 bytes=196608
+METAL_LEDGER LIVE count=2 buffer-bytes length=1854 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1856 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=185600 options=0 bytes=196608
+METAL_LEDGER LIVE count=1 buffer-bytes length=18684 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=18736 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=18752 options=0 bytes=32768
+METAL_LEDGER LIVE count=4 buffer-bytes length=18768 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=18912 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1896 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19008 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=1908 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19112 options=0 bytes=32768
+METAL_LEDGER LIVE count=26 buffer-bytes length=192 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=1920 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1928 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19296 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=1932 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1938 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1944 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19440 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=19456 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1956 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19616 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1962 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19620 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1974 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=19752 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=1984 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=1992 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=20032 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2004 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2016 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=20224 options=0 bytes=32768
+METAL_LEDGER LIVE count=4 buffer-bytes length=2028 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2034 options=0 bytes=16384
+METAL_LEDGER LIVE count=8 buffer-bytes length=204 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2040 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=2052 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=206080 options=0 bytes=212992
+METAL_LEDGER LIVE count=2 buffer-bytes length=2064 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=20736 options=0 bytes=32768
+METAL_LEDGER LIVE count=5 buffer-bytes length=2076 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2088 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2094 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=210 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2100 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2112 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2130 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2136 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=21376 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2154 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=215744 options=0 bytes=229376
+METAL_LEDGER LIVE count=19 buffer-bytes length=216 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2160 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2172 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=2176 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=21808 options=0 bytes=32768
+METAL_LEDGER LIVE count=6 buffer-bytes length=2184 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=222 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2220 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2232 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2240 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=22520 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=2256 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=22560 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=2268 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=22736 options=0 bytes=32768
+METAL_LEDGER LIVE count=7 buffer-bytes length=228 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2280 options=0 bytes=16384
+METAL_LEDGER LIVE count=8 buffer-bytes length=2304 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=2316 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2328 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2340 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2352 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2364 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2376 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=23808 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=23824 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2388 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2394 options=0 bytes=16384
+METAL_LEDGER LIVE count=79 buffer-bytes length=24 options=0 bytes=16384
+METAL_LEDGER LIVE count=43 buffer-bytes length=240 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2400 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=24192 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=2424 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2436 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2448 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2454 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2460 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=2484 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=24864 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=2496 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=252 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2520 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2544 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=25536 options=0 bytes=32768
+METAL_LEDGER LIVE count=9 buffer-bytes length=256 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2560 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2576 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=25760 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=258 options=0 bytes=16384
+METAL_LEDGER LIVE count=31 buffer-bytes length=2592 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=26080 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=260800 options=0 bytes=262144
+METAL_LEDGER LIVE count=1 buffer-bytes length=26100 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=26112 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=26272 options=0 bytes=32768
+METAL_LEDGER LIVE count=4 buffer-bytes length=264 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2640 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=26560 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=26752 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2676 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=268000 options=0 bytes=278528
+METAL_LEDGER LIVE count=3 buffer-bytes length=2688 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2704 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=27168 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=2744 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2752 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=276 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2760 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2768 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2784 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=27840 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2800 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2802 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=280544 options=0 bytes=294912
+METAL_LEDGER LIVE count=2 buffer-bytes length=2816 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=285024 options=0 bytes=294912
+METAL_LEDGER LIVE count=1 buffer-bytes length=28520 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2862 options=0 bytes=16384
+METAL_LEDGER LIVE count=66 buffer-bytes length=288 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=2880 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=2892 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=28928 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=2920 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2934 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=294 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2940 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2952 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2960 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=29600 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=2970 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=2976 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=29808 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=29856 options=0 bytes=32768
+METAL_LEDGER LIVE count=4 buffer-bytes length=2988 options=0 bytes=16384
+METAL_LEDGER LIVE count=9 buffer-bytes length=300 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3008 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=30144 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=3024 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=302816 options=0 bytes=311296
+METAL_LEDGER LIVE count=1 buffer-bytes length=304 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3042 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=305312 options=0 bytes=311296
+METAL_LEDGER LIVE count=1 buffer-bytes length=306 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3060 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=3072 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3078 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=30816 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=3084 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3088 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=3090 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3108 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=312 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3120 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=31232 options=0 bytes=32768
+METAL_LEDGER LIVE count=2 buffer-bytes length=3168 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3184 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3192 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=320 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3200 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3204 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3222 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=32256 options=0 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-bytes length=3228 options=0 bytes=16384
+METAL_LEDGER LIVE count=9 buffer-bytes length=324 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3240 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3248 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=32580 options=0 bytes=32768
+METAL_LEDGER LIVE count=3 buffer-bytes length=3264 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=33216 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=3328 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=33344 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=335936 options=0 bytes=344064
+METAL_LEDGER LIVE count=18 buffer-bytes length=336 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3360 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=33600 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=3408 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=342 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3420 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=34240 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=3456 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=34672 options=0 bytes=49152
+METAL_LEDGER LIVE count=6 buffer-bytes length=348 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=35072 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=35184 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=35232 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=352832 options=0 bytes=360448
+METAL_LEDGER LIVE count=1 buffer-bytes length=3534 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3540 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=35616 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=35712 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=3582 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3584 options=0 bytes=16384
+METAL_LEDGER LIVE count=24 buffer-bytes length=36 options=0 bytes=16384
+METAL_LEDGER LIVE count=18 buffer-bytes length=360 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3612 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=36192 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=3648 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=36512 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=3654 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3672 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3696 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=37104 options=0 bytes=49152
+METAL_LEDGER LIVE count=7 buffer-bytes length=372 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=37472 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=37536 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=37680 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=378 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=3780 options=0 bytes=16384
+METAL_LEDGER LIVE count=50 buffer-bytes length=384 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=3856 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=38592 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=38608 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=38848 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=3888 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=38880 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=38912 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=39232 options=0 bytes=49152
+METAL_LEDGER LIVE count=10 buffer-bytes length=396 options=0 bytes=16384
+METAL_LEDGER LIVE count=11 buffer-bytes length=3960 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=3984 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4014 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=402 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=40288 options=0 bytes=49152
+METAL_LEDGER LIVE count=15 buffer-bytes length=4032 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4044 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=40448 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=4056 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=40560 options=0 bytes=49152
+METAL_LEDGER LIVE count=3 buffer-bytes length=408 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4104 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=41136 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=41152 options=0 bytes=49152
+METAL_LEDGER LIVE count=4 buffer-bytes length=4116 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=412160 options=0 bytes=425984
+METAL_LEDGER LIVE count=1 buffer-bytes length=4122 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4128 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=4140 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4164 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=41664 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=4170 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=4176 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4194 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=42 options=0 bytes=16384
+METAL_LEDGER LIVE count=6 buffer-bytes length=420 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4200 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=4212 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=43008 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=4302 options=0 bytes=16384
+METAL_LEDGER LIVE count=42 buffer-bytes length=432 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=4320 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4352 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=43616 options=0 bytes=49152
+METAL_LEDGER LIVE count=6 buffer-bytes length=4380 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4416 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=44272 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=4428 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=444 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=448 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4482 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=44864 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=4488 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4500 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=45120 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=45248 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=45264 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=45472 options=0 bytes=49152
+METAL_LEDGER LIVE count=17 buffer-bytes length=456 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=45984 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=4608 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4620 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=46272 options=0 bytes=49152
+METAL_LEDGER LIVE count=3 buffer-bytes length=4632 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=464 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=46400 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=4674 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=46784 options=0 bytes=49152
+METAL_LEDGER LIVE count=5 buffer-bytes length=468 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4752 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4764 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=47648 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=47664 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=47744 options=0 bytes=49152
+METAL_LEDGER LIVE count=4 buffer-bytes length=4776 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=47808 options=0 bytes=49152
+METAL_LEDGER LIVE count=26 buffer-bytes length=48 options=0 bytes=16384
+METAL_LEDGER LIVE count=25 buffer-bytes length=480 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=4800 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=48144 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=48384 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=486 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4878 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=48832 options=0 bytes=49152
+METAL_LEDGER LIVE count=1 buffer-bytes length=48944 options=0 bytes=49152
+METAL_LEDGER LIVE count=2 buffer-bytes length=4896 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=492 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4920 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=4944 options=0 bytes=16384
+METAL_LEDGER LIVE count=6 buffer-bytes length=496 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=49728 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5010 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=50336 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=50368 options=0 bytes=65536
+METAL_LEDGER LIVE count=3 buffer-bytes length=504 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5040 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=50784 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=50832 options=0 bytes=65536
+METAL_LEDGER LIVE count=10 buffer-bytes length=512 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=51296 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5136 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=51520 options=0 bytes=65536
+METAL_LEDGER LIVE count=4 buffer-bytes length=516 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=51680 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5176 options=0 bytes=16384
+METAL_LEDGER LIVE count=36 buffer-bytes length=5184 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=52048 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5220 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=52224 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=52256 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=52320 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5244 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5250 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=52544 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5256 options=0 bytes=16384
+METAL_LEDGER LIVE count=6 buffer-bytes length=528 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5292 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5298 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5304 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5310 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=53120 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5322 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=534 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=53504 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=53568 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=536000 options=0 bytes=540672
+METAL_LEDGER LIVE count=1 buffer-bytes length=53664 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=54 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=540 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5400 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=54080 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=54288 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=54336 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=54352 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5440 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=5472 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=54720 options=0 bytes=65536
+METAL_LEDGER LIVE count=2 buffer-bytes length=5488 options=0 bytes=16384
+METAL_LEDGER LIVE count=9 buffer-bytes length=552 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=5520 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=55232 options=0 bytes=65536
+METAL_LEDGER LIVE count=3 buffer-bytes length=5568 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5604 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=561088 options=0 bytes=573440
+METAL_LEDGER LIVE count=2 buffer-bytes length=5616 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=56224 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5632 options=0 bytes=16384
+METAL_LEDGER LIVE count=7 buffer-bytes length=564 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5652 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=56576 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=56768 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5688 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5700 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=570048 options=0 bytes=573440
+METAL_LEDGER LIVE count=1 buffer-bytes length=57120 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5724 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5736 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=57440 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5748 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=57504 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=57536 options=0 bytes=65536
+METAL_LEDGER LIVE count=39 buffer-bytes length=576 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=57776 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=5790 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=5808 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=582 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5826 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5832 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=5840 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5856 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=588 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5880 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5904 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5916 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=592 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5922 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=5928 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=59392 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=59616 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=59712 options=0 bytes=65536
+METAL_LEDGER LIVE count=3 buffer-bytes length=5976 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=6 options=0 bytes=16384
+METAL_LEDGER LIVE count=112 buffer-bytes length=60 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=600 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=60144 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=60576 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=608 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=612 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=61360 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=61632 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=6174 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6176 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=6216 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6228 options=0 bytes=16384
+METAL_LEDGER LIVE count=10 buffer-bytes length=624 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6288 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=63392 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=636 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6368 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=63840 options=0 bytes=65536
+METAL_LEDGER LIVE count=2 buffer-bytes length=63968 options=0 bytes=65536
+METAL_LEDGER LIVE count=3 buffer-bytes length=640 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6400 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=642 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=64480 options=0 bytes=65536
+METAL_LEDGER LIVE count=1 buffer-bytes length=6456 options=0 bytes=16384
+METAL_LEDGER LIVE count=7 buffer-bytes length=648 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6564 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=660 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6624 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=66688 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=67152 options=0 bytes=81920
+METAL_LEDGER LIVE count=24 buffer-bytes length=672 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6744 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=684 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=68480 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=6864 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6888 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=6912 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=69344 options=0 bytes=81920
+METAL_LEDGER LIVE count=8 buffer-bytes length=696 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=6978 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=6984 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=702 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=70368 options=0 bytes=81920
+METAL_LEDGER LIVE count=2 buffer-bytes length=708 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=7104 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=714 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=7168 options=0 bytes=16384
+METAL_LEDGER LIVE count=20 buffer-bytes length=72 options=0 bytes=16384
+METAL_LEDGER LIVE count=14 buffer-bytes length=720 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=72384 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=726 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=732 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=7324 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=73376 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=738 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=7392 options=0 bytes=16384
+METAL_LEDGER LIVE count=15 buffer-bytes length=744 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=7458 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=750 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=75152 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=75360 options=0 bytes=81920
+METAL_LEDGER LIVE count=2 buffer-bytes length=756 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=7584 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=762 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=7632 options=0 bytes=16384
+METAL_LEDGER LIVE count=23 buffer-bytes length=768 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=77184 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=77216 options=0 bytes=81920
+METAL_LEDGER LIVE count=2 buffer-bytes length=7764 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=77680 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=77696 options=0 bytes=81920
+METAL_LEDGER LIVE count=3 buffer-bytes length=7776 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=78 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=780 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=786 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=78912 options=0 bytes=81920
+METAL_LEDGER LIVE count=6 buffer-bytes length=792 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=800 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=8016 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=804 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=80448 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-bytes length=80576 options=0 bytes=81920
+METAL_LEDGER LIVE count=11 buffer-bytes length=8064 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=816 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=8160 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=82304 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=8240 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=828 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=82912 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=8304 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=832 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=83328 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=834 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-bytes length=84 options=0 bytes=16384
+METAL_LEDGER LIVE count=6 buffer-bytes length=840 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=8424 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=846 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=8480 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=852 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=85664 options=0 bytes=98304
+METAL_LEDGER LIVE count=3 buffer-bytes length=858 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=8592 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=8604 options=0 bytes=16384
+METAL_LEDGER LIVE count=14 buffer-bytes length=864 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=870 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=8712 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-bytes length=876 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=8768 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=87696 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=882 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=88544 options=0 bytes=98304
+METAL_LEDGER LIVE count=11 buffer-bytes length=888 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=896 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=89728 options=0 bytes=98304
+METAL_LEDGER LIVE count=3 buffer-bytes length=900 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=9024 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=90240 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=90496 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=90528 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=906 options=0 bytes=16384
+METAL_LEDGER LIVE count=13 buffer-bytes length=912 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=91680 options=0 bytes=98304
+METAL_LEDGER LIVE count=4 buffer-bytes length=918 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=91968 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=9216 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=924 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=92544 options=0 bytes=98304
+METAL_LEDGER LIVE count=3 buffer-bytes length=928 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=92800 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=930 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=93568 options=0 bytes=98304
+METAL_LEDGER LIVE count=10 buffer-bytes length=936 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=9376 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=9456 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=948 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=9504 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=95328 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=954 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=95488 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=95616 options=0 bytes=98304
+METAL_LEDGER LIVE count=71 buffer-bytes length=96 options=0 bytes=16384
+METAL_LEDGER LIVE count=7 buffer-bytes length=960 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=96288 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=96768 options=0 bytes=98304
+METAL_LEDGER LIVE count=2 buffer-bytes length=972 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=9728 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=97664 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=97888 options=0 bytes=98304
+METAL_LEDGER LIVE count=1 buffer-bytes length=984 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-bytes length=990 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-bytes length=992 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-bytes length=996 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=10080 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-length length=10896 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=11232 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=1261296 options=0 bytes=1261568
+METAL_LEDGER LIVE count=1 buffer-length length=13152 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=14128 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=14184 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=14224 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=14256 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=14992 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=15024 options=32 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=15056 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=15320 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=15472 options=32 bytes=16384
+METAL_LEDGER LIVE count=411 buffer-length length=16 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=1648 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=1696 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=1890 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=22464 options=0 bytes=32768
+METAL_LEDGER LIVE count=12 buffer-length length=24 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=2520 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=2588 options=0 bytes=16384
+METAL_LEDGER LIVE count=24 buffer-length length=26136 options=32 bytes=32768
+METAL_LEDGER LIVE count=9 buffer-length length=262144 options=0 bytes=262144
+METAL_LEDGER LIVE count=1 buffer-length length=262144 options=32 bytes=262144
+METAL_LEDGER LIVE count=1 buffer-length length=26304 options=0 bytes=32768
+METAL_LEDGER LIVE count=12 buffer-length length=26316 options=32 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-length length=2792 options=0 bytes=16384
+METAL_LEDGER LIVE count=44 buffer-length length=28152 options=32 bytes=32768
+METAL_LEDGER LIVE count=4 buffer-length length=28668 options=32 bytes=32768
+METAL_LEDGER LIVE count=8 buffer-length length=29628 options=32 bytes=32768
+METAL_LEDGER LIVE count=1 buffer-length length=301296 options=0 bytes=311296
+METAL_LEDGER LIVE count=117 buffer-length length=320 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3532 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3546 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3556 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3564 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3748 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3756 options=32 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=3764 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3830 options=32 bytes=16384
+METAL_LEDGER LIVE count=16 buffer-length length=384 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3868 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=3924 options=0 bytes=16384
+METAL_LEDGER LIVE count=326 buffer-length length=4 options=0 bytes=16384
+METAL_LEDGER LIVE count=3 buffer-length length=4358 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=4388 options=32 bytes=16384
+METAL_LEDGER LIVE count=10 buffer-length length=448 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=4504 options=0 bytes=16384
+METAL_LEDGER LIVE count=4 buffer-length length=4694 options=32 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=4780 options=32 bytes=16384
+METAL_LEDGER LIVE count=12 buffer-length length=48 options=0 bytes=16384
+METAL_LEDGER LIVE count=5 buffer-length length=4896 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=4940 options=32 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=5040 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=5216 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=5220 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=5568 options=0 bytes=16384
+METAL_LEDGER LIVE count=2 buffer-length length=5616 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=5704 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=5920 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=6516 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=6576 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=6712 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 buffer-length length=752496 options=0 bytes=753664
+METAL_LEDGER LIVE count=1 buffer-length length=80000 options=0 bytes=81920
+METAL_LEDGER LIVE count=1 buffer-length length=812496 options=0 bytes=819200
+METAL_LEDGER LIVE count=1 buffer-length length=8128 options=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=10 1010x34x1 mips=1 usage=1 storage=1 bytes=49152
+METAL_LEDGER LIVE count=1 texture fmt=10 512x512x16 mips=1 usage=1 storage=1 bytes=4194304
+METAL_LEDGER LIVE count=9 texture fmt=11 256x256x1 mips=9 usage=1 storage=0 bytes=98304
+METAL_LEDGER LIVE count=1 texture fmt=115 128x128x1 mips=1 usage=3 storage=2 bytes=131072
+METAL_LEDGER LIVE count=1 texture fmt=125 32x25x1 mips=1 usage=1 storage=1 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=252 1280x768x1 mips=1 usage=4 storage=2 bytes=3932160
+METAL_LEDGER LIVE count=1 texture fmt=252 1280x768x1 mips=1 usage=4 storage=3 bytes=0
+METAL_LEDGER LIVE count=1 texture fmt=252 1536x1536x1 mips=1 usage=5 storage=2 bytes=9437184
+METAL_LEDGER LIVE count=1 texture fmt=260 1280x768x1 mips=1 usage=4 storage=2 bytes=7864320
+METAL_LEDGER LIVE count=1 texture fmt=260 264x264x1 mips=1 usage=0 storage=2 bytes=573440
+METAL_LEDGER LIVE count=53 texture fmt=30 128x128x1 mips=1 usage=1 storage=1 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=70 132x90x1 mips=1 usage=0 storage=1 bytes=49152
+METAL_LEDGER LIVE count=1 texture fmt=70 146x46x1 mips=1 usage=0 storage=1 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=70 152x28x1 mips=1 usage=0 storage=1 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=70 206x106x1 mips=1 usage=0 storage=1 bytes=98304
+METAL_LEDGER LIVE count=1 texture fmt=70 212x88x1 mips=1 usage=0 storage=1 bytes=81920
+METAL_LEDGER LIVE count=1 texture fmt=70 22x24x1 mips=1 usage=0 storage=1 bytes=16384
+METAL_LEDGER LIVE count=2 texture fmt=70 256x256x1 mips=9 usage=1 storage=0 bytes=360448
+METAL_LEDGER LIVE count=2 texture fmt=70 264x264x1 mips=1 usage=0 storage=1 bytes=294912
+METAL_LEDGER LIVE count=2 texture fmt=70 2x2x1 mips=1 usage=0 storage=1 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=70 478x28x1 mips=1 usage=0 storage=1 bytes=65536
+METAL_LEDGER LIVE count=1 texture fmt=70 4x4x1 mips=3 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=70 538x88x1 mips=1 usage=0 storage=1 bytes=196608
+METAL_LEDGER LIVE count=1 texture fmt=70 696x62x1 mips=1 usage=0 storage=1 bytes=180224
+METAL_LEDGER LIVE count=1 texture fmt=70 72x30x1 mips=1 usage=0 storage=1 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=70 756x122x1 mips=1 usage=0 storage=1 bytes=376832
+METAL_LEDGER LIVE count=1 texture fmt=70 82x84x1 mips=1 usage=0 storage=1 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=71 1024x1024x1 mips=11 usage=1 storage=0 bytes=5603328
+METAL_LEDGER LIVE count=23 texture fmt=71 128x128x1 mips=8 usage=1 storage=0 bytes=98304
+METAL_LEDGER LIVE count=1 texture fmt=71 128x256x1 mips=9 usage=1 storage=0 bytes=180224
+METAL_LEDGER LIVE count=1 texture fmt=71 12x53x1 mips=6 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 13x14x1 mips=4 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 140x23x1 mips=8 usage=1 storage=0 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=71 17x49x1 mips=6 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 181x76x1 mips=8 usage=1 storage=0 bytes=81920
+METAL_LEDGER LIVE count=3 texture fmt=71 192x192x1 mips=8 usage=1 storage=0 bytes=212992
+METAL_LEDGER LIVE count=1 texture fmt=71 20x184x1 mips=8 usage=1 storage=0 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=71 20x46x1 mips=6 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 213x17x1 mips=8 usage=1 storage=0 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=71 223x512x1 mips=10 usage=1 storage=0 bytes=622592
+METAL_LEDGER LIVE count=1 texture fmt=71 244x512x1 mips=10 usage=1 storage=0 bytes=671744
+METAL_LEDGER LIVE count=1 texture fmt=71 249x320x1 mips=9 usage=1 storage=0 bytes=425984
+METAL_LEDGER LIVE count=1 texture fmt=71 24x64x1 mips=7 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=37 texture fmt=71 256x128x1 mips=9 usage=1 storage=0 bytes=180224
+METAL_LEDGER LIVE count=1 texture fmt=71 256x171x1 mips=9 usage=1 storage=0 bytes=245760
+METAL_LEDGER LIVE count=62 texture fmt=71 256x256x1 mips=9 usage=1 storage=0 bytes=360448
+METAL_LEDGER LIVE count=1 texture fmt=71 256x256x1 mips=9 usage=17 storage=0 bytes=2113536
+METAL_LEDGER LIVE count=20 texture fmt=71 256x512x1 mips=10 usage=1 storage=0 bytes=704512
+METAL_LEDGER LIVE count=1 texture fmt=71 262x448x1 mips=9 usage=1 storage=0 bytes=638976
+METAL_LEDGER LIVE count=1 texture fmt=71 266x512x1 mips=10 usage=1 storage=0 bytes=737280
+METAL_LEDGER LIVE count=1 texture fmt=71 288x256x1 mips=9 usage=1 storage=0 bytes=393216
+METAL_LEDGER LIVE count=1 texture fmt=71 30x72x1 mips=7 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 310x512x1 mips=10 usage=1 storage=0 bytes=851968
+METAL_LEDGER LIVE count=1 texture fmt=71 320x256x1 mips=9 usage=1 storage=0 bytes=442368
+METAL_LEDGER LIVE count=2 texture fmt=71 32x4x1 mips=6 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 32x50x1 mips=6 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 352x256x1 mips=9 usage=1 storage=0 bytes=491520
+METAL_LEDGER LIVE count=1 texture fmt=71 360x416x1 mips=9 usage=1 storage=0 bytes=802816
+METAL_LEDGER LIVE count=1 texture fmt=71 368x256x1 mips=9 usage=1 storage=0 bytes=507904
+METAL_LEDGER LIVE count=1 texture fmt=71 384x224x1 mips=9 usage=1 storage=0 bytes=458752
+METAL_LEDGER LIVE count=1 texture fmt=71 384x239x1 mips=9 usage=1 storage=0 bytes=491520
+METAL_LEDGER LIVE count=1 texture fmt=71 400x344x1 mips=9 usage=1 storage=0 bytes=737280
+METAL_LEDGER LIVE count=1 texture fmt=71 416x170x1 mips=9 usage=1 storage=0 bytes=376832
+METAL_LEDGER LIVE count=1 texture fmt=71 432x279x1 mips=9 usage=1 storage=0 bytes=655360
+METAL_LEDGER LIVE count=1 texture fmt=71 432x310x1 mips=9 usage=1 storage=0 bytes=720896
+METAL_LEDGER LIVE count=1 texture fmt=71 45x66x1 mips=7 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 47x12x1 mips=6 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 49x76x1 mips=7 usage=1 storage=0 bytes=32768
+METAL_LEDGER LIVE count=1 texture fmt=71 512x128x1 mips=10 usage=1 storage=0 bytes=360448
+METAL_LEDGER LIVE count=23 texture fmt=71 512x256x1 mips=10 usage=1 storage=0 bytes=704512
+METAL_LEDGER LIVE count=16 texture fmt=71 512x512x1 mips=10 usage=1 storage=0 bytes=1409024
+METAL_LEDGER LIVE count=1 texture fmt=71 64x128x1 mips=8 usage=1 storage=0 bytes=49152
+METAL_LEDGER LIVE count=1 texture fmt=71 64x64x1 mips=1 usage=1 storage=0 bytes=98304
+METAL_LEDGER LIVE count=4 texture fmt=71 64x64x1 mips=7 usage=1 storage=0 bytes=32768
+METAL_LEDGER LIVE count=9 texture fmt=71 64x64x1 mips=7 usage=17 storage=0 bytes=147456
+METAL_LEDGER LIVE count=1 texture fmt=71 768x336x1 mips=10 usage=1 storage=0 bytes=1376256
+METAL_LEDGER LIVE count=1 texture fmt=71 8x64x1 mips=7 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=71 95x14x1 mips=7 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=2 texture fmt=71 96x16x1 mips=7 usage=1 storage=0 bytes=16384
+METAL_LEDGER LIVE count=1 texture fmt=80 1280x768x1 mips=1 usage=21 storage=2 bytes=3932160
+METAL_LEDGER LIVE count=1 texture fmt=80 1280x768x1 mips=1 usage=4 storage=2 bytes=3932160
+METAL_LEDGER LIVE count=1 texture fmt=80 512x256x1 mips=10 usage=1 storage=2 bytes=704512
+METAL_LEDGER DUPLICATE_TEXTURES count=2 bytes=196608 key=128x128 fmt=71 mips=8 hash=61ac9ce2143029a6
+METAL_LEDGER DUPLICATE_TEXTURES count=2 bytes=720896 key=256x256 fmt=71 mips=9 hash=79c24c75750646b2
+METAL_LEDGER DUPLICATE_TEXTURES count=2 bytes=720896 key=256x256 fmt=71 mips=9 hash=cc443c25af791a92
+METAL_LEDGER DUPLICATE_TEXTURES count=2 bytes=32768 key=32x4 fmt=71 mips=6 hash=234c22875f19e806
+METAL_LEDGER content_sampled=288 content_budget_left=101662976
+RAMP art 1280x768 process 2212672 136576 1254 10780672 0 4341760
+RAMP art 1280x768 device 3769216 329808 2214 29016064 0 7716864
+RAMP art 1280x768 queue 3785600 332560 2241 29016064 0 7733248
+RAMP art 1280x768 targets 3801984 348912 2332 29016064 7864320 7766016
+RAMP art 1280x768 metal-clear.before 3851200 351344 2360 29032448 7864320 7864320
+RAMP art 1280x768 metal-clear.1 12125248 542288 2501 29032448 7864320 8355840
+RAMP art 1280x768 metal-clear.12 12125248 547728 2508 29032448 7864320 8355840
+RAMP art 1280x768 renderer 12420288 689392 4068 29097984 7864320 9289728
+RAMP art 1280x768 scene-camera 13157632 1195776 4892 29179904 7864320 10452992
+RAMP art 1280x768 empty.before 13157632 1195776 4892 29179904 7864320 10452992
+RAMP art 1280x768 empty.1 23414080 1566528 7556 29327360 17563648 15532032
+RAMP art 1280x768 empty.12 23446848 1573296 7552 29327360 18087936 15564800
+RAMP art 1280x768 triangle.before 23545216 1681328 7633 29327360 18087936 15663104
+RAMP art 1280x768 triangle.1 25560448 2865424 8956 29360128 18382848 17350656
+RAMP art 1280x768 triangle.12 26051968 2870032 8954 29360128 18382848 17350656
+RAMP art 1280x768 triangle-hero.before 36603648 10568368 67118 44105728 18382848 30801920
+RAMP art 1280x768 triangle-hero.1 38323968 11201504 67426 44122112 20381696 31850496
+RAMP art 1280x768 triangle-hero.12 38340352 11200224 67432 44122112 20381696 31866880
+RAMP art 1280x768 road.before 38340352 11027520 67466 44122112 20381696 31866880
+RAMP art 1280x768 road.1 38373120 11034544 67499 44122112 20414464 31899648
+RAMP art 1280x768 road.12 38373120 11037424 67506 44122112 20414464 31899648
+RAMP art 1280x768 house1.before 43878144 16545776 77775 49446912 20414464 42549248
+RAMP art 1280x768 house1.1 46810880 17337088 78452 49545216 27099136 44056576
+RAMP art 1280x768 house1.12 46810880 17340480 78460 49545216 27099136 44056576
+RAMP art 1280x768 house4.before 46810880 17423600 78780 49545216 27099136 44056576
+RAMP art 1280x768 house4.1 47548160 17466448 79084 49545216 27836416 44793856
+RAMP art 1280x768 house4.12 47548160 17466096 79090 49545216 27836416 44793856
+RAMP art 1280x768 house16.before 47646464 18070832 80360 49627136 27836416 44892160
+RAMP art 1280x768 house16.1 50710272 18239632 81574 49692672 30785536 47939584
+RAMP art 1280x768 house16.12 50710272 18241936 81581 49692672 30785536 48005120
+RAMP art 1280x768 released 26560256 14112528 55037 49758208 7536640 39092224
+RAMP plain 1280x768 process 2212672 136512 1252 10780672 0 4341760
+RAMP plain 1280x768 device 3752832 327184 2211 29032448 0 7700480
+RAMP plain 1280x768 queue 3769216 329936 2238 29032448 0 7716864
+RAMP plain 1280x768 targets 3785600 346864 2332 29048832 7864320 7749632
+RAMP plain 1280x768 metal-clear.before 3834816 349296 2360 29048832 7864320 7847936
+RAMP plain 1280x768 metal-clear.1 12092480 535632 2502 29048832 7864320 8290304
+RAMP plain 1280x768 metal-clear.12 12125248 545168 2510 29048832 7864320 8323072
+RAMP plain 1280x768 renderer 12420288 688880 4070 29114368 7864320 9256960
+RAMP plain 1280x768 scene-camera 13157632 1111808 4893 29163520 7864320 10420224
+RAMP plain 1280x768 empty.before 13157632 1111808 4893 29163520 7864320 10420224
+RAMP plain 1280x768 empty.1 23496064 1588992 7556 29310976 17563648 15564800
+RAMP plain 1280x768 empty.12 23528832 1602928 7554 29310976 18087936 15597568
+RAMP plain 1280x768 triangle.before 23561600 1716080 7637 29310976 18087936 15646720
+RAMP plain 1280x768 triangle.1 25642368 2867408 8962 29376512 18382848 17399808
+RAMP plain 1280x768 triangle.12 26133888 2870992 8960 29376512 18382848 17399808
+RAMP plain 1280x768 triangle-hero.before 36620032 10618880 67072 43073536 18382848 30785536
+RAMP plain 1280x768 triangle-hero.1 38520576 11251504 67381 43073536 20381696 32014336
+RAMP plain 1280x768 triangle-hero.12 38520576 11250224 67387 43073536 20381696 32014336
+RAMP plain 1280x768 road.before 38520576 11080080 67422 43073536 20381696 32014336
+RAMP plain 1280x768 road.1 38553344 11084544 67454 43073536 20414464 32047104
+RAMP plain 1280x768 road.12 38553344 11087424 67461 43073536 20414464 32047104
+RAMP plain 1280x768 house1.before 39094016 11713264 77129 43499520 20414464 32849920
+RAMP plain 1280x768 house1.1 39929600 12166176 77583 43515904 20660224 33783808
+RAMP plain 1280x768 house1.12 39929600 12165984 77589 43515904 20660224 33783808
+RAMP plain 1280x768 house4.before 40060672 12249104 77897 43532288 20660224 33914880
+RAMP plain 1280x768 house4.1 40797952 12291568 78200 43548672 21397504 34652160
+RAMP plain 1280x768 house4.12 40797952 12291216 78206 43548672 21397504 34652160
+RAMP plain 1280x768 house16.before 41355008 12863184 79450 43597824 21397504 35209216
+RAMP plain 1280x768 house16.1 44402432 13030672 80667 43696128 24346624 38256640
+RAMP plain 1280x768 house16.12 44402432 13036560 80675 43696128 24346624 38256640
+RAMP plain 1280x768 released 26707712 9593440 54575 43778048 7536640 34226176
+RAMCASE noHouses
+RAMFULL noHouses 00-target-before-world 4621376 795360 7864320
+RAMFULL noHouses 00-outdoor-CPU-before-draw 210864320 109568464 13074432
+RAMFULL noHouses 00-ready-before-draw 218401088 118851936 13172736
+RAMFULL noHouses 01-first-completed-frame 346933696 155879680 128286720
+RAMFULL noHouses 02-twelfth-completed-frame 341789120 155760288 129499136
+RAMCASE plain
+RAMFULL plain 00-target-before-world 4621376 795488 7864320
+RAMFULL plain 00-outdoor-CPU-before-draw 238930176 122257952 8880128
+RAMFULL plain 00-ready-before-draw 248269184 131330992 8978432
+RAMFULL plain 01-first-completed-frame 394054272 170955632 147505152
+RAMFULL plain 02-twelfth-completed-frame 389302912 169523440 149241856
+RAMCASE detached
+RAMFULL detached 00-target-before-world 4670592 791328 7864320
+RAMFULL detached 00-outdoor-CPU-before-draw 321079744 129128784 14811136
+RAMFULL detached 00-ready-before-draw 333531712 136704048 14909440
+RAMFULL detached 01-first-completed-frame 524995584 194390080 234930176
+RAMFULL detached 02-twelfth-completed-frame 519818240 193229360 237453312
+RAMCASE packed
+RAMFULL packed 00-target-before-world 4621440 796384 7864320
+RAMFULL packed 00-outdoor-CPU-before-draw 321259904 125637664 28721152
+RAMFULL packed 00-ready-before-draw 335038976 132807728 31539200
+RAMFULL packed 01-first-completed-frame 544000896 202551680 254656512
+RAMFULL packed 02-twelfth-completed-frame 538102656 202330352 255246336
+RAMCASE normal
+RAMFULL normal 00-target-before-world 4572224 793824 7864320
+RAMFULL normal 00-outdoor-CPU-before-draw 322619712 130790064 14811136
+RAMFULL normal 00-ready-before-draw 332220864 138907408 14909440
+RAMFULL normal 01-first-completed-frame 518720320 196465248 234930176
+RAMFULL normal 02-twelfth-completed-frame 513657664 195461712 237453312
+RAMP art 1280x768 process 2523968 144768 1259 20414464 0 4653056
+RAMP art 1280x768 device 3769216 325648 2217 29032448 0 7716864
+RAMP art 1280x768 queue 3785600 328400 2244 29032448 0 7733248
+RAMP art 1280x768 targets 3801984 343280 2337 29065216 7864320 7766016
+RAMP art 1280x768 metal-clear.before 3851200 345712 2365 29081600 7864320 7864320
+RAMP art 1280x768 metal-clear.1 12108864 532048 2507 29081600 7864320 8306688
+RAMP art 1280x768 metal-clear.12 12108864 542608 2514 29081600 7864320 8306688
+RAMP art 1280x768 renderer 12387520 680176 4069 29147136 7864320 9224192
+RAMP art 1280x768 scene-camera 13124864 1182464 4893 29179904 7864320 10387456
+RAMP art 1280x768 empty.before 13124864 1182464 4893 29179904 7864320 10387456
+RAMP art 1280x768 empty.1 23397696 1556800 7645 29310976 17563648 15450112
+RAMP art 1280x768 empty.12 23446848 1567152 7642 29310976 18087936 15499264
+RAMP art 1280x768 triangle.before 23512384 1614768 7724 29327360 18087936 15581184
+RAMP art 1280x768 triangle.1 25576768 2762192 9097 29392896 18382848 17317888
+RAMP art 1280x768 triangle.12 26068288 2765776 9095 29392896 18382848 17317888
+RAMP art 1280x768 triangle-hero.before 36701888 10620736 67205 43008000 18382848 30851072
+RAMP art 1280x768 triangle-hero.1 38471360 11185264 67511 43057152 20381696 31948800
+RAMP art 1280x768 triangle-hero.12 38471360 11186544 67517 43057152 20381696 31948800
+RAMP art 1280x768 road.before 38471360 11180240 67553 43057152 20381696 31948800
+RAMP art 1280x768 road.1 38504128 11187776 67585 43057152 20414464 31981568
+RAMP art 1280x768 road.12 38504128 11187584 67591 43073536 20414464 31981568
+RAMP art 1280x768 house1.before 44140224 16704064 77866 48431104 20414464 42762240
+RAMP art 1280x768 house1.1 46843584 17467728 78544 48480256 27099136 44040192
+RAMP art 1280x768 house1.12 46843584 17468048 78551 48480256 27099136 44040192
+RAMP art 1280x768 house4.before 46876352 17553728 78873 48496640 27099136 44072960
+RAMP art 1280x768 house4.1 47630016 17596576 79177 48496640 27836416 44826624
+RAMP art 1280x768 house4.12 47630016 17596224 79183 48496640 27836416 44826624
+RAMP art 1280x768 house16.before 48121536 18198400 80409 48578560 27836416 45318144
+RAMP art 1280x768 house16.1 51234496 18367200 81623 48627712 30785536 48414720
+RAMP art 1280x768 house16.12 51234496 18369504 81630 48627712 30785536 48480256
+RAMP art 1280x768 released 27100864 14269472 55087 49758208 7536640 39632896
+RAMP plain 1280x768 process 2310976 136576 1257 19267584 0 4440064
+RAMP plain 1280x768 device 3670912 329808 2218 28884992 0 7618560
+RAMP plain 1280x768 queue 3687296 332560 2245 28884992 0 7634944
+RAMP plain 1280x768 targets 3703680 348912 2336 28884992 7864320 7667712
+RAMP plain 1280x768 metal-clear.before 3752896 351344 2364 28884992 7864320 7766016
+RAMP plain 1280x768 metal-clear.1 12076096 534192 2506 28901376 7864320 8306688
+RAMP plain 1280x768 metal-clear.12 12092480 544848 2516 28901376 7864320 8323072
+RAMP plain 1280x768 renderer 12387520 684976 4073 28999680 7864320 9256960
+RAMP plain 1280x768 scene-camera 13141248 1189824 4898 29048832 7864320 10436608
+RAMP plain 1280x768 empty.before 13141248 1189824 4898 29048832 7864320 10436608
+RAMP plain 1280x768 empty.1 23397696 1596032 7647 29229056 17563648 15515648
+RAMP plain 1280x768 empty.12 23430464 1607408 7644 29229056 18087936 15548416
+RAMP plain 1280x768 triangle.before 23463232 1624816 7727 29229056 18087936 15597568
+RAMP plain 1280x768 triangle.1 25576768 2778384 9101 29310976 18382848 17383424
+RAMP plain 1280x768 triangle.12 26068288 2778384 9098 29310976 18382848 17383424
+RAMP plain 1280x768 triangle-hero.before 36701952 10622464 67202 43089920 18382848 30916608
+RAMP plain 1280x768 triangle-hero.1 38553344 11189552 67513 43106304 20381696 32096256
+RAMP plain 1280x768 triangle-hero.12 38553344 11190832 67519 43106304 20381696 32096256
+RAMP plain 1280x768 road.before 38553344 11181968 67554 43106304 20381696 32096256
+RAMP plain 1280x768 road.1 38586112 11189504 67586 43106304 20414464 32129024
+RAMP plain 1280x768 road.12 38586112 11189312 67592 43106304 20414464 32129024
+RAMP plain 1280x768 house1.before 39044864 11784944 77265 43548672 20414464 32849920
+RAMP plain 1280x768 house1.1 39782144 12237856 77719 43565056 20660224 33685504
+RAMP plain 1280x768 house1.12 39782144 12237664 77725 43565056 20660224 33685504
+RAMP plain 1280x768 house4.before 39814912 12320784 78051 43597824 20660224 33718272
+RAMP plain 1280x768 house4.1 40552192 12365808 78355 43597824 21397504 34455552
+RAMP plain 1280x768 house4.12 40552192 12366576 78364 43597824 21397504 34455552
+RAMP plain 1280x768 house16.before 40847104 12967760 79644 43663360 21397504 34750464
+RAMP plain 1280x768 house16.1 43861760 13142352 80859 43728896 24346624 37765120
+RAMP plain 1280x768 house16.12 43861760 13141072 80865 43728896 24346624 37765120
+RAMP plain 1280x768 released 26150656 9302624 54762 43761664 7536640 33751040
+RAMCASE noHouses
+RAMFULL noHouses 00-target-before-world 4621440 810720 7864320
+RAMFULL noHouses 00-outdoor-CPU-before-draw 213715008 110300592 13074432
+RAMFULL noHouses 00-ready-before-draw 219449536 118794368 13172736
+RAMFULL noHouses 01-first-completed-frame 345737664 155782976 128286720
+RAMFULL noHouses 02-twelfth-completed-frame 346868160 155617408 129499136
+RAMCASE plain
+RAMFULL plain 00-target-before-world 4604992 797408 7864320
+RAMFULL plain 00-outdoor-CPU-before-draw 243140736 122029616 8880128
+RAMFULL plain 00-ready-before-draw 252037376 131246544 8978432
+RAMFULL plain 01-first-completed-frame 393267776 170844480 147243008
+RAMFULL plain 02-twelfth-completed-frame 386140736 169406368 148455424
+RAMCASE detached
+RAMFULL detached 00-target-before-world 4670592 797984 7864320
+RAMFULL detached 00-outdoor-CPU-before-draw 326338880 128391280 14811136
+RAMFULL detached 00-ready-before-draw 336677312 136215248 14909440
+RAMFULL detached 01-first-completed-frame 524602176 193858512 234930176
+RAMFULL detached 02-twelfth-completed-frame 519441216 192867360 237453312
+RAMCASE packed
+RAMFULL packed 00-target-before-world 4604928 792800 7864320
+RAMFULL packed 00-outdoor-CPU-before-draw 321063296 126292928 28721152
+RAMFULL packed 00-ready-before-draw 335546880 133026048 31539200
+RAMFULL packed 01-first-completed-frame 534367040 202619520 254656512
+RAMFULL packed 02-twelfth-completed-frame 528452416 202371568 255246336
+RAMCASE normal
+RAMFULL normal 00-target-before-world 4588608 857312 7864320
+RAMFULL normal 00-outdoor-CPU-before-draw 318310656 130373264 14811136
+RAMFULL normal 00-ready-before-draw 327043456 138571696 14909440
+RAMFULL normal 01-first-completed-frame 520145728 196170496 234930176
+RAMFULL normal 02-twelfth-completed-frame 514968384 195151600 237453312

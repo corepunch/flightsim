@@ -1,0 +1,204 @@
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index abdc684..4ba4152 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -269,6 +269,8 @@ NS_ASSUME_NONNULL_BEGIN
+ /// is bound directly; other sources keep the oriented/resized/backdrop raster.
+ /// Does not compute the legacy texture average or create a retained LCTexture.
+ + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record;
++/// True only if the material still contains the original ImageIO raster.
+++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL * _Nullable)original;
+ /// Display aspect of one used slice. Shop atlases report the strip, not the whole file.
+ @property (nonatomic, readonly) float aspect;
+ @property (nonatomic, readonly, copy) LCColor *averageColor;
+@@ -881,6 +883,8 @@ BOOL LCMeshIsElevation(NSInteger slot);
+ @property(nonatomic, readonly) LCPhotoRecord *record;
+ @property(nonatomic, readonly) BOOL landmarkOnly;
+ @property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
++/// Return an independent wall material and let its live original feed a pier crop.
++- (SCNMaterial *)makeElevationMaterial;
+ @property(nonatomic, readonly) SCNMaterial *masonryMaterial;
+ @property(nonatomic, readonly) float aspect;
+ @end
+diff --git a/plugins/buildings/src/LCPhotoElevation.m b/plugins/buildings/src/LCPhotoElevation.m
+index a63a5fd..3663ac8 100644
+--- a/plugins/buildings/src/LCPhotoElevation.m
++++ b/plugins/buildings/src/LCPhotoElevation.m
+@@ -40,13 +40,7 @@ static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
+     return detached;
+ }
+ 
+-// Crop once from the actual building photograph. The same Lambert/tint and
+-// hardware mip wrapping serve both upper photo piers and ground stone courses.
+-SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+-    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
+-    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
+-    CGImageRef crop=LCMasonryOwnedCrop(image,box);
+-    if(image)CGImageRelease(image); if(src)CFRelease(src);
++static SCNMaterial *LCMasonryMaterial(CGImageRef CF_CONSUMED crop,NSString *name) {
+     if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
+     SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
+     m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
+@@ -58,6 +52,15 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+     return m;
+ }
+ 
++SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
++    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
++    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
++    CGImageRef crop=LCMasonryOwnedCrop(image,box);
++    if(image)CGImageRelease(image);
++    if(src)CFRelease(src);
++    return LCMasonryMaterial(crop,name);
++}
++
+ @interface LCPhotoSource ()
+ @property(nonatomic, readwrite) LCPhotoRecord *record;
+ @property(nonatomic, readwrite) BOOL landmarkOnly;
+@@ -66,6 +69,16 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+ @end
+ @implementation LCPhotoSource {
+     __weak SCNMaterial *_masonryMaterial;
++    __weak id _originalRaster;
++}
++- (SCNMaterial *)makeElevationMaterial {
++    BOOL original;
++    SCNMaterial *wall=[LCTexture materialForRecord:self.record usesOriginal:&original];
++    // The catalog outlives streamed cells. Never pin the full photo here.
++    @synchronized(self) {
++        _originalRaster=original ? wall.diffuse.contents : nil;
++    }
++    return wall;
+ }
+ - (NSInteger)masonrySlot {return LCMeshPhotoPierStart()+self.slot-LCMeshElevationStart();}
+ - (SCNMaterial *)masonryMaterial {
+@@ -81,7 +94,9 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+         NSArray *r=strip[@"masonryRasterPx"] ?: strip[@"masonryPx"];
+         CGRect box=CGRectMake([r[0] doubleValue],[r[1] doubleValue],
+                               [r[2] doubleValue]-[r[0] doubleValue],[r[3] doubleValue]-[r[1] doubleValue]);
+-        SCNMaterial *m=LCMasonrySwatch(self.record.path,self.record.name,box);
++        id image=_originalRaster;
++        SCNMaterial *m=image ? LCMasonryMaterial(LCMasonryOwnedCrop((__bridge CGImageRef)image,box),self.record.name)
++                             : LCMasonrySwatch(self.record.path,self.record.name,box);
+         _masonryMaterial=m;return m;
+     }
+ }
+diff --git a/plugins/buildings/src/LCTextureCatalog.m b/plugins/buildings/src/LCTextureCatalog.m
+index 5fa4671..aa573bb 100644
+--- a/plugins/buildings/src/LCTextureCatalog.m
++++ b/plugins/buildings/src/LCTextureCatalog.m
+@@ -212,11 +212,13 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source, BOOL materialOnly) {
+ // a new full-size thumbnail when the JPEG is already correctly sized/upright.
+ // A direct source can have a different Quartz average downsample even though
+ // its full-resolution sRGB pixels are identical; do not use it for that API.
+-static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
++static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly, BOOL *original) {
++    if (original) *original = NO;
+     NSURL *url = [NSURL fileURLWithPath:path];
+     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+     if (!src) return NULL;
+     CGImageRef cg = materialOnly ? LCOriginalMaterialPhoto(src) : NULL;
++    BOOL direct = cg != NULL;
+     if (!cg) {
+         NSDictionary *opts = @{
+             (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @1024,
+@@ -228,6 +230,8 @@ static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
+     CFRelease(src);
+     if (!cg) return NULL;
+     CGImageRef filled = LCFillBlackBackdrop(cg,materialOnly);
++    // Repaired backgrounds produce a new raster, even at the original size.
++    if (original) *original = direct && filled == cg;
+     CGImageRelease(cg);
+     return filled;
+ }
+@@ -237,7 +241,11 @@ static LCColor *LCFallbackPhotoColor(void) {
+ }
+ 
+ + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
+-    CGImageRef image = LCLoadPhoto(record.path, YES);
++    return [self materialForRecord:record usesOriginal:NULL];
++}
++
+++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL *)original {
++    CGImageRef image = LCLoadPhoto(record.path, YES, original);
+     LCRequirePhotoRaster(record,image);
+     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
+     SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
+@@ -253,7 +261,7 @@ static LCColor *LCFallbackPhotoColor(void) {
+     _imageAspect = 1.f;
+     _averageColor = LCFallbackPhotoColor();
+     _material = LCFlatPhotoMaterial(_averageColor);
+-    CGImageRef cg = LCLoadPhoto(self.path, NO);
++    CGImageRef cg = LCLoadPhoto(self.path, NO, NULL);
+     LCRequirePhotoRaster(self,cg);
+     if (!cg) return;
+     size_t w = CGImageGetWidth(cg);
+diff --git a/plugins/buildings/tests/Specifications.m b/plugins/buildings/tests/Specifications.m
+index cfb372d..6cdbdf0 100644
+--- a/plugins/buildings/tests/Specifications.m
++++ b/plugins/buildings/tests/Specifications.m
+@@ -171,6 +171,34 @@ static CGImageRef PhotoReferenceThumbnail(LCPhotoRecord *record) {
+     CGImageRef authored=CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+     CFRelease(source);assert(authored);return authored;
+ }
++// Only an unmodified wall may supply the raw pixel coordinates of a pier.
++// Make the private fixture unavailable after the wall is loaded to catch
++// a second ImageIO open, then compare against the ordinary standalone crop.
++static void CheckLiveMasonrySource(NSString *directory) {
++    for (LCPhotoSource *source in LCPhotoElevationCatalog()) @autoreleasepool {
++        if (source.landmarkOnly) continue;
++        LCPhotoRecord *record=source.record;
++        BOOL original=NO;
++        [LCTexture materialForRecord:record usesOriginal:&original];
++        if (!original) continue;
++        NSString *file=record.path.lastPathComponent;
++        NSString *copy=[directory stringByAppendingPathComponent:file];
++        NSFileManager *files=NSFileManager.defaultManager;
++        assert([files copyItemAtPath:record.path toPath:copy error:NULL]);
++        NSDictionary *entry=@{@"file":file,@"role":@"upper",@"floorStrips":record.floorStrips};
++        LCPhotoRecord *fixture=[[LCPhotoRecord alloc] initWithEntry:entry directory:directory];
++        LCPhotoSource *local=[LCPhotoSource new];
++        [local setValue:fixture forKey:@"record"];
++        SCNMaterial *wall=[local makeElevationMaterial];
++        assert([files removeItemAtPath:copy error:NULL]);
++        SCNMaterial *actual=local.masonryMaterial,*expected=source.masonryMaterial;
++        assert([PhotoPixels(RequirePhotoRaster(actual)) isEqualToData:PhotoPixels(RequirePhotoRaster(expected))]);
++        assert(wall.diffuse.contents && actual==local.masonryMaterial);
++        return;
++    }
++    assert(0 && "Expected a directly usable elevation raster");
++}
++
+ static void CheckMaterialOnlyFallbackFixtures(void) {
+     NSString *directory=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+     assert([NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL]);
+@@ -189,12 +217,16 @@ static void CheckMaterialOnlyFallbackFixtures(void) {
+         if([record.name isEqual:@"oversized"])assert(CGImageGetWidth(authored)==1024);
+         LCTexture *legacy=[[LCTexture alloc] initWithRecord:record];
+         CheckMaterialOnlyRaster(record,legacy,authored);CGImageRelease(authored);
++        BOOL original=YES;
++        [LCTexture materialForRecord:record usesOriginal:&original];
++        if (![record.name isEqual:@"upright-jpeg"]) assert(!original);
+     }
+     LCPhotoRecord *missing=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"missing.jpg",@"role":@"upper"} directory:directory];
+     LCTexture *legacy=[[LCTexture alloc] initWithRecord:missing];
+     SCNMaterial *fallback=[LCTexture materialForRecord:missing];
+     assert([fallback.diffuse.contents isEqual:legacy.material.diffuse.contents]);
+     assert([fallback.lightingModelName isEqual:legacy.material.lightingModelName]);
++    CheckLiveMasonrySource(directory);
+     assert([NSFileManager.defaultManager removeItemAtPath:directory error:NULL]);
+ }
+ 
+diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
+index c2ea820..0a40aee 100644
+--- a/plugins/city/render/CityMaterials.m
++++ b/plugins/city/render/CityMaterials.m
+@@ -713,7 +713,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
+             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
+             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
+-        } else material=[LCTexture materialForRecord:source.record];
++        } else material=[source makeElevationMaterial];
+         ApplyPhotoNight(masks,material,source.record,nil);
+         return material;
+     }

@@ -1,0 +1,329 @@
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..e750745 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,13 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@QA_ARM=base  HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@QA_ARM=wedge QA_WEDGE=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@QA_ARM=rail QA_RAIL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@QA_ARM=both QA_RAIL=1 QA_WEDGE=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@if [ ! -f $(root)/ran-base-0 ]; then QA_ARM=base QA_TURN=1 HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-base-0 || exit 1; fi
++	@if [ ! -f $(root)/ran-wedge-0 ]; then QA_ARM=wedge QA_TURN=1 QA_WEDGE=1 HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-wedge-0 || exit 1; fi
++	@if [ ! -f $(root)/ran-both-0 ]; then QA_ARM=both QA_TURN=1 QA_WEDGE=1 QA_RAIL=1 HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-both-0 || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..80a9af7 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -113,6 +113,9 @@ static void RecordStage(NSString *name,SCNScene *scene) {
+ }
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    NSDictionary *r=ResidentStages[name];
++    const char *arm=getenv("QA_ARM");
++    if(arm)printf("TRIAL %s %s %s %lld %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),name.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue],(long long)(ReviewPass.colorAttachments[0].texture.allocatedSize+ReviewPass.depthAttachment.texture.allocatedSize));
+ }
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+@@ -128,6 +131,38 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static int CurrentView;
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s-%d.bin",hour,CurrentView]];
++        BOOL reference=!strcmp(arm,"base");
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;uint64_t total=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);total+=delta;touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d %d %llu\n",arm,hour,CurrentView,touched,large,worst,total);
++        }
++    }
++}
++
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -354,7 +389,44 @@ int main(int argc,char **argv){@autoreleasepool {
+             renderer.overlaySKScene=session.hud;
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        if(getenv("QA_NOSHADOW")) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){ if(n.light.castsShadow)n.light.castsShadow=NO; }];
++        CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        if(getenv("QA_ARM")){
++            printf("TRIALTIME %s %.4f\n",getenv("QA_ARM"),(CFAbsoluteTimeGetCurrent()-started)*1000);
++
++
++            PhotoCheck(getenv("QA_ARM"),scene);
++            id city=presentation.renderer;
++            NSDictionary *homes=[city valueForKey:@"housing"];
++            unsigned live=0,plans=0;
++            for (id cell in homes.allValues)if([cell valueForKey:@"node"]){live++;plans+=[[cell valueForKey:@"plans"] count];}
++            printf("VIEWSIZE %s %s %u %u\n",getenv("QA_ARM"),getenv("HARBOR_FIXED_HOUR"),live,plans);
++            if(getenv("QA_TURN")){
++                simd_float4x4 initial=cam.simdTransform;
++                HRenderer *active=[session valueForKey:@"renderer"];
++                const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
++                for(int step=0;step<4;step++)@autoreleasepool{
++                    simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step],(simd_float3){0,1,0})));
++                    CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
++                    @autoreleasepool{[active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose];}
++                    CFAbsoluteTime ready=CFAbsoluteTimeGetCurrent();
++                    int polls=0;
++                    while(polls++<360 && ![(id)city buildingsReady]){
++                        @autoreleasepool{[active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose];}
++                        [NSThread sleepForTimeInterval:.01];
++                    }
++                    HCheck([(id)city buildingsReady]); [SCNTransaction flush];
++                    ResidentDraw(session,renderer,@"view");
++                    const char *arm=getenv("QA_ARM");
++                    printf("TURNCOST %s %s %d %.3f %llu %llu\n",arm,getenv("HARBOR_FIXED_HOUR"),step,(ready-before)*1000,Footprint(),ReviewDevice.currentAllocatedSize);
++                    CurrentView=step+1;
++                    PhotoCheck(arm,scene);
++                }
++            }
++            return 0;
++
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 9e008b4..2d8ff13 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -162,7 +162,44 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ }
+ @end
+ 
++// Enclose the entire viewport in a cone. Houses arrive before the first
++// pixel enters the frame. The extra angular margin on departure avoids
++// rebuilding cells repeatedly on small changes in camera heading.
++typedef struct {
++    simd_float3 forward;
++    float halfAngle;
++} LCHousingView;
++
++static LCHousingView HousingView(SCNNode *root,SCNNode *camera,CGSize size) {
++    SCNCamera *lens=camera.camera;
++    if (!lens || lens.usesOrthographicProjection || size.width<=0 || size.height<=0) return (LCHousingView){0};
++    float aspect=size.width/size.height;
++    if (lens.projectionDirection==SCNCameraProjectionDirectionHorizontal) aspect=1.f/aspect;
++    float angle=lens.fieldOfView*(M_PI/360.f);
++    if (!(angle>0 && angle<M_PI_2)) return (LCHousingView){0};
++    simd_float3 direction=[root simdConvertVector:(simd_float3){0,0,-1} fromNode:camera];
++    if (!(simd_length_squared(direction)>.0001f)) return (LCHousingView){0};
++    return (LCHousingView){simd_normalize(direction),atanf(tanf(angle)*hypotf(1,aspect))};
++}
++
++static BOOL HousingNeeded(LCHousingView view,simd_float3 eye,simd_float3 low,simd_float3 high,BOOL mounted) {
++    if (!getenv("QA_WEDGE")) return YES;
++    if (!(view.halfAngle>0)) return YES;
++    float angle=view.halfAngle+(mounted ? 24 : 12)*(M_PI/180.f);
++    if (!(angle<M_PI_2)) return YES;
++    // Keep the near district in all directions, including potential casters
++    // beyond the 84 m receiver range. Treat tall structures conservatively.
++    simd_float3 nearest=simd_clamp(eye,low,high);
++    if (simd_distance(eye.xz,nearest.xz)<190.f+fmaxf(0,high.y-eye.y)) return YES;
++    simd_float3 delta=(low+high)*.5f-eye;
++    float axial=simd_dot(delta,view.forward);
++    float lateral=simd_length(delta-view.forward*axial);
++    float radius=simd_length(high-low)*.5f+20.f;
++    return !(lateral*cosf(angle)-axial*sinf(angle)>radius);
++}
++
+ @interface LCHousingCell : NSObject
++@property(nonatomic) simd_float3 low,high;
+ @property(nonatomic) NSInteger key;
+ @property(nonatomic,strong) SCNNode *node;
+ @property(nonatomic,strong) LCBuildingStreams *streams;
+@@ -332,6 +369,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     float _foliageNight;
+     simd_float3 _lastEye;
+     simd_int2 _lastCell;
++    LCHousingView _housingView;
+     BOOL _hasLastEye,_hasLastCell;
+     NSInteger _seenHits;
+ }
+@@ -629,8 +667,20 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
+     NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
+     if (!plans.count) return;
+-    LCHousingCell *cell = [LCHousingCell new];
+-    cell.key = key.integerValue;
++    LCHousingCell *cell = _housing[key];
++    if (!cell) {
++        cell = [LCHousingCell new];
++        cell.key = key.integerValue;
++        simd_float3 low={INFINITY,INFINITY,INFINITY},high=-low;
++        for (LCRegionalBuilding *plan in plans) {
++            low=simd_min(low,plan.low);
++            high=simd_max(high,plan.high);
++        }
++        cell.low=low;
++        cell.high=high;
++        _housing[key]=cell;
++        if (!HousingNeeded(_housingView,eye,low,high,NO)) return;
++    }
+     cell.streams = _buildingStreams;
+     cell.plans = plans;
+     NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
+@@ -644,15 +694,39 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     if (damage) _damage[key] = [damage copy];
+     [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
+     [parent addChildNode:cell.node];
+-    _housing[key] = cell;
+     _hasLastEye = NO;
+ }
+ 
++- (void)updateHousingVisibility:(simd_float3)eye {
++    for (NSNumber *key in _housing) {
++        LCHousingCell *cell=_housing[key];
++        BOOL mounted=cell.node!=nil;
++        if (HousingNeeded(_housingView,eye,cell.low,cell.high,mounted)==mounted) continue;
++        @autoreleasepool {
++            if (!mounted) {
++                [self loadHousing:key parent:_loaded[key] eye:eye];
++            } else {
++                [cell.job cancel];
++                [_pending removeObjectIdenticalTo:cell];
++                [cell.node removeFromParentNode];
++                cell.node=nil;
++                cell.job=nil;
++                cell.plans=nil;
++                cell.levels=nil;
++                cell.requested=nil;
++                cell.dirty=NO;
++                [_damage removeObjectForKey:key];
++            }
++        }
++    }
++}
++
+ - (void)updateGlass:(float)time {
+     NSInteger hits = _city.windowHitCount;
+     if (hits!=_seenHits) {
+         _seenHits = hits;
+         for (NSNumber *key in _housing) {
++            if (!_housing[key].node) continue;
+             LCBuildingDamage *current = [_city damageForKey:key.integerValue];
+             LCBuildingDamage *previous = _damage[key];
+             if (current==previous || [current isEqual:previous]) continue;
+@@ -681,6 +755,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+         _hasLastEye = YES;
+         [_pending removeAllObjects];
+         for (LCHousingCell *cell in _housing.allValues) {
++            if (!cell.node) continue;
+             [cell measure:eye];
+             if (cell.dirty || ![cell.requested isEqual:cell.levels] || cell.job) [_pending addObject:cell];
+         }
+@@ -854,7 +929,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+     [self updateTunnelLights:eye];
+     [self updateGlass:(float)time];
++    _housingView=HousingView(_node,camera,viewport);
+     [self updateEye:eye];
++    [self updateHousingVisibility:eye];
+     [self updateHousing:eye];
+ }
+ 
+diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
+index ee4412b..19bbed4 100644
+--- a/plugins/city/render/RailSteelwork.m
++++ b/plugins/city/render/RailSteelwork.m
+@@ -1,6 +1,8 @@
+ #import "CityRender.h"
+ #import "../../buildings/src/LCBuilding.h"
+ #import "../../buildings/scene-kit/LCScene.h"
++#import "../../mesh/Mesh.h"
++#import "../../mesh/MeshPickableAttributes.h"
+ 
+ // Each volume shares the transform of a visible rail member.
+ typedef struct {
+@@ -231,12 +233,58 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+     }
+     SCNNode *root = [SCNNode node];
+     root.name = @"Elevated steelwork";
+-    for (NSData *section in sections.allValues) {
++    id<MTLDevice> device = getenv("QA_RAIL")?MTLCreateSystemDefaultDevice():nil;
++    for (NSData *section in sections.allValues) @autoreleasepool {
+         LCMeshBatch *batch = [LCMeshBatch new];
+         const RailMember *group = section.bytes;
+         for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
+         LCMesh *mesh = batch.mesh;
+-        if (mesh) [root addChildNode:LCSceneMeshNode(mesh,palette)];
++        if (!mesh) continue;
++        SCNNode *node = nil;
++        NSUInteger count = mesh.vertices.length / LCMeshStride;
++        if (device && count && count <= SIZE_MAX/sizeof(MeshPickableVertex) &&
++            count <= SIZE_MAX/sizeof(MeshShadingVertex) && mesh.colors.length == count*sizeof(simd_float4)) {
++            size_t surfaceBytes = count*sizeof(MeshPickableVertex);
++            MeshPickableVertex *surfaceBytesPtr = malloc(surfaceBytes);
++            id<MTLBuffer> shading = [device newBufferWithLength:count*sizeof(MeshShadingVertex)
++                                                       options:MTLResourceStorageModeShared];
++            if (surfaceBytesPtr && shading) {
++                const float *vertices = mesh.vertices.bytes;
++                const simd_float4 *colors = mesh.colors.bytes;
++                MeshShadingVertex *shadingBytes = shading.contents;
++                for (NSUInteger i=0;i<count;++i) {
++                    MeshPickableVertex *v = &surfaceBytesPtr[i];
++                    memcpy(v->xyz,vertices+i*8,3*sizeof(float));
++                    memcpy(v->uv,vertices+i*8+6,2*sizeof(float));
++                    for (NSUInteger c=0;c<3;++c) {
++                        float n = fmaxf(-1.f,fminf(1.f,vertices[i*8+3+c]));
++                        shadingBytes[i].normal[c] = (int8_t)lrintf(n*127.f);
++                    }
++                    float light = fmaxf(0.f,fminf(1.f,colors[i].x));
++                    shadingBytes[i].ambientVisibility = (uint8_t)lrintf(light*255.f);
++                }
++                NSData *surface = [NSData dataWithBytesNoCopy:surfaceBytesPtr length:surfaceBytes freeWhenDone:YES];
++                NSMutableArray<SCNGeometryElement *> *elements = [NSMutableArray arrayWithCapacity:mesh.groups.count];
++                for (LCMeshGroup *g in mesh.groups) {
++                    SCNGeometryElement *e = MeshCompactTriangleElement(g.indices,count);
++                    if (!e) { [elements removeAllObjects]; break; }
++                    [elements addObject:e];
++                }
++                if (elements.count == mesh.groups.count) {
++                    SCNGeometry *geometry = MeshPickableGeometry(surface,shading,0,count,elements);
++                    if (geometry) node = [SCNNode nodeWithGeometry:geometry];
++                }
++            } else {
++                free(surfaceBytesPtr);
++            }
++        }
++        if (!node) node = LCSceneMeshNode(mesh,palette);
++        else {
++            NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:mesh.groups.count];
++            for (LCMeshGroup *g in mesh.groups) [materials addObject:palette[g.slot]];
++            node.geometry.materials = materials;
++        }
++        if (node) [root addChildNode:node];
+     }
+     return root;
+ }

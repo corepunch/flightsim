@@ -1,0 +1,463 @@
+diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
+index 4171c5d..ec45226 100644
+--- a/games/harbor-district/ARCHITECTURE.md
++++ b/games/harbor-district/ARCHITECTURE.md
+@@ -738,7 +738,10 @@ spans the stair landings with a mezzanine below the tracks.
+ [RailSteelwork.array](../../plugins/city/render/RailSteelwork.m) repeats canopy frames, lamps,
+ railings and steps before the renderer computes local shadows and camera clearance.
+ [RailFinish.palette](../../plugins/city/render/RailFinish.m) binds the [photographs and prints](art/rail/README.md)
+-to the steelwork independently of map material indices. [SurveyReview](../../plugins/city/tests/SurveyReview.m)
++to the steelwork independently of map material indices. On Metal, all steelwork
++sections share one immutable buffer of 8-bit normals and sky visibility. Each
++keeps local float positions, UVs and triangle groups for native hit testing.
++[SurveyReview](../../plugins/city/tests/SurveyReview.m)
+ checks the mesh and captures platform and street views with `--stations`.
+ 
+ **Elevated rail lighting.** [HarborRailVisibility](../../plugins/city/render/RailSteelwork.m) combines
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..782aaa4 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,11 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@QA_ARM=base  HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@QA_ARM=shared QA_PACKED_RAIL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@if [ ! -f $(root)/ran-base-0 ]; then QA_ARM=base QA_TURN=1 HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-base-0 || exit 1; fi
++	@if [ ! -f $(root)/ran-shared-0 ]; then QA_ARM=shared QA_TURN=1 QA_PACKED_RAIL=1 HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-shared-0 || exit 1; fi
++	@if [ ! -f $(root)/ran-steel ]; then $(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 review=MarketRailAccessReview $(root)/Optimized/Reviews/MarketRailAccessReview/review && $(root)/Optimized/Reviews/MarketRailAccessReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" && touch $(root)/ran-steel || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..80a9af7 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -113,6 +113,9 @@ static void RecordStage(NSString *name,SCNScene *scene) {
+ }
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    NSDictionary *r=ResidentStages[name];
++    const char *arm=getenv("QA_ARM");
++    if(arm)printf("TRIAL %s %s %s %lld %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),name.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue],(long long)(ReviewPass.colorAttachments[0].texture.allocatedSize+ReviewPass.depthAttachment.texture.allocatedSize));
+ }
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+@@ -128,6 +131,38 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static int CurrentView;
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s-%d.bin",hour,CurrentView]];
++        BOOL reference=!strcmp(arm,"base");
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;uint64_t total=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);total+=delta;touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d %d %llu\n",arm,hour,CurrentView,touched,large,worst,total);
++        }
++    }
++}
++
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -354,7 +389,44 @@ int main(int argc,char **argv){@autoreleasepool {
+             renderer.overlaySKScene=session.hud;
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        if(getenv("QA_NOSHADOW")) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){ if(n.light.castsShadow)n.light.castsShadow=NO; }];
++        CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        if(getenv("QA_ARM")){
++            printf("TRIALTIME %s %.4f\n",getenv("QA_ARM"),(CFAbsoluteTimeGetCurrent()-started)*1000);
++
++
++            PhotoCheck(getenv("QA_ARM"),scene);
++            id city=presentation.renderer;
++            NSDictionary *homes=[city valueForKey:@"housing"];
++            unsigned live=0,plans=0;
++            for (id cell in homes.allValues)if([cell valueForKey:@"node"]){live++;plans+=[[cell valueForKey:@"plans"] count];}
++            printf("VIEWSIZE %s %s %u %u\n",getenv("QA_ARM"),getenv("HARBOR_FIXED_HOUR"),live,plans);
++            if(getenv("QA_TURN")){
++                simd_float4x4 initial=cam.simdTransform;
++                HRenderer *active=[session valueForKey:@"renderer"];
++                const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
++                for(int step=0;step<4;step++)@autoreleasepool{
++                    simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step],(simd_float3){0,1,0})));
++                    CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
++                    @autoreleasepool{[active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose];}
++                    CFAbsoluteTime ready=CFAbsoluteTimeGetCurrent();
++                    int polls=0;
++                    while(polls++<360 && ![(id)city buildingsReady]){
++                        @autoreleasepool{[active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose];}
++                        [NSThread sleepForTimeInterval:.01];
++                    }
++                    HCheck([(id)city buildingsReady]); [SCNTransaction flush];
++                    ResidentDraw(session,renderer,@"view");
++                    const char *arm=getenv("QA_ARM");
++                    printf("TURNCOST %s %s %d %.3f %llu %llu\n",arm,getenv("HARBOR_FIXED_HOUR"),step,(ready-before)*1000,Footprint(),ReviewDevice.currentAllocatedSize);
++                    CurrentView=step+1;
++                    PhotoCheck(arm,scene);
++                }
++            }
++            return 0;
++
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
+index ac7244c..dc0853d 100644
+--- a/plugins/city/native/CityPresentation.m
++++ b/plugins/city/native/CityPresentation.m
+@@ -128,7 +128,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     _garages = garages;
+     worldScene.renderer = _scenery;
+     if (city.elevatedRail) {
+-        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach];
++        _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:(getenv("QA_ARM")&&!getenv("QA_PACKED_RAIL")?nil:worldScene.device)];
+         [_scenery.vehicleOcclusion shadeRail:_rail.covers];
+         [parent addChildNode:_rail.root];
+     }
+diff --git a/plugins/city/render/CityRender.h b/plugins/city/render/CityRender.h
+index a02c138..1c0322a 100644
+--- a/plugins/city/render/CityRender.h
++++ b/plugins/city/render/CityRender.h
+@@ -154,6 +154,7 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
+ - (void)strip:(simd_float3)a to:(simd_float3)b startAcross:(simd_float3)startAcross endAcross:(simd_float3)endAcross
+         width:(float)width depth:(float)depth overhead:(BOOL)overhead;
+ - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
++- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
+ @end
+ 
+ NSArray<SCNMaterial *> *LCRailPalette(NSArray<NSURL *> *roots,NSArray<SCNMaterial *> *city);
+@@ -172,6 +173,8 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
+ @property(nonatomic,readonly) LCRailClearance *cameraClearance;
+ - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
+                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art;
++- (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
++                       palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art device:(id<MTLDevice>)device;
+ - (void)update:(float)time;
+ @end
+ 
+diff --git a/plugins/city/render/ElevatedRailRenderer.m b/plugins/city/render/ElevatedRailRenderer.m
+index 6524a69..51f66e0 100644
+--- a/plugins/city/render/ElevatedRailRenderer.m
++++ b/plugins/city/render/ElevatedRailRenderer.m
+@@ -256,6 +256,11 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+ 
+ - (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
+                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art {
++    return [self initWithSurvey:survey roots:roots palette:palette art:art device:nil];
++}
++
++- (instancetype)initWithSurvey:(NSDictionary *)survey roots:(NSArray<NSURL *> *)roots
++                       palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art device:(id<MTLDevice>)device {
+     if (!(self = [super init])) return nil;
+     _height = [survey[@"height"] floatValue];
+     _root = [SCNNode node];
+@@ -278,7 +283,7 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
+     }
+     _covers = [steel.covers copy];
+     _cameraClearance = [[LCRailClearance alloc] initWithCovers:_covers];
+-    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette)]];
++    [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];
+     return self;
+ }
+ 
+diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
+index ee4412b..6ef40ad 100644
+--- a/plugins/city/render/RailSteelwork.m
++++ b/plugins/city/render/RailSteelwork.m
+@@ -1,4 +1,6 @@
+ #import "CityRender.h"
++#import "../../mesh/Mesh.h"
++#import "../../mesh/MeshPickableAttributes.h"
+ #import "../../buildings/src/LCBuilding.h"
+ #import "../../buildings/scene-kit/LCScene.h"
+ 
+@@ -134,6 +136,59 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+     }
+ }
+ 
++// Normals and baked visibility are the only non-pickable attributes of
++// steelwork. Share one immutable shading stream across all 40 m sections.
++// Keep each section's float positions and tiled UVs local for CPU picking.
++static NSUInteger RailShadingCount(const RailMember *members,NSUInteger count) {
++    NSUInteger total=0;
++    for (NSUInteger i=0;i<count;++i) {
++        RailMember m=members[i];
++        if (m.divisions.x<=0 || m.divisions.y<=0 || m.divisions.z<=0) return 0;
++        uint64_t x=(uint64_t)m.divisions.x+1,y=(uint64_t)m.divisions.y+1,z=(uint64_t)m.divisions.z+1;
++        // The two end faces are absent on uncapped girders.
++        uint64_t pairs=x*z+y*z+(m.capped?x*y:0);
++        if (pairs>UINT32_MAX/2 || total>NSUIntegerMax/sizeof(MeshShadingVertex)-pairs*2) return 0;
++        total+=pairs*2;
++    }
++    return total;
++}
++
++static SCNNode *RailSectionNode(LCMesh *mesh,NSArray<SCNMaterial *> *palette,
++                                id<MTLBuffer> shading,NSUInteger first) {
++    NSUInteger count=mesh.vertices.length/LCMeshStride;
++    if (!shading || !count || mesh.vertices.length%LCMeshStride || mesh.colors.length!=count*sizeof(simd_float4) ||
++        first>shading.length/sizeof(MeshShadingVertex) || count>shading.length/sizeof(MeshShadingVertex)-first) return nil;
++    MeshPickableVertex *cpu=malloc(count*sizeof(*cpu));
++    if (!cpu) return nil;
++    MeshShadingVertex *gpu=(MeshShadingVertex *)shading.contents+first;
++    const float *v=mesh.vertices.bytes,*color=mesh.colors.bytes;
++    for (NSUInteger i=0;i<count;++i,v+=8,color+=4) {
++        if (!(color[0]>=0 && color[0]<=1 && color[1]==color[0] && color[2]==color[0] && color[3]==1)) {
++            free(cpu);return nil;
++        }
++        memcpy(cpu[i].xyz,v,sizeof(cpu[i].xyz));
++        memcpy(cpu[i].uv,v+6,sizeof(cpu[i].uv));
++        for (NSUInteger j=0;j<3;++j) {
++            if (!(fabsf(v[j+3])<=1.000001f)) { free(cpu);return nil; }
++            gpu[i].normal[j]=(int8_t)lrintf(v[j+3]*127);
++        }
++        gpu[i].ambientVisibility=(uint8_t)lrintf(color[0]*255);
++    }
++    NSData *surface=[NSData dataWithBytesNoCopy:cpu length:count*sizeof(*cpu) freeWhenDone:YES];
++    NSMutableArray *elements=[NSMutableArray arrayWithCapacity:mesh.groups.count];
++    NSMutableArray *materials=[NSMutableArray arrayWithCapacity:mesh.groups.count];
++    for (LCMeshGroup *group in mesh.groups) {
++        SCNGeometryElement *element=MeshCompactTriangleElement(group.indices,count);
++        if (!element || group.slot<0 || (NSUInteger)group.slot>=palette.count) return nil;
++        [elements addObject:element];
++        [materials addObject:palette[group.slot]];
++    }
++    SCNGeometry *geometry=MeshPickableGeometryRange(surface,0,shading,first,count,elements);
++    if (!geometry) return nil;
++    geometry.materials=materials;
++    return [SCNNode nodeWithGeometry:geometry];
++}
++
+ @implementation LCRailSteelwork {
+     NSMutableData *_members,*_covers;
+ }
+@@ -207,6 +262,10 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+ }
+ 
+ - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette {
++    return [self nodeWithPalette:palette device:nil];
++}
++
++- (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device {
+     NSMutableDictionary<NSNumber *,NSMutableData *> *neighbors = [NSMutableDictionary dictionary];
+     NSMutableDictionary<NSNumber *,NSMutableData *> *sections = [NSMutableDictionary dictionary];
+     const RailMember *members = _members.bytes;
+@@ -231,12 +290,20 @@ static void DrawMember(RailMember m,LCMeshBatch *batch,NSDictionary<NSNumber *,N
+     }
+     SCNNode *root = [SCNNode node];
+     root.name = @"Elevated steelwork";
+-    for (NSData *section in sections.allValues) {
++    NSUInteger total=device ? RailShadingCount(members,_members.length/sizeof(*members)) : 0;
++    id<MTLBuffer> shading=total ? [device newBufferWithLength:total*sizeof(MeshShadingVertex)
++                                                     options:MTLResourceStorageModeShared] : nil;
++    shading.label=@"Rail steelwork: normals and sky visibility";
++    NSUInteger first=0;
++    for (NSData *section in sections.allValues) @autoreleasepool {
+         LCMeshBatch *batch = [LCMeshBatch new];
+         const RailMember *group = section.bytes;
+         for (NSUInteger i=0;i<section.length/sizeof(*group);++i) DrawMember(group[i],batch,neighbors);
+         LCMesh *mesh = batch.mesh;
+-        if (mesh) [root addChildNode:LCSceneMeshNode(mesh,palette)];
++        if (!mesh) continue;
++        SCNNode *node=RailSectionNode(mesh,palette,shading,first);
++        if (node) first+=mesh.vertices.length/LCMeshStride;
++        [root addChildNode:node ?: LCSceneMeshNode(mesh,palette)];
+     }
+     return root;
+ }
+diff --git a/plugins/city/tests/MarketRailAccessReview.m b/plugins/city/tests/MarketRailAccessReview.m
+index 0acc72d..14ddc72 100644
+--- a/plugins/city/tests/MarketRailAccessReview.m
++++ b/plugins/city/tests/MarketRailAccessReview.m
+@@ -1,4 +1,5 @@
+ #import "Review.h"
++#import "../../mesh/MeshPickableAttributes.h"
+ 
+ // Native player input and actual rendered station steel, on the same cooked map.
+ static const float AccessMezz=4.66f;
+@@ -167,6 +168,68 @@ static void WalkStation(HWorld *world,LCCityMap *city,NSDictionary *station,NSDi
+     }
+ }
+ 
++// Keep the two fixtures in separate 40 m sections with distinct finishes.
++static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> device) {
++    LCRailSteelwork *source=[LCRailSteelwork new];
++    for (int i=0;i<2;++i)
++        [source box:(simd_float3){20+80*i,3,20} along:(simd_float3){0,0,1} size:(simd_float3){2,2,2}
++               slot:(i?LCRailGirder:LCRailConcrete) divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
++    SCNNode *legacy=[source nodeWithPalette:palette],*packed=[source nodeWithPalette:palette device:device];
++    ReviewRequire(legacy.childNodes.count==2 && packed.childNodes.count==2,@"Lost rail sections");
++    id<MTLBuffer> shared=nil;
++    NSUInteger offsets=0;
++    for (SCNNode *node in packed.childNodes) {
++        SCNGeometry *g=node.geometry,*old=nil;
++        for (SCNNode *ref in legacy.childNodes)
++            if (ref.geometry.firstMaterial==g.firstMaterial) old=ref.geometry;
++        SCNGeometryElement *e=g.geometryElements.firstObject;
++        ReviewRequire(old && e.bytesPerIndex==2 && [e.data isEqual:old.geometryElements.firstObject.data],
++                      @"Rail materials or compact indices changed");
++        SCNGeometrySource *n=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
++        SCNGeometrySource *a=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
++        id<MTLBuffer> buffer=MeshAttributeBuffer(g,n);
++        if (!shared) shared=buffer;
++        ReviewRequire(buffer && shared==buffer && buffer==MeshAttributeBuffer(g,a) &&
++                      n.dataStride==4 && a.dataStride==4 && a.dataOffset==n.dataOffset+3 &&
++                      n.vectorCount==24 && a.vectorCount==24 && buffer.length==48*sizeof(MeshShadingVertex),
++                      @"Rail sections must share packed normal and visibility storage");
++        ReviewRequire(n.dataOffset==0 || n.dataOffset==24*sizeof(MeshShadingVertex),@"Invalid shading range");
++        offsets |= n.dataOffset ? 2 : 1;
++        SCNGeometrySource *p=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
++        SCNGeometrySource *uv=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
++        ReviewRequire(p.dataStride==20 && uv.dataStride==20 && uv.dataOffset==12,@"Expected compact CPU surface");
++        for (SCNGeometrySource *s in @[p,uv,n,a]) {
++            SCNGeometrySource *ref=[old geometrySourcesForSemantic:s.semantic].firstObject;
++            const uint8_t *bytes=MeshAttributeBytes(g,s,NULL);
++            for (NSUInteger i=0;i<24;++i) {
++                const uint8_t *data=bytes+s.dataOffset+i*s.dataStride;
++                const uint8_t *orig=(const uint8_t *)ref.data.bytes+ref.dataOffset+i*ref.dataStride;
++                if (s==p || s==uv) {
++                    ReviewRequire(!memcmp(data,orig,s==p?12:8),@"Rail positions or UVs changed");
++                    continue;
++                }
++                for (int j=0;j<(s==n?3:1);++j) {
++                    float f;
++                    memcpy(&f,orig+j*sizeof(float),sizeof(f));
++                    float actual=s==n ? ((const int8_t *)data)[j]/127.f : data[0]/255.f;
++                    ReviewRequire(fabsf(f-actual)<=(s==n ? .5f/127 : .5f/255)+.00001f,@"Wrong rail shading");
++                }
++            }
++        }
++    }
++    ReviewRequire(offsets==3,@"Rail shading ranges overlap");
++    NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
++    for (int i=0;i<2;++i) {
++        SCNVector3 from=SCNVector3Make(20.3f+80*i,8,20),to=SCNVector3Make(from.x,-2,20);
++        SCNHitTestResult *a=[legacy hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
++        SCNHitTestResult *b=[packed hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
++        ReviewRequire(a && b && a.faceIndex==b.faceIndex &&
++                      CGPointEqualToPoint([a textureCoordinatesWithMappingChannel:0],[b textureCoordinatesWithMappingChannel:0]),
++                      @"Native rail triangle hit or UV changed");
++    }
++}
++
++
+ int main(int argc,const char *argv[]) {
+     @autoreleasepool {
+         ReviewRequire(argc==2&&MTLCreateSystemDefaultDevice(),@"Expected cooked map and native Metal");
+@@ -189,7 +252,8 @@ int main(int argc,const char *argv[]) {
+         LCRailCoach *coach=[[LCRailCoach alloc]initWithRoots:city.roots error:&error];
+         ReviewRequire(coach!=nil,error.localizedDescription);
+         NSArray *palette=ReviewPalette(city),*steelPalette=LCRailPalette(city.roots,palette);
+-        LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach];
++        CheckPackedSteel(steelPalette,MTLCreateSystemDefaultDevice());
++        LCElevatedRail *scene=[[LCElevatedRail alloc]initWithSurvey:rail roots:city.roots palette:palette art:coach device:MTLCreateSystemDefaultDevice()];
+         SCNNode *steel=[scene.root childNodeWithName:@"Elevated steelwork" recursively:YES];
+         ReviewRequire(steel!=nil,@"Cannot inspect actual generated portal, tracks and station geometry");
+         for(NSDictionary *station in stations){
+diff --git a/plugins/city/tests/SurveyReview.m b/plugins/city/tests/SurveyReview.m
+index 8678780..b1cbb17 100644
+--- a/plugins/city/tests/SurveyReview.m
++++ b/plugins/city/tests/SurveyReview.m
+@@ -1,4 +1,5 @@
+ #import "Review.h"
++#import "../../mesh/MeshPickableAttributes.h"
+ 
+ typedef void (^ReviewShot)(NSString *,simd_float3,simd_float3,CGFloat);
+ typedef void (^ReviewSave)(NSString *,CGSize);
+@@ -83,7 +84,13 @@ static BOOL CheckImage(id object,size_t width,size_t height) {
+     return CGImageGetWidth(image)==width && CGImageGetHeight(image)==height;
+ }
+ 
+-static float ReviewComponent(SCNGeometrySource *source,NSUInteger i,NSUInteger component) {
++static float ReviewComponent(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger i,NSUInteger component) {
++    id<MTLBuffer> buffer = MeshAttributeBuffer(geometry,source);
++    if (buffer) {
++        const uint8_t *bytes = (const uint8_t *)buffer.contents + source.dataOffset + i*source.dataStride + component;
++        if ([source.semantic isEqual:SCNGeometrySourceSemanticColor]) return bytes[0]/255.f;
++        if ([source.semantic isEqual:SCNGeometrySourceSemanticNormal]) return ((const int8_t *)bytes)[0]/127.f;
++    }
+     float value;
+     memcpy(&value,(const uint8_t *)source.data.bytes+source.dataOffset+i*source.dataStride+component*sizeof(float),sizeof(value));
+     return value;
+@@ -106,12 +113,12 @@ static void CheckSteel(HRenderer *renderer,NSDictionary *rail) {
+         SCNGeometrySource *vertices = [geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+         ReviewRequire(colors && vertices,@"Missing steelwork vertices or AO");
+         for (NSUInteger i=0;i<colors.vectorCount;++i) {
+-            float shade = ReviewComponent(colors,i,0);
++            float shade = ReviewComponent(geometry,colors,i,0);
+             darkest = fminf(darkest,shade);
+             brightest = fmaxf(brightest,shade);
+         }
+         for (NSUInteger i=0;i<vertices.vectorCount;++i) {
+-            if (ReviewComponent(vertices,i,1)>height+.50f) ++deckEdges;
++            if (ReviewComponent(geometry,vertices,i,1)>height+.50f) ++deckEdges;
+         }
+         triangles += ReviewTriangles(geometry);
+     }
+diff --git a/plugins/mesh/MeshPickableAttributes.h b/plugins/mesh/MeshPickableAttributes.h
+index b688888..4f89795 100644
+--- a/plugins/mesh/MeshPickableAttributes.h
++++ b/plugins/mesh/MeshPickableAttributes.h
+@@ -14,6 +14,10 @@ _Static_assert(sizeof(MeshPickableVertex)==20 && sizeof(MeshShadingVertex)==4,"S
+ // custom shader. The ambientVisibility byte is a scalar, not opacity or paint.
+ SCNGeometry *MeshPickableGeometry(NSData *surface,id<MTLBuffer> shading,NSUInteger first,NSUInteger count,
+                                  NSArray<SCNGeometryElement *> *elements);
++// Sections may own separate local pick surfaces but share the same shading
++// allocation. Both offsets are in vertices.
++SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,id<MTLBuffer> shading,
++                                      NSUInteger shadingFirst,NSUInteger count,NSArray<SCNGeometryElement *> *elements);
+ // Borrow while its geometry is alive. For compact GPU attributes, exposes the
+ // *same* immutable shared Metal allocation, never a second expanded CPU copy.
+ const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger *length);
+diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
+index 60a6c24..28926f4 100644
+--- a/plugins/mesh/MeshPickableAttributes.m
++++ b/plugins/mesh/MeshPickableAttributes.m
+@@ -11,10 +11,16 @@ const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,N
+     NSData *cpu=source.data;if(length)*length=cpu.length;return cpu.bytes;
+ }
+ SCNGeometry *MeshPickableGeometry(NSData *surface,id<MTLBuffer> shading,NSUInteger first,NSUInteger count,NSArray<SCNGeometryElement *> *elements){
+-    if(!count||!shading||shading.storageMode!=MTLStorageModeShared ||
+-       first>surface.length/sizeof(MeshPickableVertex)||count>surface.length/sizeof(MeshPickableVertex)-first ||
+-       first>shading.length/sizeof(MeshShadingVertex)||count>shading.length/sizeof(MeshShadingVertex)-first)return nil;
+-    NSUInteger cpu=first*sizeof(MeshPickableVertex),gpu=first*sizeof(MeshShadingVertex);
++    return MeshPickableGeometryRange(surface,first,shading,first,count,elements);
++}
++SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,id<MTLBuffer> shading,
++                                      NSUInteger shadingFirst,NSUInteger count,NSArray<SCNGeometryElement *> *elements) {
++    NSUInteger surfaceCount=surface.length/sizeof(MeshPickableVertex);
++    NSUInteger shadingCount=shading.length/sizeof(MeshShadingVertex);
++    if(!count || !shading || shading.storageMode!=MTLStorageModeShared ||
++       surfaceFirst>surfaceCount || count>surfaceCount-surfaceFirst ||
++       shadingFirst>shadingCount || count>shadingCount-shadingFirst) return nil;
++    NSUInteger cpu=surfaceFirst*sizeof(MeshPickableVertex),gpu=shadingFirst*sizeof(MeshShadingVertex);
+     SCNGeometrySource*P=[SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticVertex vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:cpu dataStride:sizeof(MeshPickableVertex)];
+     SCNGeometrySource*N=[SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatChar3Normalized semantic:SCNGeometrySourceSemanticNormal vertexCount:count dataOffset:gpu dataStride:sizeof(MeshShadingVertex)];
+     SCNGeometrySource*U=[SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticTexcoord vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:cpu+offsetof(MeshPickableVertex,uv) dataStride:sizeof(MeshPickableVertex)];

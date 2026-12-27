@@ -1,0 +1,339 @@
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..1eef602 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,7 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@if [ ! -f $(root)/ran-base-12 ]; then QA_ARM=base QA_TURN=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-base-12 || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 4db3ee6..d18a99e 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -113,9 +113,187 @@ static void RecordStage(NSString *name,SCNScene *scene) {
+ }
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    NSDictionary *r=ResidentStages[name];
++    const char *arm=getenv("QA_ARM");
++    if(arm)printf("TRIAL %s %s %s %lld %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),name.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue],(long long)(ReviewPass.colorAttachments[0].texture.allocatedSize+ReviewPass.depthAttachment.texture.allocatedSize));
+ }
++// QA-only Metal allocation census. Import in one diagnostic process, call
++// ProbeBegin(device) before scene construction and ProbeEnd() after its draws.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#import <objc/runtime.h>
++#include <stdio.h>
++#include <stdint.h>
++
++typedef id<MTLTexture> ProbeTextureResult(id, SEL, MTLTextureDescriptor *)
++    __attribute__((ns_returns_retained));
++typedef id<MTLBuffer> ProbeBufferLengthResult(id, SEL, NSUInteger, MTLResourceOptions)
++    __attribute__((ns_returns_retained));
++typedef id<MTLBuffer> ProbeBufferBytesResult(id, SEL, const void *, NSUInteger, MTLResourceOptions)
++    __attribute__((ns_returns_retained));
++
++static IMP ProbeOriginalTexture;
++static IMP ProbeOriginalBufferLength;
++static IMP ProbeOriginalBufferBytes;
++static Method ProbeTextureMethod;
++static Method ProbeBufferLengthMethod;
++static Method ProbeBufferBytesMethod;
++static NSMapTable *ProbeResources;
++static NSLock *ProbeLock;
++static id<MTLDevice> ProbeDevice;
++static id<MTLCommandQueue> ProbeQueue;
++static id<MTLBuffer> ProbeScratch;
++static NSUInteger ProbeScratchLength;
++static BOOL ProbeActive;
++static uint64_t ProbeTextureCalls;
++static uint64_t ProbeBufferCalls;
++static uint64_t ProbeBufferBytesCalls;
++
++static NSDictionary *ProbeTextureInfo(MTLTextureDescriptor *d, id<MTLTexture> t) {
++    return @{ @"type": @"texture", @"format": @(d.pixelFormat),
++        @"width": @(d.width), @"height": @(d.height), @"depth": @(d.depth),
++        @"mips": @(d.mipmapLevelCount), @"usage": @(d.usage),
++        @"storage": @(d.storageMode), @"tag": t.label ?: @"",
++        @"allocated": @(t.allocatedSize) };
++}
++
++static id<MTLTexture> ProbeTexture(id self, SEL cmd, MTLTextureDescriptor *descriptor)
++    __attribute__((ns_returns_retained));
++static id<MTLTexture> ProbeTexture(id self, SEL cmd, MTLTextureDescriptor *descriptor) {
++    ProbeTextureResult *call = (ProbeTextureResult *)ProbeOriginalTexture;
++    id<MTLTexture> texture = call(self, cmd, descriptor);
++    if (texture) {
++        [ProbeLock lock];
++        if (ProbeActive) {
++            ++ProbeTextureCalls;
++            [ProbeResources setObject:ProbeTextureInfo(descriptor, texture) forKey:texture];
++        }
++        [ProbeLock unlock];
++    }
++    return texture;
++}
++
++static id<MTLBuffer> ProbeBufferLength(id self, SEL cmd, NSUInteger length, MTLResourceOptions options)
++    __attribute__((ns_returns_retained));
++static id<MTLBuffer> ProbeBufferLength(id self, SEL cmd, NSUInteger length, MTLResourceOptions options) {
++    ProbeBufferLengthResult *call = (ProbeBufferLengthResult *)ProbeOriginalBufferLength;
++    id<MTLBuffer> buffer = call(self, cmd, length, options);
++    if (buffer) {
++        [ProbeLock lock];
++        if (ProbeActive) {
++            ++ProbeBufferCalls;
++            [ProbeResources setObject:@{ @"type": @"buffer-length", @"length": @(length),
++                @"allocated": @(buffer.allocatedSize), @"options": @(options), @"tag": buffer.label ?: @"" } forKey:buffer];
++        }
++        [ProbeLock unlock];
++    }
++    return buffer;
++}
++
++static id<MTLBuffer> ProbeBufferBytes(id self, SEL cmd, const void *bytes, NSUInteger length, MTLResourceOptions options)
++    __attribute__((ns_returns_retained));
++static id<MTLBuffer> ProbeBufferBytes(id self, SEL cmd, const void *bytes, NSUInteger length, MTLResourceOptions options) {
++    ProbeBufferBytesResult *call = (ProbeBufferBytesResult *)ProbeOriginalBufferBytes;
++    id<MTLBuffer> buffer = call(self, cmd, bytes, length, options);
++    if (buffer) {
++        [ProbeLock lock];
++        if (ProbeActive) {
++            ++ProbeBufferBytesCalls;
++            [ProbeResources setObject:@{ @"type": @"buffer-bytes", @"length": @(length),
++                @"allocated": @(buffer.allocatedSize), @"options": @(options), @"tag": buffer.label ?: @"" } forKey:buffer];
++        }
++        [ProbeLock unlock];
++    }
++    return buffer;
++}
++
++static void ProbeBegin(id<MTLDevice> device) {
++    if (!device || ProbeActive) return;
++    ProbeLock = [NSLock new];
++    ProbeResources = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
++                                           valueOptions:NSPointerFunctionsStrongMemory];
++    ProbeDevice = device;
++    Class cls = object_getClass(device);
++    ProbeTextureMethod = class_getInstanceMethod(cls, @selector(newTextureWithDescriptor:));
++    ProbeBufferLengthMethod = class_getInstanceMethod(cls, @selector(newBufferWithLength:options:));
++    ProbeBufferBytesMethod = class_getInstanceMethod(cls, @selector(newBufferWithBytes:length:options:));
++    if (!ProbeTextureMethod || !ProbeBufferLengthMethod || !ProbeBufferBytesMethod) {
++        fprintf(stderr, "METAL_LEDGER unsupported device selectors\n");
++        ProbeResources = nil; ProbeLock = nil; ProbeDevice = nil;
++        return;
++    }
++    ProbeOriginalTexture = method_setImplementation(ProbeTextureMethod, (IMP)ProbeTexture);
++    ProbeOriginalBufferLength = method_setImplementation(ProbeBufferLengthMethod, (IMP)ProbeBufferLength);
++    ProbeOriginalBufferBytes = method_setImplementation(ProbeBufferBytesMethod, (IMP)ProbeBufferBytes);
++    ProbeQueue = [device newCommandQueue];
++    ProbeActive = YES;
++}
++
++static IMP OldHeap;
++typedef id<MTLHeap> (*HeapNew)(id,SEL,MTLHeapDescriptor *) __attribute__((ns_returns_retained));
++static id<MTLHeap> HeapTrack(id obj,SEL sel,MTLHeapDescriptor *d) __attribute__((ns_returns_retained));
++static id<MTLHeap> HeapTrack(id obj,SEL sel,MTLHeapDescriptor *d){
++    id<MTLHeap> h=((HeapNew)OldHeap)(obj,sel,d);
++    if(h) { [ProbeLock lock];[ProbeResources setObject:@{@"type":@"heap",@"allocated":@(h.size)} forKey:h];[ProbeLock unlock]; }
++    return h;
++}
++static void AssetStart(id<MTLDevice> device) {
++    if(!getenv("QA_ARM"))return;
++    ProbeBegin(device);
++    Method heap=class_getInstanceMethod(object_getClass(device),@selector(newHeapWithDescriptor:));
++    OldHeap=method_setImplementation(heap,(IMP)HeapTrack);
++}
++static unsigned AssetView;
++static void AssetTotals(const char *point,NSMutableDictionary *counts) {
++    for(NSString *key in counts) {
++        NSArray *a=counts[key];
++        printf("RESOURCES %u %s %s %llu %llu %llu\n",AssetView,point,key.UTF8String,[a[0] unsignedLongLongValue],[a[1] unsignedLongLongValue],[a[2] unsignedLongLongValue]);
++    }
++}
++static void AssetAdd(NSMutableDictionary *counts,NSString *key,uint64_t payload,uint64_t allocated) {
++    NSArray *a=counts[key];
++    counts[key]=@[@([a[0] unsignedLongLongValue]+1),@([a[1] unsignedLongLongValue]+payload),@([a[2] unsignedLongLongValue]+allocated)];
++}
++static void AssetReport(const char *point) {
++    if(!ProbeActive)return;
++    @autoreleasepool {
++        unsigned long long device=ReviewDevice.currentAllocatedSize,sum=0;
++        NSMutableDictionary *counts=[NSMutableDictionary dictionary];
++        [ProbeLock lock];
++        for(id obj in ProbeResources.keyEnumerator.allObjects){
++            NSDictionary *r=[ProbeResources objectForKey:obj];NSString *kind=r[@"type"];
++            NSUInteger bytes=[r[@"allocated"] unsignedIntegerValue],len=[r[@"length"] unsignedIntegerValue];
++            NSString *key;
++            if([kind isEqual:@"texture"]){
++                id<MTLTexture> tex=obj;
++                if(obj==ReviewPass.colorAttachments[0].texture)key=@"target.color";
++                else if(obj==ReviewPass.depthAttachment.texture)key=@"target.depth";
++                else if(tex.usage&MTLTextureUsageRenderTarget)key=tex.width==1536?@"target.shadow":@"target.other";
++                else if(tex.depth>1)key=@"texture.volume";
++                else if(tex.pixelFormat==MTLPixelFormatBC1_RGBA_sRGB)key=@"texture.bc1";
++                else if(tex.textureType==MTLTextureTypeCube)key=@"texture.cube";
++                else key=tex.mipmapLevelCount>1?@"texture.mip":@"texture.single";
++                if(!AssetView && !strcmp(point,"first"))
++                    printf("OWNERS image %s %lu %lu %lu %lu %lu %lu %lu %s\n",key.UTF8String,(unsigned long)tex.pixelFormat,(unsigned long)tex.width,(unsigned long)tex.height,(unsigned long)tex.depth,(unsigned long)tex.mipmapLevelCount,(unsigned long)tex.arrayLength,(unsigned long)bytes,(tex.label?:@"-").UTF8String);
++            } else if([kind isEqual:@"heap"]){
++                id<MTLHeap> h=obj;
++                key=[h.label isEqual:@"Static cell triangle indices"]?@"heap.indices":@"heap.other";len=h.usedSize;
++            } else {
++                id<MTLBuffer> b=obj;
++                NSString *label=b.label?:@"";
++                key=[label containsString:@"rail"]?@"buffer.rail":[kind isEqual:@"buffer-length"]?@"buffer.length":@"buffer.bytes";
++            }
++            sum+=bytes;
++            AssetAdd(counts,key,len,bytes);
++        }
++        [ProbeLock unlock];
++        AssetTotals(point,counts);
++        printf("DEVICE %u %s %llu %llu %lld\n",AssetView,point,device,sum,(long long)device-(long long)sum);
++    }
++}
++
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+-    ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
++    ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);AssetStart(device);
+     MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+     color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
+     MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+@@ -128,6 +306,7 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -139,7 +318,8 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
+                        commandBuffer:commands passDescriptor:ReviewPass];
+             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+         }
+-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
++        if (StartupMode && !frame) {SampleStartup(@"01-first-completed-frame");AssetReport("first");}
++        if (StartupMode && frame==11) AssetReport("twelve");
+     }
+     if (StartupMode) SampleStartup(name);
+     else RecordStage(name,renderer.scene);
+@@ -296,6 +476,69 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
+              @"logicalIndexBytes":@(indexBytes),@"packedBuildingCells":@(packed.count),
+              @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
+ }
++static void MeasureAsset(NSMutableDictionary *owners,NSMutableDictionary *sizes,NSString *kind,NSString *owner,const void *ptr,NSUInteger bytes){
++    if(!ptr || !bytes)return;
++    NSValue *addr=[NSValue valueWithPointer:ptr];
++    NSString *old=owners[addr];
++    NSString *key=[NSString stringWithFormat:@"%@.%@",kind,owner];
++    if(old && ![old isEqual:key])key=[kind stringByAppendingString:@".shared"];
++    owners[addr]=key;
++    if(bytes>[sizes[addr] unsignedIntegerValue])sizes[addr]=@(bytes);
++}
++static void Models(SCNScene *scene,HSession *session) {
++    NSMutableDictionary *counts=[NSMutableDictionary dictionary],*owners=[NSMutableDictionary dictionary],*sizes=[NSMutableDictionary dictionary];
++    SCNNode *moving=[[session valueForKey:@"renderer"] valueForKey:@"moving"];
++    NSHashTable *hold=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    NSHashTable *seen=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
++        NSString *owner=@"other";
++        for(SCNNode *p=node;p;p=p.parentNode){
++            if([p.name isEqual:@"CityMap:buildings"]){owner=@"houses";break;}
++            if([p.name isEqual:@"CityMap:fixtures"]){owner=@"detail";break;}
++            if([p.name isEqual:@"CityMap:terrain"]){owner=p==node?@"terrain":@"terrainProps";break;}
++            if([p.name isEqual:@"Elevated steelwork"]){owner=@"rail";break;}
++            if(moving&&p.parentNode==moving){owner=([p.name hasPrefix:@"Harbor:pedestrian:"]||[p.name hasPrefix:@"Harbor:civilian-occupant:"])?@"person":@"vehicleOther";break;}
++        }
++        NSMutableArray<SCNGeometry *> *pending=[NSMutableArray array];
++        if(node.geometry)[pending addObject:node.geometry];
++        if(node.skinner.baseGeometry)[pending addObject:node.skinner.baseGeometry];
++        for(SCNGeometry *g in node.morpher.targets)[pending addObject:g];
++        void (^add)(NSData *,NSString *)=^(NSData *d,NSString *kind){
++            if(!d.length)return;
++            [hold addObject:d];MeasureAsset(owners,sizes,kind,owner,d.bytes,d.length);
++        };
++        add(node.skinner.boneWeights.data,@"skin");
++        add(node.skinner.boneIndices.data,@"skin");
++        while(pending.count){
++            SCNGeometry *g=pending.lastObject;[pending removeLastObject];
++            if([seen containsObject:g])continue;
++            [seen addObject:g];
++            for(SCNLevelOfDetail *lod in g.levelsOfDetail)if(lod.geometry)[pending addObject:lod.geometry];
++            id<MTLBuffer> cell=LCBuildingVertexBuffer(g);
++            if(cell)MeasureAsset(owners,sizes,@"metal",owner,cell.contents,cell.length);
++            else for(SCNGeometrySource *src in g.geometrySources){
++                id<MTLBuffer> b=MeshAttributeBuffer(g,src);
++                if(b)MeasureAsset(owners,sizes,@"metal",owner,b.contents,b.length);
++                else add(src.data,@"source");
++            }
++            for(SCNGeometryElement *e in g.geometryElements)add(e.data,@"index");
++        }
++    }];
++    for(NSValue *addr in owners)AssetAdd(counts,owners[addr],[sizes[addr] unsignedIntegerValue],0);
++    AssetTotals("model",counts);
++    NSDictionary *base=CityGeometryBacking(scene.rootNode);
++    printf("OWNERS legacy %u %llu %llu %llu\n",AssetView,[base[@"uniqueGeometries"] unsignedLongLongValue],[base[@"logicalSourceBytes"] unsignedLongLongValue],[base[@"logicalIndexBytes"] unsignedLongLongValue]);
++}
++#import "../../../plugins/city/src/City.h"
++static void CountGround(id renderer) {
++    LCCityMap *city=[renderer valueForKey:@"city"];
++    for(NSNumber *k in [[renderer valueForKey:@"loaded"] allKeys])@autoreleasepool{
++        LCMesh *m=[city terrainMesh:k.integerValue detail:NO error:NULL];
++        printf("OWNERS cell %ld %lu\n",(long)k.integerValue,(unsigned long)(m.vertices.length/LCMeshStride));
++        for(LCMeshGroup *g in m.groups)printf("OWNERS slot %ld %ld %lu\n",(long)k.integerValue,(long)g.slot,(unsigned long)(g.indices.length/12));
++    }
++}
++
+ static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
+     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
+     if (!path.length) return;
+@@ -360,7 +603,45 @@ int main(int argc,char **argv){@autoreleasepool {
+             renderer.overlaySKScene=session.hud;
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        if(getenv("QA_NOSHADOW")) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){ if(n.light.castsShadow)n.light.castsShadow=NO; }];
++        CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        if(getenv("QA_ARM")){
++            printf("TRIALTIME %s %.4f\n",getenv("QA_ARM"),(CFAbsoluteTimeGetCurrent()-started)*1000);
++
++
++
++            Models(scene,session);
++            id city=presentation.renderer;
++            NSDictionary *homes=[city valueForKey:@"housing"];
++            unsigned live=0,plans=0;
++            for (id cell in homes.allValues)if([cell valueForKey:@"node"]){live++;plans+=[[cell valueForKey:@"plans"] count];}
++            printf("VIEWSIZE %s %s %u %u\n",getenv("QA_ARM"),getenv("HARBOR_FIXED_HOUR"),live,plans);
++            if(getenv("QA_TURN")){
++                simd_float4x4 initial=cam.simdTransform;
++                HRenderer *active=[session valueForKey:@"renderer"];
++                const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
++                for(int step=0;step<4;step++)@autoreleasepool{
++                    simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step],(simd_float3){0,1,0})));
++                    CFAbsoluteTime before=CFAbsoluteTimeGetCurrent();
++                    @autoreleasepool{[active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose];}
++                    CFAbsoluteTime ready=CFAbsoluteTimeGetCurrent();
++                    int polls=0;
++                    while(polls++<360 && ![(id)city buildingsReady]){
++                        @autoreleasepool{[active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose];}
++                        [NSThread sleepForTimeInterval:.01];
++                    }
++                    HCheck([(id)city buildingsReady]); [SCNTransaction flush];
++                    AssetView=step+1;ResidentDraw(session,renderer,@"view");
++                    const char *arm=getenv("QA_ARM");
++                    printf("TURNCOST %s %s %d %.3f %llu %llu\n",arm,getenv("HARBOR_FIXED_HOUR"),step,(ready-before)*1000,Footprint(),ReviewDevice.currentAllocatedSize);
++                    if(step==3)Models(scene,session);
++                }
++            }
++            CountGround(city);
++            return 0;
++
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);

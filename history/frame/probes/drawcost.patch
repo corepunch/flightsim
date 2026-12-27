@@ -1,0 +1,1091 @@
+diff --git a/games/harbor-district/cgame/HData.m b/games/harbor-district/cgame/HData.m
+index b119cc6..7353a81 100644
+--- a/games/harbor-district/cgame/HData.m
++++ b/games/harbor-district/cgame/HData.m
+@@ -1,3 +1,4 @@
++#include "../tests/Watcher.h"
+ #import "Harbor.h"
+ #import "Shared.h"
+ 
+@@ -72,16 +73,22 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
+ @implementation HSurvey
+ - (instancetype)initWithDirectory:(NSURL *)directory error:(NSError **)error {
+     if (!(self = [super init])) return nil;
++    StepCPU("survey.init.begin");
+     _directory = directory ?: [HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
++    StepCPU("survey.layout.read.begin");
+     NSData *data = [NSData dataWithContentsOfURL:[_directory URLByAppendingPathComponent:@"layout.json"] options:0 error:error];
+     if (!data) return nil;
++    StepCPU("survey.layout.read");
+     NSDictionary *layout = HDecodeLayout(data, error);
+     if (!layout) return nil;
++    StepCPU("survey.layout.decoded");
+     HPoint(layout[@"player"][@"position"], &_spawn);
+     _credit = layout[@"credit"];
+     _yaw = [layout[@"player"][@"yaw"] floatValue];
++    StepCPU("survey.city-open.begin");
+     _city = HCityOpen(_directory, HDataDirectories(), data, error);
+     if (!_city) return nil;
++    StepCPU("survey.city-open.ready");
+     NSMutableArray *gates = [NSMutableArray array];
+     NSArray *bays = layout[@"garages"];
+     if ([bays isKindOfClass:NSArray.class]) for (NSDictionary *row in bays) {
+@@ -97,10 +104,14 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
+         [gates addObject:gate];
+     }
+     _gates = [gates copy];
++    StepCPU("survey.gates.ready");
+     return self;
+ }
+ - (NSData *)missions:(NSError **)error {
+-    return [NSData dataWithContentsOfURL:[_directory URLByAppendingPathComponent:@"missions.json"] options:0 error:error];
++    StepCPU("survey.missions.read.begin");
++    NSData *data = [NSData dataWithContentsOfURL:[_directory URLByAppendingPathComponent:@"missions.json"] options:0 error:error];
++    StepCPU("survey.missions.read");
++    return data;
+ }
+ @end
+ 
+diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
+index ad8b63a..c0e2a49 100644
+--- a/games/harbor-district/cgame/HRenderer.m
++++ b/games/harbor-district/cgame/HRenderer.m
+@@ -1,3 +1,4 @@
++#include "../tests/Watcher.h"
+ #import "Harbor.h"
+ #import "HCharacterVisual.h"
+ #import "../../../sources/render/presentation/Presentation.h"
+@@ -237,6 +238,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+     float _cameraBoomScale;
+     SCNNode *_exchangeEnvelope;
+     NSMutableArray<SCNNode *> *_headlights;
++    BOOL _firstUpdatePending;
+ }
+ 
+ - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+@@ -256,6 +258,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+         _cameraBoomScale = 1;
+         _moving = [SCNNode node];
+         _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
++        StepCPU("renderer.player-rig");
+         if(!_player) return nil;
+         _people = [NSMutableDictionary dictionary];
+         _offscreenPeople=[NSMutableDictionary dictionary];
+@@ -264,11 +267,14 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+         _vehicleArt = [HVehicleArtLibrary new];
+         _debris = [HPanelDebris new];
+         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
++        StepCPU("renderer.district");
+         if (!_district) return nil;
+         _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
+         [parent addChildNode:_moving];
+         [_moving addChildNode:_player.root];
+         // The first update mounts only visible actors, just like every subsequent frame.
++        _firstUpdatePending = YES;
++        StepCPU("renderer.first-update.begin");
+         [self updateWorld:world dt:0 viewport:CGSizeZero];
+     }
+     return self;
+@@ -464,6 +470,7 @@ static int HSeatCompare(const void *a,const void *b) {
+         [actors addObject:actor];
+         [actorIDs addObject:actor.identifier];
+     }
++    if (_firstUpdatePending) StepCPU("renderer.first-update.pedestrian-scan");
+     for (NSString *identifier in _people.allKeys) {
+         if ([actorIDs containsObject:identifier]) continue;
+         HPersonView *view=_people[identifier];
+@@ -486,6 +493,7 @@ static int HSeatCompare(const void *a,const void *b) {
+         [cars addObject:car];
+         [carIDs addObject:car.identifier];
+     }
++    if (_firstUpdatePending) StepCPU("renderer.first-update.vehicle-scan");
+     for (NSString *identifier in _vehicles.allKeys) {
+         if ([carIDs containsObject:identifier]) continue;
+         [_vehicles[identifier].root removeFromParentNode];
+@@ -503,8 +511,10 @@ static int HSeatCompare(const void *a,const void *b) {
+             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
+         }];
+     }
++    if (_firstUpdatePending) StepCPU("renderer.first-update.vehicles");
+     HCarPose *civilianExit=world.civilianExitPose;
+     [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye dt:dt];
++    if (_firstUpdatePending) StepCPU("renderer.first-update.occupants");
+     // The existing vehicle catalogue fits one actual front passenger seat.
+     // Mission riders are real HPerson instances, rather than the lightweight
+     // ambient occupancy records. Keep their existing model across boarding,
+@@ -512,6 +522,7 @@ static int HSeatCompare(const void *a,const void *b) {
+     // or invent a rear-seat datum for an unsupported custom mission.
+     NSMutableSet<NSString *> *passengerSeats=[NSMutableSet set];
+     for(HCar *car in cars) if(car.civilianPassenger || car.bus) [passengerSeats addObject:car.identifier];
++    if (_firstUpdatePending) StepCPU("renderer.first-update.pedestrians.begin");
+     for (HPerson *actor in actors) {
+         if (!_people[actor.identifier]) [self addPerson:actor];
+         HPersonView *personView=_people[actor.identifier];
+@@ -553,6 +564,7 @@ static int HSeatCompare(const void *a,const void *b) {
+         if (!visible) [personView prepareRig:approaching];
+         [personView apply:actor at:visible ? &point : NULL dt:dt];
+     }
++    if (_firstUpdatePending) StepCPU("renderer.first-update.pedestrians");
+     float exchange = world.exchangePhase;
+     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
+     if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
+@@ -614,12 +626,16 @@ static int HSeatCompare(const void *a,const void *b) {
+         HVehicleFloorPan floor = vehicle.art.floorPan;
+         [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
+     }
++    if (_firstUpdatePending) StepCPU("renderer.first-update.before-city");
+     [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
++    if (_firstUpdatePending) StepCPU("renderer.first-update.city-presentation");
+     float night=_district.nightLighting;
+     [_vehicleArt applyNightLighting:night];
+     HCar *current=world.currentCar;
+     [self updateHeadlights:current ? _vehicles[current.identifier] : nil night:night];
+     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
++    if (_firstUpdatePending) StepCPU("renderer.first-update.complete");
++    _firstUpdatePending = NO;
+ }
+ @end
+ 
+diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
+index 111f380..8cc18ca 100644
+--- a/games/harbor-district/cgame/HSession.m
++++ b/games/harbor-district/cgame/HSession.m
+@@ -1,3 +1,4 @@
++#include "../tests/Watcher.h"
+ #import "Harbor.h"
+ #import "HCharacterVisual.h"
+ #import "HInterior.h"
+@@ -48,18 +49,22 @@
+     _exteriorRoot=[SCNNode node];_exteriorRoot.name=@"Harbor:exterior";
+     [parent addChildNode:_exteriorRoot];
+     _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters];
++    StepCPU("session.renderer-and-first-actors");
+     _exteriorStatic=worldScene.renderer;
+     if (!_renderer) return nil;
+     NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
+     NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
+     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
+     _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
++    StepCPU("session.portals");
+     _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
++    StepCPU("session.hud-construction");
+     if (!_overlay) return nil;
+     if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
+     [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
+     if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
+     [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
++    StepCPU("session.initial-hud-update");
+     return self;
+ }
+ 
+@@ -73,11 +78,13 @@
+ - (instancetype)initSimulationWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                           checkpointDirectory:(NSURL *)checkpointDirectory {
+     if (!(self = [super init])) return nil;
++    StepCPU("session.simulation.begin");
+     NSError *error = nil;
+     // Validate an explicit local pack before even considering checkpoint
+     // restore. The normal stock path remains the original release store.
+     _characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+     if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
++    StepCPU("session.character-library");
+     BOOL localPreview=_characters.localPackRequested;
+     if (enabled&&localPreview&&!checkpointDirectory) {
+         NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+@@ -86,6 +93,7 @@
+     }
+     _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:YES error:&error];
+     if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
++    StepCPU("session.world-and-city-load");
+     BOOL packOK=!pack||[self loadQuestPack:pack];
+     if(enabled&&packOK){
+         // Keep stock identity stable across harmless art/traffic cooks;
+@@ -105,16 +113,20 @@
+             [_game notice:@"harbor.notice.checkpoint_unreadable"];
+         }
+     }
++    StepCPU("session.quest-and-checkpoint");
+     // Restored player/mission cars reserve their actual positions before
+     // fresh public buses and ordinary ambient traffic choose stations.
+     // Only surveys cooked with validated, unobstructed pull-outs opt into
+     // this local ambient feature. Never serialize it into an authored mission.
+     if(packOK&&[_game.city respondsToSelector:@selector(serviceBays)]&&_game.city.serviceBays.count)
+         [_game enableServiceResponsePilot];
++    StepCPU("session.service-response-pilot");
+     if(![_game startTraffic:&error]){NSLog(@"Harbor District: %@",error.localizedDescription);return nil;}
++    StepCPU("session.traffic-start");
+     // The session has restored its real checkpoint/quest and seeded the
+     // complete authored fleet. No passengers or stops are created here.
+     if(packOK)[_game startScheduledPassengers];
++    StepCPU("session.scheduled-passengers");
+     return self;
+ }
+ 
+diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
+index 9d0a3f3..9770ab3 100644
+--- a/games/harbor-district/cgame/HWorld.m
++++ b/games/harbor-district/cgame/HWorld.m
+@@ -1,3 +1,4 @@
++#include "../tests/Watcher.h"
+ #import "Harbor.h"
+ #import "HCityResponse.h"
+ #import "HResponseRoster.h"
+@@ -227,10 +228,15 @@ static const float StreamExit = 480, StreamCatchment = 84;
+ }
+ - (instancetype)initWithDirectory:(NSURL *)directory content:(NSData *)content deferTraffic:(BOOL)defer error:(NSError **)error {
+     if (!(self = [super init])) return nil;
++    StepCPU("world.init.begin");
++    StepCPU("world.survey.begin");
+     HSurvey *survey = [[HSurvey alloc] initWithDirectory:directory error:error];
+     if (!survey) return nil;
++    StepCPU("world.survey.ready");
++    StepCPU("world.missions.begin");
+     if (!content) content = [survey missions:error];
+     if (!content) return nil;
++    StepCPU("world.missions.bytes-ready");
+     _city = survey.city; _credit = survey.credit; _gates = survey.gates;
+     _pedestrianContact=[_city respondsToSelector:@selector(pedestrianStepFrom:to:height:radius:)] &&
+                        [_city respondsToSelector:@selector(pedestrianSurface:from:)];
+@@ -240,8 +246,11 @@ static const float StreamExit = 480, StreamCatchment = 84;
+     _player = [[HPerson alloc] initWithID:@"player" position:survey.spawn yaw:survey.yaw appearance:@"player"];
+     _cameraYaw = _player.yaw;
+     _followCamera = HarborFollowCameraMake();
++    StepCPU("world.vehicle-models.begin");
+     _models = [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:error];
+     if (!_models) return nil;
++    StepCPU("world.vehicle-models.ready");
++    StepCPU("world.vehicle-tracks.begin");
+     NSArray<HCarTracks *> *tracks = [HCarTracks entryTracksWithError:error];
+     if (!tracks) return nil;
+     NSMutableDictionary *byID = [NSMutableDictionary dictionary], *fitted = [NSMutableDictionary dictionary];
+@@ -250,6 +259,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+         fitted[model.identifier] = @[[tracks[0] fittedTo:model], [tracks[1] fittedTo:model]];
+     }
+     _tracks = fitted;
++    StepCPU("world.vehicle-tracks-fitted");
+     NSMutableArray *parking = [NSMutableArray array];
+     for (NSInteger i = 0; i < _city.parkingCount; i++) {
+         NSString *name = [_city parkingModel:i];
+@@ -258,6 +268,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+         [parking addObject:model];
+     }
+     _parkedModels = parking;
++    StepCPU("world.parking-models.ready");
+     _fittedParking=[_city respondsToSelector:@selector(fittedParking)]?[_city.fittedParking copy]:nil;
+     if(_fittedParking.count>parking.count){HInvalid(error,@"Invalid supplemental parking index");return nil;}
+     _publicParkingCount=parking.count-_fittedParking.count;
+@@ -269,6 +280,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+     }
+     if ([_city respondsToSelector:@selector(vehicleTrips)]) _vehicleJourneys=_city.vehicleTrips;
+     if (_vehicleJourneys) {
++        StepCPU("world.local-traffic-models.begin");
+         NSMutableArray *local=[NSMutableArray array];
+         for (NSString *name in _vehicleJourneys[@"models"]) {
+             HCarModel *model=byID[name];
+@@ -278,6 +290,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+             [local addObject:model];
+         }
+         _journeyModels=[local copy];
++        StepCPU("world.local-traffic-models.ready");
+     }
+ 
+     _toast = @"";
+@@ -287,12 +300,19 @@ static const float StreamExit = 480, StreamCatchment = 84;
+     _missions = [[HMissionLog alloc] initWithDefinitions:@[]];
+     self.ambientPopulationEnabled=YES;
+     if (_city.pedestrianNetwork) {
++        StepCPU("world.walk-network.begin");
+         _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+         if (!_walkNetwork) { HInvalid(error,@"Invalid pedestrian network");return nil; }
++        StepCPU("world.walk-network.ready");
+     }
++    StepCPU("world.populate.begin");
+     [self populate:YES];
++    StepCPU("world.populate.ready");
++    StepCPU("world.missions-load.begin");
+     if (![self loadMissions:content allowEmpty:YES error:error]) return nil;
+-    if(!defer&&![self startTraffic:error])return nil;
++    StepCPU("world.missions-load.ready");
++    if(!defer){StepCPU("world.traffic-seed.begin");if(![self startTraffic:error])return nil;StepCPU("world.traffic-seed.ready");}
++    StepCPU("world.init.ready");
+     return self;
+ }
+ - (BOOL)startTraffic:(NSError **)error {
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..8334fae 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,10 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@HARBOR_SKIP_HOUSES=1 HARBOR_STEPS=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@if [ ! -f $(root)/ran-vm ]; then HARBOR_SKIP_HOUSES=1 VM_ARM=full HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-vm || exit 1; fi
++	@if [ ! -f $(root)/ran-resources ]; then HARBOR_SKIP_HOUSES=1 METAL_SPLIT=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-resources || exit 1; fi
++	@if [ ! -f $(root)/ran-match ]; then HARBOR_SKIP_HOUSES=1 SMALL_REPORT=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-match || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..9c1c83c 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -1,3 +1,4 @@
++#include "Watcher.h"
+ // Native public landmark walk: one real stock city, on-foot input, image output
+ // through the ordinary world renderer, and byte-exact paused outdoor state.
+ #import "Checks.h"
+@@ -11,6 +12,106 @@
+ #import <Metal/Metal.h>
+ #import "../../../plugins/mesh/MeshPickableAttributes.h"
+ 
++#import <objc/runtime.h>
++#include <dlfcn.h>
++typedef id<MTLBuffer> LengthCreate(id,SEL,NSUInteger,MTLResourceOptions) __attribute__((ns_returns_retained));
++typedef id<MTLBuffer> DataCreate(id,SEL,const void *,NSUInteger,MTLResourceOptions) __attribute__((ns_returns_retained));
++static IMP OldLength,OldData;
++static NSMapTable *SmallObjects;
++static NSString *CallingImage(void *site) {
++    Dl_info info={0};
++    if (dladdr(site,&info) && info.dli_fname) {
++        const char *path=info.dli_fname;
++        if(strstr(path,"/SceneKit.framework/"))return @"SceneKit";
++        if(strstr(path,"/SpriteKit.framework/"))return @"SpriteKit";
++        if(strstr(path,"/Metal.framework/"))return @"Metal";
++        if(strstr(path,"/GrandMeridianReview/review"))return @"game";
++    }
++    return @"other";
++}
++static id<MTLBuffer> CountLength(id self,SEL sel,NSUInteger len,MTLResourceOptions options) __attribute__((ns_returns_retained));
++static id<MTLBuffer> CountLength(id self,SEL sel,NSUInteger len,MTLResourceOptions options) {
++    id<MTLBuffer> buffer=((LengthCreate *)OldLength)(self,sel,len,options);
++    if(buffer && len<=4096) {
++        NSArray *details=@[CallingImage(__builtin_return_address(0)),@(len),@(buffer.allocatedSize),[NSNull null]];
++        @synchronized(SmallObjects){[SmallObjects setObject:details forKey:buffer];}
++    }
++    return buffer;
++}
++static id<MTLBuffer> CountData(id self,SEL sel,const void *bytes,NSUInteger len,MTLResourceOptions options) __attribute__((ns_returns_retained));
++static id<MTLBuffer> CountData(id self,SEL sel,const void *bytes,NSUInteger len,MTLResourceOptions options) {
++    id<MTLBuffer> buffer=((DataCreate *)OldData)(self,sel,bytes,len,options);
++    if(buffer && len<=4096 && bytes) {
++        NSArray *details=@[CallingImage(__builtin_return_address(0)),@(len),@(buffer.allocatedSize),[NSData dataWithBytes:bytes length:len]];
++        @synchronized(SmallObjects){[SmallObjects setObject:details forKey:buffer];}
++    }
++    return buffer;
++}
++static void StartSmallObjects(id<MTLDevice> device) {
++    SmallObjects=[NSMapTable weakToStrongObjectsMapTable];
++    Class cls=object_getClass(device);
++    Method length=class_getInstanceMethod(cls,@selector(newBufferWithLength:options:));
++    Method data=class_getInstanceMethod(cls,@selector(newBufferWithBytes:length:options:));
++    HCheck(length&&data);
++    OldLength=method_setImplementation(length,(IMP)CountLength);
++    OldData=method_setImplementation(data,(IMP)CountData);
++}
++// Group matches by the initial index payload, not just its length. Equal bytes
++// in different scene groups are ambiguous, so report those separately.
++static void SmallObjectReport(SCNScene *scene,HSession *session) {
++    NSMutableArray *live=[NSMutableArray new];
++    @synchronized(SmallObjects) {
++        for(id obj in SmallObjects) {
++            NSArray *details=[SmallObjects objectForKey:obj];
++            if(details)[live addObject:details];
++        }
++    }
++    NSMutableDictionary *lookup=[NSMutableDictionary new];
++    SCNNode *moving=[[session valueForKey:@"renderer"] valueForKey:@"moving"];
++    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
++        if(!n.geometry) return;
++        NSString *owner=@"other";
++        for(SCNNode *p=n;p;p=p.parentNode) {
++            if([p.name isEqual:@"CityMap:buildings"]){owner=@"houses";break;}
++            if([p.name isEqual:@"CityMap:fixtures"]){owner=@"fixtures";break;}
++            if([p.name isEqual:@"CityMap:terrain"]){owner=@"terrain";break;}
++            if([p.name isEqual:@"Elevated steelwork"]){owner=@"rail";break;}
++            if(moving && p.parentNode==moving) {
++                owner=([p.name hasPrefix:@"Harbor:pedestrian:"]||[p.name hasPrefix:@"Harbor:civilian-occupant:"])?@"people":@"vehiclesOther";
++                break;
++            }
++        }
++        NSMutableArray *pending=[NSMutableArray arrayWithObject:n.geometry];
++        NSHashTable *visited=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++        while(pending.count) {
++            SCNGeometry *g=pending.lastObject;
++            [pending removeLastObject];
++            if([visited containsObject:g])continue;
++            [visited addObject:g];
++            for(SCNLevelOfDetail *lod in g.levelsOfDetail)if(lod.geometry)[pending addObject:lod.geometry];
++            for(SCNGeometryElement *e in g.geometryElements){
++                NSData *indices=e.data;
++                if(!indices.length||indices.length>4096)continue;
++                NSString *known=lookup[indices];
++                if(!known)lookup[indices]=owner;
++                else if(![known isEqual:owner])lookup[indices]=@"multiple";
++            }
++        }
++    }];
++    NSMutableDictionary *summary=[NSMutableDictionary new];
++    for(NSArray *details in live){
++        BOOL init=details[3]!=NSNull.null;
++        NSString *match=init?(lookup[details[3]]?:@"noMatch"):@"noBytes";
++        NSString *group=[NSString stringWithFormat:@"%@ %@ %@",details[0],init?@"bytes":@"length",match];
++        NSArray *old=summary[group];
++        summary[group]=@[@([old[0] unsignedLongLongValue]+1),@([old[1] unsignedLongLongValue]+[details[1] unsignedLongLongValue]),@([old[2] unsignedLongLongValue]+[details[2] unsignedLongLongValue])];
++    }
++    for(NSString *group in summary) {
++        NSArray *row=summary[group];
++        printf("BUFFERMATCH %s %llu %llu %llu\n",group.UTF8String,[row[0] unsignedLongLongValue],[row[1] unsignedLongLongValue],[row[2] unsignedLongLongValue]);
++    }
++}
++
+ #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
+ static void String(NSMutableData *out,NSString *string) {
+     NSData *utf8=[string dataUsingEncoding:NSUTF8StringEncoding];
+@@ -113,6 +214,7 @@ static void RecordStage(NSString *name,SCNScene *scene) {
+ }
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    StepCPU(name.UTF8String);
+ }
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+@@ -128,18 +230,183 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// QA-only Metal allocation census. Import in one diagnostic process, call
++// ProbeBegin(device) before scene construction and ProbeEnd() after its draws.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#import <objc/runtime.h>
++#include <stdio.h>
++#include <stdint.h>
++
++typedef id<MTLTexture> ProbeTextureResult(id, SEL, MTLTextureDescriptor *)
++    __attribute__((ns_returns_retained));
++typedef id<MTLBuffer> ProbeBufferLengthResult(id, SEL, NSUInteger, MTLResourceOptions)
++    __attribute__((ns_returns_retained));
++typedef id<MTLBuffer> ProbeBufferBytesResult(id, SEL, const void *, NSUInteger, MTLResourceOptions)
++    __attribute__((ns_returns_retained));
++
++static IMP ProbeOriginalTexture;
++static IMP ProbeOriginalBufferLength;
++static IMP ProbeOriginalBufferBytes;
++static Method ProbeTextureMethod;
++static Method ProbeBufferLengthMethod;
++static Method ProbeBufferBytesMethod;
++static NSMapTable *ProbeResources;
++static NSLock *ProbeLock;
++static id<MTLDevice> ProbeDevice;
++static id<MTLCommandQueue> ProbeQueue;
++static id<MTLBuffer> ProbeScratch;
++static NSUInteger ProbeScratchLength;
++static BOOL ProbeActive;
++static uint64_t ProbeTextureCalls;
++static uint64_t ProbeBufferCalls;
++static uint64_t ProbeBufferBytesCalls;
++
++static NSDictionary *ProbeTextureInfo(MTLTextureDescriptor *d, id<MTLTexture> t) {
++    return @{ @"type": @"texture", @"format": @(d.pixelFormat),
++        @"width": @(d.width), @"height": @(d.height), @"depth": @(d.depth),
++        @"mips": @(d.mipmapLevelCount), @"usage": @(d.usage),
++        @"storage": @(d.storageMode), @"tag": t.label ?: @"",
++        @"allocated": @(t.allocatedSize) };
++}
++
++static id<MTLTexture> ProbeTexture(id self, SEL cmd, MTLTextureDescriptor *descriptor)
++    __attribute__((ns_returns_retained));
++static id<MTLTexture> ProbeTexture(id self, SEL cmd, MTLTextureDescriptor *descriptor) {
++    ProbeTextureResult *call = (ProbeTextureResult *)ProbeOriginalTexture;
++    id<MTLTexture> texture = call(self, cmd, descriptor);
++    if (texture) {
++        [ProbeLock lock];
++        if (ProbeActive) {
++            ++ProbeTextureCalls;
++            [ProbeResources setObject:ProbeTextureInfo(descriptor, texture) forKey:texture];
++        }
++        [ProbeLock unlock];
++    }
++    return texture;
++}
++
++static id<MTLBuffer> ProbeBufferLength(id self, SEL cmd, NSUInteger length, MTLResourceOptions options)
++    __attribute__((ns_returns_retained));
++static id<MTLBuffer> ProbeBufferLength(id self, SEL cmd, NSUInteger length, MTLResourceOptions options) {
++    ProbeBufferLengthResult *call = (ProbeBufferLengthResult *)ProbeOriginalBufferLength;
++    id<MTLBuffer> buffer = call(self, cmd, length, options);
++    if (buffer) {
++        [ProbeLock lock];
++        if (ProbeActive) {
++            ++ProbeBufferCalls;
++            [ProbeResources setObject:@{ @"type": @"buffer-length", @"length": @(length),
++                @"allocated": @(buffer.allocatedSize), @"options": @(options), @"tag": buffer.label ?: @"" } forKey:buffer];
++        }
++        [ProbeLock unlock];
++    }
++    return buffer;
++}
++
++static id<MTLBuffer> ProbeBufferBytes(id self, SEL cmd, const void *bytes, NSUInteger length, MTLResourceOptions options)
++    __attribute__((ns_returns_retained));
++static id<MTLBuffer> ProbeBufferBytes(id self, SEL cmd, const void *bytes, NSUInteger length, MTLResourceOptions options) {
++    ProbeBufferBytesResult *call = (ProbeBufferBytesResult *)ProbeOriginalBufferBytes;
++    id<MTLBuffer> buffer = call(self, cmd, bytes, length, options);
++    if (buffer) {
++        [ProbeLock lock];
++        if (ProbeActive) {
++            ++ProbeBufferBytesCalls;
++            [ProbeResources setObject:@{ @"type": @"buffer-bytes", @"length": @(length),
++                @"allocated": @(buffer.allocatedSize), @"options": @(options), @"tag": buffer.label ?: @"" } forKey:buffer];
++        }
++        [ProbeLock unlock];
++    }
++    return buffer;
++}
++
++static void ProbeBegin(id<MTLDevice> device) {
++    if (!device || ProbeActive) return;
++    ProbeLock = [NSLock new];
++    ProbeResources = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
++                                           valueOptions:NSPointerFunctionsStrongMemory];
++    ProbeDevice = device;
++    Class cls = object_getClass(device);
++    ProbeTextureMethod = class_getInstanceMethod(cls, @selector(newTextureWithDescriptor:));
++    ProbeBufferLengthMethod = class_getInstanceMethod(cls, @selector(newBufferWithLength:options:));
++    ProbeBufferBytesMethod = class_getInstanceMethod(cls, @selector(newBufferWithBytes:length:options:));
++    if (!ProbeTextureMethod || !ProbeBufferLengthMethod || !ProbeBufferBytesMethod) {
++        fprintf(stderr, "METAL_LEDGER unsupported device selectors\n");
++        ProbeResources = nil; ProbeLock = nil; ProbeDevice = nil;
++        return;
++    }
++    ProbeOriginalTexture = method_setImplementation(ProbeTextureMethod, (IMP)ProbeTexture);
++    ProbeOriginalBufferLength = method_setImplementation(ProbeBufferLengthMethod, (IMP)ProbeBufferLength);
++    ProbeOriginalBufferBytes = method_setImplementation(ProbeBufferBytesMethod, (IMP)ProbeBufferBytes);
++    ProbeQueue = [device newCommandQueue];
++    ProbeActive = YES;
++}
++
++static void DrawCost(const char *point){
++    if(getenv("HARBOR_STEPS")){
++        Watch w=MeasureCPU();
++        printf("ENCODE %s %lld %lld %lld %llu\n",point,w.phys,w.heap,w.blocks,ReviewDevice.currentAllocatedSize);
++    }
++    if(!ProbeActive)return;
++    @autoreleasepool {
++        [ProbeLock lock];
++        NSArray *resources=ProbeResources.keyEnumerator.allObjects;
++        NSMutableDictionary *summary=[NSMutableDictionary dictionary];
++        for(id object in resources){
++            NSDictionary *i=[ProbeResources objectForKey:object];
++            if(!i)continue;
++            NSString *key;
++            NSUInteger size=[i[@"allocated"] unsignedIntegerValue];
++            NSUInteger payload=[i[@"length"] unsignedIntegerValue];
++            if([i[@"type"] isEqual:@"texture"]) {
++                if(object==ReviewPass.colorAttachments[0].texture) key=@"main.color";
++                else if(object==ReviewPass.depthAttachment.texture)key=@"main.depth";
++                else if([i[@"usage"] unsignedIntegerValue]&MTLTextureUsageRenderTarget) {
++                    if([i[@"width"] integerValue]==1536&&[i[@"height"] integerValue]==1536)key=@"shadow";
++                    else key=@"target.other";
++                }else if([i[@"depth"] integerValue]>1)key=@"texture.volume";
++                else if([i[@"mips"] integerValue]>1)key=@"texture.mip";
++                else key=@"texture.single";
++            } else {
++                NSString *label=[object label]?:@"";
++                NSString *role=[label localizedCaseInsensitiveContainsString:@"element"]?@"elements":
++                    [label localizedCaseInsensitiveContainsString:@"source"]?@"sources":
++                    [label localizedCaseInsensitiveContainsString:@"material"]?@"material":
++                    [label localizedCaseInsensitiveContainsString:@"uniform"]?@"uniform":
++                    [i[@"type"] isEqual:@"buffer-length"]?@"other.length":@"other.bytes";
++                key=[NSString stringWithFormat:@"buffer.%@.%@",role,payload<=4096?@"small":@"large"];
++            }
++            NSArray *old=summary[key];
++            summary[key]=@[@([old[0] unsignedLongLongValue]+1),@([old[1] unsignedLongLongValue]+payload),@([old[2] unsignedLongLongValue]+size)];
++        }
++        [ProbeLock unlock];
++        for(NSString *key in summary) {
++            NSArray *r=summary[key];
++            printf("RESOURCES %s %s %llu %llu %llu\n",point,key.UTF8String,[r[0] unsignedLongLongValue],[r[1] unsignedLongLongValue],[r[2] unsignedLongLongValue]);
++        }
++        printf("DEVICE %s %llu\n",point,ReviewDevice.currentAllocatedSize);
++    }
++}
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+     if (StartupMode) SampleStartup(@"00-ready-before-draw");
++    DrawCost("before");
+     for(int frame=0;frame<12;frame++) {
+         @autoreleasepool {
+             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
++            if(!frame)DrawCost("command");
+             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                        commandBuffer:commands passDescriptor:ReviewPass];
+-            [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
++            if(!frame)DrawCost("encoded");
++            [commands commit];
++            if(!frame)DrawCost("submitted");
++            [commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
++            if(!frame)DrawCost("completed");
+         }
+         if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
++        if(!frame)DrawCost("drained");
+     }
+     if (StartupMode) SampleStartup(name);
+     else RecordStage(name,renderer.scene);
+@@ -319,8 +586,13 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger
+     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
+     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
+ }
+-int main(int argc,char **argv){@autoreleasepool {
+-    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
++int main(int argc,char **argv){
++    StepCPU("main.entry");
++    @autoreleasepool {
++    StepCPU("main.pool");
++    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();StepCPU("main.review-slot");
++    FSSetGame(@"HarborDistrict");StepCPU("main.game-files");
++    BSPRegister(EngineRegistry.shared);StepCPU("main.bsp");
+     if(argc==4){
+         ResidentMode=YES;
+         StartupMode=!strcmp(argv[3],"--startup");
+@@ -329,12 +601,19 @@ int main(int argc,char **argv){@autoreleasepool {
+     }
+     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
++    StepCPU("main.paths");
+     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
++    StepCPU("main.scene-camera");
+     id device=MTLCreateSystemDefaultDevice();HCheck(device);
++    StepCPU("main.device");
++    if(getenv("SMALL_REPORT")) StartSmallObjects(device);
++    if(getenv("METAL_SPLIT"))ProbeBegin(device);
+     // Match the device supplied by SceneKitRefresh in both comparison arms.
+     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
+     if(ResidentMode){
++        StepCPU("main.presentation");
+         PrepareResidentTarget(device);
++        StepCPU("main.target");
+         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+         if(StartupMode) SampleStartup(@"00-target-before-world");
+         else RecordStage(@"00-target-before-world",scene);
+@@ -342,19 +621,28 @@ int main(int argc,char **argv){@autoreleasepool {
+     // A native app yields back to the event loop after launch. A command-line
+     // review must not keep launch autoreleases alive until the entire route ends.
+     HSession *session=nil; @autoreleasepool {
++        StepCPU("main.before-session");
+         session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
++        StepCPU("main.session-live");
+     }
+     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
++    StepCPU("main.session-drained");
+     if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
+     else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
+     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+     if(StartupMode) {
+         // Original spawn, public roster, normal HUD and no input or camera override.
+         @autoreleasepool {
++            StepCPU("main.scnrenderer");
+             renderer.overlaySKScene=session.hud;
++            StepCPU("main.overlay");
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        StepCPU("main.first-tick");
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        StepCPU("main.frame-12");
++        DrawCost("twelfth");
++        if(getenv("SMALL_REPORT")) SmallObjectReport(scene,session);
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+diff --git a/games/harbor-district/tests/Watcher.h b/games/harbor-district/tests/Watcher.h
+new file mode 100644
+index 0000000..456a49e
+--- /dev/null
++++ b/games/harbor-district/tests/Watcher.h
+@@ -0,0 +1,74 @@
++#pragma once
++#include <mach/mach.h>
++#include <malloc/malloc.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++typedef struct {long long phys,heap,blocks;} Watch;
++static inline Watch MeasureCPU(void) {
++    task_vm_info_data_t info={0};
++    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
++    if(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&n)!=KERN_SUCCESS)abort();
++    malloc_statistics_t s={0};malloc_zone_statistics(NULL,&s);
++    return (Watch){(long long)info.phys_footprint,(long long)s.size_in_use,(long long)s.blocks_in_use};
++}
++#include <string.h>
++static inline void VMStep(const char *label) {
++    const char *arm=getenv("VM_ARM");
++    if(!arm)return;
++    const char *stages[]={"main.target","map.routes.ready","map.solids.sealed","survey.city-open.ready",
++        "session.scheduled-passengers","renderer.player-rig","presentation.sky.ready","city.palettes.ready",
++        "city.signals.ready","presentation.garages.ready","presentation.rail.ready",
++        "renderer.first-update.vehicles","renderer.first-update.pedestrians",
++        "city.first.visible-cells-complete","session.initial-hud-update","main.session-drained",
++        "00-ready-before-draw","01-first-completed-frame","02-twelfth-completed-frame",NULL};
++    int inspect=0;
++    for(int i=0;stages[i];i++)if(!strcmp(stages[i],label)&&(i>=16||!strcmp(arm,"full")))inspect=1;
++    if(!inspect)return;
++    char cmd[90],line[1024];
++    snprintf(cmd,sizeof(cmd),"/usr/bin/vmmap -summary %d",getpid());
++    FILE *summary=popen(cmd,"r");
++    if(!summary)return;
++    Watch w=MeasureCPU();
++    int total=0;
++    printf("OWNERS %s %s %lld %lld\n",arm,label,w.phys,w.heap);
++    while(fgets(line,sizeof(line),summary)){
++        char *row=line;
++        while(*row==' '||*row=='\t')++row;
++        const char *groups[]={"CG image","CG raster data","Foundation","IOAccelerator (graphics)","TOTAL",NULL};
++        for(int i=0;groups[i];i++){
++            size_t n=strlen(groups[i]);
++            if(strncmp(row,groups[i],n)||row[n]!=' ')continue;
++            char virt[48],rss[48],dirty[48];
++            if(sscanf(row+n," %47[0-9.KMG] %47[0-9.KMG] %47[0-9.KMG]",virt,rss,dirty)!=3)continue;
++            printf("VMDIRTY %s %s %d %s\n",arm,label,i==4?4+total++:i,dirty);
++        }
++    }
++    int result=pclose(summary);
++    if(result)printf("VMERR %s %d\n",label,result);
++    fflush(stdout);
++}
++
++static inline void StepCPU(const char *label) {
++    VMStep(label);
++    if(!getenv("HARBOR_STEPS"))return;
++    Watch w=MeasureCPU();
++    printf("MEMSTEP %s %lld %lld %lld\n",label,w.phys,w.heap,w.blocks);
++    fflush(stdout);
++}
++static inline Watch BeforeCPU(void) {
++    if(!getenv("HARBOR_CELLS"))return (Watch){0,0,0};
++    return MeasureCPU();
++}
++static inline void ChargeCPU(Watch *acc,Watch before){
++    if(!before.phys)return;
++    Watch w=MeasureCPU();
++    acc->phys+=w.phys-before.phys;
++    acc->heap+=w.heap-before.heap;
++    acc->blocks+=w.blocks-before.blocks;
++}
++static inline void ShowCPU(const char *label,Watch acc) {
++    if(!getenv("HARBOR_CELLS"))return;
++    printf("MEMCELL %s %lld %lld %lld\n",label,acc.phys,acc.heap,acc.blocks);
++    fflush(stdout);
++}
+diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
+index ac7244c..a270750 100644
+--- a/plugins/city/native/CityPresentation.m
++++ b/plugins/city/native/CityPresentation.m
+@@ -1,3 +1,4 @@
++#include "../../../games/harbor-district/tests/Watcher.h"
+ #import "CityNative.h"
+ #import "../src/City.h"
+ #import "../render/CityRender.h"
+@@ -19,6 +20,7 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+         resources = [LCCityPresentationResources new];
+         NSURL *cover = [city.directory URLByAppendingPathComponent:@"landcover.png"];
+         resources.landCover = CFBridgingRelease(LCCityImageAtURL(cover,0));
++        StepCPU("presentation.cover");
+         if (!resources.landCover) {
+             NSLog(@"City resources: invalid image at %@",cover.path);
+             return nil;
+@@ -35,6 +37,7 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+         if (city.elevatedRail) {
+             NSError *error;
+             resources.coach = [[LCRailCoach alloc] initWithRoots:city.roots error:&error];
++            StepCPU("presentation.coach");
+             if (!resources.coach) {
+                 NSLog(@"City resources: %@",error);
+                 return nil;
+@@ -108,6 +111,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
+     [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
+     [parent addChildNode:_tileSky.node];
++    StepCPU("presentation.sky.ready");
+     // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
+     // Keep that architecture readable rather than making it opaque haze. Fully
+     // converge to the horizon before the nearest absent 100 m streaming cell
+@@ -117,6 +121,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     scene.fogEndDistance = 525;
+     scene.fogDensityExponent = 2.4;
+     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
++    StepCPU("presentation.scenery.ready");
+     SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
+     NSUInteger count = MIN(city.garages.count,gates.count);
+     NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
+@@ -126,12 +131,14 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+         [garages addObject:garage];
+     }
+     _garages = garages;
++    StepCPU("presentation.garages.ready");
+     worldScene.renderer = _scenery;
+     if (city.elevatedRail) {
+         _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach];
+         [_scenery.vehicleOcclusion shadeRail:_rail.covers];
+         [parent addChildNode:_rail.root];
+     }
++    StepCPU("presentation.rail.ready");
+     _ambient=CityLight(parent,SCNLightTypeAmbient,0xa3adb8,700);
+     _ambient.name=@"CityMap:sky-ambient";
+     SCNNode *sun = _sun=CityLight(parent,SCNLightTypeDirectional,0xfff7e6,1040);
+@@ -198,6 +205,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+ }
+ 
+ - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles {
++    static int cameraMeasured; BOOL markCamera=!cameraMeasured; cameraMeasured=1;
+     NSMutableData *data = [NSMutableData dataWithLength:vehicles.count*sizeof(LCShadePan)];
+     LCShadePan *pans = data.mutableBytes;
+     for (NSUInteger i=0;i<vehicles.count;++i) {
+@@ -209,12 +217,17 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     simd_float3 eye = camera.simdPosition;
+     [self updateClock:time initial:NO];
+     [_streetLighting updateEye:eye time:time strength:_day.street];
++    if(markCamera) StepCPU("presentation.camera.lighting");
+     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
++    if(markCamera) StepCPU("presentation.camera.garages");
+     [_rail update:time];
++    if(markCamera) StepCPU("presentation.camera.rail");
+     [_scenery updateSignals:time];
++    if(markCamera) StepCPU("presentation.camera.signals");
+     // A validated city can move from a staging scene to the display scene.
+     // Tick this presentation's provider, not the attachment used at init.
+     [_scenery updateForCamera:camera viewport:size time:time];
++    if(markCamera) StepCPU("presentation.camera.scenery");
+ }
+ @end
+ 
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 9e008b4..76cf732 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -1,3 +1,4 @@
++#include "../../../games/harbor-district/tests/Watcher.h"
+ #import "CityRender.h"
+ #import "../src/City.h"
+ #import "../../buildings/scene-kit/LCScene.h"
+@@ -364,9 +365,16 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     _streetQueue = [NSOperationQueue new];
+     _housingQueue = [NSOperationQueue new];
+     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
++    StepCPU("city.street-props");
+     LCMaterialSlots *materials = LCCityPalette(city,landCover);
++    StepCPU("city.base-palette");
+     _palette = materials;
+     _buildingPalette = LCBuildingLightPalette(_palette,city);
++    if(getenv("HARBOR_PLAIN_HOUSES")) {
++        SCNMaterial *neutral=SCNMaterial.material;
++        neutral.lightingModelName=SCNLightingModelLambert;
++        _buildingPalette=[[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots, NSUInteger index) { return neutral; }];
++    }
+     // Keep the CPU-pickable control until native hit, shadow and image
+     // equivalence have been qualified for Metal-backed positions.
+     if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
+@@ -384,6 +392,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+         SCNMaterial *surface=materials[index];
+         return [receivers containsIndex:index] ? [occlusion receiverForSurface:surface] : surface;
+     }];
++    StepCPU("city.palettes.ready");
+     _nightWindows=[NSHashTable weakObjectsHashTable];
+     _nightMarquees=[NSHashTable weakObjectsHashTable];
+     _skyReflection=[NSHashTable weakObjectsHashTable];
+@@ -395,6 +404,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     if (_buildingPalette!=materials)
+         ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
+     [self installSignals];
++    StepCPU("city.signals.ready");
+     return self;
+ }
+ 
+@@ -625,6 +635,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
++    if(getenv("HARBOR_SKIP_HOUSES")) return;
+     NSError *error;
+     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
+     NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
+@@ -718,6 +729,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)updateEye:(simd_float3)eye {
++    static int LCFineCityEyeSeen;
++    int fineCityFirstUpdate=!LCFineCityEyeSeen;
++    LCFineCityEyeSeen=1;
++    Watch baseTerrainCost={0},housingCost={0},fixtures={0},prefetchBase={0},prefetchDetail={0};
+     simd_int2 center = [_city cell:eye.xz];
+     if (_hasLastCell && simd_all(center==_lastCell)) return;
+     _lastCell = center;
+@@ -771,14 +786,20 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+         @autoreleasepool {
+             StreamCell cell=cells[i];NSInteger key=cell.key,x=cell.x,z=cell.z;NSNumber *box=@(key);
+             if(!(cell.demand&LCStreamBase)) {
+-                if(cell.demand&LCStreamPrefetchBase)[self prepareStreet:key detail:NO];
++                if(cell.demand&LCStreamPrefetchBase) {
++                    Watch before= fineCityFirstUpdate ? BeforeCPU() : (Watch){0};
++                    [self prepareStreet:key detail:NO];
++                    if(fineCityFirstUpdate) ChargeCPU(&prefetchBase,before);
++                }
+                 continue;
+             }
+             SCNNode *terrain = _loaded[box];
+             if (!terrain) {
+                 BOOL boundary = x == 0 || z == 0 || x + 1 == grid.columns || z + 1 == grid.rows;
+                 LCMesh *base = nil;
++                Watch terrainBefore= fineCityFirstUpdate ? BeforeCPU() : (Watch){0};
+                 terrain = [self takeStreet:key detail:NO boundaryMesh:boundary ? &base : NULL];
++                if(fineCityFirstUpdate) ChargeCPU(&baseTerrainCost,terrainBefore);
+                 NSAssert(terrain,@"Missing ground geometry for cell %@",box);
+                 terrain.name = @"CityMap:terrain";
+                 if (boundary) {
+@@ -823,15 +844,22 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                 LCMesh *landmark=[_city landmarkBridgeGeometry:key detail:YES];
+                 if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
+                 [self industrialLandmarks:key parent:terrain];
++                Watch housingBefore= fineCityFirstUpdate ? BeforeCPU() : (Watch){0};
+                 [self loadHousing:box parent:terrain eye:eye];
++                if(fineCityFirstUpdate) ChargeCPU(&housingCost,housingBefore);
+                 [_node addChildNode:terrain];
+                 _loaded[box] = terrain;
+             }
+             if(!(cell.demand&LCStreamDetail)) {
+-                if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
++                if(cell.demand&LCStreamPrefetchDetail) {
++                    Watch before= fineCityFirstUpdate ? BeforeCPU() : (Watch){0};
++                    [self prepareStreet:key detail:YES];
++                    if(fineCityFirstUpdate) ChargeCPU(&prefetchDetail,before);
++                }
+                 continue;
+             }
+             if (!_close[box]) {
++                Watch fixtureBefore= fineCityFirstUpdate ? BeforeCPU() : (Watch){0};
+                 SCNNode *node = [SCNNode node];
+                 SCNNode *controls = [self takeStreet:key detail:YES boundaryMesh:NULL];
+                 if (controls) [node addChildNode:controls];
+@@ -839,6 +867,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                 node.name = @"CityMap:fixtures";
+                 [terrain addChildNode:node];
+                 _close[box] = node;
++                if(fineCityFirstUpdate) ChargeCPU(&fixtures,fixtureBefore);
+             }
+         }
+     }
+@@ -848,14 +877,27 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+         [_streetJobs removeObjectForKey:key];
+     }
+     [_streetRequests removeAllObjects];
++    if(fineCityFirstUpdate) {
++        ShowCPU("city.first.base-terrain",baseTerrainCost);
++        ShowCPU("city.first.housing",housingCost);
++        ShowCPU("city.first.detail-fixtures",fixtures);
++        ShowCPU("city.first.base-prefetch",prefetchBase);
++        ShowCPU("city.first.detail-prefetch",prefetchDetail);
++        StepCPU("city.first.visible-cells-complete");
++    }
+ }
+ 
+ - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
++    static int LCFineCityCameraSeen;
++    int fineCityFirstCamera=!LCFineCityCameraSeen;
++    LCFineCityCameraSeen=1;
++    if(fineCityFirstCamera) StepCPU("city.first.camera.begin");
+     simd_float3 eye = [_node simdConvertPosition:(simd_float3){0} fromNode:camera];
+     [self updateTunnelLights:eye];
+     [self updateGlass:(float)time];
+     [self updateEye:eye];
+     [self updateHousing:eye];
++    if(fineCityFirstCamera) StepCPU("city.first.housing-dispatched");
+ }
+ 
+ - (void)updateTunnelLights:(simd_float3)eye {
+diff --git a/plugins/city/src/CityMap.m b/plugins/city/src/CityMap.m
+index b5ed6d5..d227a36 100644
+--- a/plugins/city/src/CityMap.m
++++ b/plugins/city/src/CityMap.m
+@@ -1,3 +1,4 @@
++#include "../../../games/harbor-district/tests/Watcher.h"
+ #import "CitySolid.h"
+ #import <CommonCrypto/CommonDigest.h>
+ 
+@@ -333,6 +334,7 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+ - (instancetype)initWithDirectory:(NSURL *)directory roots:(NSArray<NSURL *> *)roots garages:(NSArray *)garages
+                        wayfinding:(id)wayfinding error:(NSError **)error {
+     if (!(self = [super init])) return nil;
++    StepCPU("map.init.begin");
+     _directory = [directory copy];
+     _roots = [roots copy];
+     _clock = HCityClockForRoots(roots);
+@@ -344,21 +346,34 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+         [bays addObject:bay];
+     }
+     _garages = [bays copy];
++    StepCPU("map.garages.ready");
++    StepCPU("map.terrain.read.begin");
+     NSData *terrain = CityRead(directory,@"terrain.plan",error);
+     if (!terrain || !(_terrain = [[LCTerrainPlan alloc] initWithData:terrain error:error])) return nil;
++    StepCPU("map.terrain.ready");
++    StepCPU("map.buildings-plan.read.begin");
+     NSData *plans = CityRead(directory,@"buildings.plan",error);
+     if (!plans || !(_architecture = [[LCRegionalPlans alloc] initWithData:plans error:error])) return nil;
++    StepCPU("map.buildings-plan.ready");
+     LCTerrainPlan *wallTerrain = _terrain;
+     _architecture.siteGround = ^float(simd_float2 point) { return [wallTerrain bed:point]; };
+     if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
++    StepCPU("map.routes.read.begin");
+     _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
+     if (!_routes) return nil;
++    StepCPU("map.routes.ready");
++    StepCPU("map.traffic.read.begin");
+     NSData *traffic = CityRead(directory,@"traffic.bin",error);
+     if (!traffic || !(_traffic = [[LCTrafficRules alloc] initWithData:traffic error:error])) return nil;
++    StepCPU("map.traffic.ready");
++    StepCPU("map.solids.read.begin");
+     NSData *solids = CityRead(directory,@"buildings.bin",error);
+     if (!solids) return nil;
++    StepCPU("map.solids.read");
++    StepCPU("map.world.read.begin");
+     NSData *world = CityRead(directory,@"world.bin",error);
+     if (!world) return nil;
++    StepCPU("map.world.read");
+     _cells = [NSMutableDictionary dictionary];
+     _bridges = [NSMutableDictionary dictionary];
+     _roadside = [NSMutableDictionary dictionary];
+@@ -372,11 +387,20 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+     _solidStore = [LCSolidPointStore new];
+     _allSolids = [NSMutableArray array];
+     _allFixtures = [NSMutableArray array];
+-    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
++    StepCPU("map.decode.index.begin");
++    if (![self loadSolids:solids]) { LCCityCorrupt(error); return nil; }
++    StepCPU("map.solids.decoded");
++    if (![self loadWorld:world]) { LCCityCorrupt(error); return nil; }
++    StepCPU("map.world.decoded");
++    if (![self loadWayfinding:wayfinding] || ![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
++    StepCPU("map.solids-world-wayfinding.ready");
+     if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
++    StepCPU("map.transit-fixtures.ready");
+     NSUInteger beforeRail = _allSolids.count;
++    StepCPU("map.rail.read.begin");
+     if (![self loadElevatedRail:error]) return nil;
+     _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
++    StepCPU("map.rail.ready");
+     // The survey footprints stop at the upper wall. Keep the low projections
+     // separate so a sidewalk collision never extends to the roof.
+     for (NSInteger key = 0; key < LCSurveyGridCount(self.grid); key++) @autoreleasepool {
+@@ -388,7 +412,9 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
+             });
+         }
+     }
++    StepCPU("map.building-projections.ready");
+     if(![_solidStore seal]){LCCityCorrupt(error);return nil;}
++    StepCPU("map.solids.sealed");
+     return self;
+ }
+ 

@@ -1,0 +1,4 @@
+﻿variant,stage,cgImage_MB,cgRaster_MB,Foundation_MB,Graphics_MB,TotalDirty_MB,Malloc_MB
+resident,00,71.5129,10.0106,37.2244,22.859,293.6013,147.1152
+resident,01,18.7695,10.0106,37.2244,183.8154,447.3225,191.6797
+resident,02,18.7695,10.0106,35.2322,186.6465,448.1614,191.6797

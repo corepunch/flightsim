@@ -1,0 +1,199 @@
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..e881618 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,13 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@if [ ! -f $(root)/ran-base-12 ]; then QA_ARM=base  HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-base-12 || echo "ARM failed"; fi
++	@if [ ! -f $(root)/ran-noHUD-12 ]; then QA_ARM=noHUD QA_NOHUD=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-noHUD-12 || echo "ARM failed"; fi
++	@if [ ! -f $(root)/ran-noShadow-12 ]; then QA_ARM=noShadow QA_NOSHADOW=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-noShadow-12 || echo "ARM failed"; fi
++	@if [ ! -f $(root)/ran-emptyHUD-12 ]; then QA_ARM=emptyHUD QA_EMPTY=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-emptyHUD-12 || echo "ARM failed"; fi
++	@if [ ! -f $(root)/ran-direct-12 ]; then QA_ARM=direct QA_DIRECT=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-direct-12 || echo "ARM failed"; fi
++	@if [ ! -f $(root)/ran-directDepth-12 ]; then QA_ARM=directDepth QA_DIRECT=1 QA_DEPTH=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-directDepth-12 || echo "ARM failed"; fi
++	@if [ ! -f $(root)/ran-full-12 ]; then QA_ARM=full QA_FULL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-full-12 || echo "ARM failed"; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..a53e008 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -113,9 +113,66 @@ static void RecordStage(NSString *name,SCNScene *scene) {
+ }
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    NSDictionary *r=ResidentStages[name];
++    const char *arm=getenv("QA_ARM");
++    if(arm)printf("TRIAL %s %s %s %lld %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),name.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue],(long long)(ReviewPass.colorAttachments[0].texture.allocatedSize+ReviewPass.depthAttachment.texture.allocatedSize));
+ }
++#import <objc/runtime.h>
++#import <SpriteKit/SpriteKit.h>
++static IMP OrigTex,OrigPass;
++static NSMapTable *TargetID;
++static int PassFrame;
++static SKRenderer *Direct;
++static NSString *TLabel(id<MTLTexture> tex) {
++    if(!tex)return @"-";
++    return [NSString stringWithFormat:@"#%@/%lu/%@",[TargetID objectForKey:tex]?:@0,(unsigned long)tex.pixelFormat,tex.label?:@""];
++}
++typedef id<MTLTexture> TexCreate(id,SEL,MTLTextureDescriptor *) __attribute__((ns_returns_retained));
++static id<MTLTexture> MakeTex(id self,SEL sel,MTLTextureDescriptor *d) __attribute__((ns_returns_retained));
++static id<MTLTexture> MakeTex(id self,SEL sel,MTLTextureDescriptor *d) {
++    id<MTLTexture> tex=((TexCreate *)OrigTex)(self,sel,d);
++    if(tex&&(d.usage&MTLTextureUsageRenderTarget)) @synchronized(TargetID) {
++        static int ordinal=0;
++        [TargetID setObject:@(++ordinal) forKey:tex];
++        printf("TARGET %s %d %lux%lu fmt%lu mode%lu bytes%lu usage%lu samples%lu\n",getenv("QA_ARM"),ordinal,(unsigned long)tex.width,(unsigned long)tex.height,(unsigned long)tex.pixelFormat,(unsigned long)tex.storageMode,(unsigned long)tex.allocatedSize,(unsigned long)d.usage,(unsigned long)d.sampleCount);
++        if(d.width==1280&&d.height==768) {
++            NSUInteger k=0;
++            for(NSString *l in NSThread.callStackSymbols) {
++                if(++k==1)continue;
++                NSArray<NSString *> *s=[l componentsSeparatedByString:@"0x"];
++                NSString *symbol=s.count>1?[s[1] substringFromIndex:MIN((NSUInteger)16,s[1].length)]:@"";
++                printf("CREATOR %s %d %s %s\n",getenv("QA_ARM"),ordinal,s[0].UTF8String,symbol.UTF8String);
++                if(k>=10)break;
++            }
++        }
++    }
++    return tex;
++}
++static id<MTLRenderCommandEncoder> MakePass(id self,SEL sel,MTLRenderPassDescriptor *d) {
++    id<MTLRenderCommandEncoder> enc=((id(*)(id,SEL,id))OrigPass)(self,sel,d);
++    if(PassFrame==1||PassFrame==12) @synchronized(TargetID) {
++        printf("PASSDATA %s f%d color%s depth%s stencil%s load%lu store%lu\n",getenv("QA_ARM"),PassFrame,TLabel(d.colorAttachments[0].texture).UTF8String,TLabel(d.depthAttachment.texture).UTF8String,TLabel(d.stencilAttachment.texture).UTF8String,(unsigned long)d.colorAttachments[0].loadAction,(unsigned long)d.colorAttachments[0].storeAction);
++    }
++    return enc;
++}
++static void TrackPasses(id<MTLDevice> device) {
++    if(!getenv("QA_ARM"))return;
++    TargetID=[NSMapTable weakToStrongObjectsMapTable];
++    Method tex=class_getInstanceMethod(object_getClass(device),@selector(newTextureWithDescriptor:));
++    OrigTex=method_setImplementation(tex,(IMP)MakeTex);
++    id<MTLCommandBuffer> cmds=[ReviewQueue commandBuffer];
++    Method pass=class_getInstanceMethod(object_getClass(cmds),@selector(renderCommandEncoderWithDescriptor:));
++    if(pass)OrigPass=method_setImplementation(pass,(IMP)MakePass);
++}
++static void ShowTargets(void){
++    @synchronized(TargetID) {
++        for(id<MTLTexture> t in TargetID)printf("ALIVE %s %s %lu\n",getenv("QA_ARM"),TLabel(t).UTF8String,(unsigned long)t.allocatedSize);
++    }
++}
++
++
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+-    ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
++    ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);TrackPasses(device);
+     MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+     color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
+     MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+@@ -128,6 +185,37 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s.bin",hour]];
++        BOOL reference=!strcmp(arm,"base");
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;uint64_t total=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);total+=delta;touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d %llu\n",arm,hour,touched,large,worst,total);
++        }
++    }
++}
++
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -135,8 +223,18 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
+     for(int frame=0;frame<12;frame++) {
+         @autoreleasepool {
+             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
++            PassFrame=frame+1;
+             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+                        commandBuffer:commands passDescriptor:ReviewPass];
++            if(Direct){
++                MTLRenderPassDescriptor *rp=[MTLRenderPassDescriptor renderPassDescriptor];
++                rp.colorAttachments[0].texture=ReviewPass.colorAttachments[0].texture;
++                rp.colorAttachments[0].loadAction=MTLLoadActionLoad;
++                rp.colorAttachments[0].storeAction=MTLStoreActionStore;
++                if(getenv("QA_DEPTH"))rp.depthAttachment=ReviewPass.depthAttachment;
++                [Direct updateAtTime:session.world.elapsed];
++                [Direct renderWithViewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height) commandBuffer:commands renderPassDescriptor:rp];
++            }
+             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+         }
+         if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+@@ -351,10 +449,23 @@ int main(int argc,char **argv){@autoreleasepool {
+     if(StartupMode) {
+         // Original spawn, public roster, normal HUD and no input or camera override.
+         @autoreleasepool {
+-            renderer.overlaySKScene=session.hud;
++            if(getenv("QA_DIRECT")){
++                Direct=[SKRenderer rendererWithDevice:device];Direct.scene=session.hud;
++            }else if(getenv("QA_EMPTY"))renderer.overlaySKScene=[SKScene sceneWithSize:ReviewSize];
++            else if(!getenv("QA_NOHUD"))renderer.overlaySKScene=session.hud;
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        if(getenv("QA_NOSHADOW")) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){ if(n.light.castsShadow)n.light.castsShadow=NO; }];
++        CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        if(getenv("QA_ARM")){
++            printf("TRIALTIME %s %.4f\n",getenv("QA_ARM"),(CFAbsoluteTimeGetCurrent()-started)*1000);
++
++
++            ShowTargets();PhotoCheck(getenv("QA_ARM"),scene);
++            return 0;
++
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+diff --git a/plugins/city/render/BuildingLight.m b/plugins/city/render/BuildingLight.m
+index 54dc31d..5aa38f5 100644
+--- a/plugins/city/render/BuildingLight.m
++++ b/plugins/city/render/BuildingLight.m
+@@ -44,6 +44,10 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
+             if ([model getBoundingBoxMin:NULL max:&high]) AddCrown(pixels,low,pitch,fixture.position,high.y*fixture.scale);
+         }
+     }
++    if(getenv("QA_ARM"))for(int i=0;i<TreeLayers;i++){
++        int n=0;for(int j=0;j<TreeSide*TreeSide;j++)n+=pixels[i*TreeSide*TreeSide+j]!=0;
++        printf("CROWN %s %d %d\n",getenv("QA_ARM"),i,n);
++    }
+     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor new];
+     descriptor.textureType = MTLTextureType3D;
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 9e008b4..3b029a6 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -625,6 +625,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
++    if(getenv("QA_ARM")&&!getenv("QA_FULL"))return;
+     NSError *error;
+     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
+     NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);

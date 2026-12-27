@@ -1,0 +1,159 @@
+diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
+index c57d742..a423a09 100644
+--- a/games/harbor-district/cgame/HPeople.m
++++ b/games/harbor-district/cgame/HPeople.m
+@@ -284,9 +284,14 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+         body=node;
+     }];
+     if (!body) return nil;
+-    SCNGeometry *mesh=[body.skinner.baseGeometry ?: body.geometry copy];
+-    if (mesh.materials.count!=1) return nil;
+-    SCNMaterial *material=[mesh.firstMaterial copy];
++    SCNGeometry *sourceGeometry=body.skinner.baseGeometry ?: body.geometry;
++    if (!sourceGeometry || sourceGeometry.materials.count!=1) return nil;
++    // Keep an independent material binding without copying the imported vertex/index streams.
++    SCNGeometry *mesh=getenv("QA_WRAP")?[SCNGeometry geometryWithSources:sourceGeometry.geometrySources
++                                               elements:sourceGeometry.geometryElements]:[sourceGeometry copy];
++    if (!mesh) return nil;
++    mesh.materials=sourceGeometry.materials;
++    SCNMaterial *material=[sourceGeometry.firstMaterial copy];
+     if (!material || material.shaderModifiers.count) return nil;
+     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
+     [material setValue:dyeMask forKey:@"dyeMask"];
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..2ebd927 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,9 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@QA_ARM=base  HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@QA_ARM=wrap QA_WRAP=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@if [ ! -f $(root)/ran-profile-12 ]; then QA_ARM=profile VM_ARM=resident QA_DETAIL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-profile-12 || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 4db3ee6..b447d65 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -111,8 +111,62 @@ static void SaveResidentStages(void) {
+ static void RecordStage(NSString *name,SCNScene *scene) {
+     @autoreleasepool {ResidentStages[name]=Residency(scene);}SaveResidentStages();
+ }
++#include <string.h>
++static void ReadHeap(const char *label){
++    if(!getenv("QA_DETAIL"))return;
++    if(strcmp(label,"00-ready-before-draw") && strcmp(label,"01-first-completed-frame"))return;
++    char cmd[256],line[2048];
++    fflush(stdout);
++    snprintf(cmd,sizeof(cmd),"/usr/bin/heap -sortBySize %d 2>&1",getpid());
++    FILE *p=popen(cmd,"r");if(!p)return;
++    unsigned n=0;
++    while(fgets(line,sizeof(line),p)) {
++        if(++n<110 || strstr(line,"SCN") || strstr(line,"MTL") || strstr(line,"Skeletal") || strstr(line,"LCMesh") || strstr(line,"HPerson"))printf("OWNERS %s %.400s",label,line);
++    }
++    printf("OWNERS status %d\n",pclose(p));fflush(stdout);
++}
++static inline void VMStep(const char *label) {
++    const char *arm=getenv("VM_ARM");
++    if(!arm)return;
++    const char *stages[]={"main.target","map.routes.ready","map.solids.sealed","survey.city-open.ready",
++        "session.scheduled-passengers","renderer.player-rig","presentation.sky.ready","city.palettes.ready",
++        "city.signals.ready","presentation.garages.ready","presentation.rail.ready",
++        "renderer.first-update.vehicles","renderer.first-update.pedestrians",
++        "city.first.visible-cells-complete","session.initial-hud-update","main.session-drained",
++        "00-ready-before-draw","01-first-completed-frame","02-twelfth-completed-frame",NULL};
++    int inspect=0;
++    for(int i=0;stages[i];i++)if(!strcmp(stages[i],label)&&(i>=16||!strcmp(arm,"full")))inspect=1;
++    if(!inspect)return;
++    char cmd[90],line[1024];
++    snprintf(cmd,sizeof(cmd),"/usr/bin/vmmap -summary %d",getpid());
++    FILE *summary=popen(cmd,"r");
++    if(!summary)return;
++
++    int total=0;
++    printf("OWNERS %s %s %lld %lld\n",arm,label,(long long)Footprint(),0LL);
++    while(fgets(line,sizeof(line),summary)){
++        char *row=line;
++        while(*row==' '||*row=='\t')++row;
++        const char *groups[]={"CG image","CG raster data","Foundation","IOAccelerator (graphics)","TOTAL",NULL};
++        for(int i=0;groups[i];i++){
++            size_t n=strlen(groups[i]);
++            if(strncmp(row,groups[i],n)||row[n]!=' ')continue;
++            char virt[48],rss[48],dirty[48];
++            if(sscanf(row+n," %47[0-9.KMG] %47[0-9.KMG] %47[0-9.KMG]",virt,rss,dirty)!=3)continue;
++            printf("VMDIRTY %s %s %d %s\n",arm,label,i==4?4+total++:i,dirty);
++        }
++    }
++    int result=pclose(summary);
++    if(result)printf("VMERR %s %d\n",label,result);
++    fflush(stdout);
++}
++
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    if(getenv("VM_ARM")){VMStep(name.UTF8String);ReadHeap(name.UTF8String);}
++    NSDictionary *r=ResidentStages[name];
++    const char *arm=getenv("QA_ARM");
++    if(arm)printf("TRIAL %s %s %s %lld %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),name.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue],(long long)(ReviewPass.colorAttachments[0].texture.allocatedSize+ReviewPass.depthAttachment.texture.allocatedSize));
+ }
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+@@ -128,6 +182,37 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s.bin",hour]];
++        BOOL reference=!strcmp(arm,"base");
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;uint64_t total=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);total+=delta;touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d %llu\n",arm,hour,touched,large,worst,total);
++        }
++    }
++}
++
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -360,7 +445,17 @@ int main(int argc,char **argv){@autoreleasepool {
+             renderer.overlaySKScene=session.hud;
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        if(getenv("QA_NOSHADOW")) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){ if(n.light.castsShadow)n.light.castsShadow=NO; }];
++        CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        if(getenv("QA_ARM")){
++            printf("TRIALTIME %s %.4f\n",getenv("QA_ARM"),(CFAbsoluteTimeGetCurrent()-started)*1000);
++
++
++            PhotoCheck(getenv("QA_ARM"),scene);
++            return 0;
++
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);

@@ -1,0 +1,12 @@
+﻿caller,method,index_content_match,count,requested_bytes,allocated_bytes
+game,length,noBytes,6,13096,98304
+SceneKit,bytes,vehiclesOther,66,55344,1081344
+SceneKit,bytes,rail,84,137256,1376256
+SceneKit,bytes,noMatch,359,514452,5881856
+other,length,noBytes,27,7794,442368
+SceneKit,bytes,multiple,1,240,16384
+SceneKit,bytes,houses,880,335346,14417920
+SceneKit,bytes,other,296,59424,4849664
+SceneKit,bytes,terrain,251,381408,4112384
+SceneKit,length,noBytes,889,92424,14565376
+SceneKit,bytes,fixtures,106,42762,1736704

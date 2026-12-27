@@ -1,0 +1,10 @@
+﻿caller,method,match,count,bytes,allocated
+SceneKit,bytes,noMatch,359,514452,5881856
+SceneKit,bytes,vehiclesOther,66,55344,1081344
+SceneKit,bytes,rail,84,137256,1376256
+game,length,noBytes,6,13096,98304
+other,length,noBytes,27,7794,442368
+SceneKit,length,noBytes,287,61512,4702208
+SceneKit,bytes,terrain,251,381408,4112384
+SceneKit,bytes,other,297,59664,4866048
+SceneKit,bytes,fixtures,106,42762,1736704

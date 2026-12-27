@@ -1,0 +1,176 @@
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..68be01c 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -37,7 +37,12 @@ prepare-public-interior-review:
+ # the Buildings archive. Review objects otherwise use the diagnostic build.
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
++	@PHOTO_URL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@PHOTO_DIRECT=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@if [ ! -f $(root)/ran-trace ]; then HARBOR_FIXED_HOUR=12 PHOTO_LOG=1 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-trace || exit 1; fi
++	@if [ ! -f $(root)/ran-night0 ]; then HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-night0 || exit 1; fi
++	@if [ ! -f $(root)/ran-night1 ]; then HARBOR_FIXED_HOUR=0 PHOTO_URL=1 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-night1 || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..956aacb 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -128,6 +128,45 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s.bin",hour]];
++        BOOL reference=(!strcmp(hour,"12")&&!strcmp(arm,"url"))||(!strcmp(hour,"0")&&!strcmp(arm,"control"));
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d\n",arm,hour,touched,large,worst);
++        }
++    }
++    if(!getenv("PHOTO_LOG"))return;
++    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
++        SCNNode *p=n;while(p&&![p.name isEqual:@"CityMap:buildings"])p=p.parentNode;
++        if(!p)return;
++        for(SCNMaterial *m in n.geometry.materials){
++            id x=m.diffuse.contents;
++            if([x isKindOfClass:NSURL.class])printf("PHOTOBIND %s\n",[(NSURL *)x lastPathComponent].UTF8String);
++        }
++    }];
++}
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -355,6 +394,11 @@ int main(int argc,char **argv){@autoreleasepool {
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        const char *arm=getenv("PHOTO_URL")?"url":getenv("PHOTO_DIRECT")?"direct":getenv("PHOTO_LOG")?"trace":"control";
++        for(NSString *stage in @[ @"00-outdoor-CPU-before-draw",@"00-ready-before-draw",@"01-first-completed-frame",@"02-twelfth-completed-frame"]){
++            NSDictionary *r=ResidentStages[stage];
++            printf("PHOTOCASE %s %s %s %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),stage.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue]);
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+@@ -374,6 +418,9 @@ int main(int argc,char **argv){@autoreleasepool {
+             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
+             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+         RecordStreetPrefetch(presentation);
++        NSDictionary *post=ResidentStages[@"03-post-measurement-scene-census"];
++        printf("PHOTOLIVE %s %s %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),[post[@"attachedCGIdentities"] longLongValue],[post[@"attachedCGNominalBytes"] longLongValue]);
++        PhotoCheck(arm,scene);
+         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
+                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+         SaveResidentStages();
+diff --git a/plugins/buildings/src/LCPhotoElevation.m b/plugins/buildings/src/LCPhotoElevation.m
+index a63a5fd..286f2c7 100644
+--- a/plugins/buildings/src/LCPhotoElevation.m
++++ b/plugins/buildings/src/LCPhotoElevation.m
+@@ -46,6 +46,7 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+     CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
+     CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
+     CGImageRef crop=LCMasonryOwnedCrop(image,box);
++    if(getenv("PHOTO_LOG") && crop)printf("PHOTOCROP %s %zu %zu %zu %zu %zu\n",name.UTF8String, CGImageGetWidth(image),CGImageGetHeight(image),CGImageGetWidth(crop),CGImageGetHeight(crop),CGImageGetBytesPerRow(crop));
+     if(image)CGImageRelease(image); if(src)CFRelease(src);
+     if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
+     SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
+diff --git a/plugins/buildings/src/LCTextureCatalog.m b/plugins/buildings/src/LCTextureCatalog.m
+index 5fa4671..d245c6a 100644
+--- a/plugins/buildings/src/LCTextureCatalog.m
++++ b/plugins/buildings/src/LCTextureCatalog.m
+@@ -212,11 +212,12 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source, BOOL materialOnly) {
+ // a new full-size thumbnail when the JPEG is already correctly sized/upright.
+ // A direct source can have a different Quartz average downsample even though
+ // its full-resolution sRGB pixels are identical; do not use it for that API.
+-static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
++static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly, BOOL *canUseFile) {
+     NSURL *url = [NSURL fileURLWithPath:path];
+     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+     if (!src) return NULL;
+     CGImageRef cg = materialOnly ? LCOriginalMaterialPhoto(src) : NULL;
++    BOOL original = cg!=NULL;
+     if (!cg) {
+         NSDictionary *opts = @{
+             (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @1024,
+@@ -228,6 +229,7 @@ static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly) {
+     CFRelease(src);
+     if (!cg) return NULL;
+     CGImageRef filled = LCFillBlackBackdrop(cg,materialOnly);
++    if(canUseFile) *canUseFile=original && filled==cg;
+     CGImageRelease(cg);
+     return filled;
+ }
+@@ -237,10 +239,13 @@ static LCColor *LCFallbackPhotoColor(void) {
+ }
+ 
+ + (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
+-    CGImageRef image = LCLoadPhoto(record.path, YES);
++    BOOL canUseFile=NO;
++    CGImageRef image = LCLoadPhoto(record.path, YES, &canUseFile);
+     LCRequirePhotoRaster(record,image);
+     if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
+     SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
++    if(getenv("PHOTO_URL") && canUseFile)material.diffuse.contents=[NSURL fileURLWithPath:record.path];
++    if(getenv("PHOTO_LOG"))printf("PHOTOFULL %s %d\n",record.name.UTF8String,(int)canUseFile);
+     CGImageRelease(image);
+     return material;
+ }
+@@ -253,7 +258,7 @@ static LCColor *LCFallbackPhotoColor(void) {
+     _imageAspect = 1.f;
+     _averageColor = LCFallbackPhotoColor();
+     _material = LCFlatPhotoMaterial(_averageColor);
+-    CGImageRef cg = LCLoadPhoto(self.path, NO);
++    CGImageRef cg = LCLoadPhoto(self.path, NO, NULL);
+     LCRequirePhotoRaster(self,cg);
+     if (!cg) return;
+     size_t w = CGImageGetWidth(cg);
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 9e008b4..046b829 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -637,7 +637,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
+     cell.requested = initial;
+     [cell measure:eye];
+-    cell.levels = [cell.requested containsObject:@(LCBuildingDetailClose)] ? cell.requested : initial;
++    cell.levels = (getenv("PHOTO_DIRECT") || [cell.requested containsObject:@(LCBuildingDetailClose)]) ? cell.requested : initial;
+     cell.node = [SCNNode node];
+     cell.node.name = @"CityMap:buildings";
+     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
+diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
+index c2ea820..4f8e03c 100644
+--- a/plugins/city/render/CityMaterials.m
++++ b/plugins/city/render/CityMaterials.m
+@@ -366,6 +366,7 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
+ }
+ 
+ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
++    if(getenv("PHOTO_LOG"))printf("PHOTOREQ %s %d\n",name.UTF8String,(int)tiled);
+     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
+     NSURL *url = LCBuildingTextureFile(path);
+     SCNMaterial *material = [SCNMaterial material];

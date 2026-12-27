@@ -1,0 +1,52 @@
+Harbor first complete frame: 516.13 MB physical (target 300 MB), 195.12 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4588544 798000 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 327829824 130616096 14811136 7864320
+TRIAL base 12 00-ready-before-draw 337168896 137924048 14909440 7864320
+TRIAL base 12 01-first-completed-frame 523832128 195284864 234930176 7864320
+TRIAL base 12 02-twelfth-completed-frame 518097728 194170480 237453312 7864320
+TRIALTIME base 7195.3940
+INDEXRESULT base 0 0 0
+INDEXHITS base 930 7853546429271443489
+Harbor first complete frame: 523.83 MB physical (target 300 MB), 195.28 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+TRIAL shared 12 00-target-before-world 4654208 791392 7864320 7864320
+TRIAL shared 12 00-outdoor-CPU-before-draw 344000896 134066672 26836992 7864320
+TRIAL shared 12 00-ready-before-draw 351996416 133041440 27525120 7864320
+TRIAL shared 12 01-first-completed-frame 508939072 189261808 220135424 7864320
+TRIAL shared 12 02-twelfth-completed-frame 502827840 188267376 222298112 7864320
+TRIALTIME shared 2876.7010
+INDEXRESULT shared 635 5816 5246316
+PHOTODIFF shared 12 1581315 1222031 251 46262394
+INDEXHITS shared 2 15063016481540529351
+Harbor first complete frame: 508.94 MB physical (target 300 MB), 189.26 MB live heap, 220.14 MB Metal, 330 cars, 121 NPCs
+TRIAL sharedPick 12 00-target-before-world 4621312 797920 7864320 7864320
+TRIAL sharedPick 12 00-outdoor-CPU-before-draw 345852288 134255680 26836992 7864320
+TRIAL sharedPick 12 00-ready-before-draw 354847296 140932672 27525120 7864320
+TRIAL sharedPick 12 01-first-completed-frame 517491584 197809760 220135424 7864320
+TRIAL sharedPick 12 02-twelfth-completed-frame 511396736 196501456 222298112 7864320
+TRIALTIME sharedPick 2886.3980
+INDEXRESULT sharedPick 635 5816 5246316
+PHOTODIFF sharedPick 12 1581510 1224691 251 46628363
+INDEXHITS sharedPick 930 7853546429271443489
+Harbor first complete frame: 517.49 MB physical (target 300 MB), 197.81 MB live heap, 220.14 MB Metal, 330 cars, 121 NPCs
+TRIAL heapPick 12 00-target-before-world 4588608 797984 7864320 7864320
+TRIAL heapPick 12 00-outdoor-CPU-before-draw 349391232 137510848 27361280 7864320
+TRIAL heapPick 12 00-ready-before-draw 359795328 145555808 28213248 7864320
+TRIAL heapPick 12 01-first-completed-frame 517131264 202886096 220823552 7864320
+TRIAL heapPick 12 02-twelfth-completed-frame 514018304 201358832 222838784 7864320
+TRIALTIME heapPick 3012.2190
+INDEXRESULT heapPick 635 5816 5246316
+PHOTODIFF heapPick 12 52336 0 6 91519
+INDEXHITS heapPick 930 7853546429271443489
+Harbor first complete frame: 517.13 MB physical (target 300 MB), 202.89 MB live heap, 220.82 MB Metal, 330 cars, 121 NPCs
+TRIAL noShadow 12 00-target-before-world 4490176 796896 7864320 7864320
+TRIAL noShadow 12 00-outdoor-CPU-before-draw 326437184 130094448 14811136 7864320
+TRIAL noShadow 12 00-ready-before-draw 335350272 138295040 14909440 7864320
+TRIAL noShadow 12 01-first-completed-frame 485624512 178093584 216907776 7864320
+TRIAL noShadow 12 02-twelfth-completed-frame 487492288 177897088 219430912 7864320
+TRIALTIME noShadow 7314.2890
+INDEXRESULT noShadow 0 0 0
+PHOTODIFF noShadow 12 540116 374131 174 12771973
+INDEXHITS noShadow 930 7853546429271443489
+Harbor first complete frame: 485.62 MB physical (target 300 MB), 178.09 MB live heap, 216.91 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 519.74 MB physical (target 300 MB), 195.67 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 523.52 MB physical (target 300 MB), 195.79 MB live heap, 234.93 MB Metal, 330 cars, 121 NPCs

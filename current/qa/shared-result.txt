@@ -1,0 +1,1053 @@
+Harbor first complete frame: 444.16 MB physical (target 300 MB), 205.34 MB live heap, 185.79 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4621312 825568 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 330369408 143794368 29999104 7864320
+TRIAL base 12 00-ready-before-draw 299027072 144217344 30572544 7864320
+TRIAL base 12 01-first-completed-frame 461736768 205877680 186974208 7864320
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.bc1 102 0 7569408
+RESOURCES 0 first texture.cube 12 0 3555328
+DEVICE 0 first 186974208 181731328 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+RESOURCES 0 twelve texture.cube 12 0 3555328
+DEVICE 0 twelve 189104128 183861248 5242880
+TRIAL base 12 02-twelfth-completed-frame 456903488 204428896 189104128 7864320
+TRIALTIME base 4283.8070
+RESOURCES 0 model index.other 1013 708192 0
+RESOURCES 0 model source.terrain 274 20521104 0
+RESOURCES 0 model source.houses 400 21702144 0
+RESOURCES 0 model index.terrainProps 4 10368 0
+RESOURCES 0 model source.rail 52 4958960 0
+RESOURCES 0 model skin.person 142 3909144 0
+RESOURCES 0 model source.terrainProps 8 58560 0
+RESOURCES 0 model source.detail 105 1880824 0
+RESOURCES 0 model source.other 545 6028448 0
+RESOURCES 0 model metal.rail 1 991792 0
+RESOURCES 0 model index.person 12 474624 0
+RESOURCES 0 model index.detail 244 135492 0
+RESOURCES 0 model index.terrain 942 2569374 0
+RESOURCES 0 model metal.detail 15 66584 0
+RESOURCES 0 model index.vehicleOther 104 138228 0
+RESOURCES 0 model index.houses 3171 1365732 0
+RESOURCES 0 model source.person 36 883328 0
+RESOURCES 0 model source.vehicleOther 632 1247040 0
+RESOURCES 0 model index.rail 260 984144 0
+OWNERS legacy 0 1612 58338784 6386154
+OWNERS pixels 0 71-30x72x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-512x512x1-10-2-1 1 180224 0 0 0
+OWNERS pixels 0 71-20x46x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-64x128x1-8-2-1 1 49152 0 0 0
+OWNERS pixels 0 10-1010x34x1-1-2-1 1 49152 0 0 0
+OWNERS pixels 0 131-256x128x1-9-2-1 19 622592 19 0 0
+OWNERS pixels 0 71-181x76x1-8-2-1 1 81920 0 0 0
+OWNERS pixels 0 71-140x23x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-64x64x1-1-5-1 1 98304 0 0 0
+OWNERS pixels 0 131-256x256x1-9-2-1 23 1130496 23 0 0
+OWNERS pixels 0 11-256x256x1-9-2-1 9 884736 9 0 0
+OWNERS pixels 0 71-266x512x1-10-2-1 1 737280 0 0 0
+OWNERS pixels 0 131-352x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 71-400x344x1-9-2-1 1 737280 0 0 0
+OWNERS pixels 0 70-256x256x1-9-2-1 2 720896 2 0 0
+OWNERS pixels 0 131-384x224x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 71-512x256x1-10-2-1 3 2113536 3 0 0
+OWNERS pixels 0 71-45x66x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 80-512x256x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 0 71-512x128x1-10-2-1 1 360448 0 0 0
+OWNERS pixels 0 71-24x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-432x310x1-9-2-1 1 720896 0 0 0
+OWNERS pixels 0 71-47x12x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-288x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 30-128x128x1-1-2-1 53 1736704 53 0 0
+OWNERS pixels 0 71-432x279x1-9-2-1 1 655360 0 0 0
+OWNERS pixels 0 71-384x239x1-9-2-1 1 491520 0 0 0
+OWNERS pixels 0 71-1024x1024x1-11-2-1 1 5603328 0 0 0
+OWNERS pixels 0 71-96x16x1-7-2-1 2 32768 2 0 0
+OWNERS pixels 0 131-512x256x1-10-2-1 23 2260992 23 0 0
+OWNERS pixels 0 71-64x64x1-7-2-1 4 131072 4 0 0
+OWNERS pixels 0 71-12x53x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 70-4x4x1-3-5-1 1 16384 0 0 0
+OWNERS pixels 0 71-512x512x1-10-2-1 15 21135360 15 0 0
+OWNERS pixels 0 71-64x64x1-7-5-1 9 1327104 9 8 1179648
+OWNERS pixels 0 71-223x512x1-10-2-1 1 622592 0 0 0
+OWNERS pixels 0 71-249x320x1-9-2-1 1 425984 0 0 0
+OWNERS pixels 0 71-128x128x1-8-2-1 23 2260992 23 1 98304
+OWNERS pixels 0 71-17x49x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 115-128x128x1-1-2-1 1 131072 0 0 0
+OWNERS pixels 0 71-256x256x1-9-5-1 1 2113536 0 0 0
+OWNERS pixels 0 71-244x512x1-10-2-1 1 671744 0 0 0
+OWNERS pixels 0 131-368x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 71-128x256x1-9-2-1 1 180224 0 0 0
+OWNERS pixels 0 71-310x512x1-10-2-1 1 851968 0 0 0
+OWNERS pixels 0 71-49x76x1-7-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-20x184x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-13x14x1-4-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-8x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-360x416x1-9-2-1 1 802816 0 0 0
+OWNERS pixels 0 71-416x170x1-9-2-1 1 376832 0 0 0
+OWNERS pixels 0 71-256x128x1-9-2-1 19 3424256 19 0 0
+OWNERS pixels 0 71-32x50x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-256x512x1-10-2-1 31 3047424 31 0 0
+OWNERS pixels 0 71-262x448x1-9-2-1 1 638976 0 0 0
+OWNERS pixels 0 125-32x25x1-1-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-192x192x1-8-2-1 3 638976 3 0 0
+OWNERS pixels 0 71-256x512x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 0 71-32x4x1-6-2-1 2 32768 2 1 16384
+OWNERS pixels 0 71-768x336x1-10-2-1 1 1376256 0 0 0
+OWNERS pixels 0 71-256x256x1-9-2-1 47 16941056 47 1 360448
+OWNERS pixels 0 10-512x512x16-1-7-1 1 4194304 0 0 0
+OWNERS pixels 0 71-256x171x1-9-2-1 1 245760 0 0 0
+OWNERS pixels 0 71-213x17x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-95x14x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-320x256x1-9-2-1 1 65536 0 0 0
+VIEWSIZE base 12 131 723
+TRIAL base 12 00-ready-before-draw 466471808 216311728 189104128 7864320
+TRIAL base 12 01-first-completed-frame 531106816 225166832 257425408 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1525 11249355 33849344
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first buffer.bytes 3285 36138394 82067456
+RESOURCES 1 first texture.cube 13 0 3702784
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 257425408 251133952 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1581 11251875 34766848
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve buffer.bytes 3285 36138394 82067456
+RESOURCES 1 twelve texture.cube 13 0 3702784
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 258342912 252051456 6291456
+TRIAL base 12 view 532040704 225174080 258342912 7864320
+TURNCOST base 12 0 0.806 532040704 258342912
+TRIAL base 12 00-ready-before-draw 532040704 225210144 258342912 7864320
+TRIAL base 12 01-first-completed-frame 602754176 235127024 323485696 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2028 15209575 44613632
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 5427 54825944 131547136
+RESOURCES 2 first texture.cube 13 0 3702784
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 323485696 316145664 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2057 15734455 45580288
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 5427 54825944 131547136
+RESOURCES 2 twelve texture.cube 13 0 3702784
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 324452352 317112320 7340032
+TRIAL base 12 view 603868288 235194848 324452352 7864320
+TURNCOST base 12 1 1.719 603868288 324452352
+TRIAL base 12 00-ready-before-draw 603868288 235193312 324452352 7864320
+TRIAL base 12 01-first-completed-frame 624102528 241442336 344539136 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2228 15989383 48513024
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 222 0 87801856
+RESOURCES 3 first buffer.bytes 5946 61346644 144261120
+RESOURCES 3 first texture.cube 13 0 3702784
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 344539136 336150528 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2228 15989383 48513024
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 222 0 87801856
+RESOURCES 3 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 3 twelve texture.cube 13 0 3702784
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 344539136 336150528 8388608
+TRIAL base 12 view 624118912 241429536 344539136 7864320
+TURNCOST base 12 2 1.024 624118912 344539136
+TRIAL base 12 00-ready-before-draw 624168064 241410080 344539136 7864320
+TRIAL base 12 01-first-completed-frame 624168064 241351808 344539136 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2228 15989383 48513024
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 222 0 87801856
+RESOURCES 4 first buffer.bytes 5946 61346644 144261120
+RESOURCES 4 first texture.cube 13 0 3702784
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 344539136 336150528 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2228 15989383 48513024
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 222 0 87801856
+RESOURCES 4 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 4 twelve texture.cube 13 0 3702784
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 344539136 336150528 8388608
+TRIAL base 12 view 624168064 241359392 344539136 7864320
+TURNCOST base 12 3 0.916 624168064 344539136
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 244 135492 0
+RESOURCES 4 model index.terrain 942 2569374 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model index.houses 3171 1365732 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+OWNERS legacy 4 1612 58338784 6386154
+OWNERS pixels 4 71-288x512x1-10-2-1 1 786432 0 0 0
+OWNERS pixels 4 70-4x4x1-3-5-1 1 16384 0 0 0
+OWNERS pixels 4 71-256x171x1-9-2-1 1 245760 0 0 0
+OWNERS pixels 4 71-36x52x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-432x279x1-9-2-1 1 655360 0 0 0
+OWNERS pixels 4 71-512x128x1-10-2-1 3 1081344 3 0 0
+OWNERS pixels 4 10-512x512x16-1-7-1 1 4194304 0 0 0
+OWNERS pixels 4 71-95x14x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-223x512x1-10-2-1 1 622592 0 0 0
+OWNERS pixels 4 71-156x512x1-10-2-1 1 425984 0 0 0
+OWNERS pixels 4 71-49x76x1-7-2-1 1 32768 0 0 0
+OWNERS pixels 4 10-1010x34x1-1-2-1 1 49152 0 0 0
+OWNERS pixels 4 80-512x256x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 4 71-89x92x1-7-2-1 1 49152 0 0 0
+OWNERS pixels 4 71-1024x1024x1-11-2-1 1 5603328 0 0 0
+OWNERS pixels 4 131-256x256x1-9-2-1 23 1130496 23 0 0
+OWNERS pixels 4 71-37x61x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-64x64x1-1-5-1 1 98304 0 0 0
+OWNERS pixels 4 131-288x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 131-368x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 131-512x512x1-10-2-1 1 180224 0 0 0
+OWNERS pixels 4 71-128x128x1-8-2-1 24 2359296 24 1 98304
+OWNERS pixels 4 71-15x107x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-30x72x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-13x14x1-4-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-256x128x1-9-2-1 23 4145152 23 0 0
+OWNERS pixels 4 71-24x32x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-38x71x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-47x12x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-266x512x1-10-2-1 2 1474560 2 0 0
+OWNERS pixels 4 71-199x512x1-10-2-1 1 557056 0 0 0
+OWNERS pixels 4 71-128x256x1-9-2-1 1 180224 0 0 0
+OWNERS pixels 4 71-24x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-64x64x1-7-2-1 4 131072 4 0 0
+OWNERS pixels 4 71-200x512x1-10-2-1 1 557056 0 0 0
+OWNERS pixels 4 70-256x256x1-9-2-1 5 1802240 5 0 0
+OWNERS pixels 4 71-768x336x1-10-2-1 2 2752512 2 1 1376256
+OWNERS pixels 4 71-432x310x1-9-2-1 1 720896 0 0 0
+OWNERS pixels 4 71-512x512x1-10-2-1 18 25362432 18 0 0
+OWNERS pixels 4 71-20x46x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-247x512x1-10-2-1 1 688128 0 0 0
+OWNERS pixels 4 71-64x64x1-7-5-1 10 1474560 10 9 1327104
+OWNERS pixels 4 131-512x256x1-10-2-1 23 2260992 23 0 0
+OWNERS pixels 4 71-20x184x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 4 71-32x50x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-23x91x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-256x512x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 4 71-32x4x1-6-2-1 2 32768 2 1 16384
+OWNERS pixels 4 71-140x512x1-10-2-1 1 393216 0 0 0
+OWNERS pixels 4 71-8x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-360x416x1-9-2-1 1 802816 0 0 0
+OWNERS pixels 4 71-416x170x1-9-2-1 1 376832 0 0 0
+OWNERS pixels 4 131-352x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 71-249x320x1-9-2-1 1 425984 0 0 0
+OWNERS pixels 4 71-400x344x1-9-2-1 1 737280 0 0 0
+OWNERS pixels 4 11-256x256x1-9-2-1 10 983040 10 0 0
+OWNERS pixels 4 71-384x239x1-9-2-1 1 491520 0 0 0
+OWNERS pixels 4 71-192x192x1-8-2-1 3 638976 3 0 0
+OWNERS pixels 4 131-384x224x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 71-45x66x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-140x23x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 4 115-128x128x1-1-2-1 1 131072 0 0 0
+OWNERS pixels 4 131-320x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 125-32x25x1-1-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-236x512x1-10-2-1 1 655360 0 0 0
+OWNERS pixels 4 71-213x17x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 4 71-244x512x1-10-2-1 1 671744 0 0 0
+OWNERS pixels 4 71-64x128x1-8-2-1 1 49152 0 0 0
+OWNERS pixels 4 131-256x128x1-9-2-1 19 622592 19 0 0
+OWNERS pixels 4 71-12x53x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-96x16x1-7-2-1 2 32768 2 0 0
+OWNERS pixels 4 71-185x512x1-10-2-1 1 507904 0 0 0
+OWNERS pixels 4 30-128x128x1-1-2-1 53 1736704 53 0 0
+OWNERS pixels 4 71-62x107x1-7-2-1 1 49152 0 0 0
+OWNERS pixels 4 71-256x256x1-9-5-1 1 2113536 0 0 0
+OWNERS pixels 4 71-33x61x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-310x512x1-10-2-1 1 851968 0 0 0
+OWNERS pixels 4 71-250x512x1-10-2-1 1 688128 0 0 0
+OWNERS pixels 4 71-256x256x1-9-2-1 64 23068672 64 1 360448
+OWNERS pixels 4 71-14x61x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-30x100x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 131-256x512x1-10-2-1 31 3047424 31 0 0
+OWNERS pixels 4 71-512x256x1-10-2-1 5 3522560 5 0 0
+OWNERS pixels 4 71-10x97x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-181x76x1-8-2-1 1 81920 0 0 0
+OWNERS pixels 4 71-17x49x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-12x87x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-262x448x1-9-2-1 1 638976 0 0 0
+TRIAL new 12 00-target-before-world 4604928 806112 7864320 7864320
+TRIAL new 12 00-outdoor-CPU-before-draw 321767808 143864608 29999104 7864320
+TRIAL new 12 00-ready-before-draw 288770688 144309712 30572544 7864320
+TRIAL new 12 01-first-completed-frame 450726784 205866688 185794560 7864320
+OWNERS image texture.mip 70 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 32 4 1 6 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 70 2 2 1 1 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 pharmacy.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 market.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 exchange.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 bennys.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 graphite-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 30 72 1 7 1 16384 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image target.other 70 206 106 1 1 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 512 512 1 10 1 180224 roof-modern-tile.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 sidestreet.jpg
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 basket.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 limestone-facade.jpg
+OWNERS image texture.mip 71 416 170 1 9 1 376832 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 deluxe.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 bungalow-siding.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 deli.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 lock.jpg
+OWNERS image target.color 80 1280 768 1 1 1 3932160 -
+OWNERS image texture.mip 71 47 12 1 6 1 16384 -
+OWNERS image texture.mip 70 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 70 72 30 1 1 1 16384 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 mill-facade.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_brick.jpg
+OWNERS image target.other 70 146 46 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 liquor.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_corrugated.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 pawn.jpg
+OWNERS image target.other 70 264 264 1 1 1 294912 -
+OWNERS image texture.mip 71 95 14 1 7 1 16384 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 claret-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 takeout.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 dock-facade.jpg
+OWNERS image texture.mip 71 256 171 1 9 1 245760 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 ledger-facade.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 whitewash-facade.jpg
+OWNERS image texture.mip 71 310 512 1 10 1 851968 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 buff-facade.jpg
+OWNERS image texture.bc1 131 288 256 1 9 1 65536 cc0-hotel-marble.jpg
+OWNERS image texture.mip 71 192 192 1 8 1 212992 -
+OWNERS image texture.volume 10 512 512 16 1 1 4194304 Building canopy shade
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 cleaners.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 records.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 uniontap.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 foundry-facade.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 arcade.jpg
+OWNERS image texture.mip 71 512 256 1 10 1 704512 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image target.shadow 252 1536 1536 1 1 1 9437184 -
+OWNERS image target.other 70 478 28 1 1 1 65536 -
+OWNERS image target.other 70 82 84 1 1 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 azure-facade.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 flowers.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 gallery-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 244 512 1 10 1 671744 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 usedbooks.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 bakery.jpg
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image target.other 70 22 24 1 1 1 16384 -
+OWNERS image texture.mip 71 32 50 1 6 1 16384 -
+OWNERS image texture.mip 71 360 416 1 9 1 802816 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 fulton.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 96 16 1 7 1 16384 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 blinds-facade.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 32 4 1 6 1 16384 -
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 cuts.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 slate-roof.jpg
+OWNERS image texture.mip 71 192 192 1 8 1 212992 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 works-facade.jpg
+OWNERS image target.other 252 1280 768 1 1 1 0 -
+OWNERS image texture.mip 71 192 192 1 8 1 212992 -
+OWNERS image texture.mip 71 64 128 1 8 1 49152 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 80 512 256 1 10 1 704512 HorizonTileSky/shared-upper
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 320 256 1 9 1 65536 cc0-hotel-arcade.jpg
+OWNERS image texture.mip 71 181 76 1 8 1 81920 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 videoclub.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 building_side6.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 casting-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 384 224 1 9 1 65536 cc0-neutral-entry.jpg
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 steel-facade.jpg
+OWNERS image target.other 260 264 264 1 1 1 573440 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 quay-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 pebble-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 80 1280 768 1 1 1 3932160 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 ivory-facade.jpg
+OWNERS image texture.mip 71 13 14 1 4 1 16384 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 wexlers.jpg
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 bread.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 bookloft.jpg
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 262 448 1 9 1 638976 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.single 115 128 128 1 1 1 131072 -
+OWNERS image texture.cube 71 256 256 1 9 1 2113536 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image target.other 70 2 2 1 1 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image target.other 70 756 122 1 1 1 376832 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 96 16 1 7 1 16384 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 mias.jpg
+OWNERS image texture.mip 71 512 128 1 10 1 360448 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 384 239 1 9 1 491520 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 icecream.jpg
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.mip 71 49 76 1 7 1 32768 -
+OWNERS image texture.mip 71 432 310 1 9 1 720896 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 building_side4.jpg
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 copyquick.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 granite-facade.jpg
+OWNERS image texture.single 125 32 25 1 1 1 16384 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 radio.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 villa-roof.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 368 256 1 9 1 65536 cc0-hotel-canopy.jpg
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 vacant.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 70 212 88 1 1 1 81920 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 bookshop.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 curtain-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 roof-zinc-seam.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 willow.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_tan.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 painted-weatherboard.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 court-facade.jpg
+OWNERS image texture.mip 71 1024 1024 1 11 1 5603328 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image target.other 70 264 264 1 1 1 294912 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 boxed.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 boutique.jpg
+OWNERS image texture.mip 71 128 256 1 9 1 180224 -
+OWNERS image target.depth 252 1280 768 1 1 1 3932160 -
+OWNERS image texture.mip 71 140 23 1 8 1 32768 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 ruby.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 retail.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 512 256 1 10 1 704512 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_stone.jpg
+OWNERS image texture.mip 71 45 66 1 7 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 books.jpg
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 432 279 1 9 1 655360 -
+OWNERS image texture.mip 71 256 512 1 10 1 704512 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 512 256 1 10 1 704512 -
+OWNERS image target.other 70 538 88 1 1 1 196608 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 alabaster-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_concrete.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 pats.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 owl.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 ribbon-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_stucco.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 tavern.jpg
+OWNERS image texture.mip 71 223 512 1 10 1 622592 -
+OWNERS image target.other 70 152 28 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 soap.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 loggia-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 20 184 1 8 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 balcony-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 10 1010 34 1 1 1 49152 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image target.other 70 132 90 1 1 1 49152 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 taqueria.jpg
+OWNERS image target.other 260 1280 768 1 1 1 7864320 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 clerestory-facade.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 terrace-facade.jpg
+OWNERS image texture.mip 71 20 46 1 6 1 16384 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 produce.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 aster.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 weathered-blue-siding.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 salon.jpg
+OWNERS image texture.mip 71 400 344 1 9 1 737280 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 249 320 1 9 1 425984 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 oxide-facade.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.cube 71 64 64 1 1 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 768 336 1 10 1 1376256 -
+OWNERS image texture.mip 71 12 53 1 6 1 16384 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 lantern.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 cream-facade.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 pier-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 17 49 1 6 1 16384 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 tvrepair.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 wall_steel_corrugated_2tone.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 careplus.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 blueplate.jpg
+OWNERS image texture.mip 71 266 512 1 10 1 737280 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 213 17 1 8 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.cube 70 4 4 1 3 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 8 64 1 7 1 16384 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 breadbox.jpg
+OWNERS image texture.bc1 131 352 256 1 9 1 65536 cc0-hotel-court.jpg
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image target.other 70 696 62 1 1 1 180224 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 24 64 1 7 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 jade-facade.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.cube 4 0 2375680
+RESOURCES 0 first texture.bc1 102 0 7569408
+DEVICE 0 first 185794560 180551680 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.cube 4 0 2375680
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+DEVICE 0 twelve 187924480 182681600 5242880
+TRIAL new 12 02-twelfth-completed-frame 447056768 204479536 187924480 7864320
+TRIALTIME new 8154.2770
+PHOTODIFF new 12 0 14 0 1 14
+RESOURCES 0 model index.other 1013 708192 0
+RESOURCES 0 model source.terrain 274 20521104 0
+RESOURCES 0 model source.houses 400 21702144 0
+RESOURCES 0 model index.terrainProps 4 10368 0
+RESOURCES 0 model source.rail 52 4958960 0
+RESOURCES 0 model skin.person 142 3909144 0
+RESOURCES 0 model source.terrainProps 8 58560 0
+RESOURCES 0 model source.detail 105 1880824 0
+RESOURCES 0 model source.other 545 6028448 0
+RESOURCES 0 model metal.rail 1 991792 0
+RESOURCES 0 model index.person 12 474624 0
+RESOURCES 0 model index.detail 244 135492 0
+RESOURCES 0 model index.terrain 942 2569374 0
+RESOURCES 0 model metal.detail 15 66584 0
+RESOURCES 0 model index.vehicleOther 104 138228 0
+RESOURCES 0 model index.houses 3171 1365732 0
+RESOURCES 0 model source.person 36 883328 0
+RESOURCES 0 model source.vehicleOther 632 1247040 0
+RESOURCES 0 model index.rail 260 984144 0
+OWNERS legacy 0 1612 58338784 6386154
+OWNERS pixels 0 71-30x72x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-512x512x1-10-2-1 1 180224 0 0 0
+OWNERS pixels 0 10-1010x34x1-1-2-1 1 49152 0 0 0
+OWNERS pixels 0 71-64x128x1-8-2-1 1 49152 0 0 0
+OWNERS pixels 0 71-20x46x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-256x128x1-9-2-1 19 622592 19 0 0
+OWNERS pixels 0 71-181x76x1-8-2-1 1 81920 0 0 0
+OWNERS pixels 0 71-140x23x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 0 131-256x256x1-9-2-1 23 1130496 23 0 0
+OWNERS pixels 0 71-64x64x1-1-5-1 1 98304 0 0 0
+OWNERS pixels 0 11-256x256x1-9-2-1 9 884736 9 0 0
+OWNERS pixels 0 71-266x512x1-10-2-1 1 737280 0 0 0
+OWNERS pixels 0 131-352x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 71-400x344x1-9-2-1 1 737280 0 0 0
+OWNERS pixels 0 70-256x256x1-9-2-1 2 720896 2 0 0
+OWNERS pixels 0 131-384x224x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 71-512x256x1-10-2-1 3 2113536 3 0 0
+OWNERS pixels 0 71-45x66x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 80-512x256x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 0 71-512x128x1-10-2-1 1 360448 0 0 0
+OWNERS pixels 0 71-24x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-432x310x1-9-2-1 1 720896 0 0 0
+OWNERS pixels 0 71-47x12x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-288x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 30-128x128x1-1-2-1 53 1736704 53 0 0
+OWNERS pixels 0 71-432x279x1-9-2-1 1 655360 0 0 0
+OWNERS pixels 0 71-1024x1024x1-11-2-1 1 5603328 0 0 0
+OWNERS pixels 0 71-384x239x1-9-2-1 1 491520 0 0 0
+OWNERS pixels 0 71-96x16x1-7-2-1 2 32768 2 0 0
+OWNERS pixels 0 131-512x256x1-10-2-1 23 2260992 23 0 0
+OWNERS pixels 0 71-64x64x1-7-2-1 4 131072 4 0 0
+OWNERS pixels 0 71-12x53x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 70-4x4x1-3-5-1 1 16384 0 0 0
+OWNERS pixels 0 71-512x512x1-10-2-1 15 21135360 15 0 0
+OWNERS pixels 0 71-64x64x1-7-5-1 1 147456 0 0 0
+OWNERS pixels 0 71-223x512x1-10-2-1 1 622592 0 0 0
+OWNERS pixels 0 71-249x320x1-9-2-1 1 425984 0 0 0
+OWNERS pixels 0 71-128x128x1-8-2-1 23 2260992 23 1 98304
+OWNERS pixels 0 71-17x49x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-256x256x1-9-5-1 1 2113536 0 0 0
+OWNERS pixels 0 131-368x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 0 71-244x512x1-10-2-1 1 671744 0 0 0
+OWNERS pixels 0 115-128x128x1-1-2-1 1 131072 0 0 0
+OWNERS pixels 0 71-128x256x1-9-2-1 1 180224 0 0 0
+OWNERS pixels 0 71-310x512x1-10-2-1 1 851968 0 0 0
+OWNERS pixels 0 71-49x76x1-7-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-20x184x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-13x14x1-4-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-416x170x1-9-2-1 1 376832 0 0 0
+OWNERS pixels 0 71-360x416x1-9-2-1 1 802816 0 0 0
+OWNERS pixels 0 71-8x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-256x128x1-9-2-1 19 3424256 19 0 0
+OWNERS pixels 0 71-32x50x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-256x512x1-10-2-1 31 3047424 31 0 0
+OWNERS pixels 0 125-32x25x1-1-2-1 1 16384 0 0 0
+OWNERS pixels 0 71-262x448x1-9-2-1 1 638976 0 0 0
+OWNERS pixels 0 71-192x192x1-8-2-1 3 638976 3 0 0
+OWNERS pixels 0 71-256x512x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 0 71-32x4x1-6-2-1 2 32768 2 1 16384
+OWNERS pixels 0 71-768x336x1-10-2-1 1 1376256 0 0 0
+OWNERS pixels 0 71-256x256x1-9-2-1 47 16941056 47 1 360448
+OWNERS pixels 0 10-512x512x16-1-7-1 1 4194304 0 0 0
+OWNERS pixels 0 71-256x171x1-9-2-1 1 245760 0 0 0
+OWNERS pixels 0 71-213x17x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 0 71-95x14x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 0 131-320x256x1-9-2-1 1 65536 0 0 0
+VIEWSIZE new 12 131 723
+TRIAL new 12 00-ready-before-draw 455740352 216468112 187924480 7864320
+TRIAL new 12 01-first-completed-frame 518818816 225241840 256098304 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1525 11249355 33849344
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first buffer.bytes 3285 36138394 82067456
+RESOURCES 1 first texture.cube 4 0 2375680
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 256098304 249806848 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1581 11251875 34766848
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve buffer.bytes 3285 36138394 82067456
+RESOURCES 1 twelve texture.cube 4 0 2375680
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 257015808 250724352 6291456
+TRIAL new 12 view 519785472 225361472 257015808 7864320
+TURNCOST new 12 0 2.200 519785472 257015808
+PHOTODIFF new 12 1 6 0 1 6
+TRIAL new 12 00-ready-before-draw 520211456 225360160 257015808 7864320
+TRIAL new 12 01-first-completed-frame 593497216 235287120 322158592 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2028 15209575 44613632
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 5427 54825944 131547136
+RESOURCES 2 first texture.cube 4 0 2375680
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 322158592 314818560 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2057 15734455 45580288
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 5427 54825944 131547136
+RESOURCES 2 twelve texture.cube 4 0 2375680
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 323125248 315785216 7340032
+TRIAL new 12 view 594709632 235381952 323125248 7864320
+TURNCOST new 12 1 0.863 594709632 323125248
+PHOTODIFF new 12 2 20 0 1 20
+TRIAL new 12 00-ready-before-draw 594709632 235417920 323125248 7864320
+TRIAL new 12 01-first-completed-frame 609963200 241482000 341835776 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2228 15989383 48513024
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 221 0 86425600
+RESOURCES 3 first buffer.bytes 5946 61346644 144261120
+RESOURCES 3 first texture.cube 4 0 2375680
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 341835776 333447168 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2228 15989383 48513024
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 221 0 86425600
+RESOURCES 3 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 3 twelve texture.cube 4 0 2375680
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 341835776 333447168 8388608
+TRIAL new 12 view 609881280 241550096 341835776 7864320
+TURNCOST new 12 2 1.061 609881280 341835776
+PHOTODIFF new 12 3 1 0 1 1
+TRIAL new 12 00-ready-before-draw 613813440 241553168 341835776 7864320
+TRIAL new 12 01-first-completed-frame 610012352 241560432 341835776 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2228 15989383 48513024
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 221 0 86425600
+RESOURCES 4 first buffer.bytes 5946 61346644 144261120
+RESOURCES 4 first texture.cube 4 0 2375680
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 341835776 333447168 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2228 15989383 48513024
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 221 0 86425600
+RESOURCES 4 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 4 twelve texture.cube 4 0 2375680
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 341835776 333447168 8388608
+TRIAL new 12 view 610143424 241592080 341835776 7864320
+TURNCOST new 12 3 0.861 610143424 341835776
+PHOTODIFF new 12 4 12 0 1 12
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 244 135492 0
+RESOURCES 4 model index.terrain 942 2569374 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model index.houses 3171 1365732 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+OWNERS legacy 4 1612 58338784 6386154
+OWNERS pixels 4 71-288x512x1-10-2-1 1 786432 0 0 0
+OWNERS pixels 4 70-4x4x1-3-5-1 1 16384 0 0 0
+OWNERS pixels 4 71-256x171x1-9-2-1 1 245760 0 0 0
+OWNERS pixels 4 71-36x52x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-432x279x1-9-2-1 1 655360 0 0 0
+OWNERS pixels 4 71-512x128x1-10-2-1 3 1081344 3 0 0
+OWNERS pixels 4 10-512x512x16-1-7-1 1 4194304 0 0 0
+OWNERS pixels 4 71-95x14x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-223x512x1-10-2-1 1 622592 0 0 0
+OWNERS pixels 4 71-156x512x1-10-2-1 1 425984 0 0 0
+OWNERS pixels 4 71-49x76x1-7-2-1 1 32768 0 0 0
+OWNERS pixels 4 10-1010x34x1-1-2-1 1 49152 0 0 0
+OWNERS pixels 4 80-512x256x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 4 71-89x92x1-7-2-1 1 49152 0 0 0
+OWNERS pixels 4 71-1024x1024x1-11-2-1 1 5603328 0 0 0
+OWNERS pixels 4 131-256x256x1-9-2-1 23 1130496 23 0 0
+OWNERS pixels 4 71-37x61x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-64x64x1-1-5-1 1 98304 0 0 0
+OWNERS pixels 4 131-288x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 131-368x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 131-512x512x1-10-2-1 1 180224 0 0 0
+OWNERS pixels 4 71-128x128x1-8-2-1 24 2359296 24 1 98304
+OWNERS pixels 4 71-15x107x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-30x72x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-13x14x1-4-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-256x128x1-9-2-1 23 4145152 23 0 0
+OWNERS pixels 4 71-24x32x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-38x71x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-47x12x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-266x512x1-10-2-1 2 1474560 2 0 0
+OWNERS pixels 4 71-199x512x1-10-2-1 1 557056 0 0 0
+OWNERS pixels 4 71-128x256x1-9-2-1 1 180224 0 0 0
+OWNERS pixels 4 71-24x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-64x64x1-7-2-1 4 131072 4 0 0
+OWNERS pixels 4 71-200x512x1-10-2-1 1 557056 0 0 0
+OWNERS pixels 4 70-256x256x1-9-2-1 5 1802240 5 0 0
+OWNERS pixels 4 71-768x336x1-10-2-1 1 1376256 0 0 0
+OWNERS pixels 4 71-432x310x1-9-2-1 1 720896 0 0 0
+OWNERS pixels 4 71-512x512x1-10-2-1 18 25362432 18 0 0
+OWNERS pixels 4 71-20x46x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-247x512x1-10-2-1 1 688128 0 0 0
+OWNERS pixels 4 71-64x64x1-7-5-1 1 147456 0 0 0
+OWNERS pixels 4 131-512x256x1-10-2-1 23 2260992 23 0 0
+OWNERS pixels 4 71-20x184x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 4 71-32x50x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-23x91x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-256x512x1-10-2-1 1 704512 0 0 0
+OWNERS pixels 4 71-32x4x1-6-2-1 2 32768 2 1 16384
+OWNERS pixels 4 71-140x512x1-10-2-1 1 393216 0 0 0
+OWNERS pixels 4 71-8x64x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-360x416x1-9-2-1 1 802816 0 0 0
+OWNERS pixels 4 71-416x170x1-9-2-1 1 376832 0 0 0
+OWNERS pixels 4 131-352x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 71-249x320x1-9-2-1 1 425984 0 0 0
+OWNERS pixels 4 71-400x344x1-9-2-1 1 737280 0 0 0
+OWNERS pixels 4 11-256x256x1-9-2-1 10 983040 10 0 0
+OWNERS pixels 4 71-384x239x1-9-2-1 1 491520 0 0 0
+OWNERS pixels 4 71-192x192x1-8-2-1 3 638976 3 0 0
+OWNERS pixels 4 131-384x224x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 71-45x66x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-140x23x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 4 115-128x128x1-1-2-1 1 131072 0 0 0
+OWNERS pixels 4 131-320x256x1-9-2-1 1 65536 0 0 0
+OWNERS pixels 4 125-32x25x1-1-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-236x512x1-10-2-1 1 655360 0 0 0
+OWNERS pixels 4 71-213x17x1-8-2-1 1 32768 0 0 0
+OWNERS pixels 4 71-244x512x1-10-2-1 1 671744 0 0 0
+OWNERS pixels 4 71-64x128x1-8-2-1 1 49152 0 0 0
+OWNERS pixels 4 131-256x128x1-9-2-1 19 622592 19 0 0
+OWNERS pixels 4 71-12x53x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-96x16x1-7-2-1 2 32768 2 0 0
+OWNERS pixels 4 71-185x512x1-10-2-1 1 507904 0 0 0
+OWNERS pixels 4 30-128x128x1-1-2-1 53 1736704 53 0 0
+OWNERS pixels 4 71-62x107x1-7-2-1 1 49152 0 0 0
+OWNERS pixels 4 71-256x256x1-9-5-1 1 2113536 0 0 0
+OWNERS pixels 4 71-33x61x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-310x512x1-10-2-1 1 851968 0 0 0
+OWNERS pixels 4 71-250x512x1-10-2-1 1 688128 0 0 0
+OWNERS pixels 4 71-256x256x1-9-2-1 64 23068672 64 1 360448
+OWNERS pixels 4 71-14x61x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-30x100x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 131-256x512x1-10-2-1 31 3047424 31 0 0
+OWNERS pixels 4 71-512x256x1-10-2-1 5 3522560 5 0 0
+OWNERS pixels 4 71-10x97x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-181x76x1-8-2-1 1 81920 0 0 0
+OWNERS pixels 4 71-17x49x1-6-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-12x87x1-7-2-1 1 16384 0 0 0
+OWNERS pixels 4 71-262x448x1-9-2-1 1 638976 0 0 0
+Harbor first complete frame: 453.59 MB physical (target 300 MB), 205.31 MB live heap, 185.79 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 436.87 MB physical (target 300 MB), 204.96 MB live heap, 185.79 MB Metal, 330 cars, 121 NPCs

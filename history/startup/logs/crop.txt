@@ -1,0 +1,288 @@
+CROPSOURCE reused facade_center_b
+CROPSOURCE reused cc0-pebble-court
+CROPSOURCE reused cc0-patchwork-flats
+CROPSOURCE reused facade_center_c
+CROPSOURCE reused facade_windows_c
+CROPSOURCE reused facade_windows_d
+CROPSOURCE reused cc0-dock-arches
+CROPSOURCE reused facade_windows
+CROPSOURCE reused facade_center
+CROPSOURCE reused facade_windows_b
+CROPSOURCE reused facade_edges_b
+CROPSOURCE reused facade_edges_c
+CROPSOURCE reused cc0-brick-commercial
+CROPSOURCE reused facade_edges_d
+CROPSOURCE reused facade_edges
+CROPSOURCE reused facade_office_d
+CROPSOURCE reused cc0-bronze-spine
+CROPSOURCE reused cc0-stone-triplets
+CROPSOURCE reused facade_office_c
+CROPSOURCE reused facade_office_e
+CROPSOURCE reused cc0-glass-mullions
+CROPSOURCE reused facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE reused facade_office
+CROPSOURCE reused facade_office_b
+CROPSOURCE reused cc0-dark-lintel
+CROPSOURCE reused cc0-copper-ribbon
+PHOTOCASE shared 12 00-outdoor-CPU-before-draw 321194176 129498736 14811136
+PHOTOCASE shared 12 00-ready-before-draw 329763200 137678416 14909440
+PHOTOCASE shared 12 01-first-completed-frame 515459904 195352624 234930176
+PHOTOCASE shared 12 02-twelfth-completed-frame 510364480 194254464 237453312
+PHOTOLIVE shared 12 134 38423392
+CROPSOURCE opened facade_center_b
+CROPSOURCE opened cc0-pebble-court
+CROPSOURCE opened cc0-patchwork-flats
+CROPSOURCE opened facade_center_c
+CROPSOURCE opened facade_windows_c
+CROPSOURCE opened facade_windows_d
+CROPSOURCE opened cc0-dock-arches
+CROPSOURCE opened facade_windows
+CROPSOURCE opened facade_center
+CROPSOURCE opened facade_windows_b
+CROPSOURCE opened facade_edges_b
+CROPSOURCE opened facade_edges_c
+CROPSOURCE opened cc0-brick-commercial
+CROPSOURCE opened facade_edges_d
+CROPSOURCE opened facade_edges
+CROPSOURCE opened facade_office_d
+CROPSOURCE opened cc0-bronze-spine
+CROPSOURCE opened cc0-stone-triplets
+CROPSOURCE opened facade_office_c
+CROPSOURCE opened facade_office_e
+CROPSOURCE opened cc0-glass-mullions
+CROPSOURCE opened facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE opened facade_office
+CROPSOURCE opened facade_office_b
+CROPSOURCE opened cc0-dark-lintel
+CROPSOURCE opened cc0-copper-ribbon
+PHOTOCASE control 12 00-outdoor-CPU-before-draw 326470080 130945040 14811136
+PHOTOCASE control 12 00-ready-before-draw 334957184 138707680 14909440
+PHOTOCASE control 12 01-first-completed-frame 520555328 196405488 234930176
+PHOTOCASE control 12 02-twelfth-completed-frame 515427136 195316032 237453312
+PHOTOLIVE control 12 134 38423392
+PHOTODIFF control 12 8 0 1
+CROPSOURCE opened facade_center_b
+CROPSOURCE opened cc0-pebble-court
+CROPSOURCE opened cc0-patchwork-flats
+CROPSOURCE opened facade_center_c
+CROPSOURCE opened facade_windows_c
+CROPSOURCE opened facade_windows_d
+CROPSOURCE opened cc0-dock-arches
+CROPSOURCE opened facade_windows
+CROPSOURCE opened facade_center
+CROPSOURCE opened facade_windows_b
+CROPSOURCE opened facade_edges_b
+CROPSOURCE opened facade_edges_c
+CROPSOURCE opened cc0-brick-commercial
+CROPSOURCE opened facade_edges_d
+CROPSOURCE opened facade_edges
+CROPSOURCE opened facade_office_d
+CROPSOURCE opened cc0-bronze-spine
+CROPSOURCE opened cc0-stone-triplets
+CROPSOURCE opened facade_office_c
+CROPSOURCE opened facade_office_e
+CROPSOURCE opened cc0-glass-mullions
+CROPSOURCE opened facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE opened facade_office
+CROPSOURCE opened facade_office_b
+CROPSOURCE opened cc0-dark-lintel
+CROPSOURCE opened cc0-copper-ribbon
+PHOTOCASE control 0 00-outdoor-CPU-before-draw 326650048 132782656 14811136
+PHOTOCASE control 0 00-ready-before-draw 335120768 139030176 14909440
+PHOTOCASE control 0 01-first-completed-frame 489507648 180556240 216924160
+PHOTOCASE control 0 02-twelfth-completed-frame 485116736 179311488 219480064
+PHOTOLIVE control 0 134 38423392
+CROPROUTE control step=0 physical=475761600 heap=185646592 metal=220938240 draw12ms=4953.118
+CROPSOURCE opened facade_center_b
+CROPSOURCE opened facade_center_c
+CROPSOURCE opened facade_center
+CROPSOURCE opened facade_edges_b
+CROPSOURCE opened facade_edges_c
+CROPSOURCE opened facade_edges_d
+CROPSOURCE opened facade_edges
+CROPSOURCE opened facade_office_d
+CROPSOURCE opened facade_office_c
+CROPSOURCE opened facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE opened facade_office_b
+CROPROUTE control step=1 physical=538807296 heap=214373568 metal=230129664 draw12ms=461.249
+CROPSOURCE reused facade_center_b
+CROPSOURCE reused cc0-pebble-court
+CROPSOURCE reused cc0-patchwork-flats
+CROPSOURCE reused facade_center_c
+CROPSOURCE reused facade_windows_c
+CROPSOURCE reused facade_windows_d
+CROPSOURCE reused cc0-dock-arches
+CROPSOURCE reused facade_windows
+CROPSOURCE reused facade_center
+CROPSOURCE reused facade_windows_b
+CROPSOURCE reused facade_edges_b
+CROPSOURCE reused facade_edges_c
+CROPSOURCE reused cc0-brick-commercial
+CROPSOURCE reused facade_edges_d
+CROPSOURCE reused facade_edges
+CROPSOURCE reused facade_office_d
+CROPSOURCE reused cc0-bronze-spine
+CROPSOURCE reused cc0-stone-triplets
+CROPSOURCE reused facade_office_c
+CROPSOURCE reused facade_office_e
+CROPSOURCE reused cc0-glass-mullions
+CROPSOURCE reused facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE reused facade_office
+CROPSOURCE reused facade_office_b
+CROPSOURCE reused cc0-dark-lintel
+CROPSOURCE reused cc0-copper-ribbon
+PHOTOCASE shared 0 00-outdoor-CPU-before-draw 319392000 130014576 14811136
+PHOTOCASE shared 0 00-ready-before-draw 329763264 138273776 14909440
+PHOTOCASE shared 0 01-first-completed-frame 489655040 179761056 216924160
+PHOTOCASE shared 0 02-twelfth-completed-frame 486771456 178503760 219480064
+PHOTOLIVE shared 0 134 38423392
+PHOTODIFF shared 0 1 0 1
+CROPROUTE shared step=0 physical=475515840 heap=185505104 metal=220938240 draw12ms=1247.644
+CROPSOURCE reused facade_center_b
+CROPSOURCE reused facade_center_c
+CROPSOURCE reused facade_center
+CROPSOURCE reused facade_edges_b
+CROPSOURCE reused facade_edges_c
+CROPSOURCE reused facade_edges_d
+CROPSOURCE reused facade_edges
+CROPSOURCE reused facade_office_d
+CROPSOURCE reused facade_office_c
+CROPSOURCE reused facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE reused facade_office_b
+CROPROUTE shared step=1 physical=536890304 heap=213714720 metal=230129664 draw12ms=348.709
+CROPSOURCE reused facade_center_b
+CROPSOURCE reused cc0-pebble-court
+CROPSOURCE reused cc0-patchwork-flats
+CROPSOURCE reused facade_center_c
+CROPSOURCE reused facade_windows_c
+CROPSOURCE reused facade_windows_d
+CROPSOURCE reused cc0-dock-arches
+CROPSOURCE reused facade_windows
+CROPSOURCE reused facade_center
+CROPSOURCE reused facade_windows_b
+CROPSOURCE reused facade_edges_b
+CROPSOURCE reused facade_edges_c
+CROPSOURCE reused cc0-brick-commercial
+CROPSOURCE reused facade_edges_d
+CROPSOURCE reused facade_edges
+CROPSOURCE reused facade_office_d
+CROPSOURCE reused cc0-bronze-spine
+CROPSOURCE reused cc0-stone-triplets
+CROPSOURCE reused facade_office_c
+CROPSOURCE reused facade_office_e
+CROPSOURCE reused cc0-glass-mullions
+CROPSOURCE reused facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE reused facade_office
+CROPSOURCE reused facade_office_b
+CROPSOURCE reused cc0-dark-lintel
+CROPSOURCE reused cc0-copper-ribbon
+PHOTOCASE shared 12 00-outdoor-CPU-before-draw 320145728 130492224 14811136
+PHOTOCASE shared 12 00-ready-before-draw 330435072 138421600 14909440
+PHOTOCASE shared 12 01-first-completed-frame 534727552 196219488 234930176
+PHOTOCASE shared 12 02-twelfth-completed-frame 529550208 195117632 237453312
+PHOTOLIVE shared 12 134 38423392
+CROPSOURCE opened facade_center_b
+CROPSOURCE opened cc0-pebble-court
+CROPSOURCE opened cc0-patchwork-flats
+CROPSOURCE opened facade_center_c
+CROPSOURCE opened facade_windows_c
+CROPSOURCE opened facade_windows_d
+CROPSOURCE opened cc0-dock-arches
+CROPSOURCE opened facade_windows
+CROPSOURCE opened facade_center
+CROPSOURCE opened facade_windows_b
+CROPSOURCE opened facade_edges_b
+CROPSOURCE opened facade_edges_c
+CROPSOURCE opened cc0-brick-commercial
+CROPSOURCE opened facade_edges_d
+CROPSOURCE opened facade_edges
+CROPSOURCE opened facade_office_d
+CROPSOURCE opened cc0-bronze-spine
+CROPSOURCE opened cc0-stone-triplets
+CROPSOURCE opened facade_office_c
+CROPSOURCE opened facade_office_e
+CROPSOURCE opened cc0-glass-mullions
+CROPSOURCE opened facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE opened facade_office
+CROPSOURCE opened facade_office_b
+CROPSOURCE opened cc0-dark-lintel
+CROPSOURCE opened cc0-copper-ribbon
+PHOTOCASE control 12 00-outdoor-CPU-before-draw 326273280 131140448 14811136
+PHOTOCASE control 12 00-ready-before-draw 336464384 138796608 14909440
+PHOTOCASE control 12 01-first-completed-frame 517753664 196432720 234930176
+PHOTOCASE control 12 02-twelfth-completed-frame 514689856 195353136 237453312
+PHOTOLIVE control 12 134 38423392
+PHOTODIFF control 12 16 0 2
+CROPSOURCE reused facade_center_b
+CROPSOURCE reused cc0-pebble-court
+CROPSOURCE reused cc0-patchwork-flats
+CROPSOURCE reused facade_center_c
+CROPSOURCE reused facade_windows_c
+CROPSOURCE reused facade_windows_d
+CROPSOURCE reused cc0-dock-arches
+CROPSOURCE reused facade_windows
+CROPSOURCE reused facade_center
+CROPSOURCE reused facade_windows_b
+CROPSOURCE reused facade_edges_b
+CROPSOURCE reused facade_edges_c
+CROPSOURCE reused cc0-brick-commercial
+CROPSOURCE reused facade_edges_d
+CROPSOURCE reused facade_edges
+CROPSOURCE reused facade_office_d
+CROPSOURCE reused cc0-bronze-spine
+CROPSOURCE reused cc0-stone-triplets
+CROPSOURCE reused facade_office_c
+CROPSOURCE reused facade_office_e
+CROPSOURCE reused cc0-glass-mullions
+CROPSOURCE reused facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE reused facade_office
+CROPSOURCE reused facade_office_b
+CROPSOURCE reused cc0-dark-lintel
+CROPSOURCE reused cc0-copper-ribbon
+PHOTOCASE shared 12 00-outdoor-CPU-before-draw 326256960 129771632 14811136
+PHOTOCASE shared 12 00-ready-before-draw 336955904 137938384 14909440
+PHOTOCASE shared 12 01-first-completed-frame 525126464 195607712 234930176
+PHOTOCASE shared 12 02-twelfth-completed-frame 520260416 194495120 237453312
+PHOTOLIVE shared 12 134 38423392
+CROPSOURCE opened facade_center_b
+CROPSOURCE opened cc0-pebble-court
+CROPSOURCE opened cc0-patchwork-flats
+CROPSOURCE opened facade_center_c
+CROPSOURCE opened facade_windows_c
+CROPSOURCE opened facade_windows_d
+CROPSOURCE opened cc0-dock-arches
+CROPSOURCE opened facade_windows
+CROPSOURCE opened facade_center
+CROPSOURCE opened facade_windows_b
+CROPSOURCE opened facade_edges_b
+CROPSOURCE opened facade_edges_c
+CROPSOURCE opened cc0-brick-commercial
+CROPSOURCE opened facade_edges_d
+CROPSOURCE opened facade_edges
+CROPSOURCE opened facade_office_d
+CROPSOURCE opened cc0-bronze-spine
+CROPSOURCE opened cc0-stone-triplets
+CROPSOURCE opened facade_office_c
+CROPSOURCE opened facade_office_e
+CROPSOURCE opened cc0-glass-mullions
+CROPSOURCE opened facade_tower
+CROPSOURCE opened limestone-facade
+CROPSOURCE opened facade_office
+CROPSOURCE opened facade_office_b
+CROPSOURCE opened cc0-dark-lintel
+CROPSOURCE opened cc0-copper-ribbon
+PHOTOCASE control 12 00-outdoor-CPU-before-draw 323225920 131233104 14811136
+PHOTOCASE control 12 00-ready-before-draw 333105664 138955120 14909440
+PHOTOCASE control 12 01-first-completed-frame 516049728 196654752 234930176
+PHOTOCASE control 12 02-twelfth-completed-frame 511396672 195534576 237453312
+PHOTOLIVE control 12 134 38423392
+PHOTODIFF control 12 15 0 2

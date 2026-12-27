@@ -1,0 +1,837 @@
+Harbor first complete frame: 451.60 MB physical (target 300 MB), 205.74 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4621312 810208 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 332696000 143994752 29999104 7864320
+TRIAL base 12 00-ready-before-draw 301402752 144050144 30572544 7864320
+TRIAL base 12 01-first-completed-frame 459279232 205857728 186974208 7864320
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.cube 12 0 3555328
+RESOURCES 0 first texture.bc1 102 0 7569408
+DEVICE 0 first 186974208 181731328 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.cube 12 0 3555328
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+DEVICE 0 twelve 189104128 183861248 5242880
+TRIAL base 12 02-twelfth-completed-frame 454396800 204408752 189104128 7864320
+TRIALTIME base 8208.3180
+VIEWSIZE base 12 131 723
+TRIAL base 12 00-ready-before-draw 454396800 204414576 189104128 7864320
+TRIAL base 12 01-first-completed-frame 518966208 214034000 257425408 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1525 11249355 33849344
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first buffer.bytes 3285 36138394 82067456
+RESOURCES 1 first texture.cube 13 0 3702784
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 257425408 251133952 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1581 11251875 34766848
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve buffer.bytes 3285 36138394 82067456
+RESOURCES 1 twelve texture.cube 13 0 3702784
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 258342912 252051456 6291456
+TRIAL base 12 view 519900096 214243552 258342912 7864320
+TURNCOST base 12 0 1.607 519900096 258342912
+TRIAL base 12 00-ready-before-draw 519900096 214279616 258342912 7864320
+TRIAL base 12 01-first-completed-frame 595512384 225174528 323485696 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2028 15209575 44613632
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 5427 54825944 131547136
+RESOURCES 2 first texture.cube 13 0 3702784
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 323485696 316145664 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2057 15734455 45580288
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 5427 54825944 131547136
+RESOURCES 2 twelve texture.cube 13 0 3702784
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 324452352 317112320 7340032
+TRIAL base 12 view 596610112 225334000 324452352 7864320
+TURNCOST base 12 1 1.286 596610112 324452352
+TRIAL base 12 00-ready-before-draw 596610112 225301744 324452352 7864320
+TRIAL base 12 01-first-completed-frame 611617856 231704512 344539136 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2228 15989383 48513024
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 222 0 87801856
+RESOURCES 3 first buffer.bytes 5946 61346644 144261120
+RESOURCES 3 first texture.cube 13 0 3702784
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 344539136 336150528 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2228 15989383 48513024
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 222 0 87801856
+RESOURCES 3 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 3 twelve texture.cube 13 0 3702784
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 344539136 336150528 8388608
+TRIAL base 12 view 611617856 231779264 344539136 7864320
+TURNCOST base 12 2 1.032 611617856 344539136
+TRIAL base 12 00-ready-before-draw 611617856 231749568 344539136 7864320
+TRIAL base 12 01-first-completed-frame 611617856 231746544 344539136 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2228 15989383 48513024
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 222 0 87801856
+RESOURCES 4 first buffer.bytes 5946 61346644 144261120
+RESOURCES 4 first texture.cube 13 0 3702784
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 344539136 336150528 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2228 15989383 48513024
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 222 0 87801856
+RESOURCES 4 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 4 twelve texture.cube 13 0 3702784
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 344539136 336150528 8388608
+TRIAL base 12 view 611617856 231774656 344539136 7864320
+TURNCOST base 12 3 0.822 611617856 344539136
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 244 135492 0
+RESOURCES 4 model index.terrain 942 2569374 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model index.houses 3171 1365732 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+RESOURCES 4 matches buffer-bytes.index.rail.small 193 288072 3162112
+RESOURCES 4 matches buffer-length.unknown.large 342 15745572 17612800
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.large 4 22524 65536
+RESOURCES 4 matches buffer-bytes.index.rail.large 67 696072 1261568
+RESOURCES 4 matches buffer-bytes.source.terrainProps.large 7 55680 114688
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.large 50 296200 819200
+RESOURCES 4 matches buffer-bytes.source.terrainProps.small 1 2880 16384
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.small 344 476728 5636096
+RESOURCES 4 matches buffer-bytes.multiple.small 16 8928 262144
+RESOURCES 4 matches buffer-bytes.index.terrain.large 193 1186548 3162112
+RESOURCES 4 matches buffer-bytes.source.terrain.large 274 20521104 22708224
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.small 72 62076 1179648
+RESOURCES 4 matches buffer-bytes.source.detail.large 71 1840300 2392064
+RESOURCES 4 matches buffer-bytes.index.other.large 6 90720 180224
+RESOURCES 4 matches buffer-bytes.index.person.large 12 474624 589824
+RESOURCES 4 matches buffer-length.unknown.small 1886 243811 30900224
+RESOURCES 4 matches buffer-bytes.source.houses.small 44 102624 720896
+RESOURCES 4 matches buffer-bytes.index.houses.small 2323 860724 38060032
+RESOURCES 4 matches buffer-bytes.source.person.large 12 220832 393216
+RESOURCES 4 matches buffer-bytes.source.other.small 94 216544 1540096
+RESOURCES 4 matches buffer-bytes.index.detail.small 173 90228 2834432
+RESOURCES 4 matches buffer-bytes.unknown.large 46 2571760 2981888
+RESOURCES 4 matches buffer-bytes.index.other.small 790 226608 12943360
+RESOURCES 4 matches duplicate 1166 2309896 19496960
+RESOURCES 4 matches buffer-bytes.index.houses.large 18 164358 344064
+RESOURCES 4 matches buffer-bytes.source.other.large 300 3702288 5685248
+RESOURCES 4 matches buffer-bytes.unknown.small 1 512 16384
+RESOURCES 4 matches buffer-bytes.index.terrain.small 395 563586 6471680
+RESOURCES 4 matches buffer-bytes.source.detail.small 32 39116 524288
+RESOURCES 4 matches buffer-bytes.source.rail.large 52 4958960 5357568
+RESOURCES 4 matches buffer-bytes.index.terrainProps.small 4 10368 65536
+RESOURCES 4 matches buffer-bytes.source.houses.large 352 21595680 24772608
+OWNERS legacy 4 1612 58338784 6386154
+INDEXHITS base 930 7853546429271443489
+INDEXHITS terrain-base 2279 711238504868946702
+TRIAL zero 12 00-target-before-world 4637696 810720 7864320 7864320
+TRIAL zero 12 00-outdoor-CPU-before-draw 327485824 143875296 29999104 7864320
+TRIAL zero 12 00-ready-before-draw 296241728 144400672 30572544 7864320
+TRIAL zero 12 01-first-completed-frame 457313152 206005360 186974208 7864320
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.cube 12 0 3555328
+RESOURCES 0 first texture.bc1 102 0 7569408
+DEVICE 0 first 186974208 181731328 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.cube 12 0 3555328
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+DEVICE 0 twelve 189104128 183861248 5242880
+TRIAL zero 12 02-twelfth-completed-frame 452250496 204559008 189104128 7864320
+TRIALTIME zero 3797.6700
+PHOTODIFF zero 12 0 7 0 1 7
+VIEWSIZE zero 12 131 723
+TRIAL zero 12 00-ready-before-draw 452250496 204597424 189104128 7864320
+TRIAL zero 12 01-first-completed-frame 487361408 212169024 231145472 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1506 11247675 33538048
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first buffer.bytes 1705 34623354 56098816
+RESOURCES 1 first texture.cube 13 0 3702784
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 231145472 224854016 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1579 11251475 34734080
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve buffer.bytes 1705 34623354 56098816
+RESOURCES 1 twelve texture.cube 13 0 3702784
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 232341504 226050048 6291456
+TRIAL zero 12 view 488557440 212427760 232341504 7864320
+TURNCOST zero 12 0 0.997 488557440 232341504
+PHOTODIFF zero 12 1 16330 0 1 16330
+TRIAL zero 12 00-ready-before-draw 492489600 212463952 232341504 7864320
+TRIAL zero 12 01-first-completed-frame 539544576 220948464 275382272 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2016 14946935 44171264
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 2523 52341292 83886080
+RESOURCES 2 first texture.cube 13 0 3702784
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 275382272 268042240 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2052 14947623 44761088
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 2523 52341292 83886080
+RESOURCES 2 twelve texture.cube 13 0 3702784
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 275972096 268632064 7340032
+TRIAL zero 12 view 540216320 220956080 275972096 7864320
+TURNCOST zero 12 1 0.887 540216320 275972096
+PHOTODIFF zero 12 2 7144 459 59 23691
+TRIAL zero 12 00-ready-before-draw 544148480 220991920 275972096 7864320
+TRIAL zero 12 01-first-completed-frame 558976000 227291744 296058880 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2223 15202551 47693824
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 222 0 87801856
+RESOURCES 3 first buffer.bytes 3042 58861992 96600064
+RESOURCES 3 first texture.cube 13 0 3702784
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 296058880 287670272 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2223 15202551 47693824
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 222 0 87801856
+RESOURCES 3 twelve buffer.bytes 3042 58861992 96600064
+RESOURCES 3 twelve texture.cube 13 0 3702784
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 296058880 287670272 8388608
+TRIAL zero 12 view 555305984 227242592 296058880 7864320
+TURNCOST zero 12 2 1.016 555305984 296058880
+PHOTODIFF zero 12 3 0 0 0 0
+TRIAL zero 12 00-ready-before-draw 559238144 227278432 296058880 7864320
+TRIAL zero 12 01-first-completed-frame 559238144 227280160 296058880 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2223 15202551 47693824
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 222 0 87801856
+RESOURCES 4 first buffer.bytes 3042 58861992 96600064
+RESOURCES 4 first texture.cube 13 0 3702784
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 296058880 287670272 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2223 15202551 47693824
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 222 0 87801856
+RESOURCES 4 twelve buffer.bytes 3042 58861992 96600064
+RESOURCES 4 twelve texture.cube 13 0 3702784
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 296058880 287670272 8388608
+TRIAL zero 12 view 559221760 227239376 296058880 7864320
+TURNCOST zero 12 3 0.767 559221760 296058880
+PHOTODIFF zero 12 4 7 0 1 7
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 244 135492 0
+RESOURCES 4 model index.terrain 942 2569374 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model index.houses 3171 1365732 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+RESOURCES 4 matches buffer-bytes.index.rail.small 193 288072 3162112
+RESOURCES 4 matches buffer-length.unknown.large 339 14959140 16826368
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.large 4 22524 65536
+RESOURCES 4 matches buffer-bytes.index.rail.large 67 696072 1261568
+RESOURCES 4 matches buffer-bytes.source.terrainProps.large 7 55680 114688
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.large 50 296200 819200
+RESOURCES 4 matches buffer-bytes.source.terrainProps.small 1 2880 16384
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.small 344 476728 5636096
+RESOURCES 4 matches buffer-bytes.multiple.small 14 8448 229376
+RESOURCES 4 matches buffer-bytes.index.terrain.large 48 301026 786432
+RESOURCES 4 matches buffer-bytes.source.terrain.large 274 20521104 22708224
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.small 72 62076 1179648
+RESOURCES 4 matches buffer-bytes.source.detail.large 71 1840300 2392064
+RESOURCES 4 matches buffer-bytes.index.other.large 6 90720 180224
+RESOURCES 4 matches buffer-bytes.index.person.large 12 474624 589824
+RESOURCES 4 matches buffer-length.unknown.small 1884 243411 30867456
+RESOURCES 4 matches buffer-bytes.source.houses.small 44 102624 720896
+RESOURCES 4 matches buffer-bytes.source.person.large 12 220832 393216
+RESOURCES 4 matches duplicate 1104 2301616 18481152
+RESOURCES 4 matches buffer-bytes.source.other.small 94 216544 1540096
+RESOURCES 4 matches buffer-bytes.unknown.large 45 2531472 2932736
+RESOURCES 4 matches buffer-bytes.index.other.small 790 226608 12943360
+RESOURCES 4 matches buffer-bytes.unknown.small 1 512 16384
+RESOURCES 4 matches buffer-bytes.index.detail.small 100 45846 1638400
+RESOURCES 4 matches buffer-bytes.source.other.large 300 3702288 5685248
+RESOURCES 4 matches buffer-bytes.index.terrain.small 53 74688 868352
+RESOURCES 4 matches buffer-bytes.index.terrainProps.small 4 10368 65536
+RESOURCES 4 matches buffer-bytes.source.rail.large 52 4958960 5357568
+RESOURCES 4 matches buffer-bytes.source.detail.small 32 39116 524288
+RESOURCES 4 matches buffer-bytes.source.houses.large 352 21595680 24772608
+OWNERS legacy 4 1612 58338784 6386154
+INDEXHITS zero 930 7853546429271443489
+INDEXHITS terrain-zero 2279 711238504868946702
+TRIAL radius 12 00-target-before-world 4670528 825568 7864320 7864320
+TRIAL radius 12 00-outdoor-CPU-before-draw 324307328 144521616 29999104 7864320
+TRIAL radius 12 00-ready-before-draw 291113600 144500912 30572544 7864320
+TRIAL radius 12 01-first-completed-frame 450874240 206230400 186974208 7864320
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.cube 12 0 3555328
+RESOURCES 0 first texture.bc1 102 0 7569408
+DEVICE 0 first 186974208 181731328 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.cube 12 0 3555328
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+DEVICE 0 twelve 189104128 183861248 5242880
+TRIAL radius 12 02-twelfth-completed-frame 445533056 204781872 189104128 7864320
+TRIALTIME radius 3413.7810
+PHOTODIFF radius 12 0 12 0 1 12
+VIEWSIZE radius 12 131 723
+TRIAL radius 12 00-ready-before-draw 449465216 208649536 189104128 7864320
+TRIAL radius 12 01-first-completed-frame 488524672 212465168 231145472 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1506 11247675 33538048
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first buffer.bytes 1705 34623354 56098816
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first texture.cube 13 0 3702784
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 231145472 224854016 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1579 11251475 34734080
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve buffer.bytes 1705 34623354 56098816
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve texture.cube 13 0 3702784
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 232341504 226050048 6291456
+TRIAL radius 12 view 489720704 212655808 232341504 7864320
+TURNCOST radius 12 0 0.916 489720704 232341504
+PHOTODIFF radius 12 1 16327 0 1 16327
+TRIAL radius 12 00-ready-before-draw 489737152 212692000 232341504 7864320
+TRIAL radius 12 01-first-completed-frame 537103360 221341040 275382272 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2016 14946935 44171264
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 2523 52341292 83886080
+RESOURCES 2 first texture.cube 13 0 3702784
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 275382272 268042240 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2052 14947623 44761088
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 2523 52341292 83886080
+RESOURCES 2 twelve texture.cube 13 0 3702784
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 275972096 268632064 7340032
+TRIAL radius 12 view 537906176 221366448 275972096 7864320
+TURNCOST radius 12 1 1.080 537906176 275972096
+PHOTODIFF radius 12 2 7124 459 59 23671
+TRIAL radius 12 00-ready-before-draw 537906176 221402416 275972096 7864320
+TRIAL radius 12 01-first-completed-frame 556469248 227740704 296058880 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2223 15202551 47693824
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 222 0 87801856
+RESOURCES 3 first buffer.bytes 3042 58861992 96600064
+RESOURCES 3 first texture.cube 13 0 3702784
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 296058880 287670272 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2223 15202551 47693824
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 222 0 87801856
+RESOURCES 3 twelve buffer.bytes 3042 58861992 96600064
+RESOURCES 3 twelve texture.cube 13 0 3702784
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 296058880 287670272 8388608
+TRIAL radius 12 view 548998144 227715104 296058880 7864320
+TURNCOST radius 12 2 0.936 548998144 296058880
+PHOTODIFF radius 12 3 1 0 1 1
+TRIAL radius 12 00-ready-before-draw 552930304 227750944 296058880 7864320
+TRIAL radius 12 01-first-completed-frame 552930304 227752480 296058880 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2223 15202551 47693824
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 222 0 87801856
+RESOURCES 4 first buffer.bytes 3042 58861992 96600064
+RESOURCES 4 first texture.cube 13 0 3702784
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 296058880 287670272 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2223 15202551 47693824
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 222 0 87801856
+RESOURCES 4 twelve buffer.bytes 3042 58861992 96600064
+RESOURCES 4 twelve texture.cube 13 0 3702784
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 296058880 287670272 8388608
+TRIAL radius 12 view 548998144 227715104 296058880 7864320
+TURNCOST radius 12 3 0.748 548998144 296058880
+PHOTODIFF radius 12 4 10 0 1 10
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 244 135492 0
+RESOURCES 4 model index.terrain 942 2569374 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model index.houses 3171 1365732 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+RESOURCES 4 matches buffer-bytes.index.rail.small 193 288072 3162112
+RESOURCES 4 matches buffer-length.unknown.large 339 14959140 16826368
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.large 4 22524 65536
+RESOURCES 4 matches buffer-bytes.index.rail.large 67 696072 1261568
+RESOURCES 4 matches buffer-bytes.source.terrainProps.large 7 55680 114688
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.large 50 296200 819200
+RESOURCES 4 matches buffer-bytes.source.terrainProps.small 1 2880 16384
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.small 344 476728 5636096
+RESOURCES 4 matches buffer-bytes.multiple.small 14 8448 229376
+RESOURCES 4 matches buffer-bytes.index.terrain.large 48 301026 786432
+RESOURCES 4 matches buffer-bytes.source.terrain.large 274 20521104 22708224
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.small 72 62076 1179648
+RESOURCES 4 matches buffer-bytes.source.detail.large 71 1840300 2392064
+RESOURCES 4 matches buffer-bytes.index.other.large 6 90720 180224
+RESOURCES 4 matches buffer-bytes.index.person.large 12 474624 589824
+RESOURCES 4 matches buffer-length.unknown.small 1884 243411 30867456
+RESOURCES 4 matches buffer-bytes.source.houses.small 44 102624 720896
+RESOURCES 4 matches buffer-bytes.source.person.large 12 220832 393216
+RESOURCES 4 matches duplicate 1104 2301616 18481152
+RESOURCES 4 matches buffer-bytes.source.other.small 94 216544 1540096
+RESOURCES 4 matches buffer-bytes.unknown.large 45 2531472 2932736
+RESOURCES 4 matches buffer-bytes.index.detail.small 100 45846 1638400
+RESOURCES 4 matches buffer-bytes.index.other.small 790 226608 12943360
+RESOURCES 4 matches buffer-bytes.unknown.small 1 512 16384
+RESOURCES 4 matches buffer-bytes.source.other.large 300 3702288 5685248
+RESOURCES 4 matches buffer-bytes.index.terrain.small 53 74688 868352
+RESOURCES 4 matches buffer-bytes.source.detail.small 32 39116 524288
+RESOURCES 4 matches buffer-bytes.source.rail.large 52 4958960 5357568
+RESOURCES 4 matches buffer-bytes.index.terrainProps.small 4 10368 65536
+RESOURCES 4 matches buffer-bytes.source.houses.large 352 21595680 24772608
+OWNERS legacy 4 1612 58338784 6386154
+INDEXHITS radius 930 7853546429271443489
+INDEXHITS terrain-radius 2279 711238504868946702
+TRIAL direct 12 00-target-before-world 4588544 808160 7864320 7864320
+TRIAL direct 12 00-outdoor-CPU-before-draw 323619264 144726880 29999104 7864320
+TRIAL direct 12 00-ready-before-draw 291228160 142316720 30572544 7864320
+TRIAL direct 12 01-first-completed-frame 451611264 203500032 186974208 7864320
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.cube 12 0 3555328
+RESOURCES 0 first texture.bc1 102 0 7569408
+DEVICE 0 first 186974208 181731328 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.cube 12 0 3555328
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+DEVICE 0 twelve 189104128 183861248 5242880
+TRIAL direct 12 02-twelfth-completed-frame 447367808 202131152 189104128 7864320
+TRIALTIME direct 3894.9940
+PHOTODIFF direct 12 0 31 0 2 38
+VIEWSIZE direct 12 131 723
+TRIAL direct 12 00-ready-before-draw 446974592 202154208 189104128 7864320
+TRIAL direct 12 01-first-completed-frame 482282176 209769968 231145472 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1506 11247675 33538048
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first buffer.bytes 1705 34623354 56098816
+RESOURCES 1 first texture.cube 13 0 3702784
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 231145472 224854016 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1579 11251475 34734080
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve buffer.bytes 1705 34623354 56098816
+RESOURCES 1 twelve texture.cube 13 0 3702784
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 232341504 226050048 6291456
+TRIAL direct 12 view 483478208 210038816 232341504 7864320
+TURNCOST direct 12 0 0.883 483478208 232341504
+PHOTODIFF direct 12 1 16330 0 1 16330
+TRIAL direct 12 00-ready-before-draw 483494656 210037632 232341504 7864320
+TRIAL direct 12 01-first-completed-frame 530238336 218549408 275382272 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2016 14946935 44171264
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 2523 52341292 83886080
+RESOURCES 2 first texture.cube 13 0 3702784
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 275382272 268042240 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2052 14947623 44761088
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 2523 52341292 83886080
+RESOURCES 2 twelve texture.cube 13 0 3702784
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 275972096 268632064 7340032
+TRIAL direct 12 view 530828160 218549984 275972096 7864320
+TURNCOST direct 12 1 0.780 530828160 275972096
+PHOTODIFF direct 12 2 7125 459 59 23672
+TRIAL direct 12 00-ready-before-draw 530451328 218585824 275972096 7864320
+TRIAL direct 12 01-first-completed-frame 551226240 224811024 296058880 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2223 15202551 47693824
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 222 0 87801856
+RESOURCES 3 first buffer.bytes 3042 58861992 96600064
+RESOURCES 3 first texture.cube 13 0 3702784
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 296058880 287670272 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2223 15202551 47693824
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 222 0 87801856
+RESOURCES 3 twelve buffer.bytes 3042 58861992 96600064
+RESOURCES 3 twelve texture.cube 13 0 3702784
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 296058880 287670272 8388608
+TRIAL direct 12 view 543886208 224853008 296058880 7864320
+TURNCOST direct 12 2 0.920 543886208 296058880
+PHOTODIFF direct 12 3 0 0 0 0
+TRIAL direct 12 00-ready-before-draw 543886208 224851472 296058880 7864320
+TRIAL direct 12 01-first-completed-frame 543886208 224853008 296058880 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2223 15202551 47693824
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 222 0 87801856
+RESOURCES 4 first buffer.bytes 3042 58861992 96600064
+RESOURCES 4 first texture.cube 13 0 3702784
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 296058880 287670272 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2223 15202551 47693824
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 222 0 87801856
+RESOURCES 4 twelve buffer.bytes 3042 58861992 96600064
+RESOURCES 4 twelve texture.cube 13 0 3702784
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 296058880 287670272 8388608
+TRIAL direct 12 view 543918976 224853008 296058880 7864320
+TURNCOST direct 12 3 0.962 543918976 296058880
+PHOTODIFF direct 12 4 31 0 2 38
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 139 75582 0
+RESOURCES 4 model index.terrain 101 375714 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+RESOURCES 4 matches buffer-bytes.source.houses.large 352 21595680 24772608
+RESOURCES 4 matches buffer-bytes.index.rail.small 193 288072 3162112
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.large 4 22524 65536
+RESOURCES 4 matches buffer-bytes.index.rail.large 67 696072 1261568
+RESOURCES 4 matches buffer-bytes.source.terrainProps.large 7 55680 114688
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.large 50 296200 819200
+RESOURCES 4 matches buffer-bytes.source.terrainProps.small 1 2880 16384
+RESOURCES 4 matches buffer-bytes.source.vehicleOther.small 344 476728 5636096
+RESOURCES 4 matches buffer-bytes.multiple.small 10 7680 163840
+RESOURCES 4 matches buffer-bytes.index.terrain.large 48 301026 786432
+RESOURCES 4 matches buffer-bytes.source.terrain.large 274 20521104 22708224
+RESOURCES 4 matches buffer-bytes.index.vehicleOther.small 72 62076 1179648
+RESOURCES 4 matches buffer-bytes.source.detail.large 71 1840300 2392064
+RESOURCES 4 matches buffer-bytes.index.other.large 6 90720 180224
+RESOURCES 4 matches buffer-bytes.index.person.large 12 474624 589824
+RESOURCES 4 matches buffer-length.unknown.small 1884 243411 30867456
+RESOURCES 4 matches buffer-bytes.source.houses.small 44 102624 720896
+RESOURCES 4 matches buffer-bytes.source.person.large 12 220832 393216
+RESOURCES 4 matches duplicate 1104 2301616 18481152
+RESOURCES 4 matches buffer-bytes.source.other.small 94 216544 1540096
+RESOURCES 4 matches buffer-bytes.index.other.small 793 227328 12992512
+RESOURCES 4 matches buffer-bytes.unknown.large 45 2531472 2932736
+RESOURCES 4 matches buffer-bytes.index.detail.small 101 45894 1654784
+RESOURCES 4 matches buffer-bytes.unknown.small 1 512 16384
+RESOURCES 4 matches buffer-bytes.source.other.large 300 3702288 5685248
+RESOURCES 4 matches buffer-bytes.index.terrain.small 53 74688 868352
+RESOURCES 4 matches buffer-bytes.source.detail.small 32 39116 524288
+RESOURCES 4 matches buffer-bytes.source.rail.large 52 4958960 5357568
+RESOURCES 4 matches buffer-bytes.index.terrainProps.small 4 10368 65536
+RESOURCES 4 matches buffer-length.unknown.large 339 14959140 16826368
+OWNERS legacy 4 1194 58338784 2766852
+Harbor first complete frame: 460.38 MB physical (target 300 MB), 205.22 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 447.15 MB physical (target 300 MB), 205.35 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs

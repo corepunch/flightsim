@@ -1,0 +1,398 @@
+diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
+index ad8b63a..655ab4e 100644
+--- a/games/harbor-district/cgame/HRenderer.m
++++ b/games/harbor-district/cgame/HRenderer.m
+@@ -459,6 +459,7 @@ static int HSeatCompare(const void *a,const void *b) {
+     NSMutableSet<NSString *> *actorIDs = [NSMutableSet set];
+     NSMutableDictionary<NSString *,HPerson *> *active=[NSMutableDictionary dictionaryWithCapacity:world.npcs.count];
+     for (HPerson *actor in world.npcs) {
++        if(getenv("QA_NO_PEOPLE"))continue;
+         active[actor.identifier]=actor;
+         if (simd_distance_squared(eye.xz, actor.position) >= 80 * 80) continue;
+         [actors addObject:actor];
+@@ -482,6 +483,7 @@ static int HSeatCompare(const void *a,const void *b) {
+     NSMutableArray<HCar *> *cars = [NSMutableArray array];
+     NSMutableSet<NSString *> *carIDs = [NSMutableSet set];
+     for (HCar *car in world.cars) {
++        if(getenv("QA_NO_CARS"))continue;
+         if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
+         [cars addObject:car];
+         [carIDs addObject:car.identifier];
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..d1c8bb6 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -38,6 +38,31 @@ prepare-public-interior-review:
+ first-frame-memory:
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@if [ ! -f $(root)/ran-base-12 ]; then QA_ARM=base VM_ARM=base HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-base-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-top-12 ]; then QA_ARM=top VM_ARM=top QA_TOP=1 QA_MTK=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-top-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-bottom-12 ]; then QA_ARM=bottom VM_ARM=bottom QA_MTK=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-bottom-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-cg-12 ]; then QA_ARM=cg VM_ARM=cg QA_CG=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-cg-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-noBays-12 ]; then QA_ARM=noBays VM_ARM=noBays QA_NO_BAY=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-noBays-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-noFit-12 ]; then QA_ARM=noFit VM_ARM=noFit QA_NO_FIT=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-noFit-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-noPanels-12 ]; then QA_ARM=noPanels VM_ARM=noPanels QA_NO_PANEL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-noPanels-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-noURLs-12 ]; then QA_ARM=noURLs VM_ARM=noURLs QA_NO_BAY=1 QA_NO_FIT=1 QA_NO_PANEL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-noURLs-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city0-12 ]; then QA_ARM=city0 QA_NO_HOUSES=1 VM_ARM=city0  HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city0-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city1-12 ]; then QA_ARM=city1 QA_NO_HOUSES=1 VM_ARM=city1 QA_NO_SHADOW=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city1-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city2-12 ]; then QA_ARM=city2 QA_NO_HOUSES=1 VM_ARM=city2 QA_NO_SHADOW=1 QA_NO_HUD=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city2-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city3-12 ]; then QA_ARM=city3 QA_NO_HOUSES=1 VM_ARM=city3 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city3-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city4-12 ]; then QA_ARM=city4 QA_NO_HOUSES=1 VM_ARM=city4 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 QA_NO_CARS=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city4-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city5-12 ]; then QA_ARM=city5 QA_NO_HOUSES=1 VM_ARM=city5 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 QA_NO_CARS=1 QA_NO_RAIL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city5-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city6-12 ]; then QA_ARM=city6 QA_NO_HOUSES=1 VM_ARM=city6 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 QA_NO_CARS=1 QA_NO_RAIL=1 QA_NO_SIGNALS=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city6-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city7-12 ]; then QA_ARM=city7 QA_NO_HOUSES=1 VM_ARM=city7 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 QA_NO_CARS=1 QA_NO_RAIL=1 QA_NO_SIGNALS=1 QA_NO_GARAGES=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city7-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city8-12 ]; then QA_ARM=city8 QA_NO_HOUSES=1 VM_ARM=city8 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 QA_NO_CARS=1 QA_NO_RAIL=1 QA_NO_SIGNALS=1 QA_NO_GARAGES=1 QA_NO_STREET=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city8-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-city9-12 ]; then QA_ARM=city9 QA_NO_HOUSES=1 VM_ARM=city9 QA_NO_SHADOW=1 QA_NO_HUD=1 QA_NO_PEOPLE=1 QA_NO_CARS=1 QA_NO_RAIL=1 QA_NO_SIGNALS=1 QA_NO_GARAGES=1 QA_NO_STREET=1 QA_NO_GROUND=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-city9-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-omitRAIL-12 ]; then QA_ARM=omitRAIL QA_NO_HOUSES=1 QA_NO_RAIL=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-omitRAIL-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-omitGROUND-12 ]; then QA_ARM=omitGROUND QA_NO_HOUSES=1 QA_NO_GROUND=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-omitGROUND-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-omitCARS-12 ]; then QA_ARM=omitCARS QA_NO_HOUSES=1 QA_NO_CARS=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-omitCARS-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-omitPEOPLE-12 ]; then QA_ARM=omitPEOPLE QA_NO_HOUSES=1 QA_NO_PEOPLE=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-omitPEOPLE-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-omitSTREET-12 ]; then QA_ARM=omitSTREET QA_NO_HOUSES=1 QA_NO_STREET=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-omitSTREET-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-omitSIGNALS-12 ]; then QA_ARM=omitSIGNALS QA_NO_HOUSES=1 QA_NO_SIGNALS=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-omitSIGNALS-12 || echo "TRIAL FAILED"; fi
++	@if [ ! -f $(root)/ran-instruments ]; then python3 $(tests)/trace-summary.py $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)"; touch $(root)/ran-instruments; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+@@ -186,7 +211,7 @@ $(build)/toolchain: FORCE
+ 
+ $(build)/%.o: %.m $(build)/toolchain $(rules)
+ 	@mkdir -p $(@D)
+-	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
++	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-DQA_MTK_ENABLED=1 -O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
+ -include $(native_objects:.o=.d) $(test_objects:.o=.d)
+ 
+ $(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..e6ca56c 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -111,8 +111,49 @@ static void SaveResidentStages(void) {
+ static void RecordStage(NSString *name,SCNScene *scene) {
+     @autoreleasepool {ResidentStages[name]=Residency(scene);}SaveResidentStages();
+ }
++#include <string.h>
++static inline void VMStep(const char *label) {
++    const char *arm=getenv("VM_ARM");
++    if(!arm)return;
++    const char *stages[]={"main.target","map.routes.ready","map.solids.sealed","survey.city-open.ready",
++        "session.scheduled-passengers","renderer.player-rig","presentation.sky.ready","city.palettes.ready",
++        "city.signals.ready","presentation.garages.ready","presentation.rail.ready",
++        "renderer.first-update.vehicles","renderer.first-update.pedestrians",
++        "city.first.visible-cells-complete","session.initial-hud-update","main.session-drained",
++        "00-ready-before-draw","01-first-completed-frame","02-twelfth-completed-frame",NULL};
++    int inspect=0;
++    for(int i=0;stages[i];i++)if(!strcmp(stages[i],label)&&(i>=16||!strcmp(arm,"full")))inspect=1;
++    if(!inspect)return;
++    char cmd[90],line[1024];
++    snprintf(cmd,sizeof(cmd),"/usr/bin/vmmap -summary %d",getpid());
++    FILE *summary=popen(cmd,"r");
++    if(!summary)return;
++
++    int total=0;
++    printf("OWNERS %s %s %lld %lld\n",arm,label,(long long)Footprint(),0LL);
++    while(fgets(line,sizeof(line),summary)){
++        char *row=line;
++        while(*row==' '||*row=='\t')++row;
++        const char *groups[]={"CG image","CG raster data","Foundation","IOAccelerator (graphics)","TOTAL",NULL};
++        for(int i=0;groups[i];i++){
++            size_t n=strlen(groups[i]);
++            if(strncmp(row,groups[i],n)||row[n]!=' ')continue;
++            char virt[48],rss[48],dirty[48];
++            if(sscanf(row+n," %47[0-9.KMG] %47[0-9.KMG] %47[0-9.KMG]",virt,rss,dirty)!=3)continue;
++            printf("VMDIRTY %s %s %d %s\n",arm,label,i==4?4+total++:i,dirty);
++        }
++    }
++    int result=pclose(summary);
++    if(result)printf("VMERR %s %d\n",label,result);
++    fflush(stdout);
++}
++
+ static void SampleStartup(NSString *name) {
+     @autoreleasepool {ResidentStages[name]=Residency(nil);}
++    if(getenv("VM_ARM"))VMStep(name.UTF8String);
++    NSDictionary *r=ResidentStages[name];
++    const char *arm=getenv("QA_ARM");
++    if(arm)printf("TRIAL %s %s %s %lld %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),name.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue],(long long)(ReviewPass.colorAttachments[0].texture.allocatedSize+ReviewPass.depthAttachment.texture.allocatedSize));
+ }
+ static void PrepareResidentTarget(id<MTLDevice> device) {
+     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
+@@ -128,6 +169,37 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s.bin",hour]];
++        BOOL reference=!strcmp(arm,"base");
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;uint64_t total=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);total+=delta;touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d %llu\n",arm,hour,touched,large,worst,total);
++        }
++    }
++}
++
++
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -351,10 +423,20 @@ int main(int argc,char **argv){@autoreleasepool {
+     if(StartupMode) {
+         // Original spawn, public roster, normal HUD and no input or camera override.
+         @autoreleasepool {
+-            renderer.overlaySKScene=session.hud;
++            if(!getenv("QA_NO_HUD"))renderer.overlaySKScene=session.hud;
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
++        if(getenv("QA_NO_SHADOW")) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){ if(n.light.castsShadow)n.light.castsShadow=NO; }];
++        CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        if(getenv("QA_ARM")){
++            printf("TRIALTIME %s %.4f\n",getenv("QA_ARM"),(CFAbsoluteTimeGetCurrent()-started)*1000);
++
++
++            if(!getenv("QA_NO_HOUSES"))PhotoCheck(getenv("QA_ARM"),scene);
++            if(getenv("QA_NO_HOUSES"))return 0;
++
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+diff --git a/games/harbor-district/tests/trace-summary.py b/games/harbor-district/tests/trace-summary.py
+new file mode 100644
+index 0000000..940b812
+--- /dev/null
++++ b/games/harbor-district/tests/trace-summary.py
+@@ -0,0 +1,30 @@
++"""Collect an aggregate Xcode Instruments availability and allocation trace receipt."""
++import os,subprocess,tempfile,pathlib,sys,xml.etree.ElementTree as ET
++def main():
++ with tempfile.TemporaryDirectory() as td:
++  repo=pathlib.Path.cwd()
++  root=pathlib.Path(td)
++  tool=['xcrun','xctrace']
++  def run(args,t):
++   return subprocess.run(args,capture_output=True,timeout=t,check=False,text=True,env={**os.environ,'HARBOR_FIXED_HOUR':'12','QA_NO_HOUSES':'1'})
++  templates=run(tool+['list','templates'],20)
++  print('INSTRUMENTS templates',templates.returncode,'Allocations' in templates.stdout)
++  if templates.returncode or 'Allocations' not in templates.stdout:return
++  out=root/'Harbor.trace'
++  cmd=tool+['record','--template','Allocations','--no-prompt','--time-limit','25s','--output',str(out),'--launch','--',str((repo/sys.argv[1]).resolve()),str((repo/sys.argv[2]).resolve()),str(root/'NoHouses'),'--startup']
++  rec=run(cmd,72)
++  print('INSTRUMENTS recorded',rec.returncode,out.exists())
++  if not out.exists():return
++  table=run(tool+['export','--input',str(out),'--toc'],30)
++  if table.returncode:return
++  doc=ET.fromstring(table.stdout)
++  schemas=sorted({n.attrib.get('schema','') for n in doc.iter('table')})
++  print('INSTRUMENTS allocation schemas',','.join(s for s in schemas if 'alloc' in s or 'vm-' in s))
++  for schema in schemas:
++   if not ('summary' in schema and ('alloc' in schema or 'vm-' in schema)): continue
++   data=run(tool+['export','--input',str(out),'--xpath','/trace-toc/run[@number="1"]/data/table[@schema="'+schema+'"]'],25)
++   if not data.returncode:
++    summary=ET.fromstring(data.stdout)
++    print('INSTRUMENTS aggregate',schema,len(list(summary.iter('row'))))
++try:main()
++except Exception as exc:print('INSTRUMENTS unavailable',type(exc).__name__)
+diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
+index ac7244c..87d6c3f 100644
+--- a/plugins/city/native/CityPresentation.m
++++ b/plugins/city/native/CityPresentation.m
+@@ -32,7 +32,7 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city) {
+             }
+             CGImageRelease(image);
+         }
+-        if (city.elevatedRail) {
++        if (city.elevatedRail && !getenv("QA_NO_RAIL")) {
+             NSError *error;
+             resources.coach = [[LCRailCoach alloc] initWithRoots:city.roots error:&error];
+             if (!resources.coach) {
+@@ -118,7 +118,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     scene.fogDensityExponent = 2.4;
+     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
+     SCNMaterial *letter = LCParkingLetter(_scenery.palette[LCMeshLetters]);
+-    NSUInteger count = MIN(city.garages.count,gates.count);
++    NSUInteger count = getenv("QA_NO_GARAGES")?0:MIN(city.garages.count,gates.count);
+     NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
+     for (NSUInteger i=0;i<count;++i) {
+         LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
+@@ -127,7 +127,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     }
+     _garages = garages;
+     worldScene.renderer = _scenery;
+-    if (city.elevatedRail) {
++    if (city.elevatedRail && !getenv("QA_NO_RAIL")) {
+         _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach];
+         [_scenery.vehicleOcclusion shadeRail:_rail.covers];
+         [parent addChildNode:_rail.root];
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 9e008b4..c0e5e0d 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -394,7 +394,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     _buildingStreams.didResolve=materials.didResolve;
+     if (_buildingPalette!=materials)
+         ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
+-    [self installSignals];
++    if(!getenv("QA_NO_SIGNALS"))[self installSignals];
+     return self;
+ }
+ 
+@@ -625,6 +625,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
++    if(getenv("QA_NO_HOUSES"))return;
+     NSError *error;
+     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
+     NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
+@@ -718,6 +719,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)updateEye:(simd_float3)eye {
++    if(getenv("QA_NO_GROUND"))return;
+     simd_int2 center = [_city cell:eye.xz];
+     if (_hasLastCell && simd_all(center==_lastCell)) return;
+     _lastCell = center;
+@@ -827,6 +829,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                 [_node addChildNode:terrain];
+                 _loaded[box] = terrain;
+             }
++            if(getenv("QA_NO_STREET"))continue;
+             if(!(cell.demand&LCStreamDetail)) {
+                 if(cell.demand&LCStreamPrefetchDetail)[self prepareStreet:key detail:YES];
+                 continue;
+diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
+index 0a40aee..cb92828 100644
+--- a/plugins/city/render/CityMaterials.m
++++ b/plugins/city/render/CityMaterials.m
+@@ -1,6 +1,8 @@
+ #import "CityRender.h"
+ #import "../src/City.h"
+ #import <CoreText/CoreText.h>
++#import <ImageIO/ImageIO.h>
++#import <MetalKit/MetalKit.h>
+ 
+ static NSString *const GlazingShader =
+     @"#pragma arguments\n"
+@@ -365,6 +367,58 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
+     return CFBridgingRelease(image);
+ }
+ 
++// Non-tiled architecture photos are already authored at their runtime size.
++// Bind a sampled Metal texture directly so SceneKit does not keep a decoded
++// CoreGraphics image alongside the device texture. Only use this for ordinary
++// upright RGB8 JPEGs; preserve the URL path for unsupported inputs or loader
++// failure.
++static id<MTLTexture> ArchitectureTexture(NSURL *url) {
++#if QA_MTK_ENABLED
++    CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
++    if(!source)return nil;
++    CFStringRef type=CGImageSourceGetType(source);
++    BOOL jpeg=type && CFEqual(type,CFSTR("public.jpeg"));
++    NSDictionary *properties=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,NULL));
++    CFRelease(source);
++    NSUInteger orientation=[properties[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntegerValue];
++    NSUInteger depth=[properties[(__bridge NSString *)kCGImagePropertyDepth] unsignedIntegerValue];
++    id model=properties[(__bridge NSString *)kCGImagePropertyColorModel];
++    if(!jpeg || (orientation && orientation!=1) || (depth && depth!=8) ||
++       (model && ![model isEqual:(__bridge NSString *)kCGImagePropertyColorModelRGB]))return nil;
++
++    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
++    if(!device)return nil;
++    static NSObject *lock;static NSMapTable<NSString *,id<MTLTexture>> *cache;static NSUInteger insertions;
++    static dispatch_once_t once;
++    dispatch_once(&once,^{lock=[NSObject new];cache=[NSMapTable strongToWeakObjectsMapTable];});
++    NSString *key=url.URLByStandardizingPath.path;
++    @synchronized(lock) {
++        id<MTLTexture> texture=[cache objectForKey:key];
++        if(texture)return texture;
++        MTKTextureLoader *loader=[[MTKTextureLoader alloc] initWithDevice:device];
++        NSError *error=nil;
++        texture=[loader newTextureWithContentsOfURL:url options:@{
++            MTKTextureLoaderOptionSRGB:@YES,
++            MTKTextureLoaderOptionGenerateMipmaps:@YES,
++            MTKTextureLoaderOptionOrigin:(getenv("QA_TOP")?MTKTextureLoaderOriginTopLeft:MTKTextureLoaderOriginBottomLeft),
++            MTKTextureLoaderOptionTextureUsage:@(MTLTextureUsageShaderRead),
++            MTKTextureLoaderOptionTextureStorageMode:@(MTLStorageModePrivate)
++        } error:&error];
++        if(!texture || texture.textureType!=MTLTextureType2D || !texture.width || !texture.height)return nil;
++        if(++insertions==64) {
++            NSMapTable *live=[NSMapTable strongToWeakObjectsMapTable];
++            for(NSString *registered in cache) {id value=[cache objectForKey:registered];if(value)[live setObject:value forKey:registered];}
++            cache=live;insertions=0;
++        }
++        [cache setObject:texture forKey:key];
++        printf("PHOTOLOADED %s %lu %lu %lu %lu\n",getenv("QA_ARM"),(unsigned long)texture.pixelFormat,(unsigned long)texture.width,(unsigned long)texture.height,(unsigned long)texture.allocatedSize);
++        return texture;
++    }
++#else
++    return nil;
++#endif
++}
++
+ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+     NSString *path = [name stringByAppendingPathExtension:@"jpg"];
+     NSURL *url = LCBuildingTextureFile(path);
+@@ -376,10 +430,13 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+         material.diffuse.contents = ArchitectureImage(path,256,NO);
+         LCSurfaceTile(material,(simd_float2){1,1});
+     } else {
+-        // Keep full-size photos file-backed until a streamed block uses them.
+         if (![NSFileManager.defaultManager fileExistsAtPath:url.path])
+             [NSException raise:NSInternalInconsistencyException format:@"Missing building texture: %@",url.path];
+-        material.diffuse.contents = url;
++        // Keep the exact legacy URL behavior whenever direct decode is not
++        // qualified or Metal texture creation fails.
++        if(getenv("QA_MTK")) material.diffuse.contents=(id)ArchitectureTexture(url) ?: url;
++        else if(getenv("QA_CG")) material.diffuse.contents=ArchitectureImage(path,0,NO);
++        else material.diffuse.contents=url;
+     }
+     material.diffuse.mipFilter = SCNFilterModeLinear;
+     material.diffuse.maxAnisotropy = 8;
+@@ -626,7 +683,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+     LCPaint *warm = [LCPaint colorWithRed:.94 green:.92 blue:.87 alpha:1];
+     if (LCMeshIsFittedFacade(slot)) {
+         NSDictionary *fit=LCFittedFacades()[slot-LCMeshFittedFacadeStart];
+-        SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
++        SCNMaterial *wall = getenv("QA_NO_FIT")?LCCityMaterial(0xffffff,NO):LCArchitecturePhoto(fit[@"name"],NO);
+         wall.multiply.contents = warm;
+         wall.diffuse.wrapS = wall.diffuse.wrapT = SCNWrapModeRepeat;
+         ApplyPhotoNight(masks,wall,nil,fit);
+@@ -650,7 +707,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+     }
+     if (LCMeshIsStorefront(slot)) {
+         NSDictionary *bay=LCArchitectureCatalog()[@"bays"][slot-LCMeshBayStart()];
+-        SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
++        SCNMaterial *material = getenv("QA_NO_BAY")?LCCityMaterial(0xffffff,NO):LCArchitecturePhoto(bay[@"name"],NO);
+         material.multiply.contents = warm;
+         ApplyPhotoNight(masks,material,[[LCPhotoRecord alloc] initWithEntry:bay directory:LCBuildingTextureDirectory().path],nil);
+         return material;
+@@ -658,7 +715,7 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+     if (slot<LCMeshWeatheredPlaster()) {
+         NSDictionary *panel=LCArchitectureCatalog()[@"panels"][slot-LCMeshPanelStart()];
+         NSString *name = panel[@"name"];
+-        SCNMaterial *material = LCArchitecturePhoto(name,NO);
++        SCNMaterial *material = getenv("QA_NO_PANEL")?LCCityMaterial(0xffffff,NO):LCArchitecturePhoto(name,NO);
+         material.multiply.contents = warm;
+         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
+         float tileMeters = [panel[@"finish"] isEqualToString:@"residential"] ? [panel[@"tileMeters"] floatValue] : 2.f;

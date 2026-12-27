@@ -1,0 +1,774 @@
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index 23620e0..daa53c0 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -73,7 +73,7 @@ Libraries contribute build inputs without a startup hook.
+ | [campaign](plugins/campaign/package.json) | flight, mission | [CampaignRegister](plugins/campaign/Campaign.m) registers the package. [CampaignHost](sources/app/CampaignHost.m) supplies engine services to the [menu module](plugins/campaign/ui/FrontEnd.m), which owns navigation, story, progress and the shop. |
+ | [space](plugins/space/package.json) | flight | [SpaceRegister](plugins/space/Space.m) supplies the flight space provider for sky, dust and space objects. |
+ | [terrain](plugins/terrain/package.json) | buildings | [TerrainRegister](plugins/terrain/Terrain.m) supplies surveyed and procedural terrain for flight games. |
+-| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
++| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. [LCSceneMesh](plugins/buildings/scene-kit/LCSceneMesh.m) publishes static housing cells. `CITY_PACKED_BUILDINGS=1` opts into Metal vertex streams for native qualification. The default retains CPU-backed positions for SceneKit picking. |
+ | [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [survey and presentation APIs](plugins/city/native/CityNative.h), including conflict detection for sampled traffic paths. |
+ | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) registers the [world loader](#world-renderers) for Quake II and III maps. |
+ | [capture](plugins/capture/package.json) | — | [Capture.h](plugins/capture/Capture.h) provides fixed-rate frame sampling, SceneKit snapshots and an offline H.264 writer. |
+@@ -84,7 +84,7 @@ Libraries contribute build inputs without a startup hook.
+ | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
+ | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
+ | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
+-| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes with 16-bit or 32-bit triangle buffers. |
++| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes and chooses index width by the largest referenced vertex per group. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
+ 
+ The game manifest's `providers` map selects a linked implementation by role.
+ A child inherits roles it leaves unset. [EngineRegistry](sources/shared/EngineRegistry.m)
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index d733bdc..932a0af 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -225,8 +225,14 @@ $(build)/survey-ownership: $(build)/$(city)/tests/SurveyOwnershipReview.o $(call
+ -include $(build)/$(city)/tests/SurveyOwnershipReview.d
+ 
+ # Shared neutral Mesh/SceneKit adapter, exact cooked source index semantics.
+-.PHONY: compact-mesh
+-compact-mesh: $(build)/compact-mesh
++.PHONY: compact-mesh building-vertex
++building-vertex: $(build)/building-vertex
++	@$<
++$(build)/building-vertex: plugins/mesh/tests/BuildingVertexTests.c plugins/mesh/MeshBuildingVertex.h
++	@mkdir -p $(@D)
++	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
++
++compact-mesh: $(build)/compact-mesh building-vertex
+ 	@$< "$(if $(map),$(map),$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena))" "$(city-review-data)" 137
+ 
+ $(build)/compact-mesh: $(build)/$(city)/tests/CompactMeshReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index ba8915a..0411fc6 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -9,6 +9,7 @@
+ #import "Common.h"
+ #import "../../../plugins/buildings/scene-kit/LCScene.h"
+ #import <Metal/Metal.h>
++#import "../../../plugins/mesh/MeshPickableAttributes.h"
+ 
+ #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
+ static void String(NSMutableData *out,NSString *string) {
+@@ -246,7 +247,9 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
+     [root enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+         if(n.geometry) [pending addObject:n.geometry];
+     }];
+-    uint64_t sourceBytes=0,indexBytes=0;
++    NSHashTable *shading=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    NSHashTable *packed=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    uint64_t sourceBytes=0,indexBytes=0,packedBytes=0,packedAllocation=0;
+     while(pending.count) @autoreleasepool {
+         SCNGeometry *geometry=pending.lastObject;
+         [pending removeLastObject];
+@@ -254,7 +257,22 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
+         [geometries addObject:geometry];
+         for(SCNLevelOfDetail *lod in geometry.levelsOfDetail)
+             if(lod.geometry) [pending addObject:lod.geometry];
+-        for(SCNGeometrySource *source in geometry.geometrySources) {
++        id<MTLBuffer> cell=LCBuildingVertexBuffer(geometry);
++        if (cell && ![packed containsObject:cell]) {
++            [packed addObject:cell];
++            packedBytes+=cell.length;
++            packedAllocation+=cell.allocatedSize;
++            sourceBytes+=cell.length;
++        }
++        if (!cell) for(SCNGeometrySource *source in geometry.geometrySources) {
++            id<MTLBuffer> attributes=MeshAttributeBuffer(geometry,source);
++            if (attributes) {
++                if (![shading containsObject:attributes]) {
++                    [shading addObject:attributes];
++                    sourceBytes+=attributes.length;
++                }
++                continue;
++            }
+             NSData *data=source.data;
+             if(!data || [sources containsObject:data]) continue;
+             [sources addObject:data];
+@@ -269,7 +287,8 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
+     }
+     HCheck(geometries.count && sourceBytes && indexBytes);
+     return @{@"uniqueGeometries":@(geometries.count),@"logicalSourceBytes":@(sourceBytes),
+-             @"logicalIndexBytes":@(indexBytes)};
++             @"logicalIndexBytes":@(indexBytes),@"packedBuildingCells":@(packed.count),
++             @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
+ }
+ static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
+     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
+@@ -311,8 +330,9 @@ int main(int argc,char **argv){@autoreleasepool {
+     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+-    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode];
+     id device=MTLCreateSystemDefaultDevice();HCheck(device);
++    // Match the device supplied by SceneKitRefresh in both comparison arms.
++    ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
+     if(ResidentMode){
+         PrepareResidentTarget(device);
+         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+@@ -344,6 +364,11 @@ int main(int argc,char **argv){@autoreleasepool {
+             ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
+             HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
+             ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
++            // Rail, garages and actors are siblings of the city renderer.
++            // These nested scopes overlap and must never be added together.
++            ResidentStages[@"06-mounted-scene-geometry"]=CityGeometryBacking(scene.rootNode);
++            if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
++                HCheck([ResidentStages[@"04-mounted-city-geometry"][@"packedBuildingCells"] unsignedIntegerValue]>0);
+         }
+         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
+             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
+diff --git a/plugins/buildings/scene-kit/LCScene.h b/plugins/buildings/scene-kit/LCScene.h
+index 610b8d4..55f29a5 100644
+--- a/plugins/buildings/scene-kit/LCScene.h
++++ b/plugins/buildings/scene-kit/LCScene.h
+@@ -20,3 +20,13 @@ SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegion
+ SCNNode *LCSceneDistrict(float width, NSInteger floors, float height, NSString *style, NSString *use,
+                          uint32_t seed, BOOL side, LCTextureCatalog *catalog, LCPalette *palette,
+                          NSString * __autoreleasing *caption);
++
++// MARK: - Compact static buildings
++@protocol MTLDevice, MTLBuffer;
++@interface LCBuildingStreams : NSObject
++- (instancetype)initWithDevice:(id<MTLDevice>)device;
++- (void)install:(LCBuildingOutput *)output root:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)palette;
++@property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
++@property(nonatomic,copy) void (^didFallback)(int part,const char *reason);
++@end
++id<MTLBuffer> LCBuildingVertexBuffer(SCNGeometry *geometry);
+diff --git a/plugins/buildings/scene-kit/LCSceneMesh.m b/plugins/buildings/scene-kit/LCSceneMesh.m
+index eafe1ad..dfaadec 100644
+--- a/plugins/buildings/scene-kit/LCSceneMesh.m
++++ b/plugins/buildings/scene-kit/LCSceneMesh.m
+@@ -1,4 +1,7 @@
+ #import "LCScene.h"
++#import <Metal/Metal.h>
++#import <objc/runtime.h>
++#import "../../mesh/MeshBuildingVertex.h"
+ #import "../../mesh/Mesh.h"
+ 
+ NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream) {
+@@ -119,7 +122,8 @@ static NSArray *BalconyMaterials(void) {
+     return materials;
+ }
+ 
+-void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
++typedef SCNNode *(^LCMakePart)(LCMesh *,int,NSArray *,NSArray *);
++static void LCInstallParts(LCBuildingOutput *output, SCNNode *root, NSArray *materials, LCMakePart make) {
+     LCMesh *meshes[] = {output.shell,output.upper,output.street,output.balconies};
+     NSArray *names = @[@"shell",@"features",@"street",@"balconies"];
+     for (int i=0; i<4; i++) if (meshes[i]) {
+@@ -135,19 +139,200 @@ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCN
+                 else [opaque addObject:g];
+             }
+             if(art.count || overpaint.count) {
+-                NSArray *sources=LCSceneSources(meshes[i]);
+-                SCNNode *node=LCSceneGroups(opaque,sources,materials);
++                SCNNode *node=make(meshes[i],i,opaque,materials);
+                 if(node){node.name=names[i];[root addChildNode:node];}
+                 NSCAssert(art.count || !overpaint.count,@"Unowned graffiti overpaint");
+-                SCNNode *decal=LCSceneGroups(art,sources,materials);
++                SCNNode *decal=make(meshes[i],i,art,materials);
+                 if(decal){decal.name=@"street-art";decal.renderingOrder=2;decal.castsShadow=NO;[root addChildNode:decal];}
+-                SCNNode *tag=LCSceneGroups(overpaint,sources,materials);
++                SCNNode *tag=make(meshes[i],i,overpaint,materials);
+                 if(tag){tag.name=@"street-art-overpaint";tag.renderingOrder=3;tag.castsShadow=NO;[root addChildNode:tag];}
+                 continue;
+             }
+         }
+-        SCNNode *node = LCSceneMeshNode(meshes[i],i==3 ? BalconyMaterials() : materials);
++        SCNNode *node = make(meshes[i],i,meshes[i].groups,i==3 ? BalconyMaterials() : materials);
+         node.name = names[i];
+         [root addChildNode:node];
+     }
+ }
++
++void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
++    __block NSArray *sources=nil;
++    __block int previous=-1;
++    LCInstallParts(output,root,materials,^(LCMesh *mesh,int i,NSArray *groups,NSArray *palette) {
++        if (previous!=i) { sources=LCSceneSources(mesh); previous=i; }
++        return LCSceneGroups(groups,sources,palette);
++    });
++}
++
++// MARK: - Compact static buildings
++
++static char LCBufferKey;
++id<MTLBuffer> LCBuildingVertexBuffer(SCNGeometry *geometry) {
++    return objc_getAssociatedObject(geometry,&LCBufferKey);
++}
++
++typedef struct {
++    NSUInteger count, offset, stride;
++    float origin[3];
++    simd_float3 low, high;
++} LCStreamRange;
++
++static BOOL LCMeasureStream(LCMesh *mesh, LCStreamRange *r) {
++    const float *v=mesh.vertices.bytes;
++    r->count=mesh.vertices.length/LCMeshStride;
++    if (!r->count || mesh.vertices.length%LCMeshStride || mesh.colors.length!=r->count*16) return NO;
++    simd_float3 low={INFINITY,INFINITY,INFINITY}, high=-low;
++    BOOL tiled=NO;
++    for (NSUInteger i=0;i<r->count;i++,v+=8) {
++        simd_float3 p={v[0],v[1],v[2]};
++        low=simd_min(low,p);
++        high=simd_max(high,p);
++        if (v[6]<0 || v[6]>1 || v[7]<0 || v[7]>1) tiled=YES;
++    }
++    for (int j=0;j<3;j++) r->origin[j]=roundf((low[j]+high[j])*.5f);
++    r->stride=tiled ? sizeof(MeshTiledBuildingVertex) : sizeof(MeshBuildingVertex);
++    return YES;
++}
++
++static const char *LCWriteStream(LCMesh *mesh, LCStreamRange *r, uint8_t *bytes) {
++    const float *v=mesh.vertices.bytes, *c=mesh.colors.bytes;
++    BOOL tiled=r->stride==sizeof(MeshTiledBuildingVertex);
++    r->low=(simd_float3){INFINITY,INFINITY,INFINITY}; r->high=-r->low;
++    for (NSUInteger i=0;i<r->count;i++,v+=8,c+=4) {
++        uint8_t *row=bytes+r->offset+i*r->stride;
++        MeshBuildingVertex *packed=(MeshBuildingVertex *)row;
++        int16_t *tile=tiled ? ((MeshTiledBuildingVertex *)row)->tile : NULL;
++        if (!MeshPackBuildingVertex(packed,tile,r->origin,v,c)) return "vertex range or UV precision";
++        for (int j=0;j<3;j++) {
++            float x=packed->xyz[j]/32767.f;
++            r->low[j]=fminf(r->low[j],x);
++            r->high[j]=fmaxf(r->high[j],x);
++        }
++    }
++    // A very narrow trim can collapse on the section grid. Keep the
++    // original part if any authored triangle loses its winding.
++    const float *original=mesh.vertices.bytes;
++    for (LCMeshGroup *group in mesh.groups) {
++        const uint32_t *ids=group.indices.bytes;
++        if (group.indices.length%(3*sizeof(uint32_t))) return "index length";
++        for (NSUInteger t=0;t<group.indices.length/sizeof(uint32_t);t+=3) {
++            simd_float3 p[3],q[3];
++            for (int j=0;j<3;j++) {
++                NSUInteger index=ids[t+j];
++                if (index>=r->count) return "index range";
++                const float *a=original+index*8;
++                const MeshBuildingVertex *b=(const MeshBuildingVertex *)(bytes+r->offset+index*r->stride);
++                p[j]=(simd_float3){a[0],a[1],a[2]};
++                q[j]=(simd_float3){b->xyz[0],b->xyz[1],b->xyz[2]};
++            }
++            simd_float3 before=simd_cross(p[1]-p[0],p[2]-p[0]);
++            simd_float3 after=simd_cross(q[1]-q[0],q[2]-q[0]);
++            if (simd_length_squared(before)>0 ? simd_dot(before,after)<=0 : simd_length_squared(after)>0)
++                return "triangle winding";
++        }
++    }
++    return NULL;
++}
++
++static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
++    SCNGeometrySource *(^source)(MTLVertexFormat,NSString *,NSUInteger)=
++    ^(MTLVertexFormat format,NSString *semantic,NSUInteger offset) {
++        return [SCNGeometrySource geometrySourceWithBuffer:buffer vertexFormat:format semantic:semantic
++            vertexCount:r.count dataOffset:r.offset+offset dataStride:r.stride];
++    };
++    SCNGeometrySource *p=source(MTLVertexFormatShort3Normalized,SCNGeometrySourceSemanticVertex,offsetof(MeshBuildingVertex,xyz));
++    SCNGeometrySource *n=source(MTLVertexFormatChar3Normalized,SCNGeometrySourceSemanticNormal,offsetof(MeshBuildingVertex,normal));
++    SCNGeometrySource *uv=source(MTLVertexFormatUShort2Normalized,SCNGeometrySourceSemanticTexcoord,offsetof(MeshBuildingVertex,uv));
++    SCNGeometrySource *c=source(MTLVertexFormatFloat4,SCNGeometrySourceSemanticColor,offsetof(MeshBuildingVertex,color));
++    if (!p || !n || !uv || !c) return nil;
++    if (r.stride==sizeof(MeshBuildingVertex)) return @[p,n,uv,c];
++    SCNGeometrySource *tile=source(MTLVertexFormatShort2Normalized,SCNGeometrySourceSemanticTexcoord,offsetof(MeshTiledBuildingVertex,tile));
++    return tile ? @[p,n,uv,tile,c] : nil;
++}
++
++@implementation LCBuildingStreams {
++    id<MTLDevice> _device;
++    NSMapTable<SCNMaterial *,SCNMaterial *> *_tiled;
++}
++- (instancetype)initWithDevice:(id<MTLDevice>)device {
++    if (!(self=[super init]) || !device) return nil;
++    _device=device;
++    _tiled=[NSMapTable weakToWeakObjectsMapTable];
++    return self;
++}
++- (SCNMaterial *)tiledMaterial:(SCNMaterial *)base {
++    SCNMaterial *material=[_tiled objectForKey:base];
++    if (material) return material;
++    material=[base copy];
++    NSMutableDictionary *shaders=[material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
++    NSString *stage=SCNShaderModifierEntryPointGeometry;
++    shaders[stage]=LCShaderExtension(shaders[stage],nil,nil,
++        @"_geometry.texcoords[0] += round(_geometry.texcoords[1] * 32767.0);");
++    material.shaderModifiers=shaders;
++    [_tiled setObject:material forKey:base];
++    if (_didResolve) _didResolve(material);
++    return material;
++}
++
++// One immutable buffer per cell publication, shared by every part and both
++// decal passes. Never overwrite bytes still referenced by an earlier frame.
++- (void)install:(LCBuildingOutput *)output root:(SCNNode *)root palette:(NSArray<SCNMaterial *> *)palette {
++    LCMesh *meshes[]={output.shell,output.upper,output.street,output.balconies};
++    LCStreamRange ranges[4]={0};
++    NSUInteger bytes=0;
++    for (int i=0;i<4;i++) if (meshes[i]) {
++        LCStreamRange *r=&ranges[i];
++        if (!LCMeasureStream(meshes[i],r) || r->count>(NSUIntegerMax-bytes)/r->stride) {
++            LCSceneInstallBuilding(output,root,palette);
++            return;
++        }
++        bytes+=r->count*r->stride;
++    }
++    if (!bytes) return;
++    id<MTLBuffer> buffer=[_device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
++    if (!buffer) { LCSceneInstallBuilding(output,root,palette); return; }
++    // One thin trim must not force unrelated meshes back to float. Keep
++    // shell and its decal layers together, and never publish unused tails.
++    NSUInteger used=0;
++    for (int i=0;i<4;i++) if (meshes[i]) {
++        LCStreamRange *r=&ranges[i];
++        r->offset=used;
++        const char *reason=LCWriteStream(meshes[i],r,buffer.contents);
++        if (reason) {
++            if (_didFallback) _didFallback(i,reason);
++            r->count=0;
++        } else used+=r->count*r->stride;
++    }
++    if (!used) { LCSceneInstallBuilding(output,root,palette); return; }
++    if (used<bytes) {
++        buffer=[_device newBufferWithBytes:buffer.contents length:used options:MTLResourceStorageModeShared];
++        if (!buffer) { LCSceneInstallBuilding(output,root,palette); return; }
++    }
++    buffer.label=@"Buildings: static cell";
++    NSArray *sources[4]={nil};
++    for (int i=0;i<4;i++) if (meshes[i]) {
++        sources[i]=ranges[i].count ? LCStreamSources(buffer,ranges[i]) : LCSceneSources(meshes[i]);
++        if (!sources[i]) { LCSceneInstallBuilding(output,root,palette); return; }
++    }
++    // LCInstallParts calls the block synchronously.
++    NSArray * __strong *streams=sources;
++    const LCStreamRange *parts=ranges;
++    LCInstallParts(output,root,palette,^(LCMesh *unused,int i,NSArray *groups,NSArray *materials) {
++        (void)unused;
++        SCNNode *node=LCSceneGroups(groups,streams[i],materials);
++        LCStreamRange r=parts[i];
++        if (!node || !r.count) return node;
++        if (r.stride==sizeof(MeshTiledBuildingVertex)) {
++            NSMutableArray *decoded=[NSMutableArray arrayWithCapacity:groups.count];
++            for (SCNMaterial *base in node.geometry.materials) [decoded addObject:[self tiledMaterial:base]];
++            node.geometry.materials=decoded;
++        }
++        objc_setAssociatedObject(node.geometry,&LCBufferKey,buffer,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++        SCNVector3 lo=SCNVector3FromFloat3(r.low),hi=SCNVector3FromFloat3(r.high);
++        [node.geometry setBoundingBoxMin:&lo max:&hi];
++        node.simdPosition=(simd_float3){r.origin[0],r.origin[1],r.origin[2]};
++        node.simdScale=(simd_float3){1,1,1}*(32767.f/MeshBuildingUnits);
++        return node;
++    });
++}
++@end
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 262d032..9e008b4 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -165,6 +165,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ @interface LCHousingCell : NSObject
+ @property(nonatomic) NSInteger key;
+ @property(nonatomic,strong) SCNNode *node;
++@property(nonatomic,strong) LCBuildingStreams *streams;
+ @property(nonatomic,strong) NSArray<LCRegionalBuilding *> *plans;
+ @property(nonatomic,strong) NSArray<NSNumber *> *levels,*requested;
+ @property(nonatomic,strong) LCHousingJob *job;
+@@ -187,7 +188,8 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ }
+ - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
+     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
+-    LCSceneInstallBuilding(geometry,_node,palette);
++    if (_streams) [_streams install:geometry root:_node palette:palette];
++    else LCSceneInstallBuilding(geometry,_node,palette);
+ }
+ @end
+ 
+@@ -312,6 +314,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     NSDictionary *_industrialHorizon,*_woodlandHorizon;
+     NSArray<LCGarage *> *_garages;
+     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
++    LCBuildingStreams *_buildingStreams;
+     NSMutableArray<LCSignalBank *> *_banks;
+     NSMutableDictionary<NSNumber *,SCNNode *> *_loaded,*_close;
+     NSMutableDictionary<NSNumber *,LCHousingCell *> *_housing;
+@@ -364,6 +367,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     LCMaterialSlots *materials = LCCityPalette(city,landCover);
+     _palette = materials;
+     _buildingPalette = LCBuildingLightPalette(_palette,city);
++    // Keep the CPU-pickable control until native hit, shadow and image
++    // equivalence have been qualified for Metal-backed positions.
++    if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
++        _buildingStreams=[[LCBuildingStreams alloc] initWithDevice:device];
+     _vehicleOcclusion = [LCVehicleOcclusion new];
+     NSMutableArray *ground = [@[@0,@1,@2,@3,@9,@10,@(LCMeshPavers),@(LCMeshCycleway),@(LCMeshBikeLane),@46,@47,@48,
+         @(LCMeshGroundConcrete),@(LCMeshYellowPaint),@(LCMeshWarning),@(LCMeshSoil),
+@@ -383,6 +390,8 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     _reflectionStrength=1;
+     __weak LCCityScenery *owner=self;
+     materials.didResolve=^(SCNMaterial *material) { [owner registerLighting:material]; };
++    // Tiled copies can outlive their weakly cached source material.
++    _buildingStreams.didResolve=materials.didResolve;
+     if (_buildingPalette!=materials)
+         ((LCMaterialSlots *)_buildingPalette).didResolve=materials.didResolve;
+     [self installSignals];
+@@ -622,6 +631,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     if (!plans.count) return;
+     LCHousingCell *cell = [LCHousingCell new];
+     cell.key = key.integerValue;
++    cell.streams = _buildingStreams;
+     cell.plans = plans;
+     NSMutableArray *initial = [NSMutableArray arrayWithCapacity:plans.count];
+     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
+diff --git a/plugins/city/tests/CompactMeshReview.m b/plugins/city/tests/CompactMeshReview.m
+index 2086c9d..16a76c0 100644
+--- a/plugins/city/tests/CompactMeshReview.m
++++ b/plugins/city/tests/CompactMeshReview.m
+@@ -3,6 +3,8 @@
+ #import "../src/City.h"
+ #import "../../buildings/scene-kit/LCScene.h"
+ #import "../../mesh/Mesh.h"
++#import "../../mesh/MeshBuildingVertex.h"
++#import <Metal/Metal.h>
+ #define CHECK(x) do { if(!(x)){fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);exit(1);} } while(0)
+ 
+ static uint64_t Hash(uint64_t h,const void *bytes,NSUInteger n){const uint8_t *p=bytes;for(NSUInteger i=0;i<n;++i)h=(h^p[i])*UINT64_C(1099511628211);return h;}
+@@ -34,26 +36,168 @@ static void AuditMesh(LCMesh *mesh,NSArray<SCNMaterial *> *palette,BOOL compact,
+     NSUInteger preparedBytes=0, sourceBytes=0;
+     a->meshes++;a->vertices+=vertexCount;
+     for(NSUInteger j=0;j<mesh.groups.count;++j){LCMeshGroup *group=mesh.groups[j];SCNGeometryElement *e=g.geometryElements[j];NSUInteger count=group.indices.length/4;CHECK(g.materials[j]==palette[group.slot]&&e.primitiveCount*3==count);
+-        NSUInteger width=compact&&vertexCount<=65536?2:4;CHECK(e.bytesPerIndex==width);a->groups++;if(width==2)a->compact++;else a->wide++;
++        NSUInteger width=compact?2:4;
++        const uint32_t *ids=group.indices.bytes;
++        for(NSUInteger i=0;i<count;++i)if(ids[i]>UINT16_MAX)width=4;
++        CHECK(e.bytesPerIndex==width);a->groups++;if(width==2)a->compact++;else a->wide++;
+         SCNGeometryElement *preparedElement=streamed.geometryElements[j];
+         CHECK(preparedElement.bytesPerIndex==e.bytesPerIndex && preparedElement.primitiveCount==e.primitiveCount &&
+               [preparedElement.data isEqual:e.data]);
+         preparedBytes+=preparedElement.data.length;
+         sourceBytes+=group.indices.length;
+-        a->raw+=group.indices.length;a->scene+=e.data.length;a->triangles+=e.primitiveCount;const uint32_t *ids=group.indices.bytes;
++        a->raw+=group.indices.length;a->scene+=e.data.length;a->triangles+=e.primitiveCount;
+         for(NSUInteger i=0;i<count;++i){uint32_t value=UINT32_MAX;CHECK(MeshReadIndex(e,i,&value)&&value==ids[i]);}
+         a->digest=Value(a->digest,GroupDigest(mesh,group));
+     }
+     CHECK(preparedBytes==prepared.indexBytes && sourceBytes-preparedBytes==prepared.indexBytesSaved);
+ }
+ static void AuditPrint(const char *scope,Audit a){printf("%s meshes=%lu groups=%lu compact=%lu wide=%lu vertices=%llu triangles=%llu raw-index=%llu SCN-index=%llu semantic-digest=%016llx\n",scope,(unsigned long)a.meshes,(unsigned long)a.groups,(unsigned long)a.compact,(unsigned long)a.wide,a.vertices,a.triangles,a.raw,a.scene,a.digest);}
++// A raw Metal source may draw correctly and still be invisible to the CPU
++// hit tester. Probe the centre of a large real building triangle, away from
++// seams, in two prepared scenes. No framebuffer or screenshot is needed.
++static void AuditBuildingHit(SCNNode *a, SCNNode *b, id<MTLDevice> device) {
++    SCNGeometrySource *positions=[a.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
++    NSData *vertices=positions.data;
++    simd_float3 center={0},normal={0};
++    float best=0;
++    for (SCNGeometryElement *e in a.geometry.geometryElements) {
++        for (NSInteger i=0;i<e.primitiveCount;i++) {
++            simd_float3 p[3];
++            for (int j=0;j<3;j++) {
++                uint32_t index;
++                CHECK(MeshReadIndex(e,3*i+j,&index) && index<positions.vectorCount);
++                const float *v=(const float *)((const uint8_t *)vertices.bytes+positions.dataOffset+index*positions.dataStride);
++                p[j]=(simd_float3){v[0],v[1],v[2]};
++            }
++            simd_float3 n=simd_cross(p[1]-p[0],p[2]-p[0]);
++            float size=simd_length_squared(n);
++            if (size>best) {
++                best=size;
++                center=(p[0]+p[1]+p[2])/3.f;
++                normal=simd_normalize(n);
++            }
++        }
++    }
++    CHECK(best>0);
++    SCNVector3 from=SCNVector3FromFloat3(center+.02f*normal),to=SCNVector3FromFloat3(center-.02f*normal);
++    NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO,
++                             SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
++    SCNRenderer *renderers[2];
++    SCNHitTestResult *hits[2];
++    for (int i=0;i<2;i++) {
++        renderers[i]=[SCNRenderer rendererWithDevice:device options:nil];
++        SCNRenderer *renderer=renderers[i];
++        renderer.scene=[SCNScene scene];
++        // Isolate the part from neighboring meshes and coincident decals.
++        [renderer.scene.rootNode addChildNode:[(i ? b : a) clone]];
++        CHECK([renderer prepareObject:renderer.scene shouldAbortBlock:nil]);
++        hits[i]=[renderer.scene.rootNode hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
++        CHECK(hits[i]);
++    }
++    CHECK(hits[0].geometryIndex==hits[1].geometryIndex && hits[0].faceIndex==hits[1].faceIndex);
++    CHECK(simd_distance(SCNVector3ToFloat3(hits[0].worldCoordinates),SCNVector3ToFloat3(hits[1].worldCoordinates))<.004f);
++    CGPoint u=[hits[0] textureCoordinatesWithMappingChannel:0],v=[hits[1] textureCoordinatesWithMappingChannel:0];
++    CHECK(fabs(u.x-v.x)<.005 && fabs(u.y-v.y)<.005);
++}
++
++// Exercise the real cell installer (including the split shell), separately
++// from the float/CPU adapter used for picking and reference checks.
++static NSUInteger AuditBuildingStreams(LCBuildingStreams *streams,LCBuildingOutput *output,NSArray *palette,
++                                       id<MTLDevice> pickDevice) {
++    SCNNode *reference=[SCNNode node],*candidate=[SCNNode node];
++    LCSceneInstallBuilding(output,reference,palette);
++    [streams install:output root:candidate palette:palette];
++    CHECK(reference.childNodes.count==candidate.childNodes.count);
++    id<MTLBuffer> cell=nil;
++    NSUInteger used=0;
++    BOOL picked=NO;
++    for (NSUInteger i=0;i<reference.childNodes.count;i++) {
++        SCNNode *a=reference.childNodes[i],*b=candidate.childNodes[i];
++        CHECK([a.name isEqual:b.name] && a.castsShadow==b.castsShadow && a.renderingOrder==b.renderingOrder);
++        SCNGeometry *g=b.geometry;
++        CHECK(a.geometry.geometryElementCount==g.geometryElementCount);
++        for (NSInteger j=0;j<g.geometryElementCount;j++) {
++            SCNGeometryElement *e=[g geometryElementAtIndex:j],*f=[a.geometry geometryElementAtIndex:j];
++            CHECK(e.bytesPerIndex==f.bytesPerIndex && [e.data isEqual:f.data]);
++        }
++        id<MTLBuffer> buffer=LCBuildingVertexBuffer(g);
++        if (!buffer) {
++            CHECK(SCNMatrix4EqualToMatrix4(a.transform,b.transform));
++            CHECK(g.geometrySources.count==a.geometry.geometrySources.count);
++            for (NSUInteger j=0;j<g.geometrySources.count;j++) {
++                SCNGeometrySource *actual=g.geometrySources[j],*expected=a.geometry.geometrySources[j];
++                CHECK([actual.semantic isEqual:expected.semantic] && [actual.data isEqual:expected.data]);
++            }
++            continue;
++        }
++        if (!cell) cell=buffer;
++        CHECK(buffer==cell);
++        if (pickDevice && !picked) {
++            AuditBuildingHit(a,b,pickDevice);
++            picked=YES;
++        }
++        SCNGeometrySource *pos=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
++        SCNGeometrySource *v=[a.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
++        SCNGeometrySource *c=[a.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
++        BOOL tiled=pos.dataStride==sizeof(MeshTiledBuildingVertex);
++        CHECK(pos.vectorCount==v.vectorCount && (tiled || pos.dataStride==sizeof(MeshBuildingVertex)));
++        CHECK([g geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count==(tiled?2:1));
++        CHECK(pos.dataOffset<=used);
++        used=MAX(used,pos.dataOffset+pos.vectorCount*pos.dataStride);
++        CHECK(used<=buffer.length);
++        for (NSUInteger j=0;j<pos.vectorCount;j++) {
++            const uint8_t *row=(const uint8_t *)buffer.contents+pos.dataOffset+j*pos.dataStride;
++            const MeshBuildingVertex *packed=(const MeshBuildingVertex *)row;
++            const float *src=(const float *)((const uint8_t *)v.data.bytes+v.dataOffset+j*v.dataStride);
++            CHECK(!memcmp(packed->color,(const uint8_t *)c.data.bytes+c.dataOffset+j*c.dataStride,16));
++            for (int k=0;k<3;k++) {
++                float x=b.simdPosition[k]+b.simdScale[k]*(packed->xyz[k]/32767.f);
++                CHECK(fabsf(x-src[k])<.0021f && fabsf(packed->normal[k]/127.f-src[k+3])<.004f);
++            }
++            for (int k=0;k<2;k++) {
++                float base=tiled ? ((const MeshTiledBuildingVertex *)row)->tile[k] : 0;
++                float uv=base+packed->uv[k]/65535.f;
++                CHECK(floorf(uv)==floorf(src[6+k]) && fabsf(uv-src[6+k])<=.000016f);
++            }
++        }
++    }
++    CHECK(used==cell.length);
++    if (cell && pickDevice) CHECK(picked);
++    return cell.length;
++}
++
+ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
+     NSMutableArray *palette=[NSMutableArray array];for(NSInteger i=0;i<LCMeshMaterialCount();++i)[palette addObject:SCNMaterial.material];
+     Audit terrain={.digest=UINT64_C(14695981039346656037)},building={.digest=UINT64_C(14695981039346656037)};
+     for(NSInteger k=0;k<LCSurveyGridCount(city.grid);++k)@autoreleasepool{NSError *e=nil;LCMesh *base=[city terrainMesh:k detail:NO error:&e];CHECK(base&&!e);AuditMesh(base,palette,compact,&terrain);LCMesh *detail=[city terrainMesh:k detail:YES error:&e];CHECK(!e);AuditMesh(detail,palette,compact,&terrain);}
+     NSArray *plans=[city.architecture residentPlansForKey:key error:NULL];CHECK(plans.count);
+-    for(NSInteger level=LCBuildingDetailSkyline;level<=LCBuildingDetailClose;++level)@autoreleasepool{NSMutableArray *levels=[NSMutableArray array];for(NSUInteger i=0;i<plans.count;++i)[levels addObject:@(level)];LCBuildingOutput *o=LCBuildingGenerate(plans,levels,nil,city.garages);AuditMesh(o.shell,palette,compact,&building);AuditMesh(o.upper,palette,compact,&building);AuditMesh(o.street,palette,compact,&building);AuditMesh(o.balconies,palette,compact,&building);}
+-    AuditPrint("all real terrain base/detail",terrain);AuditPrint("dense actual owner all 3 building LODs",building);CHECK(terrain.groups&&building.groups);printf("PASS exact position, normal, UV, RGBA and decoded index semantics; palette references identical.\n");
++    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
++    BOOL qualify=[NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue];
++    if (qualify) CHECK(device);
++    LCBuildingStreams *streams=[[LCBuildingStreams alloc] initWithDevice:device];
++    streams.didFallback=^(int part,const char *reason) {
++        printf("Building part %d kept float attributes (%s)\n",part,reason);
++    };
++    NSUInteger packedBytes=0;
++    for(NSInteger level=LCBuildingDetailSkyline;level<=LCBuildingDetailClose;++level) @autoreleasepool {
++        NSMutableArray *levels=[NSMutableArray array];
++        for(NSUInteger i=0;i<plans.count;++i)[levels addObject:@(level)];
++        LCBuildingOutput *o=LCBuildingGenerate(plans,levels,nil,city.garages);
++        AuditMesh(o.shell,palette,compact,&building);
++        AuditMesh(o.upper,palette,compact,&building);
++        AuditMesh(o.street,palette,compact,&building);
++        AuditMesh(o.balconies,palette,compact,&building);
++        if (streams) {
++            NSUInteger bytes=AuditBuildingStreams(streams,o,palette,qualify ? device : nil);
++            printf("Building LOD %ld: %lu packed bytes\n",(long)level,(unsigned long)bytes);
++            packedBytes+=bytes;
++        }
++    }
++    if (device) {
++        CHECK(packedBytes>0);
++        printf("Metal building streams: %lu packed bytes across eligible LODs\n",(unsigned long)packedBytes);
++    }
++    AuditPrint("all real terrain base/detail",terrain);AuditPrint("dense actual owner all 3 building LODs",building);CHECK(terrain.groups&&building.groups);printf("PASS exact float adapter attributes, palette and decoded indices.\n");
+ }
+ 
+ // Exercise the exact shared adapter's boundary and fail-closed invalid index
+diff --git a/plugins/mesh/Mesh.h b/plugins/mesh/Mesh.h
+index f93ea53..01c9326 100644
+--- a/plugins/mesh/Mesh.h
++++ b/plugins/mesh/Mesh.h
+@@ -78,7 +78,14 @@ static inline NSData * _Nullable MeshCompactTriangleIndices(NSData *indices, NSU
+     if (!indices.length || indices.length % (3 * sizeof(uint32_t)) || !vertexCount) return nil;
+     NSUInteger count = indices.length / sizeof(uint32_t);
+     const uint32_t *src = indices.bytes;
+-    BOOL fits = vertexCount <= (NSUInteger)UINT16_MAX + 1;
++    // A large vertex pool can still have low-address material groups.
++    // Avoid a second scan on the common small-mesh path.
++    BOOL fits = YES;
++    if (vertexCount > (NSUInteger)UINT16_MAX + 1) {
++        for (NSUInteger i = 0; i < count; i++) {
++            if (src[i] > UINT16_MAX) { fits = NO; break; }
++        }
++    }
+     NSMutableData *narrow = fits ? [[NSMutableData alloc] initWithLength:count * sizeof(uint16_t)] : nil;
+     uint16_t *dst = narrow.mutableBytes;
+     for (NSUInteger i = 0; i < count; i++) {
+diff --git a/plugins/mesh/MeshBuildingVertex.h b/plugins/mesh/MeshBuildingVertex.h
+new file mode 100644
+index 0000000..5802e47
+--- /dev/null
++++ b/plugins/mesh/MeshBuildingVertex.h
+@@ -0,0 +1,57 @@
++#pragma once
++
++// MARK: - Static building vertices (native, little-endian Metal stream)
++#include <stdint.h>
++#include <stddef.h>
++#include <stdbool.h>
++#include <math.h>
++#include <float.h>
++
++// All sections use the same metre grid. A vertex shared between sections
++// must quantize identically even if those sections have different origins.
++enum { MeshBuildingUnits = 256 };
++typedef struct {
++    int16_t xyz[3];
++    uint16_t uv[2];
++    int8_t normal[3];
++    uint8_t reserved[3];
++    // Roof selectors, painted RGBA, and pane dimensions can exceed UNORM.
++    float color[4];
++} MeshBuildingVertex;
++
++typedef struct {
++    MeshBuildingVertex vertex;
++    int16_t tile[2];
++} MeshTiledBuildingVertex;
++
++_Static_assert(sizeof(MeshBuildingVertex)==32 && offsetof(MeshBuildingVertex,uv)==6 &&
++               offsetof(MeshBuildingVertex,normal)==10 && offsetof(MeshBuildingVertex,color)==16 &&
++               sizeof(MeshTiledBuildingVertex)==36, "Building stream ABI");
++
++// The first UV channel is UNORM16. Preserve signed repeats and integer
++// shader codes in an optional second channel, added BEFORE interpolation.
++static inline bool MeshPackBuildingVertex(MeshBuildingVertex *out, int16_t *tile,
++                                          const float origin[3], const float v[8], const float color[4]) {
++    *out = (MeshBuildingVertex){0};
++    for (unsigned j=0;j<3;j++) {
++        float q=roundf(v[j]*MeshBuildingUnits)-origin[j]*MeshBuildingUnits;
++        // Normalization can overshoot unity by one float ULP. Its nearest
++        // SNORM value is still exactly representable, without saturation.
++        if (!isfinite(q) || fabsf(q)>INT16_MAX || !isfinite(v[j+3]) || fabsf(v[j+3])>1+FLT_EPSILON) return false;
++        out->xyz[j]=(int16_t)q;
++        out->normal[j]=(int8_t)roundf(v[j+3]*127);
++    }
++    for (unsigned j=0;j<2;j++) {
++        float u=v[j+6], base=tile ? floorf(u) : 0;
++        if (!isfinite(u) || fabsf(base)>INT16_MAX || u-base<0 || u-base>1) return false;
++        if (tile) tile[j]=(int16_t)base;
++        unsigned fraction=(unsigned)roundf((u-base)*UINT16_MAX);
++        // Rounding just below an integer must not select the next bay.
++        if (fraction==UINT16_MAX && (tile || u<1)) fraction--;
++        float decoded=base+(float)fraction/UINT16_MAX;
++        if (floorf(decoded)!=floorf(u) || fabsf(decoded-u)>0.000016f) return false;
++        out->uv[j]=(uint16_t)fraction;
++    }
++    for (unsigned j=0;j<4;j++) out->color[j]=color[j];
++    return true;
++}
+diff --git a/plugins/mesh/tests/BuildingVertexTests.c b/plugins/mesh/tests/BuildingVertexTests.c
+new file mode 100644
+index 0000000..263001c
+--- /dev/null
++++ b/plugins/mesh/tests/BuildingVertexTests.c
+@@ -0,0 +1,59 @@
++#include "../MeshBuildingVertex.h"
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++
++static void check(const float origin[3], float v[8], bool tiled) {
++    MeshTiledBuildingVertex row={0};
++    const float color[]={0.062f,12.25f,3.8f,0};
++    assert(MeshPackBuildingVertex(&row.vertex,tiled ? row.tile : NULL,origin,v,color));
++    assert(!memcmp(row.vertex.color,color,sizeof(color)));
++    for (int j=0;j<3;j++) {
++        float p=origin[j]+(row.vertex.xyz[j]/32767.f)*(32767.f/MeshBuildingUnits);
++        assert(fabsf(p-v[j])<=.5f/MeshBuildingUnits+.0001f);
++        assert(fabsf(row.vertex.normal[j]/127.f-v[j+3])<=.5f/127+.000001f);
++    }
++    for (int j=0;j<2;j++) {
++        float uv=roundf(row.tile[j]/32767.f*32767.f)+row.vertex.uv[j]/65535.f;
++        assert(floorf(uv)==floorf(v[6+j]));
++        assert(fabsf(uv-v[6+j])<=.000016f);
++    }
++}
++
++int main(void) {
++    const float a[]={-90,12,100}, b[]={-120,0,123};
++    float v[]={-80.123f,11.25f,99.9f,-1,0,0,0,1};
++    check(a,v,false);
++    for (unsigned i=0;i<65536;i++) {
++        v[0]=-90.f+(i-32768.f)/512;
++        v[3]=cosf(i*.01f);
++        v[5]=sinf(i*.01f);
++        v[6]=i/65535.f;
++        v[7]=1.f-v[6];
++        check(a,v,false);
++        v[6]+=i%2049-1024.f;
++        v[7]-=i%256;
++        check(b,v,true);
++        MeshBuildingVertex x,y;
++        int16_t tile[2];
++        assert(MeshPackBuildingVertex(&x,tile,a,v,v));
++        assert(MeshPackBuildingVertex(&y,tile,b,v,v));
++        for (int j=0;j<3;j++) assert(x.xyz[j]+a[j]*256==y.xyz[j]+b[j]*256);
++    }
++    MeshBuildingVertex row;
++    int16_t tile[2];
++    v[6]=-0.125f;v[7]=655.f;
++    check(a,v,true);
++    assert(!MeshPackBuildingVertex(&row,NULL,a,v,v));
++    v[7]=32768.f;
++    assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
++    v[7]=0;v[0]=a[0]+128;
++    assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
++    v[0]=0;v[3]=nextafterf(1,2);
++    check(a,v,true);
++    v[3]=1.01f;
++    assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
++    v[3]=0;v[6]=NAN;
++    assert(!MeshPackBuildingVertex(&row,tile,a,v,v));
++    puts("PASS building vertex layout, section seams, signed repeats, shader codes and range checks");
++}
+diff --git a/plugins/mesh/tests/MeshTests.m b/plugins/mesh/tests/MeshTests.m
+index baa3a73..d1ccce3 100644
+--- a/plugins/mesh/tests/MeshTests.m
++++ b/plugins/mesh/tests/MeshTests.m
+@@ -30,6 +30,8 @@ static void CheckIndexPacking(void) {
+     for(NSUInteger i=0;i<3;i++) assert(MeshReadIndex(compact,i,&value) && value==indices[i]);
+     assert(!MeshReadIndex(compact,3,&value));
+     assert(!MeshReadIndex(compact,0,NULL));
++    SCNGeometryElement *low = MeshCompactTriangleElement(wide,70000);
++    assert(low.bytesPerIndex==2 && [low.data isEqual:compact.data]);
+     // The boundary is inclusive (65,536 vertices), but a real 65,537th
+     // vertex selects the full-width stream without truncation.
+     const uint32_t large[]={0,65536,1};

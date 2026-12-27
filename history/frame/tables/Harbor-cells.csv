@@ -1,0 +1,16 @@
+﻿variant,repeat,stage,physical_delta_bytes,live_heap_delta_bytes,live_count_delta
+local,1,city.first.base-terrain,48988224,91531920,372593
+local,1,city.first.housing,0,22320,223
+local,1,city.first.detail-fixtures,12255232,-4000368,15099
+local,1,city.first.base-prefetch,376832,5471264,494
+local,1,city.first.detail-prefetch,0,5168,145
+local,2,city.first.base-terrain,50905216,98184048,378229
+local,2,city.first.housing,0,145568,-272
+local,2,city.first.detail-fixtures,12222400,-4009264,15083
+local,2,city.first.base-prefetch,16384,1584080,1881
+local,2,city.first.detail-prefetch,0,28352,168
+local,3,city.first.base-terrain,48644096,96207680,376811
+local,3,city.first.housing,0,36816,-296
+local,3,city.first.detail-fixtures,11763712,-4018224,15113
+local,3,city.first.base-prefetch,0,3979520,744
+local,3,city.first.detail-prefetch,32768,4016,169

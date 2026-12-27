@@ -1,0 +1,1634 @@
+Harbor first complete frame: 446.12 MB physical (target 300 MB), 205.21 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4686976 891104 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 326601088 143843584 29999104 7864320
+TRIAL base 12 00-ready-before-draw 293177920 144473376 30572544 7864320
+TRIAL base 12 01-first-completed-frame 451087232 206119504 186974208 7864320
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 192 192 1 8 1 212992 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 512 256 1 10 1 704512 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 pier-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 quay-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 blinds-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 azure-facade.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 takeout.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 owl.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 213 17 1 8 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 181 76 1 8 1 81920 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 videoclub.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 320 256 1 9 1 65536 cc0-hotel-arcade.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 sidestreet.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 boutique.jpg
+OWNERS image target.other 260 264 264 1 1 1 573440 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 bookshop.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 pharmacy.jpg
+OWNERS image target.other 70 2 2 1 1 1 16384 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 claret-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 96 16 1 7 1 16384 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 liquor.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 market.jpg
+OWNERS image texture.mip 71 360 416 1 9 1 802816 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 13 14 1 4 1 16384 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 court-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 limestone-facade.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 jade-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 20 46 1 6 1 16384 -
+OWNERS image texture.mip 71 512 256 1 10 1 704512 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.single 125 32 25 1 1 1 16384 -
+OWNERS image target.other 70 264 264 1 1 1 294912 -
+OWNERS image target.other 70 756 122 1 1 1 376832 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 fulton.jpg
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 cleaners.jpg
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.mip 71 32 50 1 6 1 16384 -
+OWNERS image target.other 70 152 28 1 1 1 32768 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 records.jpg
+OWNERS image target.other 70 538 88 1 1 1 196608 -
+OWNERS image texture.cube 71 64 64 1 1 1 98304 -
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 260 1280 768 1 1 1 7864320 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 whitewash-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 70 264 264 1 1 1 294912 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 128 256 1 9 1 180224 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 exchange.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 retail.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.volume 10 512 512 16 1 1 4194304 Building canopy shade
+OWNERS image texture.mip 71 64 128 1 8 1 49152 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 deli.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 painted-weatherboard.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.cube 70 4 4 1 3 1 16384 -
+OWNERS image texture.mip 71 96 16 1 7 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 ledger-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image target.other 70 206 106 1 1 1 98304 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 balcony-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 288 256 1 9 1 65536 cc0-hotel-marble.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 512 256 1 10 1 704512 -
+OWNERS image texture.single 10 1010 34 1 1 1 49152 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 vacant.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 willow.jpg
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 blueplate.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 70 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.mip 71 416 170 1 9 1 376832 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image target.other 70 72 30 1 1 1 16384 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image target.depth 252 1280 768 1 1 1 3932160 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 foundry-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 mias.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 curtain-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 arcade.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 lantern.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 bookloft.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 bungalow-siding.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image target.color 80 1280 768 1 1 1 3932160 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 weathered-blue-siding.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 262 448 1 9 1 638976 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 terrace-facade.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 books.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 310 512 1 10 1 851968 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 alabaster-facade.jpg
+OWNERS image target.other 80 1280 768 1 1 1 3932160 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_brick.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 clerestory-facade.jpg
+OWNERS image target.other 70 22 24 1 1 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 gallery-facade.jpg
+OWNERS image texture.mip 71 45 66 1 7 1 16384 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 pebble-facade.jpg
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 tavern.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 boxed.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 70 146 46 1 1 1 32768 -
+OWNERS image texture.mip 71 8 64 1 7 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 70 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 aster.jpg
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 20 184 1 8 1 32768 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 works-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 roof-zinc-seam.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 loggia-facade.jpg
+OWNERS image texture.cube 71 256 256 1 9 1 2113536 -
+OWNERS image texture.mip 71 249 320 1 9 1 425984 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 ruby.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 12 53 1 6 1 16384 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 radio.jpg
+OWNERS image texture.mip 71 223 512 1 10 1 622592 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 24 64 1 7 1 16384 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 ivory-facade.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 cuts.jpg
+OWNERS image texture.mip 71 95 14 1 7 1 16384 -
+OWNERS image target.other 70 478 28 1 1 1 65536 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 flowers.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 wall_steel_corrugated_2tone.jpg
+OWNERS image texture.bc1 131 512 512 1 10 1 180224 roof-modern-tile.jpg
+OWNERS image texture.mip 71 192 192 1 8 1 212992 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 soap.jpg
+OWNERS image texture.mip 71 32 4 1 6 1 16384 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 graphite-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 careplus.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 bread.jpg
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.mip 71 140 23 1 8 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 salon.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 usedbooks.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 deluxe.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image target.other 70 132 90 1 1 1 49152 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 512 128 1 10 1 360448 -
+OWNERS image texture.bc1 131 384 224 1 9 1 65536 cc0-neutral-entry.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_concrete.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 steel-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 tvrepair.jpg
+OWNERS image target.other 70 212 88 1 1 1 81920 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 buff-facade.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 building_side6.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_tan.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 wexlers.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 basket.jpg
+OWNERS image texture.mip 71 384 239 1 9 1 491520 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 taqueria.jpg
+OWNERS image texture.bc1 131 368 256 1 9 1 65536 cc0-hotel-canopy.jpg
+OWNERS image texture.mip 80 512 256 1 10 1 704512 HorizonTileSky/shared-upper
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image target.other 252 1280 768 1 1 1 0 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 casting-facade.jpg
+OWNERS image texture.mip 71 1024 1024 1 11 1 5603328 -
+OWNERS image texture.mip 71 244 512 1 10 1 671744 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_stone.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 icecream.jpg
+OWNERS image texture.mip 71 49 76 1 7 1 32768 -
+OWNERS image texture.single 115 128 128 1 1 1 131072 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 bennys.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 oxide-facade.jpg
+OWNERS image target.other 70 2 2 1 1 1 16384 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 dock-facade.jpg
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 uniontap.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 slate-roof.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 villa-roof.jpg
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_corrugated.jpg
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 granite-facade.jpg
+OWNERS image texture.mip 71 256 171 1 9 1 245760 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 building_side4.jpg
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 lock.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 bakery.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 432 310 1 9 1 720896 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 ribbon-facade.jpg
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 pawn.jpg
+OWNERS image texture.bc1 131 352 256 1 9 1 65536 cc0-hotel-court.jpg
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.other 70 82 84 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 192 192 1 8 1 212992 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 256 512 1 10 1 704512 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 breadbox.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.mip 71 17 49 1 6 1 16384 -
+OWNERS image texture.bc1 131 256 128 1 9 1 32768 produce.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 768 336 1 10 1 1376256 -
+OWNERS image texture.cube 71 64 64 1 7 1 147456 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 cream-facade.jpg
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 400 344 1 9 1 737280 -
+OWNERS image texture.bc1 131 256 256 1 9 1 49152 photo_stucco.jpg
+OWNERS image texture.mip 71 512 512 1 10 1 1409024 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 128 1 9 1 180224 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.bc1 131 256 512 1 10 1 98304 mill-facade.jpg
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 copyquick.jpg
+OWNERS image texture.mip 71 32 4 1 6 1 16384 -
+OWNERS image texture.mip 71 432 279 1 9 1 655360 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 128 128 1 8 1 98304 -
+OWNERS image texture.bc1 131 512 256 1 10 1 98304 pats.jpg
+OWNERS image texture.mip 71 64 64 1 7 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 266 512 1 10 1 737280 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image texture.mip 71 30 72 1 7 1 16384 -
+OWNERS image target.other 70 696 62 1 1 1 180224 -
+OWNERS image texture.mip 71 47 12 1 6 1 16384 -
+OWNERS image texture.mip 11 256 256 1 9 1 98304 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.mip 71 256 256 1 9 1 360448 -
+OWNERS image target.shadow 252 1536 1536 1 1 1 9437184 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+OWNERS image texture.single 30 128 128 1 1 1 32768 -
+RESOURCES 0 first target.shadow 1 0 9437184
+RESOURCES 0 first heap.indices 285 4526336 7094272
+RESOURCES 0 first texture.single 56 0 1933312
+RESOURCES 0 first buffer.length 994 8312272 22937600
+RESOURCES 0 first texture.volume 1 0 4194304
+RESOURCES 0 first target.color 1 0 3932160
+RESOURCES 0 first target.depth 1 0 3932160
+RESOURCES 0 first target.other 20 0 14172160
+RESOURCES 0 first texture.mip 165 0 65667072
+RESOURCES 0 first buffer.bytes 1310 20066342 37306368
+RESOURCES 0 first texture.cube 12 0 3555328
+RESOURCES 0 first texture.bc1 102 0 7569408
+DEVICE 0 first 186974208 181731328 5242880
+RESOURCES 0 twelve target.shadow 1 0 9437184
+RESOURCES 0 twelve heap.indices 272 4264448 6701056
+RESOURCES 0 twelve texture.single 56 0 1933312
+RESOURCES 0 twelve buffer.length 1057 9956600 25460736
+RESOURCES 0 twelve texture.volume 1 0 4194304
+RESOURCES 0 twelve target.color 1 0 3932160
+RESOURCES 0 twelve target.depth 1 0 3932160
+RESOURCES 0 twelve target.other 20 0 14172160
+RESOURCES 0 twelve texture.mip 165 0 65667072
+RESOURCES 0 twelve buffer.bytes 1310 20066342 37306368
+RESOURCES 0 twelve texture.cube 12 0 3555328
+RESOURCES 0 twelve texture.bc1 102 0 7569408
+DEVICE 0 twelve 189104128 183861248 5242880
+TRIAL base 12 02-twelfth-completed-frame 445696896 204706432 189104128 7864320
+TRIALTIME base 4907.4479
+RESOURCES 0 model index.other 1013 708192 0
+RESOURCES 0 model source.terrain 274 20521104 0
+RESOURCES 0 model source.houses 400 21702144 0
+RESOURCES 0 model index.terrainProps 4 10368 0
+RESOURCES 0 model source.rail 52 4958960 0
+RESOURCES 0 model skin.person 142 3909144 0
+RESOURCES 0 model source.terrainProps 8 58560 0
+RESOURCES 0 model source.detail 105 1880824 0
+RESOURCES 0 model source.other 545 6028448 0
+RESOURCES 0 model metal.rail 1 991792 0
+RESOURCES 0 model index.person 12 474624 0
+RESOURCES 0 model index.detail 244 135492 0
+RESOURCES 0 model index.terrain 942 2569374 0
+RESOURCES 0 model metal.detail 15 66584 0
+RESOURCES 0 model index.vehicleOther 104 138228 0
+RESOURCES 0 model index.houses 3171 1365732 0
+RESOURCES 0 model source.person 36 883328 0
+RESOURCES 0 model source.vehicleOther 632 1247040 0
+RESOURCES 0 model index.rail 260 984144 0
+OWNERS legacy 0 1612 58338784 6386154
+VIEWSIZE base 12 131 723
+TRIAL base 12 00-ready-before-draw 453233536 215884416 189104128 7864320
+TRIAL base 12 01-first-completed-frame 519375808 224974080 257425408 7864320
+RESOURCES 1 first target.shadow 1 0 9437184
+RESOURCES 1 first heap.indices 272 4264448 6701056
+RESOURCES 1 first texture.single 56 0 1933312
+RESOURCES 1 first buffer.length 1525 11249355 33849344
+RESOURCES 1 first texture.volume 1 0 4194304
+RESOURCES 1 first target.color 1 0 3932160
+RESOURCES 1 first target.depth 1 0 3932160
+RESOURCES 1 first target.other 20 0 14172160
+RESOURCES 1 first texture.mip 200 0 79642624
+RESOURCES 1 first buffer.bytes 3285 36138394 82067456
+RESOURCES 1 first texture.cube 13 0 3702784
+RESOURCES 1 first texture.bc1 102 0 7569408
+DEVICE 1 first 257425408 251133952 6291456
+RESOURCES 1 twelve target.shadow 1 0 9437184
+RESOURCES 1 twelve heap.indices 272 4264448 6701056
+RESOURCES 1 twelve texture.single 56 0 1933312
+RESOURCES 1 twelve buffer.length 1581 11251875 34766848
+RESOURCES 1 twelve texture.volume 1 0 4194304
+RESOURCES 1 twelve target.color 1 0 3932160
+RESOURCES 1 twelve target.depth 1 0 3932160
+RESOURCES 1 twelve target.other 20 0 14172160
+RESOURCES 1 twelve texture.mip 200 0 79642624
+RESOURCES 1 twelve buffer.bytes 3285 36138394 82067456
+RESOURCES 1 twelve texture.cube 13 0 3702784
+RESOURCES 1 twelve texture.bc1 102 0 7569408
+DEVICE 1 twelve 258342912 252051456 6291456
+TRIAL base 12 view 520309696 225137472 258342912 7864320
+TURNCOST base 12 0 0.969 520309696 258342912
+TRIAL base 12 00-ready-before-draw 520309696 225173536 258342912 7864320
+TRIAL base 12 01-first-completed-frame 595758144 235280112 323485696 7864320
+RESOURCES 2 first target.shadow 1 0 9437184
+RESOURCES 2 first heap.indices 272 4264448 6701056
+RESOURCES 2 first texture.single 56 0 1933312
+RESOURCES 2 first buffer.length 2028 15209575 44613632
+RESOURCES 2 first texture.volume 1 0 4194304
+RESOURCES 2 first target.color 1 0 3932160
+RESOURCES 2 first target.depth 1 0 3932160
+RESOURCES 2 first target.other 20 0 14172160
+RESOURCES 2 first texture.mip 214 0 84410368
+RESOURCES 2 first buffer.bytes 5427 54825944 131547136
+RESOURCES 2 first texture.cube 13 0 3702784
+RESOURCES 2 first texture.bc1 102 0 7569408
+DEVICE 2 first 323485696 316145664 7340032
+RESOURCES 2 twelve target.shadow 1 0 9437184
+RESOURCES 2 twelve heap.indices 272 4264448 6701056
+RESOURCES 2 twelve texture.single 56 0 1933312
+RESOURCES 2 twelve buffer.length 2057 15734455 45580288
+RESOURCES 2 twelve texture.volume 1 0 4194304
+RESOURCES 2 twelve target.color 1 0 3932160
+RESOURCES 2 twelve target.depth 1 0 3932160
+RESOURCES 2 twelve target.other 20 0 14172160
+RESOURCES 2 twelve texture.mip 214 0 84410368
+RESOURCES 2 twelve buffer.bytes 5427 54825944 131547136
+RESOURCES 2 twelve texture.cube 13 0 3702784
+RESOURCES 2 twelve texture.bc1 102 0 7569408
+DEVICE 2 twelve 324452352 317112320 7340032
+TRIAL base 12 view 596839488 235275360 324452352 7864320
+TURNCOST base 12 1 1.831 596839488 324452352
+TRIAL base 12 00-ready-before-draw 596839488 235278432 324452352 7864320
+TRIAL base 12 01-first-completed-frame 612142208 241361824 344539136 7864320
+RESOURCES 3 first target.shadow 1 0 9437184
+RESOURCES 3 first heap.indices 272 4264448 6701056
+RESOURCES 3 first texture.single 56 0 1933312
+RESOURCES 3 first buffer.length 2228 15989383 48513024
+RESOURCES 3 first texture.volume 1 0 4194304
+RESOURCES 3 first target.color 1 0 3932160
+RESOURCES 3 first target.depth 1 0 3932160
+RESOURCES 3 first target.other 20 0 14172160
+RESOURCES 3 first texture.mip 222 0 87801856
+RESOURCES 3 first buffer.bytes 5946 61346644 144261120
+RESOURCES 3 first texture.cube 13 0 3702784
+RESOURCES 3 first texture.bc1 102 0 7569408
+DEVICE 3 first 344539136 336150528 8388608
+RESOURCES 3 twelve target.shadow 1 0 9437184
+RESOURCES 3 twelve heap.indices 272 4264448 6701056
+RESOURCES 3 twelve texture.single 56 0 1933312
+RESOURCES 3 twelve buffer.length 2228 15989383 48513024
+RESOURCES 3 twelve texture.volume 1 0 4194304
+RESOURCES 3 twelve target.color 1 0 3932160
+RESOURCES 3 twelve target.depth 1 0 3932160
+RESOURCES 3 twelve target.other 20 0 14172160
+RESOURCES 3 twelve texture.mip 222 0 87801856
+RESOURCES 3 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 3 twelve texture.cube 13 0 3702784
+RESOURCES 3 twelve texture.bc1 102 0 7569408
+DEVICE 3 twelve 344539136 336150528 8388608
+TRIAL base 12 view 612371584 241471904 344539136 7864320
+TURNCOST base 12 2 1.945 612371584 344539136
+TRIAL base 12 00-ready-before-draw 612371584 241442208 344539136 7864320
+TRIAL base 12 01-first-completed-frame 612371584 241444864 344539136 7864320
+RESOURCES 4 first target.shadow 1 0 9437184
+RESOURCES 4 first heap.indices 272 4264448 6701056
+RESOURCES 4 first texture.single 56 0 1933312
+RESOURCES 4 first buffer.length 2228 15989383 48513024
+RESOURCES 4 first texture.volume 1 0 4194304
+RESOURCES 4 first target.color 1 0 3932160
+RESOURCES 4 first target.depth 1 0 3932160
+RESOURCES 4 first target.other 20 0 14172160
+RESOURCES 4 first texture.mip 222 0 87801856
+RESOURCES 4 first buffer.bytes 5946 61346644 144261120
+RESOURCES 4 first texture.cube 13 0 3702784
+RESOURCES 4 first texture.bc1 102 0 7569408
+DEVICE 4 first 344539136 336150528 8388608
+RESOURCES 4 twelve target.shadow 1 0 9437184
+RESOURCES 4 twelve heap.indices 272 4264448 6701056
+RESOURCES 4 twelve texture.single 56 0 1933312
+RESOURCES 4 twelve buffer.length 2228 15989383 48513024
+RESOURCES 4 twelve texture.volume 1 0 4194304
+RESOURCES 4 twelve target.color 1 0 3932160
+RESOURCES 4 twelve target.depth 1 0 3932160
+RESOURCES 4 twelve target.other 20 0 14172160
+RESOURCES 4 twelve texture.mip 222 0 87801856
+RESOURCES 4 twelve buffer.bytes 5946 61346644 144261120
+RESOURCES 4 twelve texture.cube 13 0 3702784
+RESOURCES 4 twelve texture.bc1 102 0 7569408
+DEVICE 4 twelve 344539136 336150528 8388608
+TRIAL base 12 view 612371584 241429920 344539136 7864320
+TURNCOST base 12 3 0.914 612371584 344539136
+RESOURCES 4 model index.other 1013 708192 0
+RESOURCES 4 model source.terrain 274 20521104 0
+RESOURCES 4 model source.houses 400 21702144 0
+RESOURCES 4 model index.terrainProps 4 10368 0
+RESOURCES 4 model source.rail 52 4958960 0
+RESOURCES 4 model skin.person 142 3909144 0
+RESOURCES 4 model source.terrainProps 8 58560 0
+RESOURCES 4 model source.detail 105 1880824 0
+RESOURCES 4 model source.other 545 6028448 0
+RESOURCES 4 model metal.rail 1 991792 0
+RESOURCES 4 model index.person 12 474624 0
+RESOURCES 4 model index.detail 244 135492 0
+RESOURCES 4 model index.terrain 942 2569374 0
+RESOURCES 4 model metal.detail 15 66584 0
+RESOURCES 4 model index.vehicleOther 104 138228 0
+RESOURCES 4 model index.houses 3171 1365732 0
+RESOURCES 4 model source.person 36 883328 0
+RESOURCES 4 model source.vehicleOther 632 1247040 0
+RESOURCES 4 model index.rail 260 984144 0
+OWNERS legacy 4 1612 58338784 6386154
+OWNERS cell 251 2191
+OWNERS slot 251 1 360
+OWNERS slot 251 2 148
+OWNERS slot 251 3 576
+OWNERS slot 251 53 1032
+OWNERS slot 251 54 120
+OWNERS cell 104 1210
+OWNERS slot 104 1 24
+OWNERS slot 104 2 56
+OWNERS slot 104 3 188
+OWNERS slot 104 53 303
+OWNERS slot 104 71 1012
+OWNERS cell 208 2822
+OWNERS slot 208 1 889
+OWNERS slot 208 2 324
+OWNERS slot 208 3 586
+OWNERS slot 208 9 242
+OWNERS slot 208 53 976
+OWNERS slot 208 54 112
+OWNERS slot 208 71 238
+OWNERS cell 165 3422
+OWNERS slot 165 1 718
+OWNERS slot 165 2 335
+OWNERS slot 165 3 880
+OWNERS slot 165 9 176
+OWNERS slot 165 53 1166
+OWNERS slot 165 54 80
+OWNERS slot 165 71 43
+OWNERS cell 269 1989
+OWNERS slot 269 1 360
+OWNERS slot 269 2 134
+OWNERS slot 269 3 536
+OWNERS slot 269 53 819
+OWNERS slot 269 54 120
+OWNERS cell 226 3612
+OWNERS slot 226 1 961
+OWNERS slot 226 2 340
+OWNERS slot 226 3 896
+OWNERS slot 226 9 224
+OWNERS slot 226 53 1097
+OWNERS slot 226 54 144
+OWNERS cell 183 5597
+OWNERS slot 183 1 912
+OWNERS slot 183 2 672
+OWNERS slot 183 3 1446
+OWNERS slot 183 9 192
+OWNERS slot 183 53 1085
+OWNERS slot 183 54 148
+OWNERS slot 183 71 1093
+OWNERS cell 287 1522
+OWNERS slot 287 1 243
+OWNERS slot 287 2 102
+OWNERS slot 287 3 366
+OWNERS slot 287 53 771
+OWNERS slot 287 54 92
+OWNERS cell 244 4970
+OWNERS slot 244 1 534
+OWNERS slot 244 2 416
+OWNERS slot 244 3 1288
+OWNERS slot 244 53 1464
+OWNERS slot 244 54 160
+OWNERS slot 244 71 1245
+OWNERS cell 72 6317
+OWNERS slot 72 1 783
+OWNERS slot 72 2 1150
+OWNERS slot 72 3 1574
+OWNERS slot 72 9 115
+OWNERS slot 72 53 669
+OWNERS slot 72 54 166
+OWNERS slot 72 67 152
+OWNERS slot 72 71 1041
+OWNERS cell 133 3570
+OWNERS slot 133 1 950
+OWNERS slot 133 2 364
+OWNERS slot 133 3 882
+OWNERS slot 133 9 261
+OWNERS slot 133 53 515
+OWNERS slot 133 54 142
+OWNERS slot 133 61 18
+OWNERS slot 133 67 2
+OWNERS slot 133 71 384
+OWNERS cell 90 4030
+OWNERS slot 90 1 310
+OWNERS slot 90 2 550
+OWNERS slot 90 3 1082
+OWNERS slot 90 53 407
+OWNERS slot 90 54 84
+OWNERS slot 90 67 78
+OWNERS slot 90 71 988
+OWNERS cell 194 1363
+OWNERS slot 194 1 212
+OWNERS slot 194 2 100
+OWNERS slot 194 3 240
+OWNERS slot 194 9 38
+OWNERS slot 194 53 609
+OWNERS slot 194 54 40
+OWNERS slot 194 71 534
+OWNERS cell 47 3149
+OWNERS slot 47 1 263
+OWNERS slot 47 2 361
+OWNERS slot 47 3 772
+OWNERS slot 47 9 18
+OWNERS slot 47 53 608
+OWNERS slot 47 54 98
+OWNERS slot 47 67 8
+OWNERS slot 47 71 1167
+OWNERS cell 151 3148
+OWNERS slot 151 1 736
+OWNERS slot 151 2 300
+OWNERS slot 151 3 794
+OWNERS slot 151 9 136
+OWNERS slot 151 53 747
+OWNERS slot 151 54 156
+OWNERS slot 151 71 307
+OWNERS cell 108 2958
+OWNERS slot 108 1 775
+OWNERS slot 108 2 307
+OWNERS slot 108 3 710
+OWNERS slot 108 9 208
+OWNERS slot 108 53 771
+OWNERS slot 108 54 80
+OWNERS slot 108 71 341
+OWNERS cell 212 3835
+OWNERS slot 212 1 702
+OWNERS slot 212 2 232
+OWNERS slot 212 3 1144
+OWNERS slot 212 9 156
+OWNERS slot 212 53 329
+OWNERS slot 212 54 112
+OWNERS slot 212 61 123
+OWNERS slot 212 67 82
+OWNERS slot 212 71 498
+OWNERS cell 65 6133
+OWNERS slot 65 1 784
+OWNERS slot 65 2 1089
+OWNERS slot 65 3 1538
+OWNERS slot 65 9 110
+OWNERS slot 65 53 563
+OWNERS slot 65 54 170
+OWNERS slot 65 67 158
+OWNERS slot 65 71 1109
+OWNERS cell 169 2355
+OWNERS slot 169 1 518
+OWNERS slot 169 2 250
+OWNERS slot 169 3 602
+OWNERS slot 169 9 72
+OWNERS slot 169 53 687
+OWNERS slot 169 54 116
+OWNERS slot 169 71 120
+OWNERS cell 273 1626
+OWNERS slot 273 1 348
+OWNERS slot 273 2 124
+OWNERS slot 273 3 384
+OWNERS slot 273 9 72
+OWNERS slot 273 53 800
+OWNERS slot 273 54 36
+OWNERS cell 126 5177
+OWNERS slot 126 1 1440
+OWNERS slot 126 2 595
+OWNERS slot 126 3 1334
+OWNERS slot 126 9 442
+OWNERS slot 126 53 753
+OWNERS slot 126 54 148
+OWNERS slot 126 71 169
+OWNERS cell 230 1794
+OWNERS slot 230 1 365
+OWNERS slot 230 2 154
+OWNERS slot 230 3 444
+OWNERS slot 230 9 32
+OWNERS slot 230 53 803
+OWNERS slot 230 54 86
+OWNERS cell 187 4260
+OWNERS slot 187 1 1004
+OWNERS slot 187 2 350
+OWNERS slot 187 3 1134
+OWNERS slot 187 9 270
+OWNERS slot 187 53 1114
+OWNERS slot 187 54 112
+OWNERS slot 187 61 38
+OWNERS slot 187 67 74
+OWNERS slot 187 71 86
+OWNERS cell 291 624
+OWNERS slot 291 1 1
+OWNERS slot 291 2 16
+OWNERS slot 291 3 56
+OWNERS slot 291 53 880
+OWNERS cell 144 2542
+OWNERS slot 144 1 260
+OWNERS slot 144 2 319
+OWNERS slot 144 3 596
+OWNERS slot 144 53 550
+OWNERS slot 144 54 80
+OWNERS slot 144 67 40
+OWNERS slot 144 71 893
+OWNERS cell 248 4313
+OWNERS slot 248 1 1213
+OWNERS slot 248 2 434
+OWNERS slot 248 3 1082
+OWNERS slot 248 9 304
+OWNERS slot 248 53 1100
+OWNERS slot 248 54 180
+OWNERS cell 205 2586
+OWNERS slot 205 1 218
+OWNERS slot 205 2 87
+OWNERS slot 205 3 636
+OWNERS slot 205 9 40
+OWNERS slot 205 53 1203
+OWNERS slot 205 54 40
+OWNERS slot 205 61 150
+OWNERS slot 205 67 114
+OWNERS slot 205 71 327
+OWNERS cell 266 1635
+OWNERS slot 266 1 206
+OWNERS slot 266 2 201
+OWNERS slot 266 3 372
+OWNERS slot 266 9 24
+OWNERS slot 266 53 940
+OWNERS slot 266 54 80
+OWNERS cell 94 2167
+OWNERS slot 94 1 276
+OWNERS slot 94 2 193
+OWNERS slot 94 3 528
+OWNERS slot 94 53 237
+OWNERS slot 94 54 112
+OWNERS slot 94 71 796
+OWNERS cell 51 836
+OWNERS slot 51 2 19
+OWNERS slot 51 3 64
+OWNERS slot 51 53 269
+OWNERS slot 51 71 980
+OWNERS cell 155 3397
+OWNERS slot 155 1 816
+OWNERS slot 155 2 384
+OWNERS slot 155 3 920
+OWNERS slot 155 9 151
+OWNERS slot 155 53 131
+OWNERS slot 155 54 152
+OWNERS slot 155 61 17
+OWNERS slot 155 71 532
+OWNERS cell 112 3590
+OWNERS slot 112 1 1036
+OWNERS slot 112 2 386
+OWNERS slot 112 3 874
+OWNERS slot 112 9 256
+OWNERS slot 112 53 495
+OWNERS slot 112 54 168
+OWNERS slot 112 71 364
+OWNERS cell 69 3762
+OWNERS slot 69 1 244
+OWNERS slot 69 2 569
+OWNERS slot 69 3 906
+OWNERS slot 69 53 610
+OWNERS slot 69 54 94
+OWNERS slot 69 67 95
+OWNERS slot 69 71 1188
+OWNERS cell 173 3759
+OWNERS slot 173 1 971
+OWNERS slot 173 2 392
+OWNERS slot 173 3 954
+OWNERS slot 173 9 245
+OWNERS slot 173 53 420
+OWNERS slot 173 54 156
+OWNERS slot 173 71 424
+OWNERS cell 130 4938
+OWNERS slot 130 1 503
+OWNERS slot 130 2 309
+OWNERS slot 130 3 1466
+OWNERS slot 130 9 95
+OWNERS slot 130 53 717
+OWNERS slot 130 54 134
+OWNERS slot 130 61 200
+OWNERS slot 130 67 91
+OWNERS slot 130 71 696
+OWNERS cell 234 1632
+OWNERS slot 234 1 240
+OWNERS slot 234 2 104
+OWNERS slot 234 3 400
+OWNERS slot 234 53 779
+OWNERS slot 234 54 80
+OWNERS slot 234 71 140
+OWNERS cell 87 2652
+OWNERS slot 87 1 182
+OWNERS slot 87 2 425
+OWNERS slot 87 3 668
+OWNERS slot 87 53 318
+OWNERS slot 87 54 80
+OWNERS slot 87 61 49
+OWNERS slot 87 67 93
+OWNERS slot 87 71 899
+OWNERS cell 191 2829
+OWNERS slot 191 1 885
+OWNERS slot 191 2 355
+OWNERS slot 191 3 648
+OWNERS slot 191 9 232
+OWNERS slot 191 53 507
+OWNERS slot 191 54 112
+OWNERS slot 191 67 28
+OWNERS slot 191 71 296
+OWNERS cell 148 3877
+OWNERS slot 148 1 1152
+OWNERS slot 148 2 401
+OWNERS slot 148 3 904
+OWNERS slot 148 9 312
+OWNERS slot 148 53 1188
+OWNERS slot 148 54 144
+OWNERS slot 148 71 70
+OWNERS cell 252 3009
+OWNERS slot 252 1 856
+OWNERS slot 252 2 275
+OWNERS slot 252 3 792
+OWNERS slot 252 9 184
+OWNERS slot 252 53 648
+OWNERS slot 252 54 134
+OWNERS cell 105 2028
+OWNERS slot 105 1 134
+OWNERS slot 105 2 145
+OWNERS slot 105 3 420
+OWNERS slot 105 53 1042
+OWNERS slot 105 54 53
+OWNERS slot 105 71 558
+OWNERS cell 209 2416
+OWNERS slot 209 1 418
+OWNERS slot 209 2 333
+OWNERS slot 209 3 546
+OWNERS slot 209 9 74
+OWNERS slot 209 53 999
+OWNERS slot 209 54 78
+OWNERS slot 209 67 42
+OWNERS slot 209 71 168
+OWNERS cell 166 3738
+OWNERS slot 166 1 968
+OWNERS slot 166 2 389
+OWNERS slot 166 3 856
+OWNERS slot 166 9 236
+OWNERS slot 166 53 1163
+OWNERS slot 166 54 152
+OWNERS slot 166 71 139
+OWNERS cell 270 2688
+OWNERS slot 270 1 700
+OWNERS slot 270 2 226
+OWNERS slot 270 3 702
+OWNERS slot 270 9 112
+OWNERS slot 270 53 805
+OWNERS slot 270 54 128
+OWNERS cell 123 4453
+OWNERS slot 123 1 770
+OWNERS slot 123 2 503
+OWNERS slot 123 3 1198
+OWNERS slot 123 9 88
+OWNERS slot 123 53 668
+OWNERS slot 123 54 184
+OWNERS slot 123 67 38
+OWNERS slot 123 71 859
+OWNERS cell 227 4452
+OWNERS slot 227 1 1294
+OWNERS slot 227 2 472
+OWNERS slot 227 3 1106
+OWNERS slot 227 9 336
+OWNERS slot 227 53 984
+OWNERS slot 227 54 176
+OWNERS cell 184 4031
+OWNERS slot 184 1 412
+OWNERS slot 184 2 335
+OWNERS slot 184 3 976
+OWNERS slot 184 9 40
+OWNERS slot 184 53 1250
+OWNERS slot 184 54 132
+OWNERS slot 184 71 1251
+OWNERS cell 288 1743
+OWNERS slot 288 1 431
+OWNERS slot 288 2 188
+OWNERS slot 288 3 404
+OWNERS slot 288 9 76
+OWNERS slot 288 53 738
+OWNERS slot 288 54 80
+OWNERS cell 245 3686
+OWNERS slot 245 1 612
+OWNERS slot 245 2 404
+OWNERS slot 245 3 996
+OWNERS slot 245 9 48
+OWNERS slot 245 53 1332
+OWNERS slot 245 54 168
+OWNERS cell 73 4579
+OWNERS slot 73 1 710
+OWNERS slot 73 2 540
+OWNERS slot 73 3 1232
+OWNERS slot 73 9 113
+OWNERS slot 73 53 407
+OWNERS slot 73 54 168
+OWNERS slot 73 61 19
+OWNERS slot 73 67 33
+OWNERS slot 73 71 926
+OWNERS cell 134 3354
+OWNERS slot 134 1 240
+OWNERS slot 134 2 97
+OWNERS slot 134 3 1076
+OWNERS slot 134 53 399
+OWNERS slot 134 54 80
+OWNERS slot 134 61 176
+OWNERS slot 134 67 68
+OWNERS slot 134 71 676
+OWNERS cell 91 887
+OWNERS slot 91 1 7
+OWNERS slot 91 2 24
+OWNERS slot 91 3 88
+OWNERS slot 91 53 274
+OWNERS slot 91 71 950
+OWNERS cell 195 2979
+OWNERS slot 195 1 612
+OWNERS slot 195 2 339
+OWNERS slot 195 3 694
+OWNERS slot 195 9 117
+OWNERS slot 195 53 699
+OWNERS slot 195 54 120
+OWNERS slot 195 71 512
+OWNERS cell 48 2156
+OWNERS slot 48 1 170
+OWNERS slot 48 2 312
+OWNERS slot 48 3 500
+OWNERS slot 48 53 312
+OWNERS slot 48 54 80
+OWNERS slot 48 67 40
+OWNERS slot 48 71 964
+OWNERS cell 152 2984
+OWNERS slot 152 1 796
+OWNERS slot 152 2 267
+OWNERS slot 152 3 772
+OWNERS slot 152 9 168
+OWNERS slot 152 53 477
+OWNERS slot 152 54 128
+OWNERS slot 152 71 309
+OWNERS cell 109 2652
+OWNERS slot 109 1 214
+OWNERS slot 109 2 220
+OWNERS slot 109 3 688
+OWNERS slot 109 53 804
+OWNERS slot 109 54 92
+OWNERS slot 109 71 565
+OWNERS cell 213 3594
+OWNERS slot 213 1 702
+OWNERS slot 213 2 217
+OWNERS slot 213 3 1048
+OWNERS slot 213 9 158
+OWNERS slot 213 53 286
+OWNERS slot 213 54 112
+OWNERS slot 213 61 143
+OWNERS slot 213 67 52
+OWNERS slot 213 71 537
+OWNERS cell 66 2826
+OWNERS slot 66 1 204
+OWNERS slot 66 2 285
+OWNERS slot 66 3 664
+OWNERS slot 66 53 507
+OWNERS slot 66 54 80
+OWNERS slot 66 67 46
+OWNERS slot 66 71 1091
+OWNERS cell 170 4197
+OWNERS slot 170 1 520
+OWNERS slot 170 2 253
+OWNERS slot 170 3 1336
+OWNERS slot 170 9 72
+OWNERS slot 170 53 717
+OWNERS slot 170 54 116
+OWNERS slot 170 61 104
+OWNERS slot 170 67 170
+OWNERS slot 170 71 153
+OWNERS cell 127 4452
+OWNERS slot 127 1 975
+OWNERS slot 127 2 552
+OWNERS slot 127 3 1124
+OWNERS slot 127 9 211
+OWNERS slot 127 53 1013
+OWNERS slot 127 54 160
+OWNERS slot 127 71 246
+OWNERS cell 231 2428
+OWNERS slot 231 1 576
+OWNERS slot 231 2 282
+OWNERS slot 231 3 560
+OWNERS slot 231 9 139
+OWNERS slot 231 53 609
+OWNERS slot 231 54 92
+OWNERS slot 231 71 96
+OWNERS cell 84 5334
+OWNERS slot 84 1 284
+OWNERS slot 84 2 564
+OWNERS slot 84 3 1520
+OWNERS slot 84 9 6
+OWNERS slot 84 53 805
+OWNERS slot 84 67 37
+OWNERS slot 84 71 1264
+OWNERS cell 188 4414
+OWNERS slot 188 1 898
+OWNERS slot 188 2 319
+OWNERS slot 188 3 1202
+OWNERS slot 188 9 242
+OWNERS slot 188 53 1138
+OWNERS slot 188 54 112
+OWNERS slot 188 61 91
+OWNERS slot 188 67 140
+OWNERS slot 188 71 187
+OWNERS cell 145 2648
+OWNERS slot 145 1 530
+OWNERS slot 145 2 200
+OWNERS slot 145 3 564
+OWNERS slot 145 9 112
+OWNERS slot 145 53 1531
+OWNERS slot 145 54 80
+OWNERS slot 145 71 84
+OWNERS cell 249 2037
+OWNERS slot 249 1 360
+OWNERS slot 249 2 136
+OWNERS slot 249 3 528
+OWNERS slot 249 53 947
+OWNERS slot 249 54 120
+OWNERS cell 206 4228
+OWNERS slot 206 1 1057
+OWNERS slot 206 2 535
+OWNERS slot 206 3 1060
+OWNERS slot 206 9 222
+OWNERS slot 206 53 1113
+OWNERS slot 206 54 164
+OWNERS slot 206 67 42
+OWNERS slot 206 71 101
+OWNERS cell 163 4643
+OWNERS slot 163 1 798
+OWNERS slot 163 2 451
+OWNERS slot 163 3 1224
+OWNERS slot 163 9 144
+OWNERS slot 163 53 721
+OWNERS slot 163 54 152
+OWNERS slot 163 61 54
+OWNERS slot 163 67 10
+OWNERS slot 163 71 1027
+OWNERS cell 267 1468
+OWNERS slot 267 1 237
+OWNERS slot 267 2 114
+OWNERS slot 267 3 300
+OWNERS slot 267 9 71
+OWNERS slot 267 53 893
+OWNERS slot 267 54 24
+OWNERS cell 224 4591
+OWNERS slot 224 1 371
+OWNERS slot 224 2 355
+OWNERS slot 224 3 1302
+OWNERS slot 224 53 1000
+OWNERS slot 224 54 80
+OWNERS slot 224 71 1045
+OWNERS cell 113 2262
+OWNERS slot 113 1 306
+OWNERS slot 113 2 165
+OWNERS slot 113 3 568
+OWNERS slot 113 53 813
+OWNERS slot 113 54 98
+OWNERS slot 113 71 386
+OWNERS cell 70 4980
+OWNERS slot 70 1 766
+OWNERS slot 70 2 653
+OWNERS slot 70 3 1266
+OWNERS slot 70 9 156
+OWNERS slot 70 53 548
+OWNERS slot 70 54 172
+OWNERS slot 70 67 43
+OWNERS slot 70 71 1031
+OWNERS cell 174 1863
+OWNERS slot 174 1 240
+OWNERS slot 174 2 108
+OWNERS slot 174 3 416
+OWNERS slot 174 53 958
+OWNERS slot 174 54 80
+OWNERS slot 174 71 338
+OWNERS cell 131 3059
+OWNERS slot 131 1 249
+OWNERS slot 131 2 244
+OWNERS slot 131 3 840
+OWNERS slot 131 53 875
+OWNERS slot 131 54 134
+OWNERS slot 131 61 72
+OWNERS slot 131 67 25
+OWNERS slot 131 71 498
+OWNERS cell 88 2977
+OWNERS slot 88 1 172
+OWNERS slot 88 2 325
+OWNERS slot 88 3 872
+OWNERS slot 88 53 158
+OWNERS slot 88 54 80
+OWNERS slot 88 61 99
+OWNERS slot 88 67 76
+OWNERS slot 88 71 866
+OWNERS cell 192 3270
+OWNERS slot 192 1 700
+OWNERS slot 192 2 233
+OWNERS slot 192 3 900
+OWNERS slot 192 9 156
+OWNERS slot 192 53 515
+OWNERS slot 192 54 112
+OWNERS slot 192 61 54
+OWNERS slot 192 67 67
+OWNERS slot 192 71 394
+OWNERS cell 149 2101
+OWNERS slot 149 1 381
+OWNERS slot 149 2 161
+OWNERS slot 149 3 468
+OWNERS slot 149 9 32
+OWNERS slot 149 53 1056
+OWNERS slot 149 54 94
+OWNERS slot 149 71 209
+OWNERS cell 253 2199
+OWNERS slot 253 1 514
+OWNERS slot 253 2 166
+OWNERS slot 253 3 570
+OWNERS slot 253 9 72
+OWNERS slot 253 53 770
+OWNERS slot 253 54 112
+OWNERS cell 106 1503
+OWNERS slot 106 1 148
+OWNERS slot 106 2 102
+OWNERS slot 106 3 252
+OWNERS slot 106 53 787
+OWNERS slot 106 54 60
+OWNERS slot 106 71 547
+OWNERS cell 210 2412
+OWNERS slot 210 1 424
+OWNERS slot 210 2 338
+OWNERS slot 210 3 538
+OWNERS slot 210 9 76
+OWNERS slot 210 53 1029
+OWNERS slot 210 54 78
+OWNERS slot 210 67 56
+OWNERS slot 210 71 106
+OWNERS cell 167 4106
+OWNERS slot 167 1 970
+OWNERS slot 167 2 384
+OWNERS slot 167 3 1010
+OWNERS slot 167 9 242
+OWNERS slot 167 53 1120
+OWNERS slot 167 54 152
+OWNERS slot 167 61 22
+OWNERS slot 167 67 59
+OWNERS slot 167 71 121
+OWNERS cell 271 2213
+OWNERS slot 271 1 403
+OWNERS slot 271 2 186
+OWNERS slot 271 3 616
+OWNERS slot 271 53 689
+OWNERS slot 271 54 145
+OWNERS cell 124 4338
+OWNERS slot 124 1 448
+OWNERS slot 124 2 480
+OWNERS slot 124 3 1178
+OWNERS slot 124 53 952
+OWNERS slot 124 54 170
+OWNERS slot 124 67 74
+OWNERS slot 124 71 909
+OWNERS cell 228 3843
+OWNERS slot 228 1 1220
+OWNERS slot 228 2 414
+OWNERS slot 228 3 912
+OWNERS slot 228 9 348
+OWNERS slot 228 53 990
+OWNERS slot 228 54 144
+OWNERS slot 228 71 8
+OWNERS cell 185 3010
+OWNERS slot 185 1 474
+OWNERS slot 185 2 284
+OWNERS slot 185 3 752
+OWNERS slot 185 9 104
+OWNERS slot 185 53 1478
+OWNERS slot 185 54 40
+OWNERS slot 185 71 27
+OWNERS cell 289 540
+OWNERS slot 289 53 995
+OWNERS cell 246 5474
+OWNERS slot 246 1 1377
+OWNERS slot 246 2 629
+OWNERS slot 246 3 1442
+OWNERS slot 246 9 289
+OWNERS slot 246 53 1104
+OWNERS slot 246 54 228
+OWNERS cell 203 5640
+OWNERS slot 203 1 862
+OWNERS slot 203 2 651
+OWNERS slot 203 3 1466
+OWNERS slot 203 9 192
+OWNERS slot 203 53 1007
+OWNERS slot 203 54 116
+OWNERS slot 203 71 1302
+OWNERS cell 135 3596
+OWNERS slot 135 1 590
+OWNERS slot 135 2 283
+OWNERS slot 135 3 1104
+OWNERS slot 135 9 64
+OWNERS slot 135 53 170
+OWNERS slot 135 54 140
+OWNERS slot 135 61 108
+OWNERS slot 135 67 36
+OWNERS slot 135 71 597
+OWNERS cell 92 2506
+OWNERS slot 92 1 186
+OWNERS slot 92 2 336
+OWNERS slot 92 3 576
+OWNERS slot 92 53 587
+OWNERS slot 92 54 80
+OWNERS slot 92 67 42
+OWNERS slot 92 71 948
+OWNERS cell 49 481
+OWNERS slot 49 53 43
+OWNERS slot 49 71 830
+OWNERS cell 153 4030
+OWNERS slot 153 1 1163
+OWNERS slot 153 2 372
+OWNERS slot 153 3 1036
+OWNERS slot 153 9 280
+OWNERS slot 153 53 608
+OWNERS slot 153 54 175
+OWNERS slot 153 71 304
+OWNERS cell 110 2213
+OWNERS slot 110 1 169
+OWNERS slot 110 2 163
+OWNERS slot 110 3 468
+OWNERS slot 110 53 1042
+OWNERS slot 110 54 60
+OWNERS slot 110 61 15
+OWNERS slot 110 71 572
+OWNERS cell 214 1421
+OWNERS slot 214 1 212
+OWNERS slot 214 2 100
+OWNERS slot 214 3 224
+OWNERS slot 214 9 38
+OWNERS slot 214 53 883
+OWNERS slot 214 54 40
+OWNERS slot 214 71 448
+OWNERS cell 67 5135
+OWNERS slot 67 1 728
+OWNERS slot 67 2 834
+OWNERS slot 67 3 1304
+OWNERS slot 67 9 119
+OWNERS slot 67 53 547
+OWNERS slot 67 54 170
+OWNERS slot 67 67 40
+OWNERS slot 67 71 1049
+OWNERS cell 171 3712
+OWNERS slot 171 1 1124
+OWNERS slot 171 2 390
+OWNERS slot 171 3 920
+OWNERS slot 171 9 296
+OWNERS slot 171 53 510
+OWNERS slot 171 54 144
+OWNERS slot 171 61 16
+OWNERS slot 171 67 21
+OWNERS slot 171 71 305
+OWNERS cell 128 3824
+OWNERS slot 128 1 1156
+OWNERS slot 128 2 407
+OWNERS slot 128 3 848
+OWNERS slot 128 9 327
+OWNERS slot 128 53 1122
+OWNERS slot 128 54 144
+OWNERS slot 128 71 210
+OWNERS cell 232 3253
+OWNERS slot 232 1 980
+OWNERS slot 232 2 346
+OWNERS slot 232 3 820
+OWNERS slot 232 9 229
+OWNERS slot 232 53 409
+OWNERS slot 232 54 148
+OWNERS slot 232 71 175
+OWNERS cell 85 2037
+OWNERS slot 85 1 178
+OWNERS slot 85 2 202
+OWNERS slot 85 3 484
+OWNERS slot 85 53 312
+OWNERS slot 85 54 81
+OWNERS slot 85 71 966
+OWNERS cell 189 3536
+OWNERS slot 189 1 410
+OWNERS slot 189 2 281
+OWNERS slot 189 3 1094
+OWNERS slot 189 9 74
+OWNERS slot 189 53 748
+OWNERS slot 189 54 78
+OWNERS slot 189 61 107
+OWNERS slot 189 67 207
+OWNERS cell 146 4307
+OWNERS slot 146 1 962
+OWNERS slot 146 2 311
+OWNERS slot 146 3 1208
+OWNERS slot 146 9 224
+OWNERS slot 146 53 629
+OWNERS slot 146 54 144
+OWNERS slot 146 61 73
+OWNERS slot 146 67 64
+OWNERS slot 146 71 337
+OWNERS cell 250 2587
+OWNERS slot 250 1 472
+OWNERS slot 250 2 202
+OWNERS slot 250 3 704
+OWNERS slot 250 53 838
+OWNERS slot 250 54 188
+OWNERS cell 207 3619
+OWNERS slot 207 1 1006
+OWNERS slot 207 2 399
+OWNERS slot 207 3 852
+OWNERS slot 207 9 222
+OWNERS slot 207 53 1147
+OWNERS slot 207 54 152
+OWNERS slot 207 71 133
+OWNERS cell 164 2676
+OWNERS slot 164 1 240
+OWNERS slot 164 2 159
+OWNERS slot 164 3 596
+OWNERS slot 164 53 882
+OWNERS slot 164 54 80
+OWNERS slot 164 71 1197
+OWNERS cell 268 4408
+OWNERS slot 268 1 1645
+OWNERS slot 268 2 488
+OWNERS slot 268 3 1050
+OWNERS slot 268 9 510
+OWNERS slot 268 53 556
+OWNERS slot 268 54 192
+OWNERS cell 225 3062
+OWNERS slot 225 1 588
+OWNERS slot 225 2 285
+OWNERS slot 225 3 772
+OWNERS slot 225 9 64
+OWNERS slot 225 53 1321
+OWNERS slot 225 54 140
+OWNERS slot 225 61 12
+OWNERS slot 225 67 17
+OWNERS slot 225 71 4
+OWNERS cell 114 1141
+OWNERS slot 114 2 38
+OWNERS slot 114 3 140
+OWNERS slot 114 53 1038
+OWNERS slot 114 71 467
+OWNERS cell 71 3228
+OWNERS slot 71 1 216
+OWNERS slot 71 2 465
+OWNERS slot 71 3 786
+OWNERS slot 71 53 469
+OWNERS slot 71 54 90
+OWNERS slot 71 67 86
+OWNERS slot 71 71 1036
+OWNERS cell 175 3611
+OWNERS slot 175 1 835
+OWNERS slot 175 2 372
+OWNERS slot 175 3 912
+OWNERS slot 175 9 153
+OWNERS slot 175 53 616
+OWNERS slot 175 54 152
+OWNERS slot 175 71 440
+OWNERS cell 132 2199
+OWNERS slot 132 1 304
+OWNERS slot 132 2 176
+OWNERS slot 132 3 540
+OWNERS slot 132 53 669
+OWNERS slot 132 54 127
+OWNERS slot 132 71 420
+OWNERS cell 89 1807
+OWNERS slot 89 1 124
+OWNERS slot 89 2 118
+OWNERS slot 89 3 376
+OWNERS slot 89 53 367
+OWNERS slot 89 54 50
+OWNERS slot 89 71 990
+OWNERS cell 193 3393
+OWNERS slot 193 1 702
+OWNERS slot 193 2 228
+OWNERS slot 193 3 968
+OWNERS slot 193 9 158
+OWNERS slot 193 53 323
+OWNERS slot 193 54 112
+OWNERS slot 193 61 102
+OWNERS slot 193 67 57
+OWNERS slot 193 71 489
+OWNERS cell 150 3052
+OWNERS slot 150 1 513
+OWNERS slot 150 2 275
+OWNERS slot 150 3 816
+OWNERS slot 150 9 32
+OWNERS slot 150 53 912
+OWNERS slot 150 54 162
+OWNERS slot 150 61 13
+OWNERS slot 150 71 256
+OWNERS cell 254 1216
+OWNERS slot 254 1 121
+OWNERS slot 254 2 52
+OWNERS slot 254 3 192
+OWNERS slot 254 53 1243
+OWNERS slot 254 54 40
+OWNERS cell 107 2771
+OWNERS slot 107 1 390
+OWNERS slot 107 2 347
+OWNERS slot 107 3 612
+OWNERS slot 107 9 80
+OWNERS slot 107 53 1376
+OWNERS slot 107 54 80
+OWNERS slot 107 71 277
+OWNERS cell 211 4168
+OWNERS slot 211 1 887
+OWNERS slot 211 2 356
+OWNERS slot 211 3 1148
+OWNERS slot 211 9 232
+OWNERS slot 211 53 695
+OWNERS slot 211 54 112
+OWNERS slot 211 61 81
+OWNERS slot 211 67 159
+OWNERS slot 211 71 269
+OWNERS cell 168 4895
+OWNERS slot 168 1 1155
+OWNERS slot 168 2 399
+OWNERS slot 168 3 1332
+OWNERS slot 168 9 312
+OWNERS slot 168 53 842
+OWNERS slot 168 54 144
+OWNERS slot 168 61 120
+OWNERS slot 168 67 168
+OWNERS slot 168 71 178
+OWNERS cell 272 3112
+OWNERS slot 272 1 918
+OWNERS slot 272 2 275
+OWNERS slot 272 3 798
+OWNERS slot 272 9 228
+OWNERS slot 272 53 728
+OWNERS slot 272 54 139
+OWNERS cell 125 2634
+OWNERS slot 125 1 336
+OWNERS slot 125 2 185
+OWNERS slot 125 3 704
+OWNERS slot 125 53 1251
+OWNERS slot 125 54 80
+OWNERS slot 125 71 76
+OWNERS cell 229 1836
+OWNERS slot 229 1 373
+OWNERS slot 229 2 181
+OWNERS slot 229 3 468
+OWNERS slot 229 9 32
+OWNERS slot 229 53 650
+OWNERS slot 229 54 86
+OWNERS slot 229 67 24
+OWNERS slot 229 71 28
+OWNERS cell 186 4728
+OWNERS slot 186 1 1188
+OWNERS slot 186 2 536
+OWNERS slot 186 3 1212
+OWNERS slot 186 9 320
+OWNERS slot 186 53 1111
+OWNERS slot 186 54 108
+OWNERS slot 186 71 59
+OWNERS cell 290 1305
+OWNERS slot 290 1 184
+OWNERS slot 290 2 102
+OWNERS slot 290 3 284
+OWNERS slot 290 53 879
+OWNERS slot 290 54 60
+OWNERS cell 143 4733
+OWNERS slot 143 1 889
+OWNERS slot 143 2 528
+OWNERS slot 143 3 1204
+OWNERS slot 143 9 168
+OWNERS slot 143 53 724
+OWNERS slot 143 54 152
+OWNERS slot 143 71 1093
+OWNERS cell 247 3740
+OWNERS slot 247 1 882
+OWNERS slot 247 2 335
+OWNERS slot 247 3 902
+OWNERS slot 247 9 168
+OWNERS slot 247 53 1413
+OWNERS slot 247 54 192
+OWNERS cell 204 3782
+OWNERS slot 204 1 330
+OWNERS slot 204 2 327
+OWNERS slot 204 3 996
+OWNERS slot 204 9 40
+OWNERS slot 204 53 792
+OWNERS slot 204 54 40
+OWNERS slot 204 71 1146
+OWNERS cell 265 913
+OWNERS slot 265 2 2
+OWNERS slot 265 3 124
+OWNERS slot 265 53 1134
+OWNERS slot 265 61 32
+OWNERS cell 93 2413
+OWNERS slot 93 1 225
+OWNERS slot 93 2 359
+OWNERS slot 93 3 608
+OWNERS slot 93 53 244
+OWNERS slot 93 54 92
+OWNERS slot 93 67 20
+OWNERS slot 93 71 876
+OWNERS cell 50 2519
+OWNERS slot 50 1 180
+OWNERS slot 50 2 471
+OWNERS slot 50 3 596
+OWNERS slot 50 53 390
+OWNERS slot 50 54 80
+OWNERS slot 50 67 62
+OWNERS slot 50 71 952
+OWNERS cell 154 1489
+OWNERS slot 154 1 240
+OWNERS slot 154 2 80
+OWNERS slot 154 3 340
+OWNERS slot 154 53 589
+OWNERS slot 154 54 80
+OWNERS slot 154 61 7
+OWNERS slot 154 71 334
+OWNERS cell 111 5082
+OWNERS slot 111 1 687
+OWNERS slot 111 2 571
+OWNERS slot 111 3 1482
+OWNERS slot 111 9 64
+OWNERS slot 111 53 784
+OWNERS slot 111 54 116
+OWNERS slot 111 67 20
+OWNERS slot 111 71 561
+OWNERS cell 215 3266
+OWNERS slot 215 1 630
+OWNERS slot 215 2 309
+OWNERS slot 215 3 750
+OWNERS slot 215 9 125
+OWNERS slot 215 53 1036
+OWNERS slot 215 54 116
+OWNERS slot 215 71 496
+OWNERS cell 68 4564
+OWNERS slot 68 1 728
+OWNERS slot 68 2 568
+OWNERS slot 68 3 1210
+OWNERS slot 68 9 123
+OWNERS slot 68 53 414
+OWNERS slot 68 54 172
+OWNERS slot 68 71 1029
+OWNERS cell 172 3786
+OWNERS slot 172 1 987
+OWNERS slot 172 2 384
+OWNERS slot 172 3 988
+OWNERS slot 172 9 250
+OWNERS slot 172 53 432
+OWNERS slot 172 54 152
+OWNERS slot 172 71 349
+OWNERS cell 129 3695
+OWNERS slot 129 1 599
+OWNERS slot 129 2 406
+OWNERS slot 129 3 918
+OWNERS slot 129 9 110
+OWNERS slot 129 53 1097
+OWNERS slot 129 54 154
+OWNERS slot 129 71 363
+OWNERS cell 233 3514
+OWNERS slot 233 1 965
+OWNERS slot 233 2 298
+OWNERS slot 233 3 942
+OWNERS slot 233 9 225
+OWNERS slot 233 53 512
+OWNERS slot 233 54 136
+OWNERS slot 233 61 56
+OWNERS slot 233 67 10
+OWNERS slot 233 71 199
+OWNERS cell 86 475
+OWNERS slot 86 53 21
+OWNERS slot 86 71 841
+OWNERS cell 190 1866
+OWNERS slot 190 1 398
+OWNERS slot 190 2 212
+OWNERS slot 190 3 380
+OWNERS slot 190 9 76
+OWNERS slot 190 53 972
+OWNERS slot 190 54 78
+OWNERS slot 190 71 134
+OWNERS cell 147 3513
+OWNERS slot 147 1 625
+OWNERS slot 147 2 253
+OWNERS slot 147 3 940
+OWNERS slot 147 9 112
+OWNERS slot 147 53 1079
+OWNERS slot 147 54 120
+OWNERS slot 147 61 48
+OWNERS slot 147 67 32
+OWNERS slot 147 71 216
+Harbor first complete frame: 444.71 MB physical (target 300 MB), 205.58 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 457.82 MB physical (target 300 MB), 205.30 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs

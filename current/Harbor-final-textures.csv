@@ -1,0 +1,10 @@
+﻿category,description,start_count,start_allocated_bytes,end_count,end_allocated_bytes
+texture.mip,Обычные текстуры с mip-уровнями,165,65667072,221,86425600
+texture.bc1,Фототекстуры BC1,102,7569408,102,7569408
+texture.volume,"Объёмная карта затенения, R8",1,4194304,1,4194304
+texture.cube,Кубические карты,4,2375680,4,2375680
+texture.single,Один уровень,56,1933312,56,1933312
+target.color,Основной цвет,1,3932160,1,3932160
+target.depth,Основная глубина,1,3932160,1,3932160
+target.shadow,Карта теней,1,9437184,1,9437184
+target.other,Другие поверхности рендера,20,14172160,20,14172160

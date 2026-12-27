@@ -1,0 +1,246 @@
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+Harbor first complete frame: 543.95 MB physical (target 300 MB), 204.30 MB live heap, 287.97 MB Metal, 330 cars, 121 NPCs
+INDEXRESULT skip 50
+TRIAL base 12 00-target-before-world 4621440 795376 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 307431680 132826912 15810560 7864320
+TRIAL base 12 00-ready-before-draw 318245312 141106944 15908864 7864320
+TRIAL base 12 01-first-completed-frame 520276864 200884480 234733568 7864320
+TRIAL base 12 02-twelfth-completed-frame 516213632 199812336 237256704 7864320
+TRIALTIME base 4096.0230
+POOL base 0 0 0 0 0 0
+INDEXHITS base 930 7853546429271443489
+terrain-ledger loaded base          vertices=427523 triangles=428229 uniqueSources=548 sourceBytes=20521104 indexBytes=2569374 buffers<4K=678 materials=9 images=4 imageNominalBytes=851968 geometries=137
+terrain-ledger loaded detail        vertices=48804 triangles=22582 uniqueSources=308 sourceBytes=2146264 indexBytes=135492 buffers<4K=300 materials=41 images=28 imageNominalBytes=5488640 geometries=77
+terrain-ledger housing              vertices=452128 triangles=227622 uniqueSources=800 sourceBytes=21702144 indexBytes=1365732 buffers<4K=3195 materials=216 images=80 imageNominalBytes=26986336 geometries=277
+terrain-ledger other props          vertices=1220 triangles=1728 uniqueSources=16 sourceBytes=58560 indexBytes=10368 buffers<4K=5 materials=1 images=1 imageNominalBytes=262144 geometries=4
+terrain-ledger streetJobs pending=80 base=56 detail=24 (completed retained meshes/prepared payloads only)
+terrain-ledger prefetch payload     vertices=0 triangles=0 uniqueSources=0 sourceBytes=9981216 indexBytes=1087206 buffers<4K=19 materials=0 images=0 imageNominalBytes=0 geometries=0
+VIEWSIZE base 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL all 12 00-target-before-world 4637760 801648 7864320 7864320
+TRIAL all 12 00-outdoor-CPU-before-draw 370739776 144347280 67878912 7864320
+TRIAL all 12 00-ready-before-draw 346737408 126273056 72253440 7864320
+TRIAL all 12 01-first-completed-frame 558566528 203039664 291438592 7864320
+TRIAL all 12 02-twelfth-completed-frame 558976128 202754352 291307520 7864320
+TRIALTIME all 9515.2160
+PHOTODIFF all 12 0 1914208 1069869 252 96642427
+POOL all 305 4760 4473 7651328 4151976 4761
+INDEXHITS all 930 7853546429271443489
+VIEWSIZE all 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL many 12 00-target-before-world 4621376 795440 7864320 7864320
+TRIAL many 12 00-outdoor-CPU-before-draw 366070272 144865616 64258048 7864320
+TRIAL many 12 00-ready-before-draw 345574080 126984128 68632576 7864320
+TRIAL many 12 01-first-completed-frame 553635072 203927856 287965184 7864320
+TRIAL many 12 02-twelfth-completed-frame 553602304 203637936 287834112 7864320
+TRIALTIME many 13948.7029
+PHOTODIFF many 12 0 1914205 1069869 252 96642427
+POOL many 285 4657 4417 7094272 3781170 4761
+INDEXHITS many 930 7853546429271443489
+VIEWSIZE many 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL onlyStreets 12 00-target-before-world 4604992 795376 7864320 7864320
+TRIAL onlyStreets 12 00-outdoor-CPU-before-draw 342084032 136818544 43286528 7864320
+TRIAL onlyStreets 12 00-ready-before-draw 332794496 131440192 43384832 7864320
+TRIAL onlyStreets 12 01-first-completed-frame 526388224 197889776 260407296 7864320
+TRIAL onlyStreets 12 02-twelfth-completed-frame 524274688 196918064 262930432 7864320
+TRIALTIME onlyStreets 5999.6849
+PHOTODIFF onlyStreets 12 0 1353798 939530 252 92997377
+POOL onlyStreets 161 1049 786 4210688 2624376 1050
+INDEXHITS onlyStreets 930 7853546429271443489
+VIEWSIZE onlyStreets 12 131 723
+INDEXRESULT skip 49
+INDEXRESULT range={9223372036854775807, 0} count=32 data=192 width=2
+TRIAL onlyHouses 12 00-target-before-world 4572224 791344 7864320 7864320
+TRIAL onlyHouses 12 00-outdoor-CPU-before-draw 338512192 141028960 40402944 7864320
+TRIAL onlyHouses 12 00-ready-before-draw 332089856 135984144 44777472 7864320
+TRIAL onlyHouses 12 01-first-completed-frame 531401664 205681216 265764864 7864320
+TRIAL onlyHouses 12 02-twelfth-completed-frame 531106752 205438128 265633792 7864320
+TRIALTIME onlyHouses 6805.7170
+PHOTODIFF onlyHouses 12 0 560230 130383 139 3307843
+POOL onlyHouses 144 3711 3687 3440640 1527600 3711
+INDEXHITS onlyHouses 930 7853546429271443489
+VIEWSIZE onlyHouses 12 131 723
+INDEXRESULT skip 50
+TRIAL noHousing 12 00-target-before-world 4621376 791344 7864320 7864320
+TRIAL noHousing 12 00-outdoor-CPU-before-draw 205260864 113901984 9879552 7864320
+TRIAL noHousing 12 00-ready-before-draw 212175104 122093680 9977856 7864320
+TRIAL noHousing 12 01-first-completed-frame 338430464 161491632 123895808 7864320
+TRIAL noHousing 12 02-twelfth-completed-frame 336120320 161244144 125108224 7864320
+TRIALTIME noHousing 2671.9120
+PHOTODIFF noHousing 12 0 1507449 1389479 251 82738235
+POOL noHousing 0 0 0 0 0 0
+INDEXHITS noHousing 0 0
+VIEWSIZE noHousing 12 0 0
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL streetOnly 12 00-target-before-world 4621376 790256 7864320 7864320
+TRIAL streetOnly 12 00-outdoor-CPU-before-draw 227969088 116729856 37355520 7864320
+TRIAL streetOnly 12 00-ready-before-draw 217975040 112269232 37453824 7864320
+TRIAL streetOnly 12 01-first-completed-frame 351750592 158140080 149569536 7864320
+TRIAL streetOnly 12 02-twelfth-completed-frame 350685632 158021872 150781952 7864320
+TRIALTIME streetOnly 4960.8940
+PHOTODIFF streetOnly 12 0 2579030 2157563 254 173345417
+POOL streetOnly 161 1049 786 4210688 2624376 1050
+INDEXHITS streetOnly 0 0
+VIEWSIZE streetOnly 12 0 0
+INDEXRESULT skip 50
+TRIAL base 0 00-target-before-world 4539392 795376 7864320 7864320
+TRIAL base 0 00-outdoor-CPU-before-draw 313477376 133845120 15810560 7864320
+TRIAL base 0 00-ready-before-draw 323193344 141348416 15908864 7864320
+TRIAL base 0 01-first-completed-frame 479628032 185098672 216678400 7864320
+TRIAL base 0 02-twelfth-completed-frame 477907712 184011456 219234304 7864320
+TRIALTIME base 9191.4480
+POOL base 0 0 0 0 0 0
+INDEXHITS base 930 7853546429271443489
+terrain-ledger loaded base          vertices=427523 triangles=428229 uniqueSources=548 sourceBytes=20521104 indexBytes=2569374 buffers<4K=678 materials=9 images=4 imageNominalBytes=851968 geometries=137
+terrain-ledger loaded detail        vertices=48804 triangles=22582 uniqueSources=308 sourceBytes=2146264 indexBytes=135492 buffers<4K=300 materials=41 images=28 imageNominalBytes=5488640 geometries=77
+terrain-ledger housing              vertices=452128 triangles=227622 uniqueSources=800 sourceBytes=21702144 indexBytes=1365732 buffers<4K=3195 materials=216 images=80 imageNominalBytes=26986336 geometries=277
+terrain-ledger other props          vertices=1220 triangles=1728 uniqueSources=16 sourceBytes=58560 indexBytes=10368 buffers<4K=5 materials=1 images=1 imageNominalBytes=262144 geometries=4
+terrain-ledger streetJobs pending=80 base=56 detail=24 (completed retained meshes/prepared payloads only)
+terrain-ledger prefetch payload     vertices=0 triangles=0 uniqueSources=0 sourceBytes=9981216 indexBytes=1087206 buffers<4K=19 materials=0 images=0 imageNominalBytes=0 geometries=0
+VIEWSIZE base 0 131 723
+TRIAL base 0 00-ready-before-draw 562564032 202817040 311296000 7864320
+TRIAL base 0 01-first-completed-frame 592956416 206898096 339148800 7864320
+TRIAL base 0 view 592956416 206909744 339148800 7864320
+TURNCOST base 0 0 1.958 592956416 339148800
+TRIAL base 0 00-ready-before-draw 592956416 206847504 339148800 7864320
+TRIAL base 0 01-first-completed-frame 626773056 210014192 368492544 7864320
+TRIAL base 0 view 626887744 210068976 368492544 7864320
+TURNCOST base 0 1 0.749 626887744 368492544
+TRIAL base 0 00-ready-before-draw 626887744 210067440 368492544 7864320
+TRIAL base 0 01-first-completed-frame 650464320 214169280 390037504 7864320
+TRIAL base 0 view 650464320 214133024 390037504 7864320
+TURNCOST base 0 2 0.899 650464320 390037504
+TRIAL base 0 00-ready-before-draw 650464320 214121664 390037504 7864320
+TRIAL base 0 01-first-completed-frame 650546240 214120176 390119424 7864320
+TRIAL base 0 view 648318016 214142192 390119424 7864320
+TURNCOST base 0 3 1.132 648318016 390119424
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL all 0 00-target-before-world 4588608 788848 7864320 7864320
+TRIAL all 0 00-outdoor-CPU-before-draw 370002368 144735232 67878912 7864320
+TRIAL all 0 00-ready-before-draw 347753088 127137888 72253440 7864320
+TRIAL all 0 01-first-completed-frame 513002560 185574528 270368768 7864320
+TRIAL all 0 02-twelfth-completed-frame 512969792 185351744 269746176 7864320
+TRIALTIME all 8822.9001
+PHOTODIFF all 0 0 1694561 407356 254 52243962
+POOL all 305 4760 4473 7651328 4151976 4761
+INDEXHITS all 930 7853546429271443489
+VIEWSIZE all 0 131 723
+TRIAL all 0 00-ready-before-draw 676548032 231153360 431882240 7864320
+TRIAL all 0 01-first-completed-frame 715099584 235709200 466452480 7864320
+TRIAL all 0 view 715574720 235742096 466976768 7864320
+TURNCOST all 0 0 2.054 715574720 466976768
+PHOTODIFF all 0 1 0 0 0 0
+TRIAL all 0 00-ready-before-draw 715574720 235740784 466976768 7864320
+TRIAL all 0 01-first-completed-frame 754552320 239442576 496386048 7864320
+TRIAL all 0 view 754585088 239451792 496386048 7864320
+TURNCOST all 0 1 1.135 754585088 496386048
+PHOTODIFF all 0 2 11 0 1 11
+TRIAL all 0 00-ready-before-draw 754601536 239454864 496386048 7864320
+TRIAL all 0 01-first-completed-frame 819613568 254314512 538394624 7864320
+TRIAL all 0 view 817778560 254094592 538394624 7864320
+TURNCOST all 0 2 0.896 817778560 538394624
+PHOTODIFF all 0 3 403144 0 8 639013
+TRIAL all 0 00-ready-before-draw 821727168 257931280 538394624 7864320
+TRIAL all 0 01-first-completed-frame 830345152 257828368 548847616 7864320
+TRIAL all 0 view 830361536 257884784 548847616 7864320
+TURNCOST all 0 3 3.082 830361536 548847616
+PHOTODIFF all 0 4 1694471 407401 254 52246150
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+Harbor first complete frame: 560.19 MB physical (target 300 MB), 203.92 MB live heap, 287.97 MB Metal, 330 cars, 121 NPCs
+INDEXRESULT skip 50
+TRIAL base 12 00-target-before-world 4588608 795888 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 306760000 133328368 15810560 7864320
+TRIAL base 12 00-ready-before-draw 316934656 141274096 15908864 7864320
+TRIAL base 12 01-first-completed-frame 508955456 201289424 234733568 7864320
+TRIAL base 12 02-twelfth-completed-frame 505695104 200212672 237256704 7864320
+TRIALTIME base 4246.7101
+POOL base 0 0 0 0 0 0
+INDEXHITS base 930 7853546429271443489
+terrain-ledger loaded base          vertices=427523 triangles=428229 uniqueSources=548 sourceBytes=20521104 indexBytes=2569374 buffers<4K=678 materials=9 images=4 imageNominalBytes=851968 geometries=137
+terrain-ledger loaded detail        vertices=48804 triangles=22582 uniqueSources=308 sourceBytes=2146264 indexBytes=135492 buffers<4K=300 materials=41 images=28 imageNominalBytes=5488640 geometries=77
+terrain-ledger housing              vertices=452128 triangles=227622 uniqueSources=800 sourceBytes=21702144 indexBytes=1365732 buffers<4K=3195 materials=216 images=80 imageNominalBytes=26986336 geometries=277
+terrain-ledger other props          vertices=1220 triangles=1728 uniqueSources=16 sourceBytes=58560 indexBytes=10368 buffers<4K=5 materials=1 images=1 imageNominalBytes=262144 geometries=4
+terrain-ledger streetJobs pending=80 base=56 detail=24 (completed retained meshes/prepared payloads only)
+terrain-ledger prefetch payload     vertices=0 triangles=0 uniqueSources=0 sourceBytes=9981216 indexBytes=1087206 buffers<4K=19 materials=0 images=0 imageNominalBytes=0 geometries=0
+VIEWSIZE base 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL all 12 00-target-before-world 4604992 796912 7864320 7864320
+TRIAL all 12 00-outdoor-CPU-before-draw 367249856 144462256 67878912 7864320
+TRIAL all 12 00-ready-before-draw 344394368 126573856 72253440 7864320
+TRIAL all 12 01-first-completed-frame 558435520 203595120 291438592 7864320
+TRIAL all 12 02-twelfth-completed-frame 557386944 203309296 291307520 7864320
+TRIALTIME all 10920.6240
+PHOTODIFF all 12 0 1914206 1069869 252 96642426
+POOL all 305 4760 4473 7651328 4151976 4761
+INDEXHITS all 930 7853546429271443489
+VIEWSIZE all 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL many 12 00-target-before-world 4604992 797424 7864320 7864320
+TRIAL many 12 00-outdoor-CPU-before-draw 367364608 143034832 64258048 7864320
+TRIAL many 12 00-ready-before-draw 348097216 126875008 68632576 7864320
+TRIAL many 12 01-first-completed-frame 552389760 204404704 287965184 7864320
+TRIAL many 12 02-twelfth-completed-frame 552815744 204159936 287834112 7864320
+TRIALTIME many 11983.1710
+PHOTODIFF many 12 0 1914202 1069869 252 96642424
+POOL many 285 4657 4417 7094272 3781170 4761
+INDEXHITS many 930 7853546429271443489
+VIEWSIZE many 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+Harbor first complete frame: 562.50 MB physical (target 300 MB), 204.36 MB live heap, 287.97 MB Metal, 330 cars, 121 NPCs
+INDEXRESULT skip 50
+TRIAL base 12 00-target-before-world 4588608 790256 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 310184064 132766304 15810560 7864320
+TRIAL base 12 00-ready-before-draw 320424320 140975168 15908864 7864320
+TRIAL base 12 01-first-completed-frame 517049216 200974496 234733568 7864320
+TRIAL base 12 02-twelfth-completed-frame 511937408 199965840 237256704 7864320
+TRIALTIME base 4363.6030
+POOL base 0 0 0 0 0 0
+INDEXHITS base 930 7853546429271443489
+terrain-ledger loaded base          vertices=427523 triangles=428229 uniqueSources=548 sourceBytes=20521104 indexBytes=2569374 buffers<4K=678 materials=9 images=4 imageNominalBytes=851968 geometries=137
+terrain-ledger loaded detail        vertices=48804 triangles=22582 uniqueSources=308 sourceBytes=2146264 indexBytes=135492 buffers<4K=300 materials=41 images=28 imageNominalBytes=5488640 geometries=77
+terrain-ledger housing              vertices=452128 triangles=227622 uniqueSources=800 sourceBytes=21702144 indexBytes=1365732 buffers<4K=3195 materials=216 images=80 imageNominalBytes=26986336 geometries=277
+terrain-ledger other props          vertices=1220 triangles=1728 uniqueSources=16 sourceBytes=58560 indexBytes=10368 buffers<4K=5 materials=1 images=1 imageNominalBytes=262144 geometries=4
+terrain-ledger streetJobs pending=80 base=56 detail=24 (completed retained meshes/prepared payloads only)
+terrain-ledger prefetch payload     vertices=0 triangles=0 uniqueSources=0 sourceBytes=9981216 indexBytes=1087206 buffers<4K=19 materials=0 images=0 imageNominalBytes=0 geometries=0
+VIEWSIZE base 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL all 12 00-target-before-world 4654144 792432 7864320 7864320
+TRIAL all 12 00-outdoor-CPU-before-draw 378063360 143909104 67878912 7864320
+TRIAL all 12 00-ready-before-draw 353880768 126651984 72253440 7864320
+TRIAL all 12 01-first-completed-frame 561319168 203589424 291438592 7864320
+TRIAL all 12 02-twelfth-completed-frame 561728768 203348144 291307520 7864320
+TRIALTIME all 11844.9360
+PHOTODIFF all 12 0 1914188 1069869 252 96642401
+POOL all 305 4760 4473 7651328 4151976 4761
+INDEXHITS all 930 7853546429271443489
+VIEWSIZE all 12 131 723
+INDEXRESULT range={9223372036854775807, 0} count=770 data=4620 width=2
+INDEXRESULT skip 71
+TRIAL many 12 00-target-before-world 4588544 796400 7864320 7864320
+TRIAL many 12 00-outdoor-CPU-before-draw 375392704 142876672 64258048 7864320
+TRIAL many 12 00-ready-before-draw 353192576 127021680 68632576 7864320
+TRIAL many 12 01-first-completed-frame 562482304 204139232 287965184 7864320
+TRIAL many 12 02-twelfth-completed-frame 562891904 203836512 287834112 7864320
+TRIALTIME many 12413.2440
+PHOTODIFF many 12 0 1914215 1069869 252 96642437
+POOL many 285 4657 4417 7094272 3781170 4761
+INDEXHITS many 930 7853546429271443489
+VIEWSIZE many 12 131 723

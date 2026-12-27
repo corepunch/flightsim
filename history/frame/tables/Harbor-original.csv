@@ -1,0 +1,6 @@
+﻿stage,physical_bytes,heap_live_bytes,metal_bytes
+00-target-before-world,4621440,810720,7864320
+00-outdoor-CPU-before-draw,213715008,110300592,13074432
+00-ready-before-draw,219449536,118794368,13172736
+01-first-completed-frame,345737664,155782976,128286720
+02-twelfth-completed-frame,346868160,155617408,129499136

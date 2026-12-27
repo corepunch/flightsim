@@ -1,0 +1,118 @@
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 932a0af..ec896b6 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -36,8 +36,12 @@ prepare-public-interior-review:
+ # Keep shipping optimization flags in their own object tree, including
+ # the Buildings archive. Review objects otherwise use the diagnostic build.
+ first-frame-memory:
++	@if [ ! -f $(root)/ran-spec ]; then $(MAKE) -j4 -f plugins/buildings/Standalone.mk check-building-specs && touch $(root)/ran-spec || exit 1; fi
+ 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+-	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@PHOTO_SHARE=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup
++	@PHOTO_REOPEN=1 HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
++	@if [ ! -f $(root)/ran-night0 ]; then PHOTO_REOPEN=1 HARBOR_FIXED_HOUR=0 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-night0 || exit 1; fi
++	@if [ ! -f $(root)/ran-night1 ]; then HARBOR_FIXED_HOUR=0 PHOTO_SHARE=1 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Variant --startup && touch $(root)/ran-night1 || exit 1; fi
+ 
+ grand-meridian-review: prepare-public-interior-review
+ 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..4e52fcc 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -128,6 +128,35 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++// Compare the finished target only AFTER all scored samples. No image export.
++static void PhotoCheck(const char *arm,SCNScene *scene) {
++    const char *hour=getenv("HARBOR_FIXED_HOUR");
++    @autoreleasepool {
++        id<MTLTexture> tex=ReviewPass.colorAttachments[0].texture;
++        NSUInteger row=tex.width*4,size=row*tex.height;
++        id<MTLBuffer> data=[ReviewDevice newBufferWithLength:size options:MTLResourceStorageModeShared];
++        id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++            sourceSize:MTLSizeMake(tex.width,tex.height,1) toBuffer:data destinationOffset:0
++            destinationBytesPerRow:row destinationBytesPerImage:size];
++        [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++        HCheck(data && commands.status==MTLCommandBufferStatusCompleted);
++        NSString *file=[ResidentReceiptURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.path stringByAppendingPathComponent:[NSString stringWithFormat:@"harbor-compare-%s.bin",hour]];
++        BOOL reference=(!strcmp(hour,"12")&&!strcmp(arm,"shared"))||(!strcmp(hour,"0")&&!strcmp(arm,"control"));
++        if(reference){
++            HCheck([[NSData dataWithBytes:data.contents length:size] writeToFile:file atomically:YES]);
++        } else {
++            NSData *old=[NSData dataWithContentsOfFile:file];HCheck(old.length==size);
++            const uint8_t *a=old.bytes,*b=data.contents;
++            int touched=0,large=0,worst=0;
++            for(NSUInteger i=0;i<size;i++){
++                int delta=abs(a[i]-b[i]);touched+=delta>0;large+=delta>8;worst=MAX(worst,delta);
++            }
++            printf("PHOTODIFF %s %s %d %d %d\n",arm,hour,touched,large,worst);
++        }
++    }
++}
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+@@ -355,6 +384,11 @@ int main(int argc,char **argv){@autoreleasepool {
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
++        const char *arm=getenv("PHOTO_SHARE")?"shared":"control";
++        for(NSString *stage in @[ @"00-outdoor-CPU-before-draw",@"00-ready-before-draw",@"01-first-completed-frame",@"02-twelfth-completed-frame"]){
++            NSDictionary *r=ResidentStages[stage];
++            printf("PHOTOCASE %s %s %s %lld %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),stage.UTF8String,[r[@"physicalBytes"] longLongValue],[r[@"mallocLiveBytes"] longLongValue],[r[@"deviceAllocatedBytes"] longLongValue]);
++        }
+         NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+         uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+         HCheck(physical>0);
+@@ -374,9 +408,33 @@ int main(int argc,char **argv){@autoreleasepool {
+             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
+             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+         RecordStreetPrefetch(presentation);
++        NSDictionary *post=ResidentStages[@"03-post-measurement-scene-census"];
++        printf("PHOTOLIVE %s %s %lld %lld\n",arm,getenv("HARBOR_FIXED_HOUR"),[post[@"attachedCGIdentities"] longLongValue],[post[@"attachedCGNominalBytes"] longLongValue]);
++        PhotoCheck(arm,scene);
+         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
+                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+         SaveResidentStages();
++        if (!strcmp(getenv("HARBOR_FIXED_HOUR"),"0")) {
++            simd_float4x4 initial=cam.simdTransform;
++            HRenderer *active=[session valueForKey:@"renderer"];
++            for(int step=0;step<2;step++) @autoreleasepool {
++                simd_float4x4 pose=initial;
++                if(!step) {pose.columns[3].x+=770; pose.columns[3].y+=8;}
++                NSUInteger polls=0;
++                do {
++                    @autoreleasepool { [active publishWorld:w dt:0 viewport:ReviewSize cameraPose:&pose]; }
++                    [NSThread sleepForTimeInterval:.01];
++                    ++polls;
++                } while(polls<450 && ![(id)presentation.renderer buildingsReady]);
++                HCheck([(id)presentation.renderer buildingsReady]);[SCNTransaction flush];
++                CFAbsoluteTime start=CFAbsoluteTimeGetCurrent();
++                ResidentDraw(session,renderer,@"probe-return");
++                NSDictionary *sample=ResidentStages[@"probe-return"];
++                printf("CROPROUTE %s step=%d physical=%lld heap=%lld metal=%lld draw12ms=%.3f\n",arm,step,
++                       [sample[@"physicalBytes"] longLongValue],[sample[@"mallocLiveBytes"] longLongValue],
++                       [sample[@"deviceAllocatedBytes"] longLongValue],(CFAbsoluteTimeGetCurrent()-start)*1000);
++            }
++        }
+         return 0;
+     }
+     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
+diff --git a/plugins/buildings/src/LCPhotoElevation.m b/plugins/buildings/src/LCPhotoElevation.m
+index 3663ac8..e230d05 100644
+--- a/plugins/buildings/src/LCPhotoElevation.m
++++ b/plugins/buildings/src/LCPhotoElevation.m
+@@ -94,7 +94,8 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+         NSArray *r=strip[@"masonryRasterPx"] ?: strip[@"masonryPx"];
+         CGRect box=CGRectMake([r[0] doubleValue],[r[1] doubleValue],
+                               [r[2] doubleValue]-[r[0] doubleValue],[r[3] doubleValue]-[r[1] doubleValue]);
+-        id image=_originalRaster;
++        id image=getenv("PHOTO_REOPEN") ? nil : _originalRaster;
++        if(getenv("PHOTO_SHARE") || getenv("PHOTO_REOPEN")) printf("CROPSOURCE %s %s\n",image?"reused":"opened",self.record.name.UTF8String);
+         SCNMaterial *m=image ? LCMasonryMaterial(LCMasonryOwnedCrop((__bridge CGImageRef)image,box),self.record.name)
+                              : LCMasonrySwatch(self.record.path,self.record.name,box);
+         _masonryMaterial=m;return m;

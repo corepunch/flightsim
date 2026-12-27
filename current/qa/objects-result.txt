@@ -1,0 +1,402 @@
+Harbor first complete frame: 446.76 MB physical (target 300 MB), 205.14 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4637824 791440 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 323733888 143731216 29999104 7864320
+TRIAL base 12 00-ready-before-draw 291113472 144079280 30572544 7864320
+TRIAL base 12 01-first-completed-frame 451775296 205203776 186974208 7864320
+TRIAL base 12 02-twelfth-completed-frame 446106432 203825872 189104128 7864320
+TRIALTIME base 4569.6130
+TRIAL wrap 12 00-target-before-world 4604992 797968 7864320 7864320
+TRIAL wrap 12 00-outdoor-CPU-before-draw 319801728 144171872 29999104 7864320
+TRIAL wrap 12 00-ready-before-draw 288115200 143978544 30572544 7864320
+TRIAL wrap 12 01-first-completed-frame 446810880 205233312 187318272 7864320
+TRIAL wrap 12 02-twelfth-completed-frame 441207552 203771536 189448192 7864320
+TRIALTIME wrap 4764.5420
+PHOTODIFF wrap 12 15 0 2 17
+TRIAL profile 12 00-target-before-world 4604992 792976 7864320 7864320
+TRIAL profile 12 00-outdoor-CPU-before-draw 326224256 144202240 29999104 7864320
+VMDIRTY resident 00-ready-before-draw 0 68.2M
+VMDIRTY resident 00-ready-before-draw 1 9776K
+VMDIRTY resident 00-ready-before-draw 2 35.5M
+VMDIRTY resident 00-ready-before-draw 3 21.8M
+VMDIRTY resident 00-ready-before-draw 4 280.0M
+VMDIRTY resident 00-ready-before-draw 5 140.3M
+OWNERS 00-ready-before-draw    67883   31583104     465.3   non-object                                                
+OWNERS 00-ready-before-draw     8314   30720352    3695.0   NSData                                            ObjC    Foundation
+OWNERS 00-ready-before-draw     8975   18039872    2010.0   NSConcreteMutableData (Bytes Storage)             C       Foundation
+OWNERS 00-ready-before-draw     1018   14872960   14610.0   NSConcreteData (Bytes Storage)                    C       Foundation
+OWNERS 00-ready-before-draw    16215    3632160     224.0   C3DAnimationNode                                  CFType  SceneKit
+OWNERS 00-ready-before-draw    52843    3002496      56.8   NSConcreteValue                                   ObjC    Foundation
+OWNERS 00-ready-before-draw    16530    2909280     176.0   C3DKeyframedAnimation                             CFType  SceneKit
+OWNERS 00-ready-before-draw     8520    2590080     304.0   C3DNode                                           CFType  SceneKit
+OWNERS 00-ready-before-draw    11026    2469824     224.0   C3DMeshElement                                    CFType  SceneKit
+OWNERS 00-ready-before-draw     8868    2412096     272.0   SCNNode                                           ObjC    SceneKit
+OWNERS 00-ready-before-draw    69039    2209248      32.0   NSNumber                                          ObjC    CoreFoundation
+OWNERS 00-ready-before-draw     4677    2095296     448.0   AppleParavirtBuffer                               ObjC    AppleParavirtGPUMetalIOGPUFamily
+OWNERS 00-ready-before-draw    18452    1882288     102.0   NSMutableArray (Storage)                          C       CoreFoundation
+OWNERS 00-ready-before-draw    12864    1440768     112.0   LCFixture                                         ObjC    review
+OWNERS 00-ready-before-draw     9598    1394112     145.3   CFString                                          ObjC    CoreFoundation
+OWNERS 00-ready-before-draw       97    1390592   14336.0   LCGroundPatch                                     ObjC    review
+OWNERS 00-ready-before-draw     3029    1238480     408.9   CFString (Storage)                                C       CoreFoundation
+OWNERS 00-ready-before-draw     1279    1042832     815.3   NSArray (Storage)                                 C       CoreFoundation
+OWNERS 00-ready-before-draw    19471     934608      48.0   NSMutableArray                                    ObjC    CoreFoundation
+OWNERS 00-ready-before-draw    18772     901056      48.0   C3DModelTarget                                    CFType  SceneKit
+OWNERS 00-ready-before-draw     5800     738048     127.2   NSMutableDictionary (Storage)                     C       CoreFoundation
+OWNERS 00-ready-before-draw     4596     661824     144.0   SCNMaterialProperty                               ObjC    SceneKit
+OWNERS 00-ready-before-draw      285     583680    2048.0   AppleParavirtHeap._allocator (struct)             C       AppleParavirtGPUMetalIOGPUFamily
+OWNERS 00-ready-before-draw     8989     575296      64.0   LCCitySolid                                       ObjC    review
+OWNERS 00-ready-before-draw    11601     556304      48.0   NSArray                                           ObjC    CoreFoundation
+OWNERS 00-ready-before-draw        1     524288  524288.0   LCSolidPointStore._points (malloc)                C       review
+OWNERS 00-ready-before-draw     4613     442848      96.0   C3DEffectSlot                                     CFType  SceneKit
+OWNERS 00-ready-before-draw     9135     438480      48.0   NSConcreteMutableData                             ObjC    Foundation
+OWNERS 00-ready-before-draw     3896     436352     112.0   LCBuildingWall                                    ObjC    review
+OWNERS 00-ready-before-draw     2698     431680     160.0   C3DModelValueStorageItem                          CFType  SceneKit
+OWNERS 00-ready-before-draw       37     429584   11610.4   SKTextureCache.pixelData (char[])                 C       SpriteKit
+OWNERS 00-ready-before-draw     1891     423584     224.0   C3DGeometry                                       CFType  SceneKit
+OWNERS 00-ready-before-draw     3603     419328     116.4   NSDictionary                                      ObjC    CoreFoundation
+OWNERS 00-ready-before-draw     3570     399840     112.0   C3DMeshSource                                     CFType  SceneKit
+OWNERS 00-ready-before-draw     1781     398944     224.0   C3DMesh                                           CFType  SceneKit
+OWNERS 00-ready-before-draw     1280     348160     272.0   SCNMaterial                                       ObjC    SceneKit
+OWNERS 00-ready-before-draw     1468     332928     226.8   NSDictionary (Storage)                            C       CoreFoundation
+OWNERS 00-ready-before-draw     1575     327600     208.0   C3DEffectCommonProfile                            CFType  SceneKit
+OWNERS 00-ready-before-draw     1831     322256     176.0   SCNGeometry                                       ObjC    SceneKit
+OWNERS 00-ready-before-draw      106     288176    2718.6   CFDictionary (Value Storage)                      C       CoreFoundation
+OWNERS 00-ready-before-draw        2     262144  131072.0   C3DLightingSystem                                 CFType  SceneKit
+OWNERS 00-ready-before-draw     5154     248528      48.2   __NSMallocBlock__                                 ObjC    libsystem_blocks.dylib
+OWNERS 00-ready-before-draw     7668     245376      32.0   NSMutableDictionary                               ObjC    CoreFoundation
+OWNERS 00-ready-before-draw     7302     233664      32.0   SCNOrderedDictionary                              ObjC    SceneKit
+OWNERS 00-ready-before-draw     3570     228480      64.0   C3DSourceAccessor                                 CFType  SceneKit
+OWNERS 00-ready-before-draw     1176     206976     176.0   SCNPhysicsVehicleWheel                            ObjC    SceneKit
+OWNERS 00-ready-before-draw     1293     186192     144.0   C3DShaderModifier                                 CFType  SceneKit
+OWNERS 00-ready-before-draw     5682     181824      32.0   NSConcreteData                                    ObjC    Foundation
+OWNERS 00-ready-before-draw     1575     176400     112.0   C3DMaterial                                       CFType  SceneKit
+OWNERS 00-ready-before-draw       30     148736    4957.9   CFDictionary (Weak Key Storage)                   C       CoreFoundation
+OWNERS 00-ready-before-draw       76     139440    1834.7   CFDictionary (Key Storage)                        C       CoreFoundation
+OWNERS 00-ready-before-draw      720     139360     193.6   Class.methodCache._buckets (bucket_t)             C       libobjc.A.dylib
+OWNERS 00-ready-before-draw      723     138816     192.0   LCRegionalBuilding                                ObjC    review
+OWNERS 00-ready-before-draw        2     131072   65536.0   MTLResourceList                                   ObjC    Metal
+OWNERS 00-ready-before-draw        1     131072  131072.0   PKPhysicsWorld._world (malloc)                    C       PhysicsKit
+OWNERS 00-ready-before-draw     1186     113856      96.0   C3DTextureSampler                                 CFType  SceneKit
+OWNERS 00-ready-before-draw      296     108928     368.0   C3DParametricGeometry                             CFType  SceneKit
+OWNERS 00-ready-before-draw     3392     108544      32.0   HRoutePointPath                                   ObjC    review
+OWNERS 00-ready-before-draw     3233     103456      32.0   SCNNodeComponent                                  ObjC    SceneKit
+OWNERS 00-ready-before-draw     3227     103264      32.0   LCBuildingRun                                     ObjC    review
+OWNERS 00-ready-before-draw      163     101712     624.0   AppleParavirtTexture                              ObjC    AppleParavirtGPUMetalIOGPUFamily
+OWNERS 00-ready-before-draw     1498      95872      64.0   LCCityBlock                                       ObjC    review
+OWNERS 00-ready-before-draw      295      94400     320.0   SCNPhysicsBody                                    ObjC    SceneKit
+OWNERS 00-ready-before-draw     1755      93824      53.5   CFSet (Value Storage)                             C       CoreFoundation
+OWNERS 00-ready-before-draw      155      91760     592.0   TBaseFont                                         C++     CoreText
+OWNERS 00-ready-before-draw      286      86944     304.0   IOGPUMetalResource                                ObjC    IOGPU
+OWNERS 00-ready-before-draw      764      85568     112.0   LCBuildingFront                                   ObjC    review
+OWNERS 00-ready-before-draw     1761      84528      48.0   CFSet                                             ObjC    CoreFoundation
+OWNERS 00-ready-before-draw     5187      82992      16.0   NSArray                                           ObjC    CoreFoundation
+OWNERS 00-ready-before-draw      266      76608     288.0   CGDataProvider                                    CFType  CoreGraphics
+OWNERS 00-ready-before-draw      277      75344     272.0   CGImage                                           CFType  CoreGraphics
+OWNERS 00-ready-before-draw      243      73872     304.0   CGContextDelegate                                 CFType  CoreGraphics
+OWNERS 00-ready-before-draw      285      72960     256.0   AppleParavirtHeap                                 ObjC    AppleParavirtGPUMetalIOGPUFamily
+OWNERS 00-ready-before-draw      294      70560     240.0   SCNBox                                            ObjC    SceneKit
+OWNERS 00-ready-before-draw      294      70560     240.0   btRaycastVehicle                                  C++     SceneKit
+OWNERS 00-ready-before-draw      774      61920      80.0   SCNShadableHelper                                 ObjC    SceneKit
+OWNERS 00-ready-before-draw        2      31744   15872.0   SCNMTLRenderContext                               ObjC    SceneKit
+OWNERS 00-ready-before-draw      122      23424     192.0   HPerson                                           ObjC    review
+OWNERS 00-ready-before-draw      145      23200     160.0   SCNAnimation                                      ObjC    SceneKit
+OWNERS 00-ready-before-draw      176      22528     128.0   SCNMaterialProperty._contentTransform (struct CATransform3D)  C       SceneKit
+OWNERS 00-ready-before-draw      176      19712     112.0   SCNGeometrySource                                 ObjC    SceneKit
+OWNERS 00-ready-before-draw      554      17728      32.0   SCNLevelOfDetail                                  ObjC    SceneKit
+OWNERS 00-ready-before-draw      184      17664      96.0   SCNGeometryElement                                ObjC    SceneKit
+OWNERS 00-ready-before-draw      295      14160      48.0   SCNPhysicsShape                                   ObjC    SceneKit
+OWNERS 00-ready-before-draw      294      14112      48.0   SCNPhysicsVehicle                                 ObjC    SceneKit
+OWNERS 00-ready-before-draw       88      11264     128.0   SkeletalMotionTimeline                            ObjC    review
+OWNERS 00-ready-before-draw      141       9024      64.0   SCNAnimationPlayer                                ObjC    SceneKit
+OWNERS 00-ready-before-draw       88       8448      96.0   SkeletalPlayer                                    ObjC    review
+OWNERS 00-ready-before-draw       88       8448      96.0   SkeletalScenePlayback                             ObjC    review
+OWNERS 00-ready-before-draw      175       8400      48.0   SkeletalTrack                                     ObjC    review
+OWNERS 00-ready-before-draw       19       8208     432.0   _MTLFunctionInternal                              ObjC    Metal
+OWNERS 00-ready-before-draw       88       7040      80.0   HPersonView                                       ObjC    review
+OWNERS 00-ready-before-draw        1       5632    5632.0   _MTLDeviceFeatureQueries                          ObjC    Metal
+OWNERS 00-ready-before-draw       83       3984      48.0   SCNSkinner                                        ObjC    SceneKit
+OWNERS 00-ready-before-draw      243       3888      16.0   SCNWeakPointer                                    ObjC    SceneKit
+OWNERS 00-ready-before-draw       43       2752      64.0   HPersonRecipe                                     ObjC    review
+OWNERS 00-ready-before-draw        1       2560    2560.0   MTLCompilerConnectionManagerPrivate               C++     Metal
+OWNERS 00-ready-before-draw       70       2240      32.0   SCNMTLArgumentBinder                              ObjC    SceneKit
+OWNERS 00-ready-before-draw       23       1840      80.0   SkeletalSceneTake                                 ObjC    review
+OWNERS 00-ready-before-draw        2       1728     864.0   SCNMTLRenderContext.__engineStats (struct __C3DEngineStats)  C       SceneKit
+OWNERS 00-ready-before-draw        1       1536    1536.0   SKSCNRenderer._skcRenderer (malloc)               C       SpriteKit
+OWNERS 00-ready-before-draw        3       1152     384.0   SCNLight                                          ObjC    SceneKit
+OWNERS 00-ready-before-draw        2        928     464.0   SCNRenderer                                       ObjC    SceneKit
+OWNERS 00-ready-before-draw        1        864     864.0   SCNMTLResourceManager.__engineStats (struct __C3DEngineStats)  C       SceneKit
+OWNERS 00-ready-before-draw        3        720     240.0   MTLRenderPassDescriptorInternal                   ObjC    Metal
+OWNERS 00-ready-before-draw        1        544     544.0   SCNMTLResourceManager                             ObjC    SceneKit
+OWNERS 00-ready-before-draw        1        512     512.0   SCNCamera                                         ObjC    SceneKit
+OWNERS 00-ready-before-draw        2        416     208.0   MTLTextureDescriptorInternal                      ObjC    Metal
+OWNERS 00-ready-before-draw        2        384     192.0   SCNScene                                          ObjC    SceneKit
+OWNERS 00-ready-before-draw        2        320     160.0   MTLCompilerFSCache                                C++     Metal
+OWNERS 00-ready-before-draw        6        288      48.0   MTLStencilDescriptorInternal                      ObjC    Metal
+OWNERS 00-ready-before-draw        3        288      96.0   MTLRenderPassColorAttachmentDescriptorArrayInternal  ObjC    Metal
+OWNERS 00-ready-before-draw        3        288      96.0   _MTLLibrary._cacheEntry (struct MTLLibraryContainer)  C       Metal
+OWNERS 00-ready-before-draw        1        224     224.0   SCNFloor                                          ObjC    SceneKit
+OWNERS 00-ready-before-draw        1        224     224.0   SCNPhysicsWorld                                   ObjC    SceneKit
+OWNERS 00-ready-before-draw        1        224     224.0   SCNPyramid                                        ObjC    SceneKit
+OWNERS 00-ready-before-draw        1        224     224.0   SCNTorus                                          ObjC    SceneKit
+OWNERS 00-ready-before-draw        4        192      48.0   SkeletalClip                                      ObjC    review
+OWNERS 00-ready-before-draw        3        192      64.0   _MTLLibrary                                       ObjC    Metal
+OWNERS 00-ready-before-draw        2        192      96.0   SCNMTLRenderContext._constantBufferPools (malloc)  C       SceneKit
+OWNERS 00-ready-before-draw        2        192      96.0   SCNMTLRenderContext._volatileBufferPools (malloc)  C       SceneKit
+OWNERS 00-ready-before-draw        1        192     192.0   MTLRenderPassColorAttachmentDescriptorInternal    ObjC    Metal
+OWNERS 00-ready-before-draw        1        192     192.0   MTLRenderPassDepthAttachmentDescriptorInternal    ObjC    Metal
+OWNERS 00-ready-before-draw        2        160      80.0   SCNRecursiveLock                                  ObjC    SceneKit
+OWNERS 00-ready-before-draw        3        144      48.0   MTLDepthStencilDescriptorInternal                 ObjC    Metal
+OWNERS 00-ready-before-draw        3        144      48.0   MTLRenderPassSampleBufferAttachmentDescriptorArrayInternal  ObjC    Metal
+OWNERS 00-ready-before-draw        3        144      48.0   MTLResourceListPool                               ObjC    Metal
+OWNERS 00-ready-before-draw        1        144     144.0   SKSCNRenderer                                     ObjC    SpriteKit
+OWNERS 00-ready-before-draw        1        128     128.0   SCNProgram                                        ObjC    SceneKit
+OWNERS 00-ready-before-draw        1        112     112.0   MTLCommandQueueDescriptorInternal                 ObjC    Metal
+OWNERS 00-ready-before-draw        1        112     112.0   SCNMTLLibraryManager                              ObjC    SceneKit
+OWNERS 00-ready-before-draw        2         96      48.0   SCNMTLRenderContext._frameTexturePool (malloc)    C       SceneKit
+OWNERS 00-ready-before-draw        1         96      96.0   SCNMTLShaderBindingsGenerator                     ObjC    SceneKit
+OWNERS 00-ready-before-draw        1         80      80.0   MTLCompiler                                       ObjC    Metal
+OWNERS 00-ready-before-draw        1         64      64.0   MTLIOAccelService                                 ObjC    Metal
+OWNERS 00-ready-before-draw        1         64      64.0   MTLIOAccelServiceGlobalContext                    ObjC    Metal
+OWNERS 00-ready-before-draw        1         64      64.0   MTLLoader                                         ObjC    Metal
+OWNERS 00-ready-before-draw        1         64      64.0   MTLLoader._global (malloc)                        C       Metal
+OWNERS 00-ready-before-draw        1         64      64.0   SCNMTLBufferAllocator                             ObjC    SceneKit
+OWNERS 00-ready-before-draw        3         48      16.0   MTLPrivateDataTable                               ObjC    Metal
+OWNERS 00-ready-before-draw        1         48      48.0   MTLIOAccelService._notifyPort (struct IONotificationPort)  C       Metal
+OWNERS 00-ready-before-draw        1         48      48.0   MTLIOAccelServiceGlobalContext._deviceNotifyPort (struct IONotificationPort)  C       Metal
+OWNERS 00-ready-before-draw        1         32      32.0   SCNBufferBinding                                  ObjC    SceneKit
+OWNERS 00-ready-before-draw        1         32      32.0   SCNMTLLibrary                                     ObjC    SceneKit
+OWNERS 00-ready-before-draw        1         32      32.0   SCNMTLShadableKey                                 ObjC    SceneKit
+OWNERS 00-ready-before-draw        1         32      32.0   SCNMetalLibraryProvider                           ObjC    SceneKit
+OWNERS 00-ready-before-draw        1         32      32.0   SkeletalClipLibrary                               ObjC    review
+OWNERS 00-ready-before-draw        1         32      32.0   std::__shared_ptr_pointer<MTLCompilerCache*, std::shared_ptr<MTLCompilerCache>::__shared_ptr_default_delete<MTLCompilerCache, MTLCompilerCache>>  C++     Metal
+OWNERS 00-ready-before-draw        1         16      16.0   AppleParavirtDevice._pipelineLibraryBuilder (struct MTLPipelineLibraryBuilder)  C       AppleParavirtGPUMetalIOGPUFamily
+TRIAL profile 12 00-ready-before-draw 293603840 144436640 30572544 7864320
+VMDIRTY resident 01-first-completed-frame 0 17.9M
+VMDIRTY resident 01-first-completed-frame 1 9776K
+VMDIRTY resident 01-first-completed-frame 2 35.5M
+VMDIRTY resident 01-first-completed-frame 3 175.3M
+VMDIRTY resident 01-first-completed-frame 4 426.6M
+VMDIRTY resident 01-first-completed-frame 5 182.8M
+OWNERS 01-first-completed-frame     3190   42920864   13454.8   CFString (Storage)                                C       CoreFoundation
+OWNERS 01-first-completed-frame    76501   41323776     540.2   non-object                                                
+OWNERS 01-first-completed-frame     8314   30720352    3695.0   NSData                                            ObjC    Foundation
+OWNERS 01-first-completed-frame     8975   18039872    2010.0   NSConcreteMutableData (Bytes Storage)             C       Foundation
+OWNERS 01-first-completed-frame     1018   14872960   14610.0   NSConcreteData (Bytes Storage)                    C       Foundation
+OWNERS 01-first-completed-frame    16215    3632160     224.0   C3DAnimationNode                                  CFType  SceneKit
+OWNERS 01-first-completed-frame     6961    3118528     448.0   AppleParavirtBuffer                               ObjC    AppleParavirtGPUMetalIOGPUFamily
+OWNERS 01-first-completed-frame    52868    3003696      56.8   NSConcreteValue                                   ObjC    Foundation
+OWNERS 01-first-completed-frame    16530    2909280     176.0   C3DKeyframedAnimation                             CFType  SceneKit
+OWNERS 01-first-completed-frame     8520    2590080     304.0   C3DNode                                           CFType  SceneKit
+OWNERS 01-first-completed-frame    11031    2470944     224.0   C3DMeshElement                                    CFType  SceneKit
+OWNERS 01-first-completed-frame     8868    2412096     272.0   SCNNode                                           ObjC    SceneKit
+OWNERS 01-first-completed-frame    69039    2209248      32.0   NSNumber                                          ObjC    CoreFoundation
+OWNERS 01-first-completed-frame    20463    1992208      97.4   NSMutableArray (Storage)                          C       CoreFoundation
+OWNERS 01-first-completed-frame    22080    1949056      88.3   CFString                                          ObjC    CoreFoundation
+OWNERS 01-first-completed-frame    16182    1553472      96.0   MTLStructMemberInternal                           ObjC    Metal
+OWNERS 01-first-completed-frame    12864    1440768     112.0   LCFixture                                         ObjC    review
+OWNERS 01-first-completed-frame      906    1391616    1536.0   SCNMTLShadable                                    ObjC    SceneKit
+OWNERS 01-first-completed-frame       97    1390592   14336.0   LCGroundPatch                                     ObjC    review
+OWNERS 01-first-completed-frame     8979    1362112     151.7   NSMutableDictionary (Storage)                     C       CoreFoundation
+OWNERS 01-first-completed-frame    23110    1109280      48.0   NSMutableArray                                    ObjC    CoreFoundation
+OWNERS 01-first-completed-frame     1375    1052976     765.8   NSArray (Storage)                                 C       CoreFoundation
+OWNERS 01-first-completed-frame    18772     901056      48.0   C3DModelTarget                                    CFType  SceneKit
+OWNERS 01-first-completed-frame       12     786432   65536.0   MTLResourceList                                   ObjC    Metal
+OWNERS 01-first-completed-frame    14647     754064      51.5   NSArray                                           ObjC    CoreFoundation
+OWNERS 01-first-completed-frame     4596     661824     144.0   SCNMaterialProperty                               ObjC    SceneKit
+OWNERS 01-first-completed-frame      290     593920    2048.0   AppleParavirtDescriptorHeap._allocator (struct)   C       AppleParavirtGPUMetalIOGPUFamily
+OWNERS 01-first-completed-frame     8989     575296      64.0   LCCitySolid                                       ObjC    review
+OWNERS 01-first-completed-frame        1     524288  524288.0   LCSolidPointStore._points (malloc)                C       review
+OWNERS 01-first-completed-frame     4614     442944      96.0   C3DEffectSlot                                     CFType  SceneKit
+OWNERS 01-first-completed-frame     9135     438480      48.0   NSConcreteMutableData                             ObjC    Foundation
+OWNERS 01-first-completed-frame     3896     436352     112.0   LCBuildingWall                                    ObjC    review
+OWNERS 01-first-completed-frame     2698     431680     160.0   C3DModelValueStorageItem                          CFType  SceneKit
+OWNERS 01-first-completed-frame     1891     423584     224.0   C3DGeometry                                       CFType  SceneKit
+OWNERS 01-first-completed-frame     3605     422528     117.2   NSDictionary                                      ObjC    CoreFoundation
+OWNERS 01-first-completed-frame     1850     414400     224.0   C3DMesh                                           CFType  SceneKit
+OWNERS 01-first-completed-frame     3576     400512     112.0   C3DMeshSource                                     CFType  SceneKit
+OWNERS 01-first-completed-frame     1280     348160     272.0   SCNMaterial                                       ObjC    SceneKit
+OWNERS 01-first-completed-frame    10843     346976      32.0   NSMutableDictionary                               ObjC    CoreFoundation
+OWNERS 01-first-completed-frame      117     334016    2854.8   CFDictionary (Value Storage)                      C       CoreFoundation
+OWNERS 01-first-completed-frame     1468     332928     226.8   NSDictionary (Storage)                            C       CoreFoundation
+OWNERS 01-first-completed-frame     2921     330352     113.1   CFSet (Value Storage)                             C       CoreFoundation
+OWNERS 01-first-completed-frame     1576     327808     208.0   C3DEffectCommonProfile                            CFType  SceneKit
+OWNERS 01-first-completed-frame     1831     322256     176.0   SCNGeometry                                       ObjC    SceneKit
+OWNERS 01-first-completed-frame     9084     290688      32.0   MTLVertexBufferLayoutDescriptorInternal           ObjC    Metal
+OWNERS 01-first-completed-frame        2     262144  131072.0   C3DLightingSystem                                 CFType  SceneKit
+OWNERS 01-first-completed-frame     5157     248672      48.2   __NSMallocBlock__                                 ObjC    libsystem_blocks.dylib
+OWNERS 01-first-completed-frame     7302     233664      32.0   SCNOrderedDictionary                              ObjC    SceneKit
+OWNERS 01-first-completed-frame     3576     228864      64.0   C3DSourceAccessor                                 CFType  SceneKit
+OWNERS 01-first-completed-frame      359     224016     624.0   AppleParavirtTexture                              ObjC    AppleParavirtGPUMetalIOGPUFamily
+OWNERS 01-first-completed-frame     1176     206976     176.0   SCNPhysicsVehicleWheel                            ObjC    SceneKit
+OWNERS 01-first-completed-frame       38     192384    5062.7   CFDictionary (Weak Key Storage)                   C       CoreFoundation
+OWNERS 01-first-completed-frame      979     187968     192.0   MTLBufferBindingInternal                          ObjC    Metal
+OWNERS 01-first-completed-frame     1293     186192     144.0   C3DShaderModifier                                 CFType  SceneKit
+OWNERS 01-first-completed-frame     5682     181824      32.0   NSConcreteData                                    ObjC    Foundation
+OWNERS 01-first-completed-frame     1576     176512     112.0   C3DMaterial                                       CFType  SceneKit
+OWNERS 01-first-completed-frame     1833     175968      96.0   SCNMTLMeshElement                                 ObjC    SceneKit
+OWNERS 01-first-completed-frame      639     163584     256.0   MTLVertexAttributeDescriptorArrayInternal         ObjC    Metal
+OWNERS 01-first-completed-frame      639     163584     256.0   MTLVertexBufferLayoutDescriptorArrayInternal      ObjC    Metal
+OWNERS 01-first-completed-frame      887     163072     183.8   Class.methodCache._buckets (bucket_t)             C       libobjc.A.dylib
+OWNERS 01-first-completed-frame       22     150096    6822.5   CFData (Bytes Storage)                            C       CoreFoundation
+OWNERS 01-first-completed-frame      329     141696     430.7   NSMapTable (Key Storage)                          C       Foundation
+OWNERS 01-first-completed-frame       79     141632    1792.8   CFDictionary (Key Storage)                        C       CoreFoundation
+OWNERS 01-first-completed-frame     2928     140544      48.0   CFSet                                             ObjC    CoreFoundation
+OWNERS 01-first-completed-frame     2922     140256      48.0   MTLStructTypeInternal                             ObjC    Metal
+OWNERS 01-first-completed-frame      723     138816     192.0   LCRegionalBuilding                                ObjC    review
+OWNERS 01-first-completed-frame      318     132064     415.3   NSMapTable (Value Storage)                        C       Foundation
+OWNERS 01-first-completed-frame        1     131072  131072.0   PKPhysicsWorld._world (malloc)                    C       PhysicsKit
+OWNERS 01-first-completed-frame     2615     125520      48.0   SCNMTLBuffer                                      ObjC    SceneKit
+OWNERS 01-first-completed-frame     1186     113856      96.0   C3DTextureSampler                                 CFType  SceneKit
+OWNERS 01-first-completed-frame      355     113600     320.0   AppleParavirtDescriptorBuffer                     ObjC    AppleParavirtGPUMetalIOGPUFamily
+OWNERS 01-first-completed-frame       25     111104    4444.2   SKTextureCache.pixelData (char[])                 C       SpriteKit
+OWNERS 01-first-completed-frame      627     110352     176.0   MTLTextureBindingInternal                         ObjC    Metal
+OWNERS 01-first-completed-frame      296     108928     368.0   C3DParametricGeometry                             CFType  SceneKit
+OWNERS 01-first-completed-frame     3392     108544      32.0   HRoutePointPath                                   ObjC    review
+OWNERS 01-first-completed-frame      242     104544     432.0   _MTLFunctionInternal                              ObjC    Metal
+OWNERS 01-first-completed-frame     3233     103456      32.0   SCNNodeComponent                                  ObjC    SceneKit
+OWNERS 01-first-completed-frame      228     102144     448.0   _MTLFunctionInternal._programObject (malloc)      C       Metal
+OWNERS 01-first-completed-frame      295      94400     320.0   SCNPhysicsBody                                    ObjC    SceneKit
+OWNERS 01-first-completed-frame     2465      78880      32.0   MTLVertexAttributeDescriptorInternal              ObjC    Metal
+OWNERS 01-first-completed-frame      294      70560     240.0   SCNBox                                            ObjC    SceneKit
+OWNERS 01-first-completed-frame     1331      63888      48.0   SCNMTLResourceBinding                             ObjC    SceneKit
+OWNERS 01-first-completed-frame      979      62656      64.0   MTLPointerTypeInternal                            ObjC    Metal
+OWNERS 01-first-completed-frame      774      61920      80.0   SCNShadableHelper                                 ObjC    SceneKit
+OWNERS 01-first-completed-frame      263      58912     224.0   SCNMTLRenderPipeline                              ObjC    SceneKit
+OWNERS 01-first-completed-frame      531      42480      80.0   MTLArrayTypeInternal                              ObjC    Metal
+OWNERS 01-first-completed-frame      376      42112     112.0   SCNMTLMesh                                        ObjC    SceneKit
+OWNERS 01-first-completed-frame        2      31744   15872.0   SCNMTLRenderContext                               ObjC    SceneKit
+OWNERS 01-first-completed-frame      637      30576      48.0   SCNMTLBufferAllocatorSubBuffer                    ObjC    SceneKit
+OWNERS 01-first-completed-frame      627      30096      48.0   MTLTextureReferenceTypeInternal                   ObjC    Metal
+OWNERS 01-first-completed-frame      907      29024      32.0   SCNMTLShadableKey                                 ObjC    SceneKit
+OWNERS 01-first-completed-frame      122      23424     192.0   HPerson                                           ObjC    review
+OWNERS 01-first-completed-frame      145      23200     160.0   SCNAnimation                                      ObjC    SceneKit
+OWNERS 01-first-completed-frame      717      22944      32.0   MTLAttributeDescriptorInternal                    ObjC    Metal
+OWNERS 01-first-completed-frame      717      22944      32.0   MTLBufferLayoutDescriptorInternal                 ObjC    Metal
+OWNERS 01-first-completed-frame      176      22528     128.0   SCNMaterialProperty._contentTransform (struct CATransform3D)  C       SceneKit
+OWNERS 01-first-completed-frame      261      20880      80.0   SCNMTLSemanticResourceBinding                     ObjC    SceneKit
+OWNERS 01-first-completed-frame       23      20608     896.0   SCNMTLDeformerStack                               ObjC    SceneKit
+OWNERS 01-first-completed-frame      639      20448      32.0   MTLVertexDescriptorInternal                       ObjC    Metal
+OWNERS 01-first-completed-frame      411      19728      48.0   MTLVertexAttributeInternal                        ObjC    Metal
+OWNERS 01-first-completed-frame      176      19712     112.0   SCNGeometrySource                                 ObjC    SceneKit
+OWNERS 01-first-completed-frame      554      17728      32.0   SCNLevelOfDetail                                  ObjC    SceneKit
+OWNERS 01-first-completed-frame      184      17664      96.0   SCNGeometryElement                                ObjC    SceneKit
+OWNERS 01-first-completed-frame      295      14160      48.0   SCNPhysicsShape                                   ObjC    SceneKit
+OWNERS 01-first-completed-frame      294      14112      48.0   SCNPhysicsVehicle                                 ObjC    SceneKit
+OWNERS 01-first-completed-frame       88      11264     128.0   SkeletalMotionTimeline                            ObjC    review
+OWNERS 01-first-completed-frame      111      10656      96.0   _MTLLibrary._cacheEntry (struct MTLLibraryContainer)  C       Metal
+OWNERS 01-first-completed-frame      141       9024      64.0   SCNAnimationPlayer                                ObjC    SceneKit
+OWNERS 01-first-completed-frame       88       8448      96.0   SkeletalPlayer                                    ObjC    review
+OWNERS 01-first-completed-frame       88       8448      96.0   SkeletalScenePlayback                             ObjC    review
+OWNERS 01-first-completed-frame      175       8400      48.0   SkeletalTrack                                     ObjC    review
+OWNERS 01-first-completed-frame      111       7104      64.0   _MTLLibrary                                       ObjC    Metal
+OWNERS 01-first-completed-frame       88       7040      80.0   HPersonView                                       ObjC    review
+OWNERS 01-first-completed-frame       25       6400     256.0   MTLAttributeDescriptorArrayInternal               ObjC    Metal
+OWNERS 01-first-completed-frame       25       6400     256.0   MTLBufferLayoutDescriptorArrayInternal            ObjC    Metal
+OWNERS 01-first-completed-frame        1       5632    5632.0   _MTLDeviceFeatureQueries                          ObjC    Metal
+OWNERS 01-first-completed-frame      141       4512      32.0   SCNCommonProfileProgramCache                      ObjC    SceneKit
+OWNERS 01-first-completed-frame      261       4432      17.0   SCNMTLSemanticResourceBinding._semantics (struct)  C       SceneKit
+OWNERS 01-first-completed-frame       83       3984      48.0   SCNSkinner                                        ObjC    SceneKit
+OWNERS 01-first-completed-frame      243       3888      16.0   SCNWeakPointer                                    ObjC    SceneKit
+OWNERS 01-first-completed-frame       18       3456     192.0   MTLRenderPassColorAttachmentDescriptorInternal    ObjC    Metal
+OWNERS 01-first-completed-frame       43       2752      64.0   HPersonRecipe                                     ObjC    review
+OWNERS 01-first-completed-frame        1       2560    2560.0   MTLCompilerConnectionManagerPrivate               C++     Metal
+OWNERS 01-first-completed-frame       70       2240      32.0   SCNMTLArgumentBinder                              ObjC    SceneKit
+OWNERS 01-first-completed-frame       23       2208      96.0   SCNMTLSkinDeformer                                ObjC    SceneKit
+OWNERS 01-first-completed-frame       23       1840      80.0   SkeletalSceneTake                                 ObjC    review
+OWNERS 01-first-completed-frame        2       1728     864.0   SCNMTLRenderContext.__engineStats (struct __C3DEngineStats)  C       SceneKit
+OWNERS 01-first-completed-frame        1       1536    1536.0   SKSCNRenderer._skcRenderer (malloc)               C       SpriteKit
+OWNERS 01-first-completed-frame        5       1360     272.0   MTLRenderPipelineReflectionInternal               ObjC    Metal
+OWNERS 01-first-completed-frame       25       1200      48.0   MTLStageInputOutputDescriptorInternal             ObjC    Metal
+OWNERS 01-first-completed-frame        5       1200     240.0   MTLRenderPassDescriptorInternal                   ObjC    Metal
+OWNERS 01-first-completed-frame        3       1152     384.0   SCNLight                                          ObjC    SceneKit
+OWNERS 01-first-completed-frame        2        928     464.0   SCNRenderer                                       ObjC    SceneKit
+OWNERS 01-first-completed-frame        5        880     176.0   MTLBuiltInArgument                                ObjC    Metal
+OWNERS 01-first-completed-frame        1        864     864.0   SCNMTLResourceManager.__engineStats (struct __C3DEngineStats)  C       SceneKit
+OWNERS 01-first-completed-frame        4        768     192.0   MTLRenderPassDepthAttachmentDescriptorInternal    ObjC    Metal
+OWNERS 01-first-completed-frame        4        768     192.0   MTLRenderPassStencilAttachmentDescriptorInternal  ObjC    Metal
+OWNERS 01-first-completed-frame        1        544     544.0   SCNMTLResourceManager                             ObjC    SceneKit
+OWNERS 01-first-completed-frame        1        512     512.0   SCNCamera                                         ObjC    SceneKit
+OWNERS 01-first-completed-frame       10        480      48.0   SCNMTLSkinDeformerReadOnlyBuffers                 ObjC    SceneKit
+OWNERS 01-first-completed-frame        5        480      96.0   MTLRenderPassColorAttachmentDescriptorArrayInternal  ObjC    Metal
+OWNERS 01-first-completed-frame        2        416     208.0   MTLTextureDescriptorInternal                      ObjC    Metal
+OWNERS 01-first-completed-frame        2        384     192.0   SCNScene                                          ObjC    SceneKit
+OWNERS 01-first-completed-frame        2        352     176.0   MTLBindingInternal                                ObjC    Metal
+OWNERS 01-first-completed-frame        2        320     160.0   MTLCompilerFSCache                                C++     Metal
+OWNERS 01-first-completed-frame        6        288      48.0   MTLStencilDescriptorInternal                      ObjC    Metal
+OWNERS 01-first-completed-frame        5        240      48.0   MTLAttributeInternal                              ObjC    Metal
+OWNERS 01-first-completed-frame        5        240      48.0   MTLRenderPassSampleBufferAttachmentDescriptorArrayInternal  ObjC    Metal
+OWNERS 01-first-completed-frame        1        224     224.0   SCNFloor                                          ObjC    SceneKit
+OWNERS 01-first-completed-frame        1        224     224.0   SCNPhysicsWorld                                   ObjC    SceneKit
+OWNERS 01-first-completed-frame        1        224     224.0   SCNPyramid                                        ObjC    SceneKit
+OWNERS 01-first-completed-frame        1        224     224.0   SCNTorus                                          ObjC    SceneKit
+OWNERS 01-first-completed-frame        4        192      48.0   MTLFunctionConstantInternal                       ObjC    Metal
+OWNERS 01-first-completed-frame        4        192      48.0   SkeletalClip                                      ObjC    review
+OWNERS 01-first-completed-frame        2        192      96.0   SCNMTLRenderContext._constantBufferPools (malloc)  C       SceneKit
+OWNERS 01-first-completed-frame        2        192      96.0   SCNMTLRenderContext._volatileBufferPools (malloc)  C       SceneKit
+OWNERS 01-first-completed-frame        2        160      80.0   SCNRecursiveLock                                  ObjC    SceneKit
+OWNERS 01-first-completed-frame        3        144      48.0   MTLDepthStencilDescriptorInternal                 ObjC    Metal
+OWNERS 01-first-completed-frame        3        144      48.0   MTLResourceListPool                               ObjC    Metal
+OWNERS 01-first-completed-frame        1        144     144.0   SKSCNRenderer                                     ObjC    SpriteKit
+OWNERS 01-first-completed-frame        1        128     128.0   SCNProgram                                        ObjC    SceneKit
+OWNERS 01-first-completed-frame        1        112     112.0   MTLCommandQueueDescriptorInternal                 ObjC    Metal
+OWNERS 01-first-completed-frame        1        112     112.0   SCNMTLLibraryManager                              ObjC    SceneKit
+OWNERS 01-first-completed-frame        2         96      48.0   SCNMTLRenderContext._frameTexturePool (malloc)    C       SceneKit
+OWNERS 01-first-completed-frame        1         96      96.0   SCNCommonProfileProgramGeneratorMetal             ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         96      96.0   SCNMTLRenderContext._frameConstantBufferPool (malloc)  C       SceneKit
+OWNERS 01-first-completed-frame        1         96      96.0   SCNMTLRenderContext._frameVolatileBufferPool (malloc)  C       SceneKit
+OWNERS 01-first-completed-frame        1         96      96.0   SCNMTLShaderBindingsGenerator                     ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         80      80.0   MTLCompiler                                       ObjC    Metal
+OWNERS 01-first-completed-frame        4         64      16.0   MTLPrivateDataTable                               ObjC    Metal
+OWNERS 01-first-completed-frame        2         64      32.0   SCNMTLComputePipeline                             ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         64      64.0   MTLIOAccelService                                 ObjC    Metal
+OWNERS 01-first-completed-frame        1         64      64.0   MTLIOAccelServiceGlobalContext                    ObjC    Metal
+OWNERS 01-first-completed-frame        1         64      64.0   MTLLoader                                         ObjC    Metal
+OWNERS 01-first-completed-frame        1         64      64.0   MTLLoader._global (malloc)                        C       Metal
+OWNERS 01-first-completed-frame        1         64      64.0   SCNMTLBufferAllocator                             ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         48      48.0   MTLIOAccelService._notifyPort (struct IONotificationPort)  C       Metal
+OWNERS 01-first-completed-frame        1         48      48.0   MTLIOAccelServiceGlobalContext._deviceNotifyPort (struct IONotificationPort)  C       Metal
+OWNERS 01-first-completed-frame        1         32      32.0   SCNBufferBinding                                  ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         32      32.0   SCNFixedSizePage                                  ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         32      32.0   SCNMTLLibrary                                     ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         32      32.0   SCNMetalLibraryProvider                           ObjC    SceneKit
+OWNERS 01-first-completed-frame        1         32      32.0   SkeletalClipLibrary                               ObjC    review
+OWNERS 01-first-completed-frame        1         32      32.0   std::__shared_ptr_pointer<MTLCompilerCache*, std::shared_ptr<MTLCompilerCache>::__shared_ptr_default_delete<MTLCompilerCache, MTLCompilerCache>>  C++     Metal
+OWNERS 01-first-completed-frame        1         16      16.0   AppleParavirtDevice._pipelineLibraryBuilder (struct MTLPipelineLibraryBuilder)  C       AppleParavirtGPUMetalIOGPUFamily
+OWNERS 01-first-completed-frame        1         16      16.0   SCNSourceRendererRegistry                         ObjC    SceneKit
+TRIAL profile 12 01-first-completed-frame 449776320 205597696 186974208 7864320
+VMDIRTY resident 02-twelfth-completed-frame 0 17.9M
+VMDIRTY resident 02-twelfth-completed-frame 1 9776K
+VMDIRTY resident 02-twelfth-completed-frame 2 33.6M
+VMDIRTY resident 02-twelfth-completed-frame 3 178.0M
+VMDIRTY resident 02-twelfth-completed-frame 4 427.4M
+VMDIRTY resident 02-twelfth-completed-frame 5 182.8M
+TRIAL profile 12 02-twelfth-completed-frame 448137920 204191872 189104128 7864320
+TRIALTIME profile 23499.5489
+PHOTODIFF profile 12 37 0 2 44
+Harbor first complete frame: 454.22 MB physical (target 300 MB), 205.13 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4621376 792848 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 333662592 144808784 29999104 7864320
+TRIAL base 12 00-ready-before-draw 301287936 144473152 30572544 7864320
+TRIAL base 12 01-first-completed-frame 461408960 205593040 186974208 7864320
+TRIAL base 12 02-twelfth-completed-frame 456936128 204285520 189104128 7864320
+TRIALTIME base 4232.8740
+TRIAL wrap 12 00-target-before-world 4637824 799056 7864320 7864320
+TRIAL wrap 12 00-outdoor-CPU-before-draw 317639104 144109632 29999104 7864320
+TRIAL wrap 12 00-ready-before-draw 285002304 144401936 30572544 7864320
+TRIAL wrap 12 01-first-completed-frame 444107584 205494912 187318272 7864320
+TRIAL wrap 12 02-twelfth-completed-frame 439028544 204117008 189448192 7864320
+TRIALTIME wrap 3971.5710
+PHOTODIFF wrap 12 0 0 0 0
+Harbor first complete frame: 449.56 MB physical (target 300 MB), 205.15 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+TRIAL base 12 00-target-before-world 4604992 794896 7864320 7864320
+TRIAL base 12 00-outdoor-CPU-before-draw 323176832 144557776 29999104 7864320
+TRIAL base 12 00-ready-before-draw 289704448 144093344 30572544 7864320
+TRIAL base 12 01-first-completed-frame 455019328 205359600 186974208 7864320
+TRIAL base 12 02-twelfth-completed-frame 449776448 203948928 189104128 7864320
+TRIALTIME base 4395.2790
+TRIAL wrap 12 00-target-before-world 4621376 794896 7864320 7864320
+TRIAL wrap 12 00-outdoor-CPU-before-draw 323242304 144224512 29999104 7864320
+TRIAL wrap 12 00-ready-before-draw 290490816 144333312 30572544 7864320
+TRIAL wrap 12 01-first-completed-frame 452709120 205426288 187318272 7864320
+TRIAL wrap 12 02-twelfth-completed-frame 447367936 203995376 189448192 7864320
+TRIALTIME wrap 4350.7080
+PHOTODIFF wrap 12 33 0 2 40

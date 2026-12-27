@@ -1,0 +1,121 @@
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index 0411fc6..4a5ea96 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -290,6 +290,108 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
+              @"logicalIndexBytes":@(indexBytes),@"packedBuildingCells":@(packed.count),
+              @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
+ }
++// Post-measurement CPU census. Only one launch needs to enumerate the full
++// city. Compare individual asset costs against the actual installed batches.
++static unsigned long HousingTriangles(LCMesh *mesh) {
++    unsigned long triangles=0;
++    for (LCMeshGroup *group in mesh.groups) {
++        HCheck(group.indices.length % (3*sizeof(uint32_t))==0);
++        triangles+=group.indices.length/(3*sizeof(uint32_t));
++    }
++    return triangles;
++}
++
++static void HousingCensus(ReviewedWorldScene *world,SCNNode *camera,NSURL *out) {
++    id renderer=world.renderer;
++    LCCityMap *city=[renderer valueForKey:@"city"];
++    NSDictionary *housing=[renderer valueForKey:@"housing"];
++    NSArray *garages=[renderer valueForKey:@"garages"];
++    SCNNode *root=world.renderer.node;
++    simd_float3 eye=[root simdConvertPosition:(simd_float3){0} fromNode:camera];
++    HCheck(city && housing.count && root);
++    NSHashTable *materials=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    unsigned long totals[3]={0},liveTris=0,liveBytes=0,liveIndices=0,liveGroups=0,tiny=0,wide=0;
++    for (id cell in housing.allValues) @autoreleasepool {
++        SCNNode *node=[cell valueForKey:@"node"];
++        NSArray *levels=[cell valueForKey:@"levels"];
++        for (NSNumber *level in levels) totals[level.intValue]++;
++        if (!node.childNodes.count) continue;
++        NSDictionary *backing=CityGeometryBacking(node);
++        liveBytes += [backing[@"logicalSourceBytes"] unsignedLongValue];
++        liveIndices += [backing[@"logicalIndexBytes"] unsignedLongValue];
++        for (SCNNode *part in node.childNodes) {
++            for (SCNMaterial *material in part.geometry.materials) [materials addObject:material];
++            for (SCNGeometryElement *e in part.geometry.geometryElements) {
++                liveGroups++;
++                liveTris+=e.primitiveCount;
++                if(e.data.length<=4096) tiny++;
++                if(e.bytesPerIndex>2) wide++;
++            }
++        }
++    }
++    printf("HDLIVE %.6f %.6f %.6f %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n",
++        eye.x,eye.y,eye.z,(unsigned long)housing.count,totals[0],totals[1],totals[2],
++        liveTris,liveBytes,liveIndices,liveGroups,tiny,wide,(unsigned long)materials.count);
++    NSURL *done=[out URLByAppendingPathComponent:@"smena-lod.done"];
++    if ([NSFileManager.defaultManager fileExistsAtPath:done.path]) return;
++    unsigned long count=0,mounted=0,vertices=0;
++    for (NSInteger key=0;key<LCSurveyGridCount(city.grid);key++) @autoreleasepool {
++        id cell=housing[@(key)];
++        NSArray *levels=[cell valueForKey:@"levels"];
++        NSArray<LCRegionalBuilding *> *plans=cell ? [cell valueForKey:@"plans"] :
++            [city.architecture residentPlansForKey:key error:NULL];
++        HCheck(plans && (!cell || levels.count==plans.count));
++        unsigned long localTris=0,localVertices=0;
++        for (NSUInteger i=0;i<plans.count;i++) @autoreleasepool {
++            LCRegionalBuilding *p=plans[i];
++            int active=cell ? [levels[i] intValue] : -1;
++            float d=simd_distance(eye,simd_clamp(eye,p.low,p.high));
++            NSMutableString *line=[NSMutableString stringWithFormat:
++                @"HDLOD %ld %lu %ld %ld %ld %ld %lu %.5f %.5f %.5f %.5f %.5f %.5f %d %.5f",
++                (long)key,(unsigned long)i,(long)p.seed,(long)p.use,(long)p.style,(long)p.floors,
++                (unsigned long)p.walls.count,p.low.x,p.low.y,p.low.z,p.high.x,p.high.y,p.high.z,active,d];
++            for (int level=LCBuildingDetailSkyline;level<=LCBuildingDetailClose;level++) @autoreleasepool {
++                LCBuildingOutput *geometry=LCBuildingGenerate(@[p],@[@(level)],nil,garages);
++                LCMesh *parts[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
++                unsigned long tris=0,verts=0,groups=0,indexBytes=0;
++                for (int k=0;k<4;k++) {
++                    LCMesh *mesh=parts[k];
++                    unsigned long nt=HousingTriangles(mesh),nv=mesh.vertices.length/LCMeshStride;
++                    [line appendFormat:@" %lu %lu",nt,nv];
++                    HCheck(mesh.vertices.length+mesh.colors.length==48*nv);
++                    tris+=nt;verts+=nv;groups+=mesh.groups.count;
++                    for (LCMeshGroup *group in mesh.groups) {
++                        const uint32_t *indices=group.indices.bytes;
++                        unsigned long n=group.indices.length/sizeof(*indices);
++                        uint32_t high=0;
++                        for(unsigned long j=0;j<n;j++) high=MAX(high,indices[j]);
++                        HCheck(high<nv);
++                        indexBytes+=n*(high<=UINT16_MAX ? 2 : 4);
++                    }
++                }
++                LCMeshBatch *roof=[LCMeshBatch new];
++                LCRoofAtDetail(roof,p,level);
++                [line appendFormat:@" %lu %lu %lu",groups,indexBytes,HousingTriangles(roof.mesh)];
++                if(level==active){localTris+=tris;localVertices+=verts;}
++            }
++            puts(line.UTF8String);
++            count++;
++        }
++        if(cell) {
++            SCNNode *node=[cell valueForKey:@"node"];
++            unsigned long actual=0;
++            for(SCNNode *part in node.childNodes)
++                for(SCNGeometryElement *e in part.geometry.geometryElements)actual+=e.primitiveCount;
++            printf("HDBATCH %ld %lu %lu %lu\n",(long)key,localTris,actual,localVertices);
++            mounted+=localTris;vertices+=localVertices;
++        }
++    }
++    printf("HDDONE %lu %lu %lu %lu %lu\n",count,mounted,liveTris,vertices*48,liveBytes);
++    fflush(stdout);
++    HCheck(mounted==liveTris && vertices*48==liveBytes);
++    [NSData.data writeToURL:done atomically:YES];
++}
++
+ static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
+     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
+     if (!path.length) return;
+@@ -377,6 +479,7 @@ int main(int argc,char **argv){@autoreleasepool {
+         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
+                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+         SaveResidentStages();
++        @autoreleasepool { HousingCensus(presentation,cam,out); }
+         return 0;
+     }
+     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";

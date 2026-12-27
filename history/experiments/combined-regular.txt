@@ -1,0 +1,9 @@
+Harbor first complete frame: 449.58 MB physical (target 300 MB), 205.22 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+Street prefetch attributes: 9981216 logical bytes, 4132247 stored bytes
+Completed street prefetch: 80 jobs, 80 with prepared meshes, 1087206 logical index bytes saved (2174412 to 1087206)
+Harbor first complete frame: 452.53 MB physical (target 300 MB), 205.64 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+Street prefetch attributes: 9981216 logical bytes, 4132247 stored bytes
+Completed street prefetch: 80 jobs, 80 with prepared meshes, 1087206 logical index bytes saved (2174412 to 1087206)
+Harbor first complete frame: 450.83 MB physical (target 300 MB), 205.20 MB live heap, 186.97 MB Metal, 330 cars, 121 NPCs
+Street prefetch attributes: 9981216 logical bytes, 4132247 stored bytes
+Completed street prefetch: 80 jobs, 80 with prepared meshes, 1087206 logical index bytes saved (2174412 to 1087206)

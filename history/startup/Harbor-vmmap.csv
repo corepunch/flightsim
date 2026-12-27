@@ -1,0 +1,3 @@
+﻿stage,malloc_approx_dirty_bytes,cgImage_approx_dirty_bytes,cgRasterData_approx_dirty_bytes,foundation_approx_dirty_bytes,ioGraphics_approx_dirty_bytes,remaining_approx_dirty_bytes,total_approx_dirty_bytes
+00-ready-before-draw,142501478,112721920,10010624,52323942,7159808,4954522,329672294
+01-first-completed-frame,176160768,29255270,10010624,52323942,231735296,6032590,505518490

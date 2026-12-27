@@ -1,0 +1,21 @@
+﻿stage,description,delta_bytes,total_bytes
+main.entry,Вход в main,2360192,2360192
+main.target,"Подготовка приложения, камера и Metal",2326784,4686976
+map.buildings-plan.ready,"Загрузка схемы карты, рельефа и планов",3506176,8193152
+map.routes.ready,Маршруты,19873856,28067008
+map.world.decoded,"Движение, коллизии и записи мира",4194304,32261312
+map.wayfinding-signs,Указатели и разметка,1818624,34079936
+map.solids-world-wayfinding.ready,Проверка местных пешеходных переходов,28966912,63046848
+map.solids.sealed,"Остановки, схема ж/д, выступы домов, индекс коллизий",1310720,64357568
+survey.city-open.ready,Выход из загрузчика карты,-23986176,40371392
+world.walk-network.ready,"Ворота, справочники и пешеходная сеть",11321344,51692736
+session.scheduled-passengers,"Старт симуляции, миссий, движения и пассажиров",884736,52577472
+renderer.player-rig,Герой со скелетом,8045056,60622528
+presentation.sky.ready,Покров земли и небо,1032256,61654784
+city.palettes.ready,"Палитры, свет и приёмники теней",11141184,72795968
+presentation.garages.ready,Подготовка букв для парковки без моделей гаражей,2981952,75777920
+session.initial-hud-update,"Освещение, порталы и создание HUD",1605632,77383552
+main.session-drained,Освобождение временных объектов сессии,-9469952,67913600
+00-ready-before-draw,SCNRenderer и первый такт,-49152,67864448
+encoded,Командный буфер и renderAtTime,2129984,69994432
+01-first-completed-frame,"Отправка, выполнение и очистка кадра",8994816,78989248

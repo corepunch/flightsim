@@ -1,0 +1,421 @@
+Harbor first complete frame: 512.82 MB physical (target 300 MB), 200.50 MB live heap, 234.73 MB Metal, 330 cars, 121 NPCs
+TARGET base 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR base 1 1   review                                main + 1076
+CREATOR base 1 2   dyld                                  start + 6076
+TARGET base 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR base 2 1   review                                main + 1292
+CREATOR base 2 2   dyld                                  start + 6076
+TRIAL base 12 00-target-before-world 4801664 931184 7864320 7864320
+CROWN base 0 7783
+CROWN base 1 15016
+CROWN base 2 20383
+CROWN base 3 22406
+CROWN base 4 20547
+CROWN base 5 15305
+CROWN base 6 11280
+CROWN base 7 9323
+CROWN base 8 8498
+CROWN base 9 8356
+CROWN base 10 8299
+CROWN base 11 7842
+CROWN base 12 6992
+CROWN base 13 5832
+CROWN base 14 4594
+CROWN base 15 3658
+TRIAL base 12 00-outdoor-CPU-before-draw 197298176 112606048 14073856 7864320
+TRIAL base 12 00-ready-before-draw 203737280 122048576 14172160 7864320
+TARGET base 3 1536x1536 fmt252 mode2 bytes9437184 usage5 samples1
+TARGET base 4 1280x768 fmt252 mode3 bytes0 usage4 samples1
+CREATOR base 4 1   SceneKit                              -[SCNMTLResourceManager(Textures) newTextureWithDescriptor:] + 68
+CREATOR base 4 2   SceneKit                              _ZN17SCNMTLTexturePool8allocateE17SCNMTLTextureDescP20MTLTextureDescriptorb + 164
+CREATOR base 4 3   SceneKit                              _ZN3C3D11RenderGraph14createResourceERNS_16PassIODescriptorEPS1_bbb + 280
+CREATOR base 4 4   SceneKit                              _ZN3C3D11RenderGraph17allocateResourcesEv + 2560
+CREATOR base 4 5   SceneKit                              C3DEngineContextRenderWithRenderGraph + 60
+CREATOR base 4 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR base 4 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR base 4 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR base 4 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA base f1 color- depth#3/252/ stencil- load0 store1
+PASSDATA base f1 color#1/80/ depth#4/252/ stencil- load2 store1
+TARGET base 5 1280x768 fmt80 mode2 bytes3932160 usage21 samples1
+CREATOR base 5 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 588
+CREATOR base 5 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR base 5 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR base 5 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR base 5 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR base 5 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR base 5 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR base 5 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR base 5 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+TARGET base 6 1280x768 fmt260 mode2 bytes7864320 usage4 samples1
+CREATOR base 6 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 728
+CREATOR base 6 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR base 6 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR base 6 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR base 6 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR base 6 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR base 6 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR base 6 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR base 6 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA base f1 color#5/80/ depth#6/260/ stencil#6/260/ load2 store1
+PASSDATA base f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA base f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL base 12 01-first-completed-frame 324880832 161221344 128090112 7864320
+PASSDATA base f12 color- depth#3/252/ stencil- load2 store1
+PASSDATA base f12 color#1/80/ depth#4/252/ stencil- load2 store1
+PASSDATA base f12 color#5/80/ depth#6/260/ stencil#6/260/ load2 store1
+PASSDATA base f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA base f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL base 12 02-twelfth-completed-frame 321800640 160983328 129302528 7864320
+TRIALTIME base 2545.9341
+ALIVE base #6/260/ 7864320
+ALIVE base #3/252/ 9437184
+ALIVE base #1/80/ 3932160
+ALIVE base #4/252/ 0
+ALIVE base #2/252/ 3932160
+ALIVE base #5/80/ 3932160
+TARGET noHUD 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR noHUD 1 1   review                                main + 1076
+CREATOR noHUD 1 2   dyld                                  start + 6076
+TARGET noHUD 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR noHUD 2 1   review                                main + 1292
+CREATOR noHUD 2 2   dyld                                  start + 6076
+TRIAL noHUD 12 00-target-before-world 4932800 991600 7864320 7864320
+CROWN noHUD 0 7783
+CROWN noHUD 1 15016
+CROWN noHUD 2 20383
+CROWN noHUD 3 22406
+CROWN noHUD 4 20547
+CROWN noHUD 5 15305
+CROWN noHUD 6 11280
+CROWN noHUD 7 9323
+CROWN noHUD 8 8498
+CROWN noHUD 9 8356
+CROWN noHUD 10 8299
+CROWN noHUD 11 7842
+CROWN noHUD 12 6992
+CROWN noHUD 13 5832
+CROWN noHUD 14 4594
+CROWN noHUD 15 3658
+TRIAL noHUD 12 00-outdoor-CPU-before-draw 208521280 112530304 14073856 7864320
+TRIAL noHUD 12 00-ready-before-draw 217336000 121884016 14073856 7864320
+TARGET noHUD 3 1536x1536 fmt252 mode2 bytes9437184 usage5 samples1
+PASSDATA noHUD f1 color- depth#3/252/ stencil- load0 store1
+PASSDATA noHUD f1 color#1/80/ depth#2/252/ stencil- load2 store1
+TRIAL noHUD 12 01-first-completed-frame 315509120 160616880 110018560 7864320
+PASSDATA noHUD f12 color- depth#3/252/ stencil- load2 store1
+PASSDATA noHUD f12 color#1/80/ depth#2/252/ stencil- load2 store1
+TRIAL noHUD 12 02-twelfth-completed-frame 316721536 160605264 111067136 7864320
+TRIALTIME noHUD 6360.2879
+ALIVE noHUD #2/252/ 3932160
+ALIVE noHUD #1/80/ 3932160
+ALIVE noHUD #3/252/ 9437184
+PHOTODIFF noHUD 12 136710 126178 243 11298935
+TARGET noShadow 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR noShadow 1 1   review                                main + 1076
+CREATOR noShadow 1 2   dyld                                  start + 6076
+TARGET noShadow 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR noShadow 2 1   review                                main + 1292
+CREATOR noShadow 2 2   dyld                                  start + 6076
+TRIAL noShadow 12 00-target-before-world 4867264 1009600 7864320 7864320
+CROWN noShadow 0 7783
+CROWN noShadow 1 15016
+CROWN noShadow 2 20383
+CROWN noShadow 3 22406
+CROWN noShadow 4 20547
+CROWN noShadow 5 15305
+CROWN noShadow 6 11280
+CROWN noShadow 7 9323
+CROWN noShadow 8 8498
+CROWN noShadow 9 8356
+CROWN noShadow 10 8299
+CROWN noShadow 11 7842
+CROWN noShadow 12 6992
+CROWN noShadow 13 5832
+CROWN noShadow 14 4594
+CROWN noShadow 15 3658
+TRIAL noShadow 12 00-outdoor-CPU-before-draw 203032640 112865984 14073856 7864320
+TRIAL noShadow 12 00-ready-before-draw 211798272 121966192 14172160 7864320
+TARGET noShadow 3 1280x768 fmt252 mode3 bytes0 usage4 samples1
+CREATOR noShadow 3 1   SceneKit                              -[SCNMTLResourceManager(Textures) newTextureWithDescriptor:] + 68
+CREATOR noShadow 3 2   SceneKit                              _ZN17SCNMTLTexturePool8allocateE17SCNMTLTextureDescP20MTLTextureDescriptorb + 164
+CREATOR noShadow 3 3   SceneKit                              _ZN3C3D11RenderGraph14createResourceERNS_16PassIODescriptorEPS1_bbb + 280
+CREATOR noShadow 3 4   SceneKit                              _ZN3C3D11RenderGraph17allocateResourcesEv + 2560
+CREATOR noShadow 3 5   SceneKit                              C3DEngineContextRenderWithRenderGraph + 60
+CREATOR noShadow 3 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR noShadow 3 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR noShadow 3 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR noShadow 3 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA noShadow f1 color#1/80/ depth#3/252/ stencil- load2 store1
+TARGET noShadow 4 1280x768 fmt80 mode2 bytes3932160 usage21 samples1
+CREATOR noShadow 4 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 588
+CREATOR noShadow 4 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR noShadow 4 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR noShadow 4 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR noShadow 4 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR noShadow 4 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR noShadow 4 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR noShadow 4 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR noShadow 4 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+TARGET noShadow 5 1280x768 fmt260 mode2 bytes7864320 usage4 samples1
+CREATOR noShadow 5 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 728
+CREATOR noShadow 5 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR noShadow 5 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR noShadow 5 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR noShadow 5 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR noShadow 5 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR noShadow 5 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR noShadow 5 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR noShadow 5 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA noShadow f1 color#4/80/ depth#5/260/ stencil#5/260/ load2 store1
+PASSDATA noShadow f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA noShadow f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL noShadow 12 01-first-completed-frame 311331264 151936368 114933760 7864320
+PASSDATA noShadow f12 color#1/80/ depth#3/252/ stencil- load2 store1
+PASSDATA noShadow f12 color#4/80/ depth#5/260/ stencil#5/260/ load2 store1
+PASSDATA noShadow f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA noShadow f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL noShadow 12 02-twelfth-completed-frame 312068544 151702992 116146176 7864320
+TRIALTIME noShadow 5393.7321
+ALIVE noShadow #4/80/ 3932160
+ALIVE noShadow #1/80/ 3932160
+ALIVE noShadow #3/252/ 0
+ALIVE noShadow #2/252/ 3932160
+ALIVE noShadow #5/260/ 7864320
+PHOTODIFF noShadow 12 109327 57077 131 1921341
+TARGET emptyHUD 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR emptyHUD 1 1   review                                main + 1076
+CREATOR emptyHUD 1 2   dyld                                  start + 6076
+TARGET emptyHUD 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR emptyHUD 2 1   review                                main + 1292
+CREATOR emptyHUD 2 2   dyld                                  start + 6076
+TRIAL emptyHUD 12 00-target-before-world 4818048 992688 7864320 7864320
+CROWN emptyHUD 0 7783
+CROWN emptyHUD 1 15016
+CROWN emptyHUD 2 20383
+CROWN emptyHUD 3 22406
+CROWN emptyHUD 4 20547
+CROWN emptyHUD 5 15305
+CROWN emptyHUD 6 11280
+CROWN emptyHUD 7 9323
+CROWN emptyHUD 8 8498
+CROWN emptyHUD 9 8356
+CROWN emptyHUD 10 8299
+CROWN emptyHUD 11 7842
+CROWN emptyHUD 12 6992
+CROWN emptyHUD 13 5832
+CROWN emptyHUD 14 4594
+CROWN emptyHUD 15 3658
+TRIAL emptyHUD 12 00-outdoor-CPU-before-draw 198461504 112437168 14073856 7864320
+TRIAL emptyHUD 12 00-ready-before-draw 206932224 122180832 14172160 7864320
+TARGET emptyHUD 3 1536x1536 fmt252 mode2 bytes9437184 usage5 samples1
+TARGET emptyHUD 4 1280x768 fmt252 mode3 bytes0 usage4 samples1
+CREATOR emptyHUD 4 1   SceneKit                              -[SCNMTLResourceManager(Textures) newTextureWithDescriptor:] + 68
+CREATOR emptyHUD 4 2   SceneKit                              _ZN17SCNMTLTexturePool8allocateE17SCNMTLTextureDescP20MTLTextureDescriptorb + 164
+CREATOR emptyHUD 4 3   SceneKit                              _ZN3C3D11RenderGraph14createResourceERNS_16PassIODescriptorEPS1_bbb + 280
+CREATOR emptyHUD 4 4   SceneKit                              _ZN3C3D11RenderGraph17allocateResourcesEv + 2560
+CREATOR emptyHUD 4 5   SceneKit                              C3DEngineContextRenderWithRenderGraph + 60
+CREATOR emptyHUD 4 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR emptyHUD 4 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR emptyHUD 4 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR emptyHUD 4 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA emptyHUD f1 color- depth#3/252/ stencil- load0 store1
+PASSDATA emptyHUD f1 color#1/80/ depth#4/252/ stencil- load2 store1
+TARGET emptyHUD 5 1280x768 fmt80 mode2 bytes3932160 usage21 samples1
+CREATOR emptyHUD 5 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 588
+CREATOR emptyHUD 5 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR emptyHUD 5 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR emptyHUD 5 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR emptyHUD 5 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR emptyHUD 5 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR emptyHUD 5 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR emptyHUD 5 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR emptyHUD 5 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+TARGET emptyHUD 6 1280x768 fmt260 mode2 bytes7864320 usage4 samples1
+CREATOR emptyHUD 6 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 728
+CREATOR emptyHUD 6 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR emptyHUD 6 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR emptyHUD 6 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR emptyHUD 6 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR emptyHUD 6 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR emptyHUD 6 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR emptyHUD 6 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR emptyHUD 6 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA emptyHUD f1 color#5/80/ depth#6/260/ stencil#6/260/ load2 store1
+TRIAL emptyHUD 12 01-first-completed-frame 318523840 161401440 121913344 7864320
+PASSDATA emptyHUD f12 color- depth#3/252/ stencil- load2 store1
+PASSDATA emptyHUD f12 color#1/80/ depth#4/252/ stencil- load2 store1
+PASSDATA emptyHUD f12 color#5/80/ depth#6/260/ stencil#6/260/ load2 store1
+TRIAL emptyHUD 12 02-twelfth-completed-frame 315328960 161291024 122961920 7864320
+TRIALTIME emptyHUD 2481.3700
+ALIVE emptyHUD #4/252/ 0
+ALIVE emptyHUD #3/252/ 9437184
+ALIVE emptyHUD #6/260/ 7864320
+ALIVE emptyHUD #1/80/ 3932160
+ALIVE emptyHUD #2/252/ 3932160
+ALIVE emptyHUD #5/80/ 3932160
+PHOTODIFF emptyHUD 12 136679 126178 243 11298899
+TARGET direct 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR direct 1 1   review                                main + 1076
+CREATOR direct 1 2   dyld                                  start + 6076
+TARGET direct 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR direct 2 1   review                                main + 1292
+CREATOR direct 2 2   dyld                                  start + 6076
+TRIAL direct 12 00-target-before-world 4801792 953712 7864320 7864320
+CROWN direct 0 7783
+CROWN direct 1 15016
+CROWN direct 2 20383
+CROWN direct 3 22406
+CROWN direct 4 20547
+CROWN direct 5 15305
+CROWN direct 6 11280
+CROWN direct 7 9323
+CROWN direct 8 8498
+CROWN direct 9 8356
+CROWN direct 10 8299
+CROWN direct 11 7842
+CROWN direct 12 6992
+CROWN direct 13 5832
+CROWN direct 14 4594
+CROWN direct 15 3658
+TRIAL direct 12 00-outdoor-CPU-before-draw 202017024 112822992 14073856 7864320
+TRIAL direct 12 00-ready-before-draw 209963456 121892240 14172160 7864320
+TARGET direct 3 1536x1536 fmt252 mode2 bytes9437184 usage5 samples1
+PASSDATA direct f1 color- depth#3/252/ stencil- load0 store1
+PASSDATA direct f1 color#1/80/ depth#2/252/ stencil- load2 store1
+PASSDATA direct f1 color#1/80/ depth- stencil- load1 store1
+PASSDATA direct f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA direct f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL direct 12 01-first-completed-frame 315296320 160955856 116293632 7864320
+PASSDATA direct f12 color- depth#3/252/ stencil- load2 store1
+PASSDATA direct f12 color#1/80/ depth#2/252/ stencil- load2 store1
+PASSDATA direct f12 color#1/80/ depth- stencil- load1 store1
+PASSDATA direct f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA direct f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL direct 12 02-twelfth-completed-frame 310381120 160798240 117506048 7864320
+TRIALTIME direct 2627.0959
+ALIVE direct #3/252/ 9437184
+ALIVE direct #2/252/ 3932160
+ALIVE direct #1/80/ 3932160
+PHOTODIFF direct 12 118748 68007 73 3578026
+TARGET directDepth 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR directDepth 1 1   review                                main + 1076
+CREATOR directDepth 1 2   dyld                                  start + 6076
+TARGET directDepth 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR directDepth 2 1   review                                main + 1292
+CREATOR directDepth 2 2   dyld                                  start + 6076
+TRIAL directDepth 12 00-target-before-world 4867264 989616 7864320 7864320
+CROWN directDepth 0 7783
+CROWN directDepth 1 15016
+CROWN directDepth 2 20383
+CROWN directDepth 3 22406
+CROWN directDepth 4 20547
+CROWN directDepth 5 15305
+CROWN directDepth 6 11280
+CROWN directDepth 7 9323
+CROWN directDepth 8 8498
+CROWN directDepth 9 8356
+CROWN directDepth 10 8299
+CROWN directDepth 11 7842
+CROWN directDepth 12 6992
+CROWN directDepth 13 5832
+CROWN directDepth 14 4594
+CROWN directDepth 15 3658
+TRIAL directDepth 12 00-outdoor-CPU-before-draw 196053056 113476320 14073856 7864320
+TRIAL directDepth 12 00-ready-before-draw 203311360 122092032 14172160 7864320
+TARGET directDepth 3 1536x1536 fmt252 mode2 bytes9437184 usage5 samples1
+PASSDATA directDepth f1 color- depth#3/252/ stencil- load0 store1
+PASSDATA directDepth f1 color#1/80/ depth#2/252/ stencil- load2 store1
+PASSDATA directDepth f1 color#1/80/ depth#2/252/ stencil- load1 store1
+PASSDATA directDepth f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA directDepth f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL directDepth 12 01-first-completed-frame 323881472 160944416 116293632 7864320
+PASSDATA directDepth f12 color- depth#3/252/ stencil- load2 store1
+PASSDATA directDepth f12 color#1/80/ depth#2/252/ stencil- load2 store1
+PASSDATA directDepth f12 color#1/80/ depth#2/252/ stencil- load1 store1
+PASSDATA directDepth f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA directDepth f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL directDepth 12 02-twelfth-completed-frame 318966272 160860784 117506048 7864320
+TRIALTIME directDepth 2558.8399
+ALIVE directDepth #1/80/ 3932160
+ALIVE directDepth #2/252/ 3932160
+ALIVE directDepth #3/252/ 9437184
+PHOTODIFF directDepth 12 118731 68007 73 3578004
+TARGET full 1 1280x768 fmt80 mode2 bytes3932160 usage4 samples1
+CREATOR full 1 1   review                                main + 1076
+CREATOR full 1 2   dyld                                  start + 6076
+TARGET full 2 1280x768 fmt252 mode2 bytes3932160 usage4 samples1
+CREATOR full 2 1   review                                main + 1292
+CREATOR full 2 2   dyld                                  start + 6076
+TRIAL full 12 00-target-before-world 4883648 986544 7864320 7864320
+CROWN full 0 7783
+CROWN full 1 15016
+CROWN full 2 20383
+CROWN full 3 22406
+CROWN full 4 20547
+CROWN full 5 15305
+CROWN full 6 11280
+CROWN full 7 9323
+CROWN full 8 8498
+CROWN full 9 8356
+CROWN full 10 8299
+CROWN full 11 7842
+CROWN full 12 6992
+CROWN full 13 5832
+CROWN full 14 4594
+CROWN full 15 3658
+TRIAL full 12 00-outdoor-CPU-before-draw 307267776 133329680 15810560 7864320
+TRIAL full 12 00-ready-before-draw 317688256 141039424 15908864 7864320
+TARGET full 3 1536x1536 fmt252 mode2 bytes9437184 usage5 samples1
+TARGET full 4 1280x768 fmt252 mode3 bytes0 usage4 samples1
+CREATOR full 4 1   SceneKit                              -[SCNMTLResourceManager(Textures) newTextureWithDescriptor:] + 68
+CREATOR full 4 2   SceneKit                              _ZN17SCNMTLTexturePool8allocateE17SCNMTLTextureDescP20MTLTextureDescriptorb + 164
+CREATOR full 4 3   SceneKit                              _ZN3C3D11RenderGraph14createResourceERNS_16PassIODescriptorEPS1_bbb + 280
+CREATOR full 4 4   SceneKit                              _ZN3C3D11RenderGraph17allocateResourcesEv + 2560
+CREATOR full 4 5   SceneKit                              C3DEngineContextRenderWithRenderGraph + 60
+CREATOR full 4 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR full 4 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR full 4 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR full 4 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA full f1 color- depth#3/252/ stencil- load0 store1
+PASSDATA full f1 color#1/80/ depth#4/252/ stencil- load2 store1
+TARGET full 5 1280x768 fmt80 mode2 bytes3932160 usage21 samples1
+CREATOR full 5 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 588
+CREATOR full 5 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR full 5 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR full 5 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR full 5 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR full 5 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR full 5 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR full 5 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR full 5 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+TARGET full 6 1280x768 fmt260 mode2 bytes7864320 usage4 samples1
+CREATOR full 6 1   SceneKit                              -[SCNMTLRenderContext renderSKSceneWithRenderer:overlay:atTime:] + 728
+CREATOR full 6 2   SceneKit                              -[SCNRenderer _drawOverlaySceneAtTime:] + 220
+CREATOR full 6 3   SceneKit                              _ZN3C3D11OverlayPass7executeERKNS_10RenderArgsE + 48
+CREATOR full 6 4   SceneKit                              _ZN3C3D13__renderSliceEPNS_11RenderGraphEPNS_10RenderPassERtRKNS0_9GraphNodeERPNS0_5StageENS_10RenderArgsEbRPU27objcproto16MTLCommandBuffer11objc_object + 2688
+CREATOR full 6 5   SceneKit                              _ZN3C3D11RenderGraph7executeEv + 4004
+CREATOR full 6 6   SceneKit                              -[SCNRenderer _renderSceneWithEngineContext:sceneTime:] + 1156
+CREATOR full 6 7   SceneKit                              -[SCNRenderer _drawSceneWithNewRenderer:] + 220
+CREATOR full 6 8   SceneKit                              -[SCNRenderer _drawScene:] + 44
+CREATOR full 6 9   SceneKit                              -[SCNRenderer _drawAtTime:] + 484
+PASSDATA full f1 color#5/80/ depth#6/260/ stencil#6/260/ load2 store1
+PASSDATA full f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA full f1 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL full 12 01-first-completed-frame 501648256 200669664 234733568 7864320
+PASSDATA full f12 color- depth#3/252/ stencil- load2 store1
+PASSDATA full f12 color#1/80/ depth#4/252/ stencil- load2 store1
+PASSDATA full f12 color#5/80/ depth#6/260/ stencil#6/260/ load2 store1
+PASSDATA full f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+PASSDATA full f12 color#0/70/ depth#0/260/ stencil#0/260/ load2 store1
+TRIAL full 12 02-twelfth-completed-frame 497060736 199622608 237256704 7864320
+TRIALTIME full 4942.8740
+ALIVE full #6/260/ 7864320
+ALIVE full #3/252/ 9437184
+ALIVE full #4/252/ 0
+ALIVE full #1/80/ 3932160
+ALIVE full #5/80/ 3932160
+ALIVE full #2/252/ 3932160
+PHOTODIFF full 12 1507465 1389488 251 82739385
+Harbor first complete frame: 508.12 MB physical (target 300 MB), 200.59 MB live heap, 234.73 MB Metal, 330 cars, 121 NPCs
+Harbor first complete frame: 512.31 MB physical (target 300 MB), 200.89 MB live heap, 234.73 MB Metal, 330 cars, 121 NPCs
