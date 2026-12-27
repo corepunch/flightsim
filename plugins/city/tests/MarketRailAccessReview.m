@@ -218,6 +218,30 @@ static void CheckPackedSteel(NSArray<SCNMaterial *> *palette,id<MTLDevice> devic
         }
     }
     ReviewRequire(offsets==3,@"Rail shading ranges overlap");
+    SCNNode *local=[SCNNode node];
+    // The nearest part of the second box is 199 m from the first eye.
+    // Bring it back from the other side, then cross the line a second time.
+    for(int pass=0;pass<3;++pass) {
+        simd_float2 eye={pass==1?220:-100,20};
+        [source mountAround:eye distance:100 parent:local palette:palette device:device];
+        SCNGeometry *g=local.childNodes.firstObject.geometry;
+        ReviewRequire(local.childNodes.count==1 && g.firstMaterial==palette[pass==1?LCRailGirder:LCRailConcrete],
+                      @"The rail window must retire the opposite section");
+        SCNGeometry *ref=nil;
+        for(SCNNode *node in packed.childNodes)if(node.geometry.firstMaterial==g.firstMaterial)ref=node.geometry;
+        for(NSString *semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,
+                                     SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor]){
+            SCNGeometrySource *v=[g geometrySourcesForSemantic:semantic].firstObject;
+            SCNGeometrySource *r=[ref geometrySourcesForSemantic:semantic].firstObject;
+            const uint8_t *actual=MeshAttributeBytes(g,v,NULL),*expected=MeshAttributeBytes(ref,r,NULL);
+            ReviewRequire(actual && expected && v.vectorCount==r.vectorCount && v.dataStride==r.dataStride,
+                          @"Reloaded rail section lost its vertex layout");
+            for(NSUInteger i=0;i<v.vectorCount;i++)
+                ReviewRequire(!memcmp(actual+v.dataOffset+i*v.dataStride,expected+r.dataOffset+i*r.dataStride,
+                                      v.componentsPerVector*v.bytesPerComponent),@"Reloaded rail attributes changed");
+        }
+    }
+    printf("PASS rail section mount, eviction, reload and packed attribute parity\n");
     // SceneKit prepares the native triangle query data with its renderer.
     // Test the same isolated top face in each section, away from its seam.
     NSDictionary *options=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO,

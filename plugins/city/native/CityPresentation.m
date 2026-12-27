@@ -239,7 +239,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     [self updateClock:time initial:NO];
     [_streetLighting updateEye:eye time:time strength:_day.street];
     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
-    [_rail update:time];
+    [_rail update:time eye:eye.xz];
     [_scenery updateSignals:time];
     // A validated city can move from a staging scene to the display scene.
     // Tick this presentation's provider, not the attachment used at init.
