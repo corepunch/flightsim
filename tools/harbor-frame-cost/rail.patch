@@ -31,6 +31,77 @@ index 58da55b..0411446 100644
 +backdrop before using a cooked chain. Repaired photos keep the processed
 +raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
 +their small pixel region independently of the source photograph.
+diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
+index b659507..b140c94 100644
+--- a/games/harbor-district/cgame/HPedestrians.m
++++ b/games/harbor-district/cgame/HPedestrians.m
+@@ -702,2 +702,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+-        NSMutableData *packed=[NSMutableData dataWithLength:n*sizeof(uint16_t)];uint16_t *cm=packed.mutableBytes;
+-        for(NSUInteger i=0;i<n;++i)cm[i]=isfinite(d[i])?(uint16_t)ceilf(d[i]*100.f):UINT16_MAX;
++        NSMutableData *packed=[NSMutableData dataWithLength:HWalkAccessBytes(d,n)];
++        HWalkStoreAccess(packed.mutableBytes,packed.length,d,n);
+@@ -706 +706 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+-            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&cm[u]!=UINT16_MAX)[entrances addObject:@(u)];
++            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&isfinite(d[u]))[entrances addObject:@(u)];
+@@ -713,2 +713,3 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+-    NSData *m=_commuteAccess[station];if(!m||node<0||(NSUInteger)node>=m.length/sizeof(uint16_t))return INFINITY;
+-    uint16_t c=((const uint16_t *)m.bytes)[node];return c==UINT16_MAX?INFINITY:(float)c*.01f;
++    NSData *m=_commuteAccess[station];
++    uint16_t c=HWalkAccessAt(m.bytes,m.length,_ordinaryNodeCount,(NSUInteger)node);
++    return c==UINT16_MAX?INFINITY:(float)c*.01f;
+diff --git a/games/harbor-district/cgame/HWalkEdge.h b/games/harbor-district/cgame/HWalkEdge.h
+index 03d92f4..988850c 100644
+--- a/games/harbor-district/cgame/HWalkEdge.h
++++ b/games/harbor-district/cgame/HWalkEdge.h
+@@ -8,0 +9,48 @@ _Static_assert(sizeof(HWalkEdge)==12,"Packed immutable pedestrian adjacency edge
++
++// A bus stop only reaches nodes within a 215 m walk. Each group of 32 nodes
++// stores a reachability mask and an offset into the packed centimetres.
++// Dense rows use the original uint16_t array whenever it is no larger.
++// The graph reader caps nodes at 200,000 and all finite costs at 215 m.
++#include <stddef.h>
++#include <math.h>
++typedef struct { uint32_t mask, first; } HWalkAccessGroup;
++_Static_assert(sizeof(HWalkAccessGroup)==8,"Pedestrian access group layout");
++
++static inline size_t HWalkAccessBytes(const float *distance, size_t count) {
++    size_t reached=0;
++    for (size_t i=0;i<count;++i) reached+=isfinite(distance[i])!=0;
++    size_t dense=count*sizeof(uint16_t);
++    size_t sparse=((count+31)/32)*sizeof(HWalkAccessGroup)+reached*sizeof(uint16_t);
++    return sparse<dense ? sparse : dense;
++}
++
++// The caller supplies exactly HWalkAccessBytes(distance,count) bytes.
++static inline void HWalkStoreAccess(void *storage,size_t bytes,const float *distance,size_t count) {
++    if (bytes==count*sizeof(uint16_t)) {
++        uint16_t *cm=storage;
++        for (size_t i=0;i<count;++i)
++            cm[i]=isfinite(distance[i]) ? (uint16_t)ceilf(distance[i]*100.f) : UINT16_MAX;
++        return;
++    }
++    HWalkAccessGroup *groups=storage;
++    uint16_t *cm=(uint16_t *)(groups+(count+31)/32);
++    uint32_t used=0;
++    for (size_t i=0;i<count;++i) {
++        HWalkAccessGroup *group=groups+i/32;
++        if (!(i%32)) *group=(HWalkAccessGroup){0,used};
++        if (!isfinite(distance[i])) continue;
++        group->mask|=UINT32_C(1)<<(i%32);
++        cm[used++]=(uint16_t)ceilf(distance[i]*100.f);
++    }
++}
++
++static inline uint16_t HWalkAccessAt(const void *storage,size_t bytes,size_t count,size_t node) {
++    if (!storage || node>=count) return UINT16_MAX;
++    if (bytes==count*sizeof(uint16_t)) return ((const uint16_t *)storage)[node];
++    const HWalkAccessGroup *groups=storage;
++    HWalkAccessGroup group=groups[node/32];
++    uint32_t bit=UINT32_C(1)<<(node%32);
++    if (!(group.mask&bit)) return UINT16_MAX;
++    const uint16_t *cm=(const uint16_t *)(groups+(count+31)/32);
++    return cm[group.first+__builtin_popcount(group.mask&(bit-1))];
++}
 diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
 index df340b5..2772196 100644
 --- a/games/harbor-district/cgame/HWorld.m
@@ -46,6 +117,69 @@ index df340b5..2772196 100644
 +    if (_city.pedestrianNetwork) @autoreleasepool {
 +        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
 +    }
+diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
+index 178c4ee..6977a52 100644
+--- a/games/harbor-district/tests/Checks.mk
++++ b/games/harbor-district/tests/Checks.mk
+@@ -133 +133 @@ pedestrian-traffic-world: $(build)/checks | metal
+-pedestrian-traffic: $(build)/checks
++pedestrian-traffic: $(build)/checks walk-access
+@@ -201 +201,8 @@ $(groups): $(build)/checks | metal
+-simulation: authored-playback
++simulation: authored-playback walk-access
++
++.PHONY: walk-access
++walk-access: $(build)/walk-access
++	@$<
++$(build)/walk-access: $(tests)/WalkAccessTest.c $(game)/cgame/HWalkEdge.h
++	@mkdir -p $(@D)
++	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
+diff --git a/games/harbor-district/tests/WalkAccessTest.c b/games/harbor-district/tests/WalkAccessTest.c
+new file mode 100644
+index 0000000..9e545f5
+--- /dev/null
++++ b/games/harbor-district/tests/WalkAccessTest.c
+@@ -0,0 +1,40 @@
++#include "../cgame/HWalkEdge.h"
++#include <assert.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static void check(size_t count,unsigned density) {
++    float *d=malloc(count*sizeof(*d));
++    assert(d);
++    for(size_t i=0;i<count;++i)
++        d[i]=(i*71)%101<density ? (float)((i*91)%215000)/1000.f : INFINITY;
++    if(count>63 && density && density<100) {
++        d[0]=0; d[31]=215; d[32]=0.017f; d[63]=214.999f;
++    }
++    size_t bytes=HWalkAccessBytes(d,count);
++    assert(bytes<=count*sizeof(uint16_t));
++    if(density==101) assert(bytes==count*sizeof(uint16_t));
++    if(count>=65 && density<=5) assert(bytes<count*sizeof(uint16_t));
++    unsigned char *data=malloc(bytes+1);
++    assert(data);
++    memset(data,0xa5,bytes+1);
++    HWalkStoreAccess(data,bytes,d,count);
++    assert(data[bytes]==0xa5);
++    for(size_t i=0;i<count;++i) {
++        uint16_t reference=isfinite(d[i]) ? (uint16_t)ceilf(d[i]*100.f) : UINT16_MAX;
++        assert(HWalkAccessAt(data,bytes,count,i)==reference);
++    }
++    assert(HWalkAccessAt(data,bytes,count,count)==UINT16_MAX);
++    assert(HWalkAccessAt(data,bytes,count,SIZE_MAX)==UINT16_MAX);
++    free(data);free(d);
++}
++
++int main(void) {
++    const size_t counts[]={1,4,5,31,32,33,63,64,65,50094,200000};
++    const unsigned densities[]={0,1,5,49,86,87,88,100,101};
++    for(size_t i=0;i<sizeof(counts)/sizeof(*counts);++i)
++        for(size_t j=0;j<sizeof(densities)/sizeof(*densities);++j)check(counts[i],densities[j]);
++    assert(HWalkAccessAt(NULL,0,20,3)==UINT16_MAX);
++    puts("PASS dense and sparse bus stop access costs at every tested node");
++}
 diff --git a/plugins/buildings/src/LCPhotoElevation.m b/plugins/buildings/src/LCPhotoElevation.m
 index 15e0845..fc52da1 100644
 --- a/plugins/buildings/src/LCPhotoElevation.m

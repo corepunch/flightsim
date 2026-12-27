@@ -452,7 +452,7 @@ index 485b016..e87c4bd 100644
 -    HHUD *hud=(HHUD *)_session.hud;
 +    id<HGameplayHUD> hud=_session.hudController;
 diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
-index 4624c39..b659507 100644
+index 4624c39..b140c94 100644
 --- a/games/harbor-district/cgame/HPedestrians.m
 +++ b/games/harbor-district/cgame/HPedestrians.m
 @@ -20,2 +20,4 @@ enum {HLandingRoomsPerNode=4,HLocalLandingRoomLimit=64};
@@ -474,10 +474,24 @@ index 4624c39..b659507 100644
 -    _searchClosed=[NSMutableData dataWithLength:n];
 -    _searchCongestion=[NSMutableData dataWithLength:n*sizeof(float)];
 +    _searchState=[NSMutableData dataWithLength:n];
-@@ -1064 +1067 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -699,2 +702,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+-        NSMutableData *packed=[NSMutableData dataWithLength:n*sizeof(uint16_t)];uint16_t *cm=packed.mutableBytes;
+-        for(NSUInteger i=0;i<n;++i)cm[i]=isfinite(d[i])?(uint16_t)ceilf(d[i]*100.f):UINT16_MAX;
++        NSMutableData *packed=[NSMutableData dataWithLength:HWalkAccessBytes(d,n)];
++        HWalkStoreAccess(packed.mutableBytes,packed.length,d,n);
+@@ -703 +706 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+-            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&cm[u]!=UINT16_MAX)[entrances addObject:@(u)];
++            if(places[i].kind==HWalkWork&&places[i].waiting&&u>=0&&(NSUInteger)u<n&&isfinite(d[u]))[entrances addObject:@(u)];
+@@ -710,2 +713,3 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+-    NSData *m=_commuteAccess[station];if(!m||node<0||(NSUInteger)node>=m.length/sizeof(uint16_t))return INFINITY;
+-    uint16_t c=((const uint16_t *)m.bytes)[node];return c==UINT16_MAX?INFINITY:(float)c*.01f;
++    NSData *m=_commuteAccess[station];
++    uint16_t c=HWalkAccessAt(m.bytes,m.length,_ordinaryNodeCount,(NSUInteger)node);
++    return c==UINT16_MAX?INFINITY:(float)c*.01f;
+@@ -1064 +1068 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    HWalkProof *proof=nil;
 +    uint8_t *keys=NULL,*results=NULL;NSUInteger slot=0;
-@@ -1068,3 +1071,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1068,3 +1072,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        proof=&((HWalkProof *)_proofs.mutableBytes)[hash&(HWalkProofCount-1)];
 -        if(proof->result&&memcmp(&proof->from,&a,8)==0&&memcmp(&proof->to,&b,8)==0)
 -            return proof->result==1;
@@ -485,34 +499,34 @@ index 4624c39..b659507 100644
 +        HWalkProofKey *entry=(HWalkProofKey *)keys+slot;
 +        if(results[slot]&&memcmp(&entry->from,&a,8)==0&&memcmp(&entry->to,&b,8)==0)
 +            return results[slot]==1;
-@@ -1078 +1082 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1078 +1083 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    if(proof)*proof=(HWalkProof){a,b,clear?1:2};
 +    if(results){HWalkProofKey *entry=(HWalkProofKey *)keys+slot;entry->from=a;entry->to=b;results[slot]=clear?1:2;}
-@@ -1108,2 +1112,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1108,2 +1113,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    uint32_t *via=_searchVia.mutableBytes;uint8_t *closed=_searchClosed.mutableBytes;
 -    memset(closed,0,n);
 +    uint32_t *via=_searchVia.mutableBytes;uint8_t *state=_searchState.mutableBytes;
 +    memset(state,0,n);
-@@ -1112,2 +1115,0 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1112,2 +1116,0 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    float *congestion=_searchCongestion.mutableBytes;
 -    memset(congestion,0,n*sizeof(float));
-@@ -1117 +1119,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1117 +1120,4 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        if(agenda.lastNode>=0&&agenda.lastNode<n)congestion[agenda.lastNode]+=5;
 +        // Contributions are exact multiples of 2.5; store those units and
 +        // cap at eight (the existing 20-point search penalty cap).
 +        if(agenda.lastNode>=0&&agenda.lastNode<n)
 +            state[agenda.lastNode]=MIN(HWalkCongestionUnits,state[agenda.lastNode]+HWalkLastNodeUnits);
-@@ -1120 +1125,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1120 +1126,2 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -            if(node&&node.unsignedIntegerValue<(NSUInteger)n)congestion[node.unsignedIntegerValue]+=2.5f;
 +            if(node&&node.unsignedIntegerValue<(NSUInteger)n)
 +                state[node.unsignedIntegerValue]=MIN(HWalkCongestionUnits,state[node.unsignedIntegerValue]+HWalkPathNodeUnits);
-@@ -1129 +1135 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1129 +1136 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -        int a=Pop(&heap).node; if(closed[a]) continue;closed[a]=1;expansions++;
 +        int a=Pop(&heap).node; if(state[a]&HWalkClosedMask) continue;state[a]|=HWalkClosedMask;expansions++;
-@@ -1133 +1139 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1133 +1140 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -            float cost=d[a]+e.cost+fminf(20,congestion[b]);
 +            float cost=d[a]+e.cost+2.5f*(state[b]&HWalkCongestionMask);
-@@ -1141 +1147 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+@@ -1141 +1148 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
 diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
@@ -1528,6 +1542,59 @@ index 0d7d417..c7d463f 100644
 @@ -1528 +1575 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
 -    NSArray *pair = [self surfaces:finish];
 +    NSArray *pair = mounted.surfaces = [self surfaces:finish];
+diff --git a/games/harbor-district/cgame/HWalkEdge.h b/games/harbor-district/cgame/HWalkEdge.h
+index 03d92f4..988850c 100644
+--- a/games/harbor-district/cgame/HWalkEdge.h
++++ b/games/harbor-district/cgame/HWalkEdge.h
+@@ -8,0 +9,48 @@ _Static_assert(sizeof(HWalkEdge)==12,"Packed immutable pedestrian adjacency edge
++
++// A bus stop only reaches nodes within a 215 m walk. Each group of 32 nodes
++// stores a reachability mask and an offset into the packed centimetres.
++// Dense rows use the original uint16_t array whenever it is no larger.
++// The graph reader caps nodes at 200,000 and all finite costs at 215 m.
++#include <stddef.h>
++#include <math.h>
++typedef struct { uint32_t mask, first; } HWalkAccessGroup;
++_Static_assert(sizeof(HWalkAccessGroup)==8,"Pedestrian access group layout");
++
++static inline size_t HWalkAccessBytes(const float *distance, size_t count) {
++    size_t reached=0;
++    for (size_t i=0;i<count;++i) reached+=isfinite(distance[i])!=0;
++    size_t dense=count*sizeof(uint16_t);
++    size_t sparse=((count+31)/32)*sizeof(HWalkAccessGroup)+reached*sizeof(uint16_t);
++    return sparse<dense ? sparse : dense;
++}
++
++// The caller supplies exactly HWalkAccessBytes(distance,count) bytes.
++static inline void HWalkStoreAccess(void *storage,size_t bytes,const float *distance,size_t count) {
++    if (bytes==count*sizeof(uint16_t)) {
++        uint16_t *cm=storage;
++        for (size_t i=0;i<count;++i)
++            cm[i]=isfinite(distance[i]) ? (uint16_t)ceilf(distance[i]*100.f) : UINT16_MAX;
++        return;
++    }
++    HWalkAccessGroup *groups=storage;
++    uint16_t *cm=(uint16_t *)(groups+(count+31)/32);
++    uint32_t used=0;
++    for (size_t i=0;i<count;++i) {
++        HWalkAccessGroup *group=groups+i/32;
++        if (!(i%32)) *group=(HWalkAccessGroup){0,used};
++        if (!isfinite(distance[i])) continue;
++        group->mask|=UINT32_C(1)<<(i%32);
++        cm[used++]=(uint16_t)ceilf(distance[i]*100.f);
++    }
++}
++
++static inline uint16_t HWalkAccessAt(const void *storage,size_t bytes,size_t count,size_t node) {
++    if (!storage || node>=count) return UINT16_MAX;
++    if (bytes==count*sizeof(uint16_t)) return ((const uint16_t *)storage)[node];
++    const HWalkAccessGroup *groups=storage;
++    HWalkAccessGroup group=groups[node/32];
++    uint32_t bit=UINT32_C(1)<<(node%32);
++    if (!(group.mask&bit)) return UINT16_MAX;
++    const uint16_t *cm=(const uint16_t *)(groups+(count+31)/32);
++    return cm[group.first+__builtin_popcount(group.mask&(bit-1))];
++}
 diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
 index 9d0a3f3..2772196 100644
 --- a/games/harbor-district/cgame/HWorld.m
@@ -1730,7 +1797,7 @@ index e96a9cd..9197935 100644
 @@ -10,0 +11 @@ int main(int argc, const char *argv[]) {
 +        if (!strcmp(group,"authored-playback")) { HCheckAuthoredPlayback(); return 0; }
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
-index 932a0af..178c4ee 100644
+index 932a0af..6977a52 100644
 --- a/games/harbor-district/tests/Checks.mk
 +++ b/games/harbor-district/tests/Checks.mk
 @@ -41,0 +42,14 @@ first-frame-memory:
@@ -1748,6 +1815,9 @@ index 932a0af..178c4ee 100644
 +	    HARBOR_STOCK_TRACKS_DIR="$(display_resources)/games/harbor-district/data/people/stock-tracks" \
 +	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DisplayStartup --startup-display
 +
+@@ -119 +133 @@ pedestrian-traffic-world: $(build)/checks | metal
+-pedestrian-traffic: $(build)/checks
++pedestrian-traffic: $(build)/checks walk-access
 @@ -178,0 +193,6 @@ metal: $(build)/checks
 +# This witness inspects individual SCNAnimationPlayers in the USDZ control.
 +# Keep the normal simulation and character-animation runs on the selected
@@ -1755,23 +1825,30 @@ index 932a0af..178c4ee 100644
 +.PHONY: authored-playback
 +authored-playback: $(build)/checks | metal
 +	@HARBOR_STOCK_TRACKS_DIR= $< authored-playback
-@@ -180 +200,2 @@ $(groups): $(build)/checks | metal
+@@ -180 +200,9 @@ $(groups): $(build)/checks | metal
 -	@$< $@
 +	@$(build)/checks $@
-+simulation: authored-playback
-@@ -184 +205 @@ $(build)/toolchain: FORCE
++simulation: authored-playback walk-access
++
++.PHONY: walk-access
++walk-access: $(build)/walk-access
++	@$<
++$(build)/walk-access: $(tests)/WalkAccessTest.c $(game)/cgame/HWalkEdge.h
++	@mkdir -p $(@D)
++	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
+@@ -184 +212 @@ $(build)/toolchain: FORCE
 -	@{ clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
 +	@{ echo "empty_models=$(empty_models)" && clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
-@@ -189 +210 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+@@ -189 +217 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 -	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 +	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
-@@ -192 +213 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+@@ -192 +220 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 -$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
 +$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
-@@ -194 +215 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
+@@ -194 +222 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
 -frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 +frameworks := -framework CoreText -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
-@@ -214,0 +236,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
+@@ -214,0 +243,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
 +.PHONY: triangle-hud
 +triangle-hud: $(build)/triangle-hud
 +	@$< "$(or $(hud_library),$(display_resources)/shaders/TriangleHUD.metallib)"
@@ -1786,7 +1863,7 @@ index 932a0af..178c4ee 100644
 +	@clang $(frameworks) $^ -o $@
 +-include $(build)/$(city)/tests/ChartTrianglesReview.d
 +
-@@ -269,0 +305,10 @@ review_dir := $(root)/Reviews/$(review)
+@@ -269,0 +312,10 @@ review_dir := $(root)/Reviews/$(review)
 +ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
 +review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
 +$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
@@ -1797,14 +1874,14 @@ index 932a0af..178c4ee 100644
 +$(review_rail_library): plugins/city/render/RailInstances.metal plugins/city/render/RailCover.h plugins/city/render/RailInstances.h tools/build-rail-instances-shader.sh
 +	@tools/build-rail-instances-shader.sh macosx "$@"
 +endif
-@@ -273 +318 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
+@@ -273 +325 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
 -render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 +render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
-@@ -279,0 +325,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+@@ -279,0 +332,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
 +ifeq ($(review),GrandMeridianReview)
 +review_sources += sources/app/FinalHUD.m
 +endif
-@@ -293 +341 @@ review_objects := $(call objects,$(review_sources))
+@@ -293 +348 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library) $(review_rail_library)
 diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
@@ -2231,6 +2308,52 @@ index 0000000..b605a72
 +                   frame,hud.vertexCount,hud.batchCount,first,last);
 +        }
 +    }
++}
+diff --git a/games/harbor-district/tests/WalkAccessTest.c b/games/harbor-district/tests/WalkAccessTest.c
+new file mode 100644
+index 0000000..9e545f5
+--- /dev/null
++++ b/games/harbor-district/tests/WalkAccessTest.c
+@@ -0,0 +1,40 @@
++#include "../cgame/HWalkEdge.h"
++#include <assert.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static void check(size_t count,unsigned density) {
++    float *d=malloc(count*sizeof(*d));
++    assert(d);
++    for(size_t i=0;i<count;++i)
++        d[i]=(i*71)%101<density ? (float)((i*91)%215000)/1000.f : INFINITY;
++    if(count>63 && density && density<100) {
++        d[0]=0; d[31]=215; d[32]=0.017f; d[63]=214.999f;
++    }
++    size_t bytes=HWalkAccessBytes(d,count);
++    assert(bytes<=count*sizeof(uint16_t));
++    if(density==101) assert(bytes==count*sizeof(uint16_t));
++    if(count>=65 && density<=5) assert(bytes<count*sizeof(uint16_t));
++    unsigned char *data=malloc(bytes+1);
++    assert(data);
++    memset(data,0xa5,bytes+1);
++    HWalkStoreAccess(data,bytes,d,count);
++    assert(data[bytes]==0xa5);
++    for(size_t i=0;i<count;++i) {
++        uint16_t reference=isfinite(d[i]) ? (uint16_t)ceilf(d[i]*100.f) : UINT16_MAX;
++        assert(HWalkAccessAt(data,bytes,count,i)==reference);
++    }
++    assert(HWalkAccessAt(data,bytes,count,count)==UINT16_MAX);
++    assert(HWalkAccessAt(data,bytes,count,SIZE_MAX)==UINT16_MAX);
++    free(data);free(d);
++}
++
++int main(void) {
++    const size_t counts[]={1,4,5,31,32,33,63,64,65,50094,200000};
++    const unsigned densities[]={0,1,5,49,86,87,88,100,101};
++    for(size_t i=0;i<sizeof(counts)/sizeof(*counts);++i)
++        for(size_t j=0;j<sizeof(densities)/sizeof(*densities);++j)check(counts[i],densities[j]);
++    assert(HWalkAccessAt(NULL,0,20,3)==UINT16_MAX);
++    puts("PASS dense and sparse bus stop access costs at every tested node");
 +}
 diff --git a/plugins/buildings/scene-kit/LCScene.h b/plugins/buildings/scene-kit/LCScene.h
 index dd31b6e..67db61c 100644
