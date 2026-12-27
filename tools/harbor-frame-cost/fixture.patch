@@ -1,0 +1,40 @@
+diff --git a/plugins/city/src/City.h b/plugins/city/src/City.h
+index cf13159..233386e 100644
+--- a/plugins/city/src/City.h
++++ b/plugins/city/src/City.h
+@@ -9 +9,3 @@ NS_ASSUME_NONNULL_BEGIN
+-typedef NS_ENUM(NSInteger, LCFixtureKind) {
++// File kinds are validated as uint32_t before narrowing. Render variants
++// come from a single byte. Preserve -1 for an unspecified bench finish.
++typedef NS_ENUM(uint8_t, LCFixtureKind) {
+@@ -19 +21 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
+-@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
++@property(nonatomic, readonly) int8_t lamp, treeModel, seatFinish, containerVariant;
+diff --git a/plugins/city/src/CityMap.m b/plugins/city/src/CityMap.m
+index b5ed6d5..75be51e 100644
+--- a/plugins/city/src/CityMap.m
++++ b/plugins/city/src/CityMap.m
+@@ -6,2 +6 @@
+-@property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
+-@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
++@property(nonatomic) int8_t lamp, treeModel, seatFinish, containerVariant;
+@@ -8,0 +8 @@
++@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
+@@ -28 +28,3 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-@property(nonatomic) NSMutableData *decks, *rails, *underways;
++// Only populated cells own backing. Unoccupied layers return zero length
++// without allocating on a collision query.
++@property(nonatomic, nullable) NSMutableData *decks, *rails, *underways;
+@@ -37,3 +38,0 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-        _decks = [NSMutableData data];
+-        _rails = [NSMutableData data];
+-        _underways = [NSMutableData data];
+@@ -414,0 +414 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
++        if (!block.rails) block.rails = [NSMutableData data];
+@@ -420,0 +421 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
++        if (!block.decks) block.decks = [NSMutableData data];
+@@ -510,0 +512 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
++        if (!block.underways) block.underways = [NSMutableData data];
+@@ -772 +774 @@ static NSString *TransitSite(float x,float z) {
+-    fixture.kind = kind;
++    fixture.kind = (LCFixtureKind)kind;

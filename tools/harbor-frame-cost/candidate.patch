@@ -2382,6 +2382,18 @@ index d4d7ee8..6d12840 100644
 -    if(!g){g=[self loadNamed:name];if(g)_models[name]=g;}
 +    SCNGeometry *g=[_models objectForKey:name];
 +    if(!g){g=[self loadNamed:name];if(g)[_models setObject:g forKey:name];}
+diff --git a/plugins/city/src/City.h b/plugins/city/src/City.h
+index cf13159..233386e 100644
+--- a/plugins/city/src/City.h
++++ b/plugins/city/src/City.h
+@@ -9 +9,3 @@ NS_ASSUME_NONNULL_BEGIN
+-typedef NS_ENUM(NSInteger, LCFixtureKind) {
++// File kinds are validated as uint32_t before narrowing. Render variants
++// come from a single byte. Preserve -1 for an unspecified bench finish.
++typedef NS_ENUM(uint8_t, LCFixtureKind) {
+@@ -19 +21 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
+-@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
++@property(nonatomic, readonly) int8_t lamp, treeModel, seatFinish, containerVariant;
 diff --git a/plugins/city/src/CityGroundStorage.h b/plugins/city/src/CityGroundStorage.h
 index 89e3f8e..31d2652 100644
 --- a/plugins/city/src/CityGroundStorage.h
@@ -2462,6 +2474,34 @@ index 89e3f8e..31d2652 100644
 +    }
 +    return true;
 +}
+diff --git a/plugins/city/src/CityMap.m b/plugins/city/src/CityMap.m
+index b5ed6d5..75be51e 100644
+--- a/plugins/city/src/CityMap.m
++++ b/plugins/city/src/CityMap.m
+@@ -6,2 +6 @@
+-@property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
+-@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
++@property(nonatomic) int8_t lamp, treeModel, seatFinish, containerVariant;
+@@ -8,0 +8 @@
++@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
+@@ -28 +28,3 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-@property(nonatomic) NSMutableData *decks, *rails, *underways;
++// Only populated cells own backing. Unoccupied layers return zero length
++// without allocating on a collision query.
++@property(nonatomic, nullable) NSMutableData *decks, *rails, *underways;
+@@ -37,3 +38,0 @@ typedef struct { Station start,end; float width,distance,extent; int lanes,slot;
+-        _decks = [NSMutableData data];
+-        _rails = [NSMutableData data];
+-        _underways = [NSMutableData data];
+@@ -414,0 +414 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
++        if (!block.rails) block.rails = [NSMutableData data];
+@@ -420,0 +421 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
++        if (!block.decks) block.decks = [NSMutableData data];
+@@ -510,0 +512 @@ static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *
++        if (!block.underways) block.underways = [NSMutableData data];
+@@ -772 +774 @@ static NSString *TransitSite(float x,float z) {
+-    fixture.kind = kind;
++    fixture.kind = (LCFixtureKind)kind;
 diff --git a/plugins/city/src/CityNavigation.m b/plugins/city/src/CityNavigation.m
 index 8e259a0..a271acd 100644
 --- a/plugins/city/src/CityNavigation.m
@@ -3264,6 +3304,23 @@ index 0cbb502..835d3fa 100644
 +        [SCNTransaction flush];
 +        ReviewRequire(!retired,@"Catalog pinned geometry after the final owner retired");
 +        CheckPropMaterialDemand(city,worldScene.device);
+diff --git a/plugins/city/tests/SurveyOwnershipReview.m b/plugins/city/tests/SurveyOwnershipReview.m
+index c708db4..f740a75 100644
+--- a/plugins/city/tests/SurveyOwnershipReview.m
++++ b/plugins/city/tests/SurveyOwnershipReview.m
+@@ -36 +36,11 @@ static uint64_t Digest(LCCityMap *city){
+-    for(LCFixture *fixture in city.fixtures){h=Value(h,fixture.kind);h=Float(Float(Float(h,fixture.position.x),fixture.position.y),fixture.position.z);h=Float(Float(h,fixture.yaw),fixture.scale);h=Text(h,fixture.decorationName);}
++    for(LCFixture *fixture in city.fixtures){
++        CHECK(fixture.kind<=LCFixtureBush && fixture.lamp>=0 && fixture.lamp<=9);
++        CHECK(fixture.seatFinish>=-1 && fixture.seatFinish<=2 && fixture.treeModel>=0 && fixture.treeModel<3);
++        CHECK(fixture.containerVariant>=0 && fixture.containerVariant<8);
++        if(fixture.kind!=LCFixtureBench)CHECK(fixture.seatFinish==-1);
++        h=Value(h,fixture.kind);h=Float(Float(Float(h,fixture.position.x),fixture.position.y),fixture.position.z);
++        h=Float(Float(h,fixture.yaw),fixture.scale);h=Text(h,fixture.decorationName);
++        h=Value(Value(Value(h,fixture.lamp),fixture.treeModel),fixture.containerVariant);
++        h=Value(Value(h,fixture.seatFinish),fixture.backrest);h=Text(h,fixture.transitLabel);
++        h=Float(Float(h,fixture.canopy.x),fixture.canopy.y);
++    }
 diff --git a/plugins/city/tests/TextureRegistryTests.m b/plugins/city/tests/TextureRegistryTests.m
 index cde7dd5..4035c84 100644
 --- a/plugins/city/tests/TextureRegistryTests.m

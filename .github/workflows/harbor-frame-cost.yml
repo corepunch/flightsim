@@ -30,49 +30,38 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Prepare the ordinary display review and compile the world
+      - name: Prepare paired builds and one survey
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
+          git apply -R --unidiff-zero tools/harbor-frame-cost/fixture.patch
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
-          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping/Optimized startup_release=1 prepare-public-interior-review
-          empty_models=1 bash tools/harbor-frame-cost/build.sh
-          wait "$cook_pid"
-      - name: Stage the HUD shader and animation set for the display review
-        run: |
-          set -euo pipefail
-          res="$RUNNER_TEMP/resources"
-          mkdir -p "$res/shaders" "$res/games/harbor-district/data"
+          mkdir -p build
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
           xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
-          cp build/FinalHUD.metallib "$res/shaders/"
+          HARBOR_BUILD_ROOT=build/HarborChecks/Before empty_models=1 bash tools/harbor-frame-cost/build.sh
+          git apply --unidiff-zero tools/harbor-frame-cost/fixture.patch
+          empty_models=1 bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
-          cp -R games/harbor-district/data/people "$res/games/harbor-district/data/"
-          test -s "$res/games/harbor-district/data/people/stock-tracks/walk.skl"
-      - name: Run three cold display frames with direct HUD assertions
+          test -s games/harbor-district/data/people/stock-tracks/walk.skl
+          wait "$cook_pid"
+      - name: Verify survey fields, contacts, ownership and simulation
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/measure"
-          for i in 1 2 3; do
-            echo "SAMPLE native-$i"
-            make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping display_resources="$RUNNER_TEMP/resources" first-display-memory
-            receipt=build/HarborChecks/Shipping/DisplayStartup/resident-stages.plist
-            cp "$receipt" "$RUNNER_TEMP/measure/native-$i.plist"
-            python3 - "$receipt" <<'PY'
-          import sys,plistlib
-          data=plistlib.load(open(sys.argv[1],"rb"))
-          assert data["presentation"]=="finalDrawable"
-          assert data["scenario"]==dict(width=1280,height=768,cars=330,npcs=121)
-          print("ROSTER 330 121")
-          for stage,key in [("ready","00-ready-before-draw"),("first","01-first-completed-frame"),("twelve","02-twelfth-completed-frame")]:
-              print("MEM",stage,*(data[key][k] for k in ("physicalBytes","mallocLiveBytes","deviceAllocatedBytes","mallocAllocatedBytes")))
-          print("TEST aliasing drawable, memoryless stencil and no overlay for all twelve draws")
-          PY
+          for arm in Before Optimized; do
+            root="build/HarborChecks/$arm"
+            make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 empty_models=1 survey-ownership | tee "$RUNNER_TEMP/$arm-survey.log"
+            grep '^PASS lifecycle digest=' "$RUNNER_TEMP/$arm-survey.log" > "$RUNNER_TEMP/$arm-digest"
+            echo "SAMPLE trace-$arm"
+            HARBOR_FIXED_HOUR=12 SIMULATION_ONLY=1 "$root/Reviews/GrandMeridianReview/review" games/harbor-district/data/maps/smena "$RUNNER_TEMP/$arm-sim"
           done
-      - name: Measure the remaining session before and after the first draw
+          cmp "$RUNNER_TEMP/Before-digest" "$RUNNER_TEMP/Optimized-digest"
+          cmp "$RUNNER_TEMP/Before-sim/state.bin" "$RUNNER_TEMP/Optimized-sim/state.bin"
+          echo "TEST same survey, contacts and simulation through 240 ticks"
+      - name: Compare ordinary frames and isolate the empty shadow pass
         if: always()
-        run: bash tools/harbor-frame-cost/base.sh
+        run: bash tools/harbor-frame-cost/survey.sh
       - name: Keep aggregate samples
         if: always()
         run: |

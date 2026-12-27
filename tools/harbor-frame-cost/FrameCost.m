@@ -168,6 +168,11 @@ static void Launch(NSURL *map,NSURL *out) {
     }
     @autoreleasepool {
         Settle(session,presentation,NULL);
+        if(getenv("HUD_NO_SHADOW")) {
+            SCNNode *sun=[scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
+            HCheck(sun.light && sun.light.castsShadow);
+            sun.light.castsShadow=NO;[SCNTransaction flush];
+        }
         Measure(@"original");
         @autoreleasepool {
             if (getenv("HARBOR_EMPTY_MODELS")) AuditEmpty(scene,session,presentation,"ready");
@@ -201,6 +206,13 @@ static void Launch(NSURL *map,NSURL *out) {
     if (getenv("HARBOR_WHITE")) EarlyReport();
     if (getenv("HARBOR_CENSUS")) @autoreleasepool { Producers(session,scene,presentation,cam); }
     if (getenv("HARBOR_SHARING")) @autoreleasepool { Sharing(session); }
+    if(getenv("HARBOR_FIXTURES")) {
+        LCCityMap *city=(LCCityMap *)w.city;
+        NSDictionary *cells=[city valueForKey:@"cells"];
+        NSUInteger layers=0;
+        for(id cell in cells.allValues) for(NSString *key in @[@"decks",@"rails",@"underways"]) if([cell valueForKey:key]) ++layers;
+        printf("TEST fixtures=%lu size=%lu cells=%lu layers=%lu\n",city.fixtures.count,class_getInstanceSize(LCFixture.class),cells.count,layers);
+    }
     SaveResidentStages();
     weakSession=session;weakScene=scene;weakWorld=w;weakRenderer=renderer;
     DirectHUD=nil;
