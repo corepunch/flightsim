@@ -89,6 +89,9 @@ def checked_clips(rows: dict, bones: int, *, ordinary: bool = False, compact: bo
                 or not finite_number(duration) or not 0 < duration <= 180
                 or type(loop) is not bool or (loop and frame_count < 2)):
             raise ValueError("Malformed sampled source clip")
+        contact = row.get("continuousGroundContact", False)
+        if type(contact) is not bool or (contact and not loop):
+            raise ValueError("Continuous ground contact requires a looping clip")
         end_key = row.get("includesLoopEnd", False)
         if type(end_key) is not bool or (end_key and not loop):
             raise ValueError("An explicit loop endpoint requires a loop")
@@ -197,6 +200,8 @@ def compatible_model(doc: dict, signature: tuple) -> None:
     for element in doc["elements"]:
         if not isinstance(element, dict):
             raise ValueError("Invalid model material element")
+        if type(element.get("groundSupport", False)) is not bool:
+            raise ValueError("Invalid ground support marker")
         indices = element.get("triangles")
         if (not isinstance(indices, bytes) or not indices or len(indices) % 12
                 or any(i[0] >= count for i in struct.iter_unpack("<I", indices))):

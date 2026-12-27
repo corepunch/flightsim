@@ -287,6 +287,8 @@ static double UnitPhase(double x) { return x - floor(x); }
     NSUInteger intervals = loop && !endKey.boolValue ? frameCount : MAX(1, frameCount - 1);
     if (fabs(duration - intervals / fps) > (0.50001 / fps)) return nil;
     if (loop && frameCount < 2) return nil;
+    NSNumber *contact = record[@"continuousGroundContact"];
+    if (contact && (!Flag(contact) || (contact.boolValue && !loop))) return nil;
     double blendIn = 0, blendOut = 0;
     if (record[@"groundBlendInEnd"] || record[@"groundBlendOutSeconds"]) {
         if (loop || !Number(record[@"groundBlendInEnd"]) || !Number(record[@"groundBlendOutSeconds"])) return nil;
@@ -325,6 +327,7 @@ static double UnitPhase(double x) { return x - floor(x); }
         _frameCount = frameCount;
         _sampleIntervals = intervals;
         _looping = loop;
+        _continuousGroundContact = contact.boolValue;
         _groundBlendInEnd = blendIn;
         _groundBlendOutSeconds = blendOut;
         _distanceMetresPerCycle = distance;
@@ -499,7 +502,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     SkeletalMotionRequest _previous;
     NSString *_previousSemantic;
     SkeletalMotionTimeline *_timeline;
-    double _blendAge, _blendDuration, _normalizedBlendEnd;
+    double _blendAge, _blendDuration, _normalizedBlendEnd, _fromContact;
     NSData *_blendFrom, *_worldPose;
     BOOL _posePending;
 }
@@ -519,6 +522,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         _timeline = [[SkeletalMotionTimeline alloc] initWithIdentity:identity scale:scale];
         _blendFraction = 1;
         _active = clips[@"idle"];
+        _groundContactWeight = _active.continuousGroundContact;
         _semantic = @"idle";
         _previous = (SkeletalMotionRequest){@"idle",SkeletalMotionClockTime,0,YES,YES,0,0};
         _worldPose = [_active samplePhase:_timeline.sourcePhase];
@@ -573,6 +577,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         _blendAge = 0;
         _blendDuration = actionExit ? _active.groundBlendOutSeconds : SkeletalMotionTransitionSeconds;
         _normalizedBlendEnd = actionEntry ? clip.groundBlendInEnd : 0;
+        _fromContact = _groundContactWeight;
         _active = clip;
         _semantic = semantic.copy;
     }
@@ -599,6 +604,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         if (evaluate && !self.worldPose) return NO;
         _outgoingSemantic = nil;
     }
+    _groundContactWeight = _fromContact + _blendFraction * (clip.continuousGroundContact - _fromContact);
     _transitioning = _blendFrom || _blendClip;
     _previousSemantic = action.semantic.copy;
     _previous = action;

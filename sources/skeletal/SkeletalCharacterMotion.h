@@ -43,6 +43,8 @@ typedef struct {
 // If the author provided the final key of a cycle, it ends the last interval.
 @property(nonatomic,readonly) NSUInteger sampleIntervals;
 @property(nonatomic,readonly) BOOL looping;
+// At least one support point stays planted throughout this cycle.
+@property(nonatomic,readonly) BOOL continuousGroundContact;
 // Optional authored finite ground-action transition contract. Entry progress
 // must end before the actual contact event; exit duration is in seconds.
 // Door/seat anchors never blend across coordinate frames.
@@ -108,6 +110,8 @@ typedef struct {
 @property(nonatomic,readonly,nullable) NSString *semantic;
 @property(nonatomic,readonly) double sourcePhase;
 @property(nonatomic,readonly) double blendFraction;
+// Presentation metadata only. Never applied to the authored world poses.
+@property(nonatomic,readonly) double groundContactWeight;
 @property(nonatomic,readonly,nullable) NSString *outgoingSemantic;
 @property(nonatomic,readonly) double outgoingPhase;
 @property(nonatomic,readonly) NSInteger footContacts;
