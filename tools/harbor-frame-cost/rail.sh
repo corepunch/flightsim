@@ -49,4 +49,13 @@ trial rail-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/p
 # Track resource types and repeat the same route in separate processes.
 trial inventory "$after" HARBOR_LEDGER=1 HARBOR_SOURCES=1
 trial circuits "$after" RAIL_REPEAT=3
+export HARBOR_FIXED_HOUR=23
+trial night-photos-before "$before" HARBOR_PHOTO_MODE=control HARBOR_PHOTO_DIR="$out/photos"
+trial night-photos-repeat "$before" HARBOR_PHOTO_MODE=repeat HARBOR_PHOTO_DIR="$out/photos"
+trial night-photos-after "$after" HARBOR_PHOTO_MODE=test HARBOR_PHOTO_DIR="$out/photos"
+for output in "$out"/rail-after-*.log "$out"/road-after-*.log "$out"/night-photos-after.log; do
+    grep -q '^INST cover=' "$output"
+    grep -q '^INST complete=1' "$output"
+    if grep -q '^INST complete=0' "$output"; then exit 1; fi
+done
 test "$failures" = 0

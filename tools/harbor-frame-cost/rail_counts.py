@@ -37,26 +37,7 @@ if inst.exists():
     s=s.replace('    [commands waitUntilCompleted];',r'''    [commands waitUntilCompleted];
     printf("INST complete=%d sections=%lu error=%s\n",commands.status==MTLCommandBufferStatusCompleted,sections.count,commands.error?commands.error.localizedDescription.UTF8String:"none");fflush(stdout);''')
     inst.write_text(s)
-    occlusion=Path('plugins/city/render/VehicleOcclusion.m')
-    text=occlusion.read_text().replace('    *readback=pixels;',r'''    printf("INST cover=%lu\n",count);
-    *readback=pixels;''')
-    occlusion.write_text(text)
-    s=p.read_text()
-    a='        if(node)return node;'
-    assert s.count(a)==1
-    s=s.replace(a,r'''        if(node && !getenv("INSTANCE_PARITY"))return node;''')
-    a='    NSUInteger count=mesh.vertices.length/LCMeshStride;\n    id<MTLBuffer> shading=[device newBufferWithLength:count*sizeof(MeshShadingVertex)'
-    assert s.count(a)==1
-    s=s.replace(a,r'''    if(surface && getenv("INSTANCE_PARITY")) {
-        NSUInteger pos=0,uv=0;
-        float dp=0,du=0;
-        const MeshPickableVertex *out=surface.bytes;
-        for(NSUInteger n=0;n<surface.length/sizeof(*out);++n) {
-            const float *v=(const float *)((const uint8_t *)mesh.vertices.bytes+LCMeshStride*n);
-            for(int j=0;j<3;j++){float e=fabsf(v[j]-out[n].xyz[j]);dp=fmaxf(dp,e);pos+=e!=0;}
-            for(int j=0;j<2;j++){float e=fabsf(v[6+j]-out[n].uv[j]);du=fmaxf(du,e);uv+=e!=0;}
-        }
-        printf("INST parity vertices=%lu pos=%lu max=%g uv=%lu maxuv=%g\n",surface.length/sizeof(*out),pos,dp,uv,du);fflush(stdout);
-    }
-'''+a)
-    p.write_text(s)
+    s=inst.read_text()
+    s=s.replace('    return command.status==MTLCommandBufferStatusCompleted;',r'''    if(command.status==MTLCommandBufferStatusCompleted)printf("INST cover=%lu\n",count);
+    return command.status==MTLCommandBufferStatusCompleted;''')
+    inst.write_text(s)

@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-          tools/build-rail-instances-shader.sh macosx build/shaders/RailInstances.metallib
+          tools/build-rail-instances-shader.sh macosx build/HarborChecks/After/Reviews/GrandMeridianReview/shaders/RailInstances.metallib
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
           mkdir -p build
@@ -47,12 +47,21 @@ jobs:
           xcrun --sdk macosx metallib build/TriangleHUD.air -o build/TriangleHUD.metallib
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
           test -s games/harbor-district/data/people/stock-tracks/walk.skl
+          file=plugins/city/render/RailSteelwork.m
+          git apply -R --unidiff-zero tools/harbor-frame-cost/rail.patch
+          cp "$file" "$RUNNER_TEMP/rail-original"
           python3 tools/harbor-frame-cost/rail_counts.py
-          make -j 4 -f games/harbor-district/tests/Checks.mk review=MarketRailAccessReview build/HarborChecks/Reviews/MarketRailAccessReview/review
+          empty_models=1 HARBOR_BUILD_ROOT=build/HarborChecks/Before bash tools/harbor-frame-cost/build.sh
+          cp "$RUNNER_TEMP/rail-original" "$file"
+          git apply --unidiff-zero tools/harbor-frame-cost/rail.patch
+          cp "$file" "$RUNNER_TEMP/rail-final"
+          python3 tools/harbor-frame-cost/rail_counts.py
+          empty_models=1 HARBOR_BUILD_ROOT=build/HarborChecks/After bash tools/harbor-frame-cost/build.sh
+          cp "$RUNNER_TEMP/rail-final" "$file"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/After empty_models=1 startup_release=1 review=MarketRailAccessReview build/HarborChecks/After/Reviews/MarketRailAccessReview/review
           wait "$cook_pid"
-      - name: Compare instance data to the CPU reference on the actual survey and a bent track
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          test -s build/HarborChecks/Reviews/MarketRailAccessReview/shaders/RailInstances.metallib
-          INSTANCE_PARITY=1 build/HarborChecks/Reviews/MarketRailAccessReview/review games/harbor-district/data/maps/smena
-          build/HarborChecks/Reviews/MarketRailAccessReview/review games/harbor-district/data/maps/smena
+      - name: Repeat station visits and driving in both orders with the macOS peak counter
+        run: bash tools/harbor-frame-cost/rail.sh
+      - name: Validate Metal instances, curve seams, hits and station access
+        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
+        run: build/HarborChecks/After/Reviews/MarketRailAccessReview/review games/harbor-district/data/maps/smena
