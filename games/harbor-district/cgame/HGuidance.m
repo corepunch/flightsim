@@ -36,7 +36,7 @@ static SCNNode *HarborMarker(SCNGeometry *geometry, unsigned rgb) {
     lens.fieldOfView = 57;
     camera.camera = lens;
 
-    if (HReviewEmptyModels()) {
+    if (HReviewSkip(HReviewActors)) {
         _objective=[SCNNode node];_zone=[SCNNode node];
         [parent addChildNode:_objective];[parent addChildNode:_zone];
         return self;

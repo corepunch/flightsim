@@ -262,7 +262,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _city = city;
-    _emptyModels = HReviewEmptyModels();
+    _emptyModels = HReviewSkip(HReviewCity);
     if (!_emptyModels) {
         NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
         _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);

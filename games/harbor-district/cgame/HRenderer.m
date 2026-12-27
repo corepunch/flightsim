@@ -263,7 +263,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _offscreenPeople=[NSMutableDictionary dictionary];
         _occupants = [NSMutableDictionary dictionary];
         _vehicles = [NSMutableDictionary dictionary];
-        _vehicleArt = HReviewEmptyModels() ? nil : [HVehicleArtLibrary new];
+        _vehicleArt = HReviewSkip(HReviewActors) ? nil : [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
         if (!_district) return nil;
@@ -338,7 +338,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 // One reusable pair lights the road from the player's actual headlamp
 // sockets. NPCs use their textured emissive lenses, never their own lights.
 - (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
-    if(HReviewEmptyModels()) return;
+    if(HReviewSkip(HReviewActors)) return;
     SCNNode *root=vehicle.root;
     simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
     if (!root || amount<.005f || anchor.x<=0) {
@@ -559,7 +559,7 @@ static int HSeatCompare(const void *a,const void *b) {
     float exchange = world.exchangePhase;
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
     if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
-        if (!_exchangeEnvelope && !HReviewEmptyModels()) {
+        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
             _exchangeEnvelope = [SCNNode node];
             _exchangeEnvelope.geometry = [SCNBox boxWithWidth:.27 height:.15 length:.024 chamferRadius:.008];
             _exchangeEnvelope.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:.78 blue:.36 alpha:1];

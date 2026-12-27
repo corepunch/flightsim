@@ -55,7 +55,7 @@
     NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
     _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
-    if (!HReviewOmitHUD()) {
+    if (!HReviewSkip(HReviewHUD)) {
         _overlay = [[HHUD alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
         if (!_overlay) return nil;
     }
@@ -196,7 +196,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
 - (void)updateHUD:(CGSize)viewport aspect:(float)aspect {
     _lastHUDViewport=viewport;
-    if (HReviewOmitHUD()) return;
+    if (HReviewSkip(HReviewHUD)) return;
     HPerson *player = _game.player;
     HCar *parked = nil;
     if (player.activity == HActivityOnFoot && _game.lastCar)
@@ -269,7 +269,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
-    NSAssert((_renderer||_interior)&&(_overlay||HReviewOmitHUD()),@"Simulation-only sessions tick their world, not a display frame");
+    NSAssert((_renderer||_interior)&&(_overlay||HReviewSkip(HReviewHUD)),@"Simulation-only sessions tick their world, not a display frame");
     const float step = 1.0f / 60;
     float aspect = viewport.height > 0 ? viewport.width / viewport.height : 16.0f / 9;
     if(_overlay.mapOpen||_mapPaused){

@@ -96,7 +96,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 }
 - (instancetype)initWithError:(NSError **)error {
     if (!(self=[super init])) return nil;
-    if (HReviewEmptyModels()) return self;
+    if (HReviewSkip(HReviewActors)) return self;
 #if TARGET_OS_OSX
     BOOL comparisonAllowed=NO;
     NSString *path=RequestedPackPath(&comparisonAllowed);
@@ -130,7 +130,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
 #if defined(HARBOR_EMPTY_MODELS)
-    if (HReviewEmptyModels()) return [HEmptyCharacter new];
+    if (HReviewSkip(HReviewActors)) return [HEmptyCharacter new];
 #endif
 #if TARGET_OS_OSX
     if (_localPackRequested)
