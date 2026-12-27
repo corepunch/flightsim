@@ -40,6 +40,16 @@ static void Trace(HWorld *w,NSFileHandle *file) {
     [file writeData:out];
 }
 
+// The display trial assembles the ordinary presentation but never submits
+// a GPU frame. The matched numerical trial does not open a Metal device.
+static void Sample(const char *mode,const char *stage) {
+    HReviewMemory bytes=HReviewProcessMemory();
+    printf("SESSION_MEMORY %s %s physical_B=%llu malloc_live_B=%llu malloc_allocated_B=%llu\n",
+           mode,stage,(unsigned long long)bytes.physical,(unsigned long long)bytes.live,
+           (unsigned long long)bytes.allocated);
+    fflush(stdout);
+}
+
 int main(int argc,char **argv){@autoreleasepool{
     // A tiny interprocess permit witness, deliberately without a world.
     if(argc==2&&!strcmp(argv[1],"--permit-check")){
@@ -51,28 +61,36 @@ int main(int argc,char **argv){@autoreleasepool{
     NSString *path=@(argv[3]);HCheck([NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil]);
     NSFileHandle *file=[NSFileHandle fileHandleForWritingAtPath:path];HCheck(file);
     __weak HSession *releasedSession=nil;__weak HWorld *releasedWorld=nil;__weak HRenderer *releasedRenderer=nil;
+    Sample(argv[2],"empty");
     @autoreleasepool {
-        HSession *session;
-        if(full){
-            HCheck(MTLCreateSystemDefaultDevice());
-            SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
-            WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
-            session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
-        }else session=[[HSession alloc]initSimulationWithMapDirectory:map];
+        __attribute__((objc_precise_lifetime)) HSession *session;
+        @autoreleasepool {
+            if(full){
+                HCheck(MTLCreateSystemDefaultDevice());
+                SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
+                WorldScene *presentation=[[WorldScene alloc]initWithParent:scene.rootNode];
+                session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+            }else session=[[HSession alloc]initSimulationWithMapDirectory:map];
+            HCheck(session);
+            Sample(argv[2],"created");
+        }
+        Sample(argv[2],"drained");
         HWorld *world=session.world;HRenderer *view=[session valueForKey:@"renderer"];
         HCheck(session&&world&&world.ambientPopulationEnabled&&world.transitPassengerPilotEnabled&&world.transitSchedulePilotEnabled&&world.transitBendConnectorsEnabled);
         HCheck((view!=nil)==full&&(session.hud!=nil)==full&&[world.serviceResponseReview[@"enabled"] boolValue]&&![world startScheduledPassengers]);
         releasedSession=session;releasedWorld=world;releasedRenderer=view;
-        Trace(world,file);
+        @autoreleasepool { Trace(world,file); }
         for(int frame=0;frame<120;frame++)@autoreleasepool {
             if(full)[session tick:1.f/30 input:(HarborInput){0} viewport:CGSizeMake(960,540)];
             else for(int step=0;step<2;step++)[world tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
             HCheck(!world.transitPilotFault);Trace(world,file);
         }
+        Sample(argv[2],"ticks240");
         HCheck(fabsf(world.elapsed-4)<.002f);
         printf("REVIEW SESSION %s: 240 real fixed physics ticks, %lu cars and %lu residents, %.3fs.\n",argv[2],(unsigned long)world.cars.count,(unsigned long)world.npcs.count,world.elapsed);
         if(full)[SCNTransaction flush];
     }
     HCheck(!releasedSession&&!releasedWorld&&!releasedRenderer);
+    Sample(argv[2],"unloaded");
     [file closeFile];puts("PASS: review session, world and optional renderer released.");return 0;
 }}
