@@ -15,14 +15,6 @@ jobs:
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-      - name: Prepare pinned city tooling
-        run: |
-          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
-          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
-          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
-          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
-          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
       - name: Select Xcode and install Metal toolchain
         run: |
           set -euo pipefail
@@ -33,29 +25,7 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook the city and build the ordinary Mac review
+      - name: Check an instanced curve and its occlusion raster on Metal
         run: |
-          set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
-          tools/build-rail-instances-shader.sh macosx build/HarborChecks/After/Reviews/GrandMeridianReview/shaders/RailInstances.metallib
-          make terrain-assets GAME=harbor-district &
-          cook_pid=$!
-          mkdir -p build
-          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
-          xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
-          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
-          xcrun --sdk macosx metallib build/TriangleHUD.air -o build/TriangleHUD.metallib
-          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
-          test -s games/harbor-district/data/people/stock-tracks/walk.skl
-          python3 tools/harbor-frame-cost/cell_probe.py
-          python3 tools/harbor-frame-cost/rail_counts.py
-          git apply -R --unidiff-zero tools/harbor-frame-cost/photos.patch
-          empty_models=1 HARBOR_BUILD_ROOT=build/HarborChecks/Before bash tools/harbor-frame-cost/build.sh
-          git apply --unidiff-zero tools/harbor-frame-cost/photos.patch
-          empty_models=1 HARBOR_BUILD_ROOT=build/HarborChecks/After bash tools/harbor-frame-cost/build.sh
-          before=build/HarborChecks/Before/Reviews/GrandMeridianReview/shaders
-          mkdir -p "$before"
-          cp build/HarborChecks/After/Reviews/GrandMeridianReview/shaders/RailInstances.metallib "$before/"
-          wait "$cook_pid"
-      - name: Attribute cell allocations on the return to spawn
-        run: bash tools/harbor-frame-cost/cell.sh
+          bash tools/harbor-frame-cost/instance-smoke.sh

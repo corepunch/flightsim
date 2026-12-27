@@ -127,7 +127,7 @@ index c304e7e..a367280 100644
 +window and system swap chain. The older `first-frame-memory` target keeps
 +its historical SceneKit setup.
 diff --git a/games/harbor-district/ARCHITECTURE.md b/games/harbor-district/ARCHITECTURE.md
-index 6218a0e..25dfeb1 100644
+index 6218a0e..58da55b 100644
 --- a/games/harbor-district/ARCHITECTURE.md
 +++ b/games/harbor-district/ARCHITECTURE.md
 @@ -25 +25 @@ flight server, loopback connection, snapshots or client prediction.
@@ -186,7 +186,7 @@ index 6218a0e..25dfeb1 100644
 +cell indices. A fixture index refers to the same fixture used by the game.
 +Only callers requesting building objects expand the compatibility view.
 +SceneKit resolves contact, sliding and
-@@ -368,4 +394,43 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
+@@ -368,4 +394,57 @@ shutter lifts and window damage to [HCityPresentation](../../plugins/city/native
 -Street workers store prefetched vertex and color streams with lossless LZ4
 -when smaller. Mounting restores the exact float data. Boundary cells keep the
 -original mesh for coastal extensions. The startup receipt records the stored
@@ -234,7 +234,21 @@ index 6218a0e..25dfeb1 100644
 +[station review](../../plugins/city/tests/MarketRailAccessReview.m)
 +compares the full and streamed line and a curved fixture, including
 +section reload, shading, triangle queries and camera coverage.
-@@ -386 +451,7 @@ triangles; neither terrain nor collision is replaced.
++
++The [Metal instance pass](../../plugins/city/render/RailInstances.metal)
++runs at section load. Each temporary 96-byte instance describes one beam,
++support or other member. The vertex function reconstructs the face grid
++and blends the two end frames of each mitred strip. Equal vertex counts
++share an instanced draw. Each member writes its own range in survey order,
++preserving triangle IDs even when the draws run in a different order.
++One command buffer completes before CPU contact lighting and publication.
++The resulting position and UV buffer remains pickable for that section.
++SceneKit draws the finished, indexed sections in its color and shadow
++passes. The separate ground shade map uses one instanced triangle draw
++for the line's cover volumes and the existing tent filter. If the compiled
++library or the required buffers are unavailable, the CPU builds the same
++geometry and coverage.
+@@ -386 +465,7 @@ triangles; neither terrain nor collision is replaced.
 -each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
 +each curb. The 64-cell physics cache keeps immutable triangles and a local
 +contact index with one, two or four bytes per face reference. Only contact
@@ -243,10 +257,16 @@ index 6218a0e..25dfeb1 100644
 +contacts. The eight-entry decode cache shares triangles with
 +physics and supplies lighting, road signs and markings to mesh workers.
 +[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-@@ -654 +725 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
+@@ -539 +624,4 @@ above 40 at full size. The palette maps the file read-only and shares a live
+-texture by name. Unsupported devices, missing entries and malformed ranges
++texture by name. It selects the final binding before touching the material
++property. Assigning a temporary JPEG URL can decode a whole image and keep
++its pages live until the scene commits, even if a BC1 chain immediately
++replaces it. Unsupported devices, missing entries and malformed ranges
+@@ -654 +742 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 -| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 +| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
-@@ -695,2 +766,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
+@@ -695,2 +783,9 @@ per URL and shares its six immutable faces across the fleet. Paint, window and
 -chrome materials retain their own reflection settings. Each city palette also
 -generates one glyph sheet on first use for garage markers and street signs.
 +chrome materials retain their own reflection settings. The wheel material
@@ -258,7 +278,7 @@ index 6218a0e..25dfeb1 100644
 +paint changes and independent skeletons for every civilian appearance.
 +
 +Each city palette generates one glyph sheet on first use for garage markers and street signs.
-@@ -760,3 +838,4 @@ railings and steps before the renderer computes local shadows and camera clearan
+@@ -760,3 +855,4 @@ railings and steps before the renderer computes local shadows and camera clearan
 -to the steelwork independently of map material indices. On Metal, all steelwork
 -sections share one immutable buffer of 8-bit normals and sky visibility. Each
 -keeps local float positions, UVs and triangle groups for native hit testing.
@@ -3776,10 +3796,10 @@ index 0000000..51822b3
 +#endif
 diff --git a/plugins/city/render/RailInstances.m b/plugins/city/render/RailInstances.m
 new file mode 100644
-index 0000000..47cffbd
+index 0000000..0d631f7
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.m
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,157 @@
 +#import "RailInstances.h"
 +#import "../../mesh/MeshPickableAttributes.h"
 +
@@ -3845,8 +3865,10 @@ index 0000000..47cffbd
 +    id<MTLLibrary> library=LCRailInstanceLibrary(device);
 +    MTLRenderPipelineDescriptor *desc=[MTLRenderPipelineDescriptor new];
 +    desc.vertexFunction=[library newFunctionWithName:@"railSurface"];
-+    if(!desc.vertexFunction)return nil;
-+    desc.rasterizationEnabled=NO;
++    desc.fragmentFunction=[library newFunctionWithName:@"railStore"];
++    if(!desc.vertexFunction || !desc.fragmentFunction)return nil;
++    desc.colorAttachments[0].pixelFormat=MTLPixelFormatR8Unorm;
++    desc.inputPrimitiveTopology=MTLPrimitiveTopologyClassPoint;
 +    _pipeline=[device newRenderPipelineStateWithDescriptor:desc error:NULL];
 +    if(!_pipeline)return nil;
 +    _queue=[device newCommandQueueWithMaxCommandBufferCount:1];
@@ -3892,7 +3914,7 @@ index 0000000..47cffbd
 +    qsort(items,n,sizeof(*items),CompareGrid);
 +    id<MTLBuffer> surface=[device newBufferWithLength:total*sizeof(MeshPickableVertex) options:MTLResourceStorageModeShared];
 +    if(!surface)return nil;
-+    [encoder setVertexBuffer:surface offset:0 atIndex:1];
++    [encoder setFragmentBuffer:surface offset:0 atIndex:0];
 +    for(NSUInteger first=0;first<n;) {
 +        uint32_t vertices=items[first].count;
 +        NSUInteger next=first+1;
@@ -3907,7 +3929,15 @@ index 0000000..47cffbd
 +- (NSArray<NSData *> *)surfaces:(NSArray<NSData *> *)sections {
 +    id<MTLCommandBuffer> commands=[_queue commandBuffer];
 +    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
-+    pass.renderTargetWidth=pass.renderTargetHeight=1;
++    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
++                                                                                      width:256 height:256 mipmapped:NO];
++    descriptor.usage=MTLTextureUsageRenderTarget;
++    descriptor.storageMode=MTLStorageModePrivate;
++    id<MTLTexture> scratch=[_queue.device newTextureWithDescriptor:descriptor];
++    if(!scratch)return nil;
++    pass.colorAttachments[0].texture=scratch;
++    pass.colorAttachments[0].loadAction=MTLLoadActionDontCare;
++    pass.colorAttachments[0].storeAction=MTLStoreActionDontCare;
 +    id<MTLRenderCommandEncoder> encoder=[commands renderCommandEncoderWithDescriptor:pass];
 +    if(!encoder)return nil;
 +    [encoder setRenderPipelineState:_pipeline];
@@ -3929,10 +3959,10 @@ index 0000000..47cffbd
 +@end
 diff --git a/plugins/city/render/RailInstances.metal b/plugins/city/render/RailInstances.metal
 new file mode 100644
-index 0000000..8f8525e
+index 0000000..ca4fc45
 --- /dev/null
 +++ b/plugins/city/render/RailInstances.metal
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,74 @@
 +#include <metal_stdlib>
 +using namespace metal;
 +#include "RailInstances.h"
@@ -3946,11 +3976,18 @@ index 0000000..8f8525e
 +};
 +static_assert(sizeof(RailSurface)==20, "MeshPickableVertex ABI");
 +
-+// Each vertex is written exactly once. Draw non-indexed points with
-+// rasterization disabled, so separate faces keep their own UV seams.
-+vertex void railSurface(uint vertexID [[vertex_id]], uint instanceID [[instance_id]],
-+                        device const RailInstance *instances [[buffer(0)]],
-+                        device RailSurface *surface [[buffer(1)]]) {
++// Map each corner to its own texel in the section's 16-bit address
++// space. Flat attributes preserve hard edges and independent UV seams.
++struct RailCorner {
++    float4 address [[position]];
++    float size [[point_size]];
++    float3 world [[flat]];
++    float2 uv [[flat]];
++    uint index [[flat]];
++};
++
++vertex RailCorner railSurface(uint vertexID [[vertex_id]], uint instanceID [[instance_id]],
++                              device const RailInstance *instances [[buffer(0)]]) {
 +    const RailInstance m=instances[instanceID];
 +    uint3 d=uint3(m.grid.xyz);
 +    uint sides=(d.y+1)*(d.z+1), flats=(d.z+1)*(d.x+1);
@@ -3989,7 +4026,16 @@ index 0000000..8f8525e
 +        float s=b/w.w, t=a/u.w;
 +        uv=reverse ? float2(s,(1+t)*.5f) : float2(1-s,(1-t)*.5f);
 +    } else if(axis==0 && mode==RailTileUV) uv=uv.yx;
-+    surface[m.first+vertexID]={packed_float3(p),packed_float2(uv)};
++    uint i=m.first+vertexID;
++    float2 pixel=float2(i&255u,i>>8)+.5f;
++    float4 address=float4(pixel.x/128-1,1-pixel.y/128,0,1);
++    return {address,1.f,p,uv,i};
++}
++
++// The attachment is transient. Only the tightly packed surface survives.
++fragment float railStore(RailCorner in [[stage_in]], device RailSurface *surface [[buffer(0)]]) {
++    surface[in.index]={packed_float3(in.world),packed_float2(in.uv)};
++    return 1.f;
 +}
 diff --git a/plugins/city/render/RailSteelwork.m b/plugins/city/render/RailSteelwork.m
 index 6ef40ad..d992686 100644
