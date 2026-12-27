@@ -5,14 +5,14 @@
 // the cooker proposals. Legacy pre-landscape maps still open unchanged.
 static void ValidateFoliage(LCCityMap *city,BOOL planted) {
     NSUInteger trees=0,palms=0,bushes=0,scaled=0,turned=0,cleared=0,near=0,far=0;
+    LCPlantCatalog *plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
     NSMutableSet *models=[NSMutableSet set];
     const simd_float2 halves[]={{.65f,.65f},{.75f,.75f},{.65f,.62f}};
     const float top[]={.74f,.64f,.89f};
     for (LCFixture *f in city.fixtures) {
         if (f.kind!=LCFixtureTree && f.kind!=LCFixturePalm && f.kind!=LCFixtureBush) continue;
         BOOL shrub=f.kind==LCFixtureBush;
-        SCNGeometry *mesh=shrub ? LCStreetBush(city.roots,f.treeModel) :
-            LCStreetTree(city.roots,f.treeModel+(f.kind==LCFixturePalm?3:0));
+        SCNGeometry *mesh=[plants plant:f.treeModel+(f.kind==LCFixturePalm?3:0) bush:shrub];
         SCNGeometry *distant=mesh.levelsOfDetail.firstObject.geometry;
         NSInteger a=ReviewTriangles(mesh),b=ReviewTriangles(distant);
         ReviewRequire(a>b && b>0,@"Shared foliage LOD missing or not cheaper");near+=a;far+=b;

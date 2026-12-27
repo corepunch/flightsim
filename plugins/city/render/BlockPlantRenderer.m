@@ -42,38 +42,60 @@ static SCNMaterial *PlantMaterial(id image,BOOL foliage) {
     return material;
 }
 
-static NSArray<SCNGeometry *> *PlantKit(NSArray<NSURL *> *roots) {
-    static NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *sets;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{ sets = [NSMutableDictionary dictionary]; });
-    NSArray<SCNGeometry *> *models;
-    @synchronized (sets) {
-        models = sets[roots];
-        if (!models) {
-            SCNMaterial *bark = PlantMaterial(LCCityImage(roots,@"foliage/street-bark.jpg",0),NO);
-            bark.diffuse.wrapT = SCNWrapModeRepeat;
-            NSArray *species = @[@"tree",@"palm",@"bush"];
-            SCNMaterial *broadleaf=PlantMaterial(LCCityImage(roots,@"foliage/street-foliage.png",0),YES);
-            SCNMaterial *palm=PlantMaterial(LCCityImage(roots,@"foliage/palm-frond.png",0),YES);
-            NSMutableArray *kit = [NSMutableArray arrayWithCapacity:9];
-            for (NSUInteger s=0;s<species.count;++s) {
-                SCNMaterial *leaves = s==1 ? palm : broadleaf;
-                for (NSUInteger i=0;i<3;++i) {
-                    NSString *path = [NSString stringWithFormat:@"foliage/%@%lu",species[s],(unsigned long)i];
-                    NSArray<SCNGeometry *> *levels = LCPropModels(roots,path,@{@0:bark,@1:leaves});
-                    levels[0].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:levels[1] worldSpaceDistance:28]];
-                    [kit addObject:levels[0]];
-                }
-            }
-            models = kit;
-            sets[roots] = models;
-        }
+static NSString *PlantPath(NSUInteger slot) {
+    NSString *species=slot<3 ? @"tree" : slot<6 ? @"palm" : @"bush";
+    return [NSString stringWithFormat:@"foliage/%@%lu",species,(unsigned long)(slot%3)];
+}
+
+float LCStreetTreeTop(NSArray<NSURL *> *roots,NSUInteger variant) {
+    return LCPropTop(roots,PlantPath(variant%6));
+}
+
+// A presentation owns the clock. Mounted cells own the plant geometry,
+// including its selectable distant level and shared bark/leaf finishes.
+@implementation LCPlantCatalog {
+    NSArray<NSURL *> *_roots;
+    __weak SCNGeometry *_near[9];
+    __weak SCNGeometry *_far[9];
+    __weak SCNMaterial *_bark;
+    __weak SCNMaterial *_leaves[2];
+    float _night;
+}
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots {
+    if ((self=[super init])) _roots=[roots copy];
+    return self;
+}
+- (void)setNight:(float)night {
+    _night=night;
+    for (int i=0;i<2;i++) [_leaves[i] setValue:@(night) forKey:@"nightFoliage"];
+}
+- (SCNGeometry *)distantTree:(NSUInteger)variant {
+    return _far[variant%6] ?: [self plant:variant bush:NO].levelsOfDetail.firstObject.geometry;
+}
+- (SCNGeometry *)plant:(NSUInteger)variant bush:(BOOL)bush {
+    NSUInteger slot=bush ? 6+variant%3 : variant%6;
+    SCNGeometry *model=_near[slot];
+    if (model) return model;
+    SCNMaterial *bark=_bark;
+    if (!bark) {
+        bark=PlantMaterial(LCCityImage(_roots,@"foliage/street-bark.jpg",0),NO);
+        bark.diffuse.wrapT=SCNWrapModeRepeat;
+        _bark=bark;
     }
-    return models;
+    BOOL palm=slot>=3 && slot<6;
+    SCNMaterial *leaves=_leaves[palm];
+    if (!leaves) {
+        NSString *file=palm ? @"foliage/palm-frond.png" : @"foliage/street-foliage.png";
+        leaves=PlantMaterial(LCCityImage(_roots,file,0),YES);
+        [leaves setValue:@(_night) forKey:@"nightFoliage"];
+        _leaves[palm]=leaves;
+    }
+    NSArray<SCNGeometry *> *levels=LCPropModels(_roots,PlantPath(slot),@{@0:bark,@1:leaves});
+    model=levels[0];
+    SCNGeometry *distant=_far[slot] ?: levels[1];
+    model.levelsOfDetail=@[[SCNLevelOfDetail levelOfDetailWithGeometry:distant worldSpaceDistance:28]];
+    _near[slot]=model;
+    _far[slot]=distant;
+    return model;
 }
-SCNGeometry *LCStreetTree(NSArray<NSURL *> *roots,NSUInteger variant) {
-    return PlantKit(roots)[variant%6];
-}
-SCNGeometry *LCStreetBush(NSArray<NSURL *> *roots,NSUInteger variant) {
-    return PlantKit(roots)[6+variant%3];
-}
+@end

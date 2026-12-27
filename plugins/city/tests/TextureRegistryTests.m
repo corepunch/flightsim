@@ -57,6 +57,14 @@ int main(void) {
             NSCAssert(a && b && small && different,@"Read source and variants");
             NSCAssert(a==b && small==repeatedSmall && a!=small && a!=different,@"One registration per source identity/variant");
             NSCAssert(CGImageGetWidth(a)==32 && CGImageGetWidth(small)==8 && CGImageGetHeight(small)==4,@"Preserve requested decode dimensions");
+            for (NSUInteger cap=32;cap<=64;cap+=32) {
+                CGImageRef direct=LCCityImageAtURL(path,cap);
+                NSCAssert(direct && CGImageGetWidth(direct)==32 && CGImageGetHeight(direct)==16,@"Do not expand a fitting source");
+                CFDataRef original=CGDataProviderCopyData(CGImageGetDataProvider(a));
+                CFDataRef actual=CGDataProviderCopyData(CGImageGetDataProvider(direct));
+                NSCAssert(CFEqual(original,actual),@"Unexpected change to native source pixels");
+                CFRelease(original);CFRelease(actual);CGImageRelease(direct);
+            }
             SCNMaterial *first=[SCNMaterial material],*second=[SCNMaterial material];
             first.diffuse.contents=(__bridge id)a;second.diffuse.contents=(__bridge id)b;
             first.diffuse.wrapT=SCNWrapModeRepeat;second.diffuse.wrapT=SCNWrapModeClamp;

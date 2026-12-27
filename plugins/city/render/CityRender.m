@@ -16,17 +16,29 @@ SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat) {
 }
 
 static CGImageRef DecodeCityImage(NSURL *url, NSUInteger tilePixels) {
-    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
-    if (!source) return NULL;
-    CGImageRef image;
-    if (tilePixels) {
-        NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
-                                  (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
-        image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
-    } else {
-        image = CGImageSourceCreateImageAtIndex(source,0,NULL);
+    CGImageRef image = NULL;
+    @autoreleasepool {
+        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+        if (!source) return NULL;
+        BOOL needsThumbnail=tilePixels>0;
+        if (needsThumbnail) {
+            NSDictionary *properties=(__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex(source,0,NULL);
+            NSUInteger width=[properties[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
+            NSUInteger height=[properties[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+            // A max-pixel thumbnail cannot improve an image already inside
+            // the requested extent. Keep its original pixels and orientation.
+            NSUInteger orientation=[properties[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntegerValue];
+            needsThumbnail=!width || !height || orientation>1 || MAX(width,height)>tilePixels;
+        }
+        if (needsThumbnail) {
+            NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(tilePixels)};
+            image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
+        } else {
+            image = CGImageSourceCreateImageAtIndex(source,0,NULL);
+        }
+        CFRelease(source);
     }
-    CFRelease(source);
     return image;
 }
 

@@ -150,9 +150,10 @@ int main(int argc,const char *argv[]) {
                (long)tiles,(long)triangles,(long)maxTriangles);
         ReviewRequire(tiles>0 && maxTriangles<3000,@"Excessive boundary geometry");
         if(woods){
+            LCPlantCatalog *plants=[[LCPlantCatalog alloc] initWithRoots:city.roots];
             NSInteger farCount=0;
             for(int i=0;i<3;i++){
-                SCNGeometry *far=LCStreetTree(city.roots,i).levelsOfDetail.firstObject.geometry;
+                SCNGeometry *far=[plants distantTree:i];
                 ReviewRequire(ReviewTriangles(far)==40&&far.materials.count==2,@"Woodland uses non-far tree geometry");
                 for(SCNMaterial *material in far.materials)ReviewRequire(material.diffuse.contents!=nil,@"Woodland lacks photo texture");
                 farCount=40;
