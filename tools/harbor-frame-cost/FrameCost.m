@@ -232,12 +232,16 @@ static void Launch(NSURL *map,NSURL *out) {
     printf("ROSTER %lu %lu\n",w.cars.count,w.npcs.count);
     HCheck(w.cars.count==330 && w.npcs.count==121);
     AuditEmpty(scene,session,presentation,"drawn");
-    __block NSUInteger nodes=0,meshes=0,skins=0,lights=0;
-    [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-        ++nodes;meshes+=n.geometry!=nil;skins+=n.skinner!=nil;lights+=n.light!=nil;
-    }];
-    printf("COUNT nodes=%lu meshes=%lu skins=%lu lights=%lu hud=%d\n",nodes,meshes,skins,lights,!!session.hudController);
-    if(getenv("QA_BLANK"))HCheck(!meshes && !skins);
+    void (^census)(void)=^{
+        __block NSUInteger nodes=0,meshes=0,skins=0,lights=0;
+        [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
+            ++nodes;meshes+=n.geometry!=nil;skins+=n.skinner!=nil;lights+=n.light!=nil;
+        }];
+        printf("COUNT nodes=%lu meshes=%lu skins=%lu lights=%lu hud=%d\n",nodes,meshes,skins,lights,!!session.hudController);
+        if(getenv("QA_BLANK"))HCheck(!meshes && !skins);
+    };
+    if (getenv("QA_LINGER")) census();
+    else if (!getenv("QA_NO_COUNT")) @autoreleasepool {census();}
     if(getenv("RAIL_STATIONS")) @autoreleasepool {
         LCCityMap *city=(LCCityMap *)w.city;
         NSArray *stations=city.elevatedRail[@"stations"];
