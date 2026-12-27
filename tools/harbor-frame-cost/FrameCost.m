@@ -8,6 +8,17 @@
 
 static __weak id weakSession,weakScene,weakRenderer,weakWorld;
 static NSMutableSet<NSString *> *PhotoViews;
+#import "../../sources/app/FinalHUD.m"
+static FXFinalHUD *DirectHUD;
+static void RemoveCrop(SKNode *parent) {
+    for(SKNode *node in parent.children.copy) {
+        if ([node isKindOfClass:SKCropNode.class]) {
+            SKNode *group=SKNode.node;group.position=node.position;group.zPosition=node.zPosition;
+            for(SKNode *n in node.children.copy) {[n removeFromParent];[group addChild:n];}
+            [node removeFromParent];[parent addChild:group];
+        } else RemoveCrop(node);
+    }
+}
 static void PhotoCheck(NSString *view) {
     const char *mode=getenv("HARBOR_PHOTO_MODE"),*folder=getenv("HARBOR_PHOTO_DIR"),*hour=getenv("HARBOR_FIXED_HOUR");
     if(!mode||!folder||!hour)return;
@@ -71,6 +82,10 @@ static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL fir
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
                        commandBuffer:commands passDescriptor:ReviewPass];
+            if (DirectHUD) {
+                MTLRenderPassDescriptor *pass=[DirectHUD prepareDrawable:ReviewPass.colorAttachments[0].texture];
+                HCheck(pass && [DirectHUD encodeScene:session.hud time:session.world.elapsed buffer:commands pass:pass]);
+            }
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
             gpu+=commands.GPUEndTime-commands.GPUStartTime;
         }
@@ -102,6 +117,12 @@ static void Launch(NSURL *map,NSURL *out) {
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
     if(getenv("HARBOR_WHITE")) EarlyStart(device);
     StartSources(device);LedgerStart(device);PrepareResidentTarget(device);
+    if(getenv("HUD_DIRECT") || getenv("HUD_SRGB")) @autoreleasepool {
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
+            width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+        d.usage=MTLTextureUsageRenderTarget|MTLTextureUsagePixelFormatView; d.storageMode=MTLStorageModePrivate;
+        ReviewPass.colorAttachments[0].texture=[ReviewDevice newTextureWithDescriptor:d];
+    }
     ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
     Measure(@"target");
     HSession *session=nil; @autoreleasepool {
@@ -112,7 +133,21 @@ static void Launch(NSURL *map,NSURL *out) {
     SCNRenderer *renderer=nil;
     @autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
     @autoreleasepool {
-        renderer.overlaySKScene=session.hud;
+        SKScene *hud=session.hud;
+        if(getenv("HUD_UNBOUND")) hud=nil;
+        if(getenv("HUD_EMPTY")) {
+            hud=[SKScene sceneWithSize:ReviewSize];hud.backgroundColor=SKColor.clearColor;
+            if(getenv("HUD_SHAPE")) {
+                SKShapeNode *q=[SKShapeNode shapeNodeWithCircleOfRadius:50];
+                q.position=CGPointMake(100,100);q.fillColor=SKColor.whiteColor;[hud addChild:q];
+            }
+        }
+        if(getenv("HUD_UNCLIPPED")) RemoveCrop(hud);
+        if(getenv("HUD_DIRECT")) {
+            NSURL *url=[NSURL fileURLWithPath:@"build/FinalHUD.metallib"];
+            id<MTLLibrary> lib=[ReviewDevice newLibraryWithURL:url error:NULL];
+            DirectHUD=[[FXFinalHUD alloc] initWithDevice:ReviewDevice library:lib];HCheck(DirectHUD);
+        } else renderer.overlaySKScene=hud;
         [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
     }
     @autoreleasepool {
@@ -151,6 +186,7 @@ static void Launch(NSURL *map,NSURL *out) {
     if (getenv("HARBOR_SHARING")) @autoreleasepool { Sharing(session); }
     SaveResidentStages();
     weakSession=session;weakScene=scene;weakWorld=w;weakRenderer=renderer;
+    DirectHUD=nil;
     renderer.overlaySKScene=nil;renderer.scene=nil;renderer.pointOfView=nil;
     [SCNTransaction flush];
 }

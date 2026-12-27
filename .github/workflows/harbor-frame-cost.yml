@@ -30,38 +30,30 @@ jobs:
             xcodebuild -downloadComponent MetalToolchain
           fi
           xcrun --find metal
-      - name: Cook city and build an optimized witness without exclusion flags
+      - name: Cook the city and build a matched HUD and rig witness
         run: |
           set -euo pipefail
           git apply --unidiff-zero tools/harbor-frame-cost/candidate.patch
           make terrain-assets GAME=harbor-district &
           cook_pid=$!
-          bash tools/harbor-frame-cost/build.sh
-          wait "$cook_pid"
-      - name: Stage shared animation tracks and verify bundle pruning
-        run: |
-          set -euo pipefail
+          mkdir -p build
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/FinalHUD.metal -o build/FinalHUD.air
+          xcrun --sdk macosx metallib build/FinalHUD.air -o build/FinalHUD.metallib
+          empty_models=1 bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
-          dir=games/harbor-district/data/people/stock-tracks
-          test -s "$dir/walk.skl"
-          python3 -B tools/test_package_selection.py ProductSelection.test_harbor_runtime_resource_selection_and_pruning
-          make -f tools/UnitChecks.mk check-stock-tracks check-authored-clips check-stock-poses HARBOR_STOCK_TRACKS_DIR="$PWD/$dir"
-      - name: Exercise actor isolation and incomplete sets
+          test -s games/harbor-district/data/people/stock-tracks/walk.skl
+          wait "$cook_pid"
+      - name: Measure HUD attachments with the same world and camera
+        run: bash tools/harbor-frame-cost/people.sh hud
+      - name: Track templates, bones, skinning, uniforms and texture sources
         if: always()
-        run: |
-          root=build/HarborChecks/Optimized
-          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 review=ActorSharingReview "$root/Reviews/ActorSharingReview/review"
-          "$root/Reviews/ActorSharingReview/review"
-          bash tools/harbor-frame-cost/stock.sh count
-      - name: Compare ordinary and authored playback with all graphics
+        run: bash tools/harbor-frame-cost/people.sh people
+      - name: Record actual texture dimensions and allocated bytes
         if: always()
-        run: bash tools/harbor-frame-cost/stock.sh footprint
-      - name: Check stock animation heap and fixed views
+        run: bash tools/harbor-frame-cost/people.sh ledger
+      - name: Attribute heap and VM on first draw
         if: always()
-        run: bash tools/harbor-frame-cost/stock.sh compare
-      - name: Replay and drive with the shipped motion path
-        if: always()
-        run: bash tools/harbor-frame-cost/stock.sh state
+        run: bash tools/harbor-frame-cost/people.sh heap
       - name: Keep aggregate samples
         if: always()
         run: |

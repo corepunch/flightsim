@@ -182,7 +182,7 @@ index 4624c39..b659507 100644
 -    if(!closed[goal])return NO;
 +    if(!(state[goal]&HWalkClosedMask))return NO;
 diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
-index c57d742..a8f5e8e 100644
+index c57d742..5d021a9 100644
 --- a/games/harbor-district/cgame/HPeople.m
 +++ b/games/harbor-district/cgame/HPeople.m
 @@ -4,0 +5 @@
@@ -256,13 +256,22 @@ index c57d742..a8f5e8e 100644
 +        ? @{SCNSceneSourceAnimationImportPolicyKey: SCNSceneSourceAnimationImportPolicyDoNotPlay}
 +        : nil;
 +    SCNNode *templateNode = [SCNScene sceneWithURL:model options:options error:error].rootNode;
-@@ -188,0 +214 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -188,0 +214,10 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
++#if defined(HARBOR_EMPTY_MODELS)
++    // Only the stock actor's atlas, leaving every other pass and HUD intact.
++    if (HReviewExperiment("HARBOR_WHITE_CLOTH")) {
++        [templateNode enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
++            for (SCNMaterial *material in (n.skinner.baseGeometry ?: n.geometry).materials)
++                material.diffuse.contents=HReviewWhitePixel();
++        }];
++    }
++#endif
 +    if (lean) HStripTemplateAnimations(templateNode);
-@@ -197 +223,2 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
+@@ -197 +232,2 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 -    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family];
 +    recipe.motionSkipped=skipMotion;
 +    recipe.motionTakes = [[HStockMotionTakes alloc] initWithDirectory:directory appearance:appearance family:family skipMotion:skipMotion];
-@@ -271,7 +298,12 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -271,7 +307,13 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    NSURL *mask=[directory URLByAppendingPathComponent:maskName];
 -    if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
 -    SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
@@ -276,28 +285,51 @@ index c57d742..a8f5e8e 100644
 +        NSURL *mask=[directory URLByAppendingPathComponent:maskName];
 +        if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
 +        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
++        if (HReviewExperiment("HARBOR_WHITE_CLOTH")) dyeMask.contents=HReviewWhitePixel();
 +        dyeMask.minificationFilter=SCNFilterModeLinear;
 +        dyeMask.magnificationFilter=SCNFilterModeLinear;
 +        dyeMask.mipFilter=SCNFilterModeLinear;
 +        dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
 +        base.clothMask=dyeMask;
 +    }
-@@ -292 +324 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -292 +334 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    [material setValue:dyeMask forKey:@"dyeMask"];
 +    [material setValue:base.clothMask forKey:@"dyeMask"];
-@@ -299 +331 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -299 +341 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;
 +    recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;
-@@ -400 +432 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -322,0 +365 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
++    if (HReviewExperiment("HARBOR_BASE_CLOTH")) variant=0;
+@@ -400 +443 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -        if (![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
 +        if (!_recipe.motionSkipped && ![self playAction:HCharacterActionForActor(nil) identity:@"unassigned" player:NO deltaTime:0]) return nil;
-@@ -411 +443 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -406,0 +450,10 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
++#if defined(HARBOR_EMPTY_MODELS)
++    // Cold-process census. Keep the same recipes, actor timelines and roots.
++    // Vary only the number of rig attachments made before the first frame.
++    const char *limit=getenv("HARBOR_RIG_LIMIT");
++    static NSUInteger attached;
++    if (limit && attached++ >= strtoul(limit,NULL,10)) {
++        _node=[SCNNode node];
++        return YES;
++    }
++#endif
+@@ -409,0 +463,8 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
++#if defined(HARBOR_EMPTY_MODELS)
++    if (HReviewExperiment("HARBOR_BONES_ONLY")) {
++        [node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop) {
++            if (n.skinner) n.skinner=nil;
++            if (n.geometry) n.geometry=nil;
++        }];
++    }
++#endif
+@@ -411 +472 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    if (!skeleton || ![_motion resumePresentationOnArmature:skeleton]) return NO;
 +    if (!skeleton || (!_recipe.motionSkipped && ![_motion resumePresentationOnArmature:skeleton])) return NO;
-@@ -422 +454 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -422 +483 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 -    if (![_motion suspendPresentation]) return NO;
 +    if (!_recipe.motionSkipped && ![_motion suspendPresentation]) return NO;
-@@ -440,0 +473 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+@@ -440,0 +502 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
 +    if (_recipe.motionSkipped) return YES;
 diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
 index ad8b63a..c5dc27a 100644

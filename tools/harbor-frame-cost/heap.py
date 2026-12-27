@@ -23,10 +23,13 @@ def heap(pid):
         classes = observe("heap", pid)
     names = (r"CFString \(Storage\)|SCNMTLRenderPipeline|C3DFXMetalProgram|\w*MTLLibrary\w*|"
              r"\w*MTLFunction\w*|SCNMaterial|SCNMaterialProperty|SCNGeometry|NSConcreteValue|"
-             r"NSNumber|C3DKeyframedAnimation|C3DAnimationNode|NSConcreteData|NSConcreteMutableData")
+             r"SCNNode|C3DNode|C3DMesh|C3DSkinner|C3DSkin|SCNSkinner|C3DGeometry|SCNGeometrySource|SCNGeometryElement|SKShapeNode|SKNode|SKLabelNode|SKSpriteNode|SKCropNode|SkeletalPlayer|SkeletalTrack|SkeletalStockClipData|HSkinnedPerson|HPersonView|HPerson|HCar|NSNumber|C3DKeyframedAnimation|C3DAnimationNode|NSConcreteData|NSConcreteMutableData")
     pattern = re.compile(r"\s*([\d,]+)\s+([\d,]+)\s+[\d,.]+\s+(" + names + r")(?:\s|$)")
     found = False
     for row in classes.splitlines():
+        high=re.match(r"\s*([\d,]+)\s+([\d,]+)\s+[\d,.]+\s+([A-Za-z_][A-Za-z_0-9:. ()+-]{0,80})",row)
+        if high and int(high[2].replace(",",""))>=75000:
+            print("TOPCLASS",high[1],high[2],high[3].strip())
         m = pattern.match(row)
         if m:
             print("CLASS", *m.groups())

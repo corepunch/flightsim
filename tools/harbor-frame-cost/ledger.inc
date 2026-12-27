@@ -81,6 +81,11 @@ void LedgerReport(const char *point) {
         for(id obj in objects) {
             NSMutableDictionary *m=[LedgerMap objectForKey:obj]; if(!m) continue;
             NSString *kind=m[@"kind"]; NSUInteger p=[m[@"payload"] unsignedIntegerValue],a=[m[@"allocated"] unsignedIntegerValue];
+            if (!strcmp(point,"first") && [kind hasPrefix:@"texture."]) {
+                id<MTLTexture> tex=obj;
+                printf("TEX %s width=%lu height=%lu depth=%lu samples=%lu format=%lu mips=%lu storage=%lu bytes=%lu\n",kind.UTF8String,
+                    tex.width,tex.height,tex.depth,tex.sampleCount,(unsigned long)tex.pixelFormat,tex.mipmapLevelCount,(unsigned long)tex.storageMode,a);
+            }
             NSMutableArray *v=tot[kind]; if(!v)tot[kind]=v=[NSMutableArray arrayWithObjects:@0,@0,@0,nil];
             v[0]=@([v[0] unsignedLongLongValue]+1);v[1]=@([v[1] unsignedLongLongValue]+p);v[2]=@([v[2] unsignedLongLongValue]+a);
             if([kind hasPrefix:@"buffer."] && p<=4096) {
