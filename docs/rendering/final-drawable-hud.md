@@ -8,6 +8,12 @@ manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
 {"presentation":{"desktopHUD":"finalDrawable"}}
 ```
 
+Harbor District opts in on macOS. Its radar and map share a single set of
+untextured polygon layers. Only the local chart window is tessellated while
+driving or walking. The first map request builds the overview controls and
+district labels, then reuses those nodes on later visits. Text and the small
+evidence photo still use SpriteKit’s glyph and image resources.
+
 The desktop path is a single MTKView presenting a single SCNRenderer. It owns
 one normal simulation update, the game camera and HUD tree. The usual AppKit
 keyboard, mouse, capture, focus and pointer handling are shared with GameView.
