@@ -4,6 +4,9 @@
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 #include <stdlib.h>
+#if TARGET_OS_OSX
+#include <malloc/malloc.h>
+#endif
 
 void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NSInteger slot,BOOL capped) {
     if (simd_distance(a,b)<=.01f) return;
@@ -629,6 +632,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         [_close[key] removeFromParentNode];
         [_close removeObjectForKey:key];
     }
+#if TARGET_OS_OSX
+    BOOL hadTerrain=_loaded.count>0;
+#endif
     for(NSNumber *key in _loaded.allKeys) {
         if([visible containsObject:key])continue;
         LCHousingCell *housing=_housing[key];
@@ -640,6 +646,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         [_loaded[key] removeFromParentNode];
         [_loaded removeObjectForKey:key];
     }
+#if TARGET_OS_OSX
+    // A wholly disjoint window is a scene transition. Let malloc return
+    // idle builder pages before staging another district. Never scan the
+    // allocator during ordinary motion, turns or an initial load.
+    if(hadTerrain && !_loaded.count)malloc_zone_pressure_relief(NULL,16u*1024*1024);
+#endif
     // Preserve the original ordered demand/prefetch requests. The synchronous
     // path still installs every required cell (a missing prefetch is a rebuild,
     // never a hole). Completed outputs retain their geometry, temporary
