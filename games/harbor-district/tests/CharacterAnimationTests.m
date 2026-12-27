@@ -160,7 +160,9 @@ static void CheckCharacterLighting(SCNMaterial *m) {
 static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     const uint8_t group[]={0,0,1,2,3,4,5,5,6,7,8,0};
     SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteA" targetHeight:1.8];
-    SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteB" targetHeight:1.8];
+    SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteB"];
+    HCheck(b && simd_all(b.node.simdScale == (simd_float3){1,1,1}));
+    HCheck(fabs(a.height-1.8)<.00001 && b.height>0);
     HCheck(a && b && parts.count==sizeof(group) && a.materials.count==parts.count && b.materials.count==parts.count);
     HCheck(a.node.geometry.geometryElementCount==(NSInteger)parts.count && [a.node.geometry.materials isEqualToArray:a.materials]);
     for (NSUInteger i=0;i<parts.count;++i) {
@@ -550,10 +552,23 @@ static void CheckStockRigResidency(void) {
 }
 
 static void CheckStockRecipeLifetime(void) {
+    NSArray *families = HPlayableMotionFamilies(@"player");
+    HCheck([families containsObject:@"male"] && [families containsObject:@"female"]);
+    HCheck([HPlayableMotionFamilies(@"street") isEqual:@[@"male"]]);
+    HCheck([HPlayableMotionFamilies(@"woman") isEqual:@[@"female"]]);
+    HCheck(![HPlayableMotionFamilies(@"absent") count]);
     NSError *error = nil;
     __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
     HCheck(library && !error);
-    if (library.localPackRequested) return;
+    if (library.localPackRequested) {
+        id<HCharacterVisual> player=[library characterWithIdentity:@"local-player" appearance:@"player" clothVariant:0 presented:YES];
+        id<HCharacterVisual> street=[library characterWithIdentity:@"local-street" appearance:@"street" clothVariant:0 presented:YES];
+        HCheck(player && street && player.externalPack && street.externalPack);
+        HCheck(fabsf(player.node.simdScale.x-1) < .0001f && fabsf(street.node.simdScale.x-1) < .0001f);
+        HCheck([player respondsToSelector:@selector(presentationHeight)] && [street respondsToSelector:@selector(presentationHeight)] &&
+               [player presentationHeight] > 0 && [street presentationHeight] > 0);
+        return;
+    }
 
     __weak id recipe = nil;
     __weak id alternateRecipe = nil;

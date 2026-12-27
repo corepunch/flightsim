@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 // material within this actor; no mutable material is shared across actors.
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materials;
 @property(nonatomic,readonly) int footContacts;
+// Authored height in metres, including any requested uniform scale.
+@property(nonatomic,readonly) double height;
 // Retire an obsolete visual while retaining the exact logical pose/timeline.
 // A suspended character has neither node nor per-instance materials; it must
 // be explicitly rebound before advancing another animation request.
@@ -39,6 +41,10 @@ NS_ASSUME_NONNULL_BEGIN
                                                      variant:(NSUInteger)variant
                                                     identity:(NSString *)identity
                                                 targetHeight:(double)height;
+// Keep this profile at its source scale for both geometry and playback.
+- (nullable SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance
+                                                     variant:(NSUInteger)variant
+                                                    identity:(NSString *)identity;
 @end
 NS_ASSUME_NONNULL_END
 #endif

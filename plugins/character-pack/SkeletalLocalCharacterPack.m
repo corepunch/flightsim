@@ -487,12 +487,21 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return YES;
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
-                                             identity:(NSString *)identity targetHeight:(double)height {
+                                         identity:(NSString *)identity heightOverride:(NSNumber *)height {
     NSDictionary *row=_appearances[appearance];NSArray *variants=row[@"variants"];
     if (!variants.count) return nil;
     SkeletalLocalProfile *profile=_profiles[variants[variant%variants.count]];
     NSDictionary *clips=[profile.rig clipsForMotionSet:profile.motionSet actionSet:row[@"actionSet"]];
-    return [[SkeletalLocalCharacter alloc]initWithProfile:profile clips:clips identity:identity targetHeight:height];
+    return [[SkeletalLocalCharacter alloc] initWithProfile:profile clips:clips identity:identity
+                                            targetHeight:height ? height.doubleValue : profile.height];
+}
+- (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
+                                         identity:(NSString *)identity targetHeight:(double)height {
+    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:@(height)];
+}
+- (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
+                                         identity:(NSString *)identity {
+    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:nil];
 }
 @end
 
@@ -510,6 +519,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSMutableSet<NSString *> *_missingActions;
 }
 @synthesize node = _node;
+- (double)height { return _profile.height * _scale; }
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
                         identity:(NSString *)identity targetHeight:(double)height {
     if (!profile || !clips || !isfinite(height) || height<1.4 || height>2.2) return nil;
