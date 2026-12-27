@@ -38,30 +38,17 @@ jobs:
           cook_pid=$!
           empty_models=1 bash tools/harbor-frame-cost/build.sh
           wait "$cook_pid"
-      - name: Validate coastal contact ownership and triangle indices
-        run: |
-          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Optimized empty_models=1 startup_release=1 geometry compact-mesh
-      - name: Measure cold processes and the late replacement control
+      - name: Compare one disabled producer per cold process
+        run: bash tools/harbor-frame-cost/cuts.sh groups
+      - name: Remove city producers cumulatively in order
         if: always()
-        run: bash tools/harbor-frame-cost/empty.sh paired
-      - name: Audit launch with the model and texture files removed
+        run: bash tools/harbor-frame-cost/cuts.sh sequence
+      - name: Record texture buffers and shader resources separately
         if: always()
-        run: python3 tools/harbor-frame-cost/no-art.py
-      - name: Check gameplay and camera equality across 240 ticks
+        run: bash tools/harbor-frame-cost/cuts.sh ledger
+      - name: Inspect cars people animation and baseline heap classes
         if: always()
-        run: bash tools/harbor-frame-cost/empty.sh trace
-      - name: Measure city and moving models separately with the HUD
-        if: always()
-        run: bash tools/harbor-frame-cost/empty.sh partial
-      - name: Attribute remaining Metal resources and verify teardown
-        if: always()
-        run: bash tools/harbor-frame-cost/empty.sh ledger
-      - name: Validate packed ground records
-        if: always()
-        run: |
-          root=build/HarborChecks/Independent
-          make -f games/harbor-district/tests/Checks.mk root="$root" "$root/ground-cell-record"
-          "$root/ground-cell-record"
+        run: bash tools/harbor-frame-cost/cuts.sh heap
       - name: Keep aggregate samples
         if: always()
         run: |

@@ -92,11 +92,14 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
 }
 #include "drive.inc"
 #include "empty.inc"
+#include "early.inc"
+#include "owners.inc"
 static void Launch(NSURL *map,NSURL *out) {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
+    if(getenv("HARBOR_WHITE")) EarlyStart(device);
     StartSources(device);LedgerStart(device);PrepareResidentTarget(device);
     ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
     Measure(@"target");
@@ -141,6 +144,8 @@ static void Launch(NSURL *map,NSURL *out) {
         }
     }
     if(getenv("HARBOR_DRIVE")) @autoreleasepool {Drive(session,presentation,renderer);}
+    if (getenv("HARBOR_WHITE")) EarlyReport();
+    if (getenv("HARBOR_CENSUS")) @autoreleasepool { Producers(session,scene,presentation,cam); }
     SaveResidentStages();
     weakSession=session;weakScene=scene;weakWorld=w;weakRenderer=renderer;
     renderer.overlaySKScene=nil;renderer.scene=nil;renderer.pointOfView=nil;
