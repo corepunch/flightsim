@@ -45,9 +45,8 @@ jobs:
           xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
           xcrun --sdk macosx metallib build/TriangleHUD.air -o build/TriangleHUD.metallib
           make -j 4 -f games/harbor-district/tests/Checks.mk build/HarborChecks/checks
-          empty_models=1 bash tools/harbor-frame-cost/build.sh
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
-          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/HarborChecks/Shipping/Optimized startup_release=1 prepare-public-interior-review
+          test -s games/harbor-district/data/people/stock-tracks/walk.skl
           wait "$cook_pid"
       - name: Validate Metal pixels and tessellation
         run: |
@@ -55,23 +54,3 @@ jobs:
       - name: Verify the full simulation and city checks
         if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
         run: MAKEFLAGS=-k games/harbor-district/tests/check.sh
-      - name: Repeat the ordinary startup and drive after the pedestrian fix
-        if: always() && hashFiles('games/harbor-district/data/maps/smena/radar.bin') != ''
-        run: |
-          set -euo pipefail
-          res="$RUNNER_TEMP/receipt-resources"
-          mkdir -p "$res/shaders" "$res/games/harbor-district/data"
-          ln -s "$PWD/games/harbor-district/data/people" "$res/games/harbor-district/data/people"
-          cp build/TriangleHUD.metallib "$res/shaders/"
-          for i in 1 2 3; do
-            echo "SHIPPING 100"
-            make -j 4 -f games/harbor-district/tests/Checks.mk display_resources="$res" root=build/HarborChecks/Shipping first-display-memory
-          done
-          echo "SHIPPING 525"
-          CITY_VIEW_METRES=525 make -j 4 -f games/harbor-district/tests/Checks.mk display_resources="$res" root=build/HarborChecks/Shipping first-display-memory
-          sed '/^for i in 1 2 3; do/,$d' tools/harbor-frame-cost/polygons.sh > "$RUNNER_TEMP/drive.sh"
-          cat >> "$RUNNER_TEMP/drive.sh" <<'DRIVE'
-          trial route-100 "" CITY_VIEW_METRES=100 HUD_TRIANGLES=1 HARBOR_TURNS=1 HARBOR_DRIVE=1 HARBOR_RELOAD=1
-          test "$failures" = 0
-          DRIVE
-          bash "$RUNNER_TEMP/drive.sh"

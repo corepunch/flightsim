@@ -1646,15 +1646,23 @@ index 0000000..7cf4adf
 +    return 0;
 +}
 diff --git a/games/harbor-district/tests/Checks.h b/games/harbor-district/tests/Checks.h
-index 327c176..1b873c7 100644
+index 327c176..f273824 100644
 --- a/games/harbor-district/tests/Checks.h
 +++ b/games/harbor-district/tests/Checks.h
-@@ -36,0 +37,3 @@ void HCheckTraffic(int shard, int count);
+@@ -31,0 +32 @@ void HCheckCharacterAnimation(void);
++void HCheckAuthoredPlayback(void);
+@@ -36,0 +38,3 @@ void HCheckTraffic(int shard, int count);
 +typedef struct { uint64_t physical, live, allocated; } HReviewMemory;
 +// Sample the process without opening a Metal device or walking the scene.
 +HReviewMemory HReviewProcessMemory(void);
+diff --git a/games/harbor-district/tests/Checks.m b/games/harbor-district/tests/Checks.m
+index e96a9cd..9197935 100644
+--- a/games/harbor-district/tests/Checks.m
++++ b/games/harbor-district/tests/Checks.m
+@@ -10,0 +11 @@ int main(int argc, const char *argv[]) {
++        if (!strcmp(group,"authored-playback")) { HCheckAuthoredPlayback(); return 0; }
 diff --git a/games/harbor-district/tests/Checks.mk b/games/harbor-district/tests/Checks.mk
-index 932a0af..16e678c 100644
+index 932a0af..d54627d 100644
 --- a/games/harbor-district/tests/Checks.mk
 +++ b/games/harbor-district/tests/Checks.mk
 @@ -41,0 +42,14 @@ first-frame-memory:
@@ -1672,19 +1680,30 @@ index 932a0af..16e678c 100644
 +	    HARBOR_STOCK_TRACKS_DIR="$(display_resources)/games/harbor-district/data/people/stock-tracks" \
 +	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DisplayStartup --startup-display
 +
-@@ -184 +198 @@ $(build)/toolchain: FORCE
+@@ -178,0 +193,6 @@ metal: $(build)/checks
++# This witness inspects individual SCNAnimationPlayers in the USDZ control.
++# Keep the normal simulation and character-animation runs on the selected
++# stock tracks, even when both clip formats are present in the checkout.
++.PHONY: authored-playback
++authored-playback: $(build)/checks | metal
++	@HARBOR_STOCK_TRACKS_DIR= $< authored-playback
+@@ -180 +200,2 @@ $(groups): $(build)/checks | metal
+-	@$< $@
++	@$(build)/checks $@
++simulation: authored-playback
+@@ -184 +205 @@ $(build)/toolchain: FORCE
 -	@{ clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
 +	@{ echo "empty_models=$(empty_models)" && clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
-@@ -189 +203 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+@@ -189 +210 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 -	@clang -fobjc-arc -Wall $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 +	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
-@@ -192 +206 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
+@@ -192 +213 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 -$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
 +$(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
-@@ -194 +208 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
+@@ -194 +215 @@ libraries := $(native_objects) $(build)/libLibertyBuildings.a
 -frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 +frameworks := -framework CoreText -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
-@@ -214,0 +229,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
+@@ -214,0 +236,14 @@ $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(bui
 +.PHONY: triangle-hud
 +triangle-hud: $(build)/triangle-hud
 +	@$< "$(or $(hud_library),$(display_resources)/shaders/TriangleHUD.metallib)"
@@ -1699,20 +1718,20 @@ index 932a0af..16e678c 100644
 +	@clang $(frameworks) $^ -o $@
 +-include $(build)/$(city)/tests/ChartTrianglesReview.d
 +
-@@ -269,0 +298,5 @@ review_dir := $(root)/Reviews/$(review)
+@@ -269,0 +305,5 @@ review_dir := $(root)/Reviews/$(review)
 +ifneq ($(filter GrandMeridianReview StaticIndexReview SignalSurfaceReview,$(review)),)
 +review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
 +$(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
 +	@tools/build-mesh-shader.sh macosx "$@"
 +endif
-@@ -273 +306 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
+@@ -273 +313 @@ ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview C
 -render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 +render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
-@@ -279,0 +313,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+@@ -279,0 +320,3 @@ review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
 +ifeq ($(review),GrandMeridianReview)
 +review_sources += sources/app/FinalHUD.m
 +endif
-@@ -293 +329 @@ review_objects := $(call objects,$(review_sources))
+@@ -293 +336 @@ review_objects := $(call objects,$(review_sources))
 -$(review_dir)/review: $(review_objects) $(support) $(libraries)
 +$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library)
 diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
@@ -1840,21 +1859,26 @@ index 5ca7020..321dfb4 100644
 -int main(void){@autoreleasepool{Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
 +int main(void){@autoreleasepool{IndexLimits();Grade();DirectionAndTime();Guide();RealCity();VisibleTargetHeight();}return 0;}
 diff --git a/games/harbor-district/tests/PedestrianTests.m b/games/harbor-district/tests/PedestrianTests.m
-index 885bb1e..804ab0a 100644
+index 885bb1e..f2fa06e 100644
 --- a/games/harbor-district/tests/PedestrianTests.m
 +++ b/games/harbor-district/tests/PedestrianTests.m
-@@ -1466 +1466 @@ static void CheckSearchActual(void) {
+@@ -550 +550 @@ static SCNAnimationPlayer *Motion(HSkinnedPerson *actor, NSString *slot) {
+-static void CheckCharacterPlayback(void) {
++void HCheckAuthoredPlayback(void) {
+@@ -638,0 +639 @@ static void CheckCharacterPlayback(void) {
++    puts("PASS: authored SceneKit playback clocks, outfit families, jumps and door clips.");
+@@ -1466 +1467 @@ static void CheckSearchActual(void) {
 -    float *d=malloc(n*sizeof(*d));int *prev=malloc(n*sizeof(*prev));
 +    float *d=malloc(n*sizeof(*d)),*oracleCongestion=malloc(n*sizeof(*oracleCongestion));int *prev=malloc(n*sizeof(*prev));
-@@ -1468 +1468 @@ static void CheckSearchActual(void) {
+@@ -1468 +1469 @@ static void CheckSearchActual(void) {
 -    HCheck(d&&prev&&via&&closed);
 +    HCheck(d&&oracleCongestion&&prev&&via&&closed);
-@@ -1482,0 +1483 @@ static void CheckSearchActual(void) {
+@@ -1482,0 +1484 @@ static void CheckSearchActual(void) {
 +        memset(oracleCongestion,0,n*sizeof(*oracleCongestion));
-@@ -1492,0 +1494,2 @@ static void CheckSearchActual(void) {
+@@ -1492,0 +1495,2 @@ static void CheckSearchActual(void) {
 +            oracleCongestion[a]+=5;
 +            oracleCongestion[b]+=2.5f;
-@@ -1499,4 +1502,3 @@ static void CheckSearchActual(void) {
+@@ -1499,4 +1503,3 @@ static void CheckSearchActual(void) {
 -        NSData *congData=[network valueForKey:@"searchCongestion"],*actualDistance=[network valueForKey:@"searchDistance"],
 -            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"],
 -            *actualClosed=[network valueForKey:@"searchClosed"];
@@ -1862,10 +1886,10 @@ index 885bb1e..804ab0a 100644
 +        NSData *actualState=[network valueForKey:@"searchState"],*actualDistance=[network valueForKey:@"searchDistance"],
 +            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"];
 +        HCheck(actualState.length>=n);
-@@ -1512 +1514 @@ static void CheckSearchActual(void) {
+@@ -1512 +1515 @@ static void CheckSearchActual(void) {
 -                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,congestion[b]);
 +                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,oracleCongestion[b]);
-@@ -1523 +1525,6 @@ static void CheckSearchActual(void) {
+@@ -1523 +1526,6 @@ static void CheckSearchActual(void) {
 -        HCheck(expected==found&&!memcmp(closed,actualClosed.bytes,n)&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
 +        HCheck(expected==found&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
 +        const uint8_t *state=actualState.bytes;
@@ -1873,14 +1897,16 @@ index 885bb1e..804ab0a 100644
 +            HCheck(((state[i]&0x80)!=0)==(closed[i]!=0));
 +            HCheck(2.5f*(state[i]&0x0f)==fminf(20,oracleCongestion[i]));
 +        }
-@@ -1536 +1543 @@ static void CheckSearchActual(void) {
+@@ -1536 +1544 @@ static void CheckSearchActual(void) {
 -    free(d);free(prev);free(via);free(closed);
 +    free(d);free(oracleCongestion);free(prev);free(via);free(closed);
-@@ -2509 +2516,3 @@ static void CheckRealLaneCrossing(void) {
+@@ -2509 +2517,3 @@ static void CheckRealLaneCrossing(void) {
 -    HCheck(crossed && stopped && minGap>=.24f);
 +    NSCAssert(crossed && stopped && minGap>=.24f,
 +              @"Zebra flow %ld crossed=%d stopped=%d gap=%.3f pedestrian offset=%.3f car travel=%.3f speed=%.3f",
 +              (long)flow,crossed,stopped,minGap,walker.position.x-intersection.x,simd_distance(car.position,carStart),car.speed);
+@@ -3024 +3033,0 @@ void HCheckPedestrians(void) {
+-    CheckCharacterPlayback();
 diff --git a/games/harbor-district/tests/Review.m b/games/harbor-district/tests/Review.m
 index 7003011..6debd38 100644
 --- a/games/harbor-district/tests/Review.m
