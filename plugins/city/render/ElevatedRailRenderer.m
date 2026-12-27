@@ -125,10 +125,11 @@ static simd_float2 TrackOffset(LCRailTrack *path,float d,float x) {
     return [path point:d]+(simd_float2){-u.y,u.x}*x;
 }
 
-static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
+static void DrawTrack(LCRailTrack *path,LCRailAssembly *assembly,float height) {
     const float *stations = path.stationData.bytes;
     NSUInteger count = path.stationData.length/sizeof(*stations);
-    for (NSUInteger i=1;i<count;++i) {
+    [assembly sweepFrom:1 to:count step:1 build:^(LCRailSteelwork *steel,float sample) {
+        NSUInteger i=(NSUInteger)sample;
         float a = stations[i-1], b = stations[i], headDepth = .084f;
         for (int side=0;side<2;++side) {
             [steel beam:LCAtHeight([path head:a side:side],height-headDepth/2)
@@ -145,22 +146,22 @@ static void DrawTrack(LCRailTrack *path,LCRailSteelwork *steel,float height) {
                        slot:LCRailGirder segments:samples capped:NO overhead:levels[j]<height-.5f];
             }
         }
-    }
-    for (float d=.35f;d<path.length;d+=.72f) {
+    }];
+    [assembly sweepFrom:.35f to:path.length step:.72f build:^(LCRailSteelwork *steel,float d) {
         simd_float2 u = simd_normalize([path point:d+.35f]-[path point:d-.35f]);
         [steel box:LCAtHeight([path point:d],height-.13f) along:LCAtHeight(u,0) size:(simd_float3){2.68f,.18f,.20f}
               slot:LCRailSleeper divisions:(simd_int3){1,1,1} capped:YES overhead:NO];
-    }
-    for (float d=1.44f;d<path.length-2.9f;d+=4.32f) {
+    }];
+    [assembly sweepFrom:1.44f to:path.length-2.9f step:4.32f build:^(LCRailSteelwork *steel,float d) {
         simd_float3 left = LCAtHeight(TrackOffset(path,d,-1.03f),height-.66f);
         simd_float3 right = LCAtHeight(TrackOffset(path,d,1.03f),height-.66f);
         [steel beam:left to:right width:.23f depth:.24f slot:LCRailGirder segments:2 capped:YES overhead:NO];
         [steel beam:left to:LCAtHeight(TrackOffset(path,d+2.88f,1.03f),height-.66f) width:.16f depth:.19f
                slot:LCRailGirder segments:2 capped:YES overhead:NO];
-    }
+    }];
 }
 
-static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelwork *steel,float height) {
+static void DrawDeck(LCRailTrack *path,NSArray<LCRailTrack *> *paths,LCRailAssembly *assembly,float height) {
     const simd_float2 *points = path.pointsData.bytes;
     NSUInteger count = path.pointsData.length/sizeof(*points);
     NSMutableData *normalData = [NSMutableData dataWithLength:(count-1)*sizeof(simd_float2)];
@@ -177,20 +178,18 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
         simd_float2 u = simd_normalize(a+b);
         miter[i] = simd_dot(a,b)<0 ? b : u/simd_dot(u,b);
     }
+    // Find the outside edge once. Keep only the cross-sections and the
+    // side flags, without capturing train nodes or rescanning the other line.
+    NSMutableData *sideData=[NSMutableData dataWithLength:count-1];
+    int8_t *sides=sideData.mutableBytes;
     for (NSUInteger i=0;i+1<count;++i) {
         simd_float2 a = points[i], b = points[i+1], mid = (a+b)/2;
-        simd_float2 left = miter[i], right = miter[i+1];
-        void (^plate)(float,float,float,float,BOOL) = ^(float offset,float y,float width,float depth,BOOL overhead) {
-            [steel strip:LCAtHeight(a+left*offset,y) to:LCAtHeight(b+right*offset,y)
-             startAcross:LCAtHeight(left,0) endAcross:LCAtHeight(right,0) width:width depth:depth overhead:overhead];
-        };
-        plate(0,height-.18f,2.88f,.12f,YES);
         int inner = 0;
         float nearest = 5.5f;
-        for (LCRailLine *line in lines) {
-            if (line.path==path) continue;
-            const simd_float2 *neighbor = line.path.pointsData.bytes;
-            NSUInteger total = line.path.pointsData.length/sizeof(*neighbor);
+        for (LCRailTrack *other in paths) {
+            if (other==path) continue;
+            const simd_float2 *neighbor = other.pointsData.bytes;
+            NSUInteger total = other.pointsData.length/sizeof(*neighbor);
             for (NSUInteger j=0;j+1<total;++j) {
                 simd_float2 p = neighbor[j], edge = neighbor[j+1]-p;
                 float t = simd_clamp(simd_dot(mid-p,edge)/simd_length_squared(edge),0.f,1.f);
@@ -202,12 +201,26 @@ static void DrawDeck(LCRailTrack *path,NSArray<LCRailLine *> *lines,LCRailSteelw
                 }
             }
         }
+        sides[i]=(int8_t)inner;
+    }
+    [assembly sweepFrom:0 to:count-1 step:1 build:^(LCRailSteelwork *steel,float sample) {
+        NSUInteger i=(NSUInteger)sample;
+        const simd_float2 *points=path.pointsData.bytes, *miter=miterData.bytes;
+        const int8_t *sides=sideData.bytes;
+        int inner=sides[i];
+        simd_float2 a=points[i], b=points[i+1];
+        simd_float2 left = miter[i], right = miter[i+1];
+        void (^plate)(float,float,float,float,BOOL) = ^(float offset,float y,float width,float depth,BOOL overhead) {
+            [steel strip:LCAtHeight(a+left*offset,y) to:LCAtHeight(b+right*offset,y)
+             startAcross:LCAtHeight(left,0) endAcross:LCAtHeight(right,0) width:width depth:depth overhead:overhead];
+        };
+        plate(0,height-.18f,2.88f,.12f,YES);
         for (int side=-1;side<=1;side+=2) {
             if (side==inner) continue;
             plate(side*1.43f,height+.18f,.14f,.68f,NO);
             plate(side*1.43f,height+.52f,.27f,.07f,NO);
         }
-    }
+    }];
 }
 
 static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
@@ -249,10 +262,32 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
     }
 }
 
+void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent) {
+    float height=[survey[@"height"] floatValue];
+    for (LCRailTrack *path in paths) {
+        DrawTrack(path,assembly,height);
+        DrawDeck(path,paths,assembly,height);
+    }
+    NSArray *portals=survey[@"portals"];
+    [assembly sweepFrom:0 to:portals.count step:1 build:^(LCRailSteelwork *steel,float sample) {
+        DrawPortal(portals[(NSUInteger)sample],steel,height);
+    }];
+    for (NSDictionary *station in survey[@"stations"]) {
+        // Nameplates have a separate material and are built just once.
+        __block LCMeshBatch *signs=parent ? [LCMeshBatch new] : nil;
+        [assembly sweepFrom:0 to:1 step:1 build:^(LCRailSteelwork *steel,float sample) {
+            LCRailStationBuild(station,height,steel,signs);
+        }];
+        LCMesh *mesh=signs.mesh;
+        signs=nil;
+        if (mesh) [parent addChildNode:LCSceneMeshNode(mesh,@[LCRailNameplate(station[@"name"])])];
+    }
+}
+
 @implementation LCElevatedRail {
     float _height;
     NSArray<LCRailLine *> *_lines;
-    LCRailSteelwork *_stream;
+    LCRailAssembly *_stream;
     NSArray<SCNMaterial *> *_finishes;
     id<MTLDevice> _device;
 }
@@ -268,26 +303,21 @@ static void DrawPortal(NSArray *portal,LCRailSteelwork *steel,float height) {
     _height = [survey[@"height"] floatValue];
     _root = [SCNNode node];
     NSMutableArray *lines = [NSMutableArray array];
+    NSMutableArray *paths = [NSMutableArray array];
     for (NSDictionary *track in survey[@"tracks"]) {
-        [lines addObject:[[LCRailLine alloc] initWithTrack:track art:art parent:_root]];
+        LCRailLine *line=[[LCRailLine alloc] initWithTrack:track art:art parent:_root];
+        [lines addObject:line];
+        [paths addObject:line.path];
     }
     _lines = lines;
-    LCRailSteelwork *steel = [LCRailSteelwork new];
-    for (LCRailLine *line in _lines) {
-        DrawTrack(line.path,steel,_height);
-        DrawDeck(line.path,_lines,steel,_height);
-    }
-    for (NSArray *portal in survey[@"portals"]) DrawPortal(portal,steel,_height);
-    for (NSDictionary *station in survey[@"stations"]) {
-        LCMeshBatch *signs = [LCMeshBatch new];
-        LCRailStationBuild(station,_height,steel,signs);
-        LCMesh *mesh = signs.mesh;
-        if (mesh) [_root addChildNode:LCSceneMeshNode(mesh,@[LCRailNameplate(station[@"name"])])];
-    }
-    _covers = [steel.covers copy];
+    BOOL streaming=LCCompactView(LCCityViewDistance());
+    LCRailAssembly *assembly=[[LCRailAssembly alloc] initStreaming:streaming];
+    LCRailBuildSurvey(assembly,survey,paths,_root);
+    LCRailSteelwork *steel=[assembly finish];
+    _covers=steel.covers;
     _cameraClearance = [[LCRailClearance alloc] initWithCovers:_covers];
-    if(LCCompactView(LCCityViewDistance())){
-        _stream=steel;
+    if(streaming){
+        _stream=assembly;
         _finishes=LCRailPalette(roots,palette);
         _device=device;
     } else [_root addChildNode:[steel nodeWithPalette:LCRailPalette(roots,palette) device:device]];

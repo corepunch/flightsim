@@ -198,10 +198,22 @@ typedef NS_ENUM(NSInteger,LCRailFinish) {
         slot:(LCRailFinish)slot segments:(int)segments capped:(BOOL)capped overhead:(BOOL)overhead;
 - (void)strip:(simd_float3)a to:(simd_float3)b startAcross:(simd_float3)startAcross endAcross:(simd_float3)endAcross
         width:(float)width depth:(float)depth overhead:(BOOL)overhead;
-- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
-            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
+@end
+
+// A pattern emits one sample of a track, support row or station. The
+// compact view keeps ranges of samples and evaluates them on section load.
+// A pattern must emit the same members on every invocation. Use the supplied
+// builder and keep captures independent of the scene and assembly.
+typedef void (^LCRailPattern)(LCRailSteelwork *steel,float sample);
+@interface LCRailAssembly : NSObject
+- (instancetype)initStreaming:(BOOL)streaming;
+- (void)sweepFrom:(float)start to:(float)limit step:(float)step build:(LCRailPattern)pattern;
+// Transfers the coverage and, in full view, the complete member list.
+- (LCRailSteelwork *)finish;
+- (void)mountAround:(simd_float2)eye distance:(float)distance parent:(SCNNode *)root
+            palette:(NSArray<SCNMaterial *> *)palette device:(id<MTLDevice>)device;
 @end
 
 NSArray<SCNMaterial *> *LCRailPalette(NSArray<NSURL *> *roots,NSArray<SCNMaterial *> *city);
@@ -236,6 +248,8 @@ typedef struct { simd_float2 center,travel; } RailTruckPose;
 - (simd_float2)head:(float)station side:(int)side;
 - (RailTruckPose)truck:(float)station axleSpacing:(float)spacing;
 @end
+
+void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
 
 // Palette-construction scope only. One native texture per exact quantized
 // paint recipe; callers own separate mutable material-property wrappers.

@@ -417,14 +417,23 @@ to force 100 m, `first-display-memory` to use the manifest, or prefix the
 latter command with `CITY_VIEW_METRES=525` to measure the full view.
 
 In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
-keeps the original member descriptions and a 32-bit index per member.
-It builds geometry in 40 m sections at the camera range plus 42 m of
+keeps a spatial index of shared construction patterns. Each 16-byte run
+records the pattern, first sample, step and count for up to 16 placements.
+[The track builder](../../plugins/city/render/ElevatedRailRenderer.m)
+samples sleepers and braces by distance along the path. Deck plates follow
+the mitred cross-sections at survey points. A station uses one pattern,
+including its repeated guardrails, canopy frames and stairs.
+
+On a load, the CPU replays the required runs in survey order, once per
+batch of 40 m sections. The temporary member arrays also supply nearby
+occluders, then retire. Each 2 m lighting bin holds 32-bit references to
+the transform table for that build. The camera range includes 42 m of
 shadow margin and 8 m of movement. Unloading adds another 40 m of
-hysteresis. Neighboring unmounted members still contribute to ambient
-occlusion. Train positions, clearance volumes, station access and street
-collision stay independent of mesh residency. The
+hysteresis. Trains, clearance volumes, station access and street collision
+stay independent of mesh residency. The
 [station review](../../plugins/city/tests/MarketRailAccessReview.m)
-checks section eviction, reload and packed vertex attributes.
+compares the full and streamed line and a curved fixture, including
+section reload, shading, triangle queries and camera coverage.
 
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
@@ -826,9 +835,10 @@ spans the stair landings with a mezzanine below the tracks.
 [RailSteelwork.array](../../plugins/city/render/RailSteelwork.m) repeats canopy frames, lamps,
 railings and steps before the renderer computes local shadows and camera clearance.
 [RailFinish.palette](../../plugins/city/render/RailFinish.m) binds the [photographs and prints](art/rail/README.md)
-to the steelwork independently of map material indices. On Metal, all steelwork
-sections share one immutable buffer of 8-bit normals and sky visibility. Each
-keeps local float positions, UVs and triangle groups for native hit testing.
+to the steelwork independently of map material indices. On Metal, full views share
+one immutable buffer of 8-bit normals and sky visibility. Streaming views
+own a buffer per mounted section so it can retire independently. Each
+section keeps float positions, UVs and triangle groups for native hit testing.
 [SurveyReview](../../plugins/city/tests/SurveyReview.m)
 checks the mesh and captures platform and street views with `--stations`.
 
