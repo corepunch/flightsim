@@ -14,6 +14,7 @@
 @property(nonatomic, strong) SCNNode *templateNode;
 @property(nonatomic, strong) SCNNode *clothMesh;
 @property(nonatomic, strong) SCNGeometry *clothGeometry;
+@property(nonatomic, strong) SCNMaterialProperty *clothMask;
 @property(nonatomic, strong) HStockMotionTakes *motionTakes;
 @property(nonatomic) BOOL motionSkipped;
 @property(nonatomic) float scale;
@@ -285,13 +286,18 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     id color=rows[variant];if (![color isKindOfClass:NSDictionary.class]) return nil;
     NSArray *top=color[@"top"],*pants=color[@"pants"];
     if (!HClothNumbers(top,3,0.f,1.f)||!HClothNumbers(pants,3,0.f,1.f)) return nil;
-    NSURL *mask=[directory URLByAppendingPathComponent:maskName];
-    if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
-    SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
-    dyeMask.minificationFilter=SCNFilterModeLinear;
-    dyeMask.magnificationFilter=SCNFilterModeLinear;
-    dyeMask.mipFilter=SCNFilterModeLinear;
-    dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
+    // The base appearance owns the sampler. Only dye uniforms and material
+    // bindings differ between the three alternative colourways.
+    if (!base.clothMask) {
+        NSURL *mask=[directory URLByAppendingPathComponent:maskName];
+        if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
+        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
+        dyeMask.minificationFilter=SCNFilterModeLinear;
+        dyeMask.magnificationFilter=SCNFilterModeLinear;
+        dyeMask.mipFilter=SCNFilterModeLinear;
+        dyeMask.wrapS=dyeMask.wrapT=SCNWrapModeClamp;
+        base.clothMask=dyeMask;
+    }
     // The variant owns a geometry/material recipe. Actor construction binds
     // that geometry to the new actor's bones from the same stock rig.
     __block SCNNode *body=nil;
@@ -306,7 +312,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     SCNMaterial *material=[mesh.firstMaterial copy];
     if (!material || material.shaderModifiers.count) return nil;
     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
-    [material setValue:dyeMask forKey:@"dyeMask"];
+    [material setValue:base.clothMask forKey:@"dyeMask"];
     [material setValue:HClothVector(top) forKey:@"dyeTop"];
     [material setValue:HClothVector(pants) forKey:@"dyePants"];
     [material setValue:levels[0] forKey:@"dyeTopBase"];
