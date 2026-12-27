@@ -1,6 +1,7 @@
 // Native public landmark walk: one real stock city, on-foot input, image output
 // through the ordinary world renderer, and byte-exact paused outdoor state.
 #import "Checks.h"
+#import "../../../sources/app/FinalHUD.h"
 #import "../cgame/HInterior.h"
 #import "../../../plugins/bsp/BSP.h"
 #import "TextureImages.h"
@@ -47,6 +48,7 @@ static NSData *Trace(HWorld *w) {
 
 static const CGSize ReviewSize={1280,768};
 static BOOL ResidentMode,ResetRendererMode,StartupMode;
+static FXFinalHUD *DisplayHUD;
 static id<MTLDevice> ReviewDevice;
 static id<MTLCommandQueue> ReviewQueue;
 static MTLRenderPassDescriptor *ReviewPass;
@@ -111,8 +113,12 @@ static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
     MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
     color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
+    if(DisplayHUD){
+        color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
+        color.usage|=MTLTextureUsagePixelFormatView;
+    }
     MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
-    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=MTLStorageModePrivate;
+    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=DisplayHUD?MTLStorageModeMemoryless:MTLStorageModePrivate;
     ReviewPass=[MTLRenderPassDescriptor renderPassDescriptor];
     ReviewPass.colorAttachments[0].texture=[device newTextureWithDescriptor:color];
     ReviewPass.colorAttachments[0].loadAction=MTLLoadActionClear;ReviewPass.colorAttachments[0].storeAction=MTLStoreActionStore;
@@ -130,6 +136,15 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
             [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
                        commandBuffer:commands passDescriptor:ReviewPass];
+            if(DisplayHUD){
+                id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
+                MTLRenderPassDescriptor *pass=[DisplayHUD prepareDrawable:output];
+                // An unsupported backend must not silently score as a direct HUD.
+                HCheck(pass && pass.colorAttachments[0].texture.parentTexture==output);
+                HCheck(pass.stencilAttachment.texture.storageMode==MTLStorageModeMemoryless);
+                HCheck(!renderer.overlaySKScene && session.hud);
+                HCheck([DisplayHUD encodeScene:session.hud time:session.world.elapsed buffer:commands pass:pass]);
+            }
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
         if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
@@ -325,7 +340,7 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     if(argc==4){
         ResidentMode=YES;
-        StartupMode=!strcmp(argv[3],"--startup");
+        StartupMode=!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
         ResetRendererMode=!strcmp(argv[3],"--resident-reset");
         HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident"));
     }
@@ -333,6 +348,14 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
+        HCheck([FSGameManifest(FSGame())[@"presentation"][@"desktopHUD"] isEqual:@"finalDrawable"]);
+        NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
+        HCheck(file.isAbsolutePath);
+        id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:file] error:NULL];
+        DisplayHUD=[[FXFinalHUD alloc] initWithDevice:device library:library];
+        HCheck(DisplayHUD);
+    }
     // Match the device supplied by SceneKitRefresh in both comparison arms.
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
     if(ResidentMode){
@@ -353,7 +376,7 @@ int main(int argc,char **argv){@autoreleasepool {
     if(StartupMode) {
         // Original spawn, public roster, normal HUD and no input or camera override.
         @autoreleasepool {
-            renderer.overlaySKScene=session.hud;
+            if(!DisplayHUD)renderer.overlaySKScene=session.hud;
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
@@ -375,6 +398,7 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        ResidentStages[@"presentation"]=DisplayHUD?@"finalDrawable":@"sceneOverlay";
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};

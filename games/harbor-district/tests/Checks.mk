@@ -39,6 +39,18 @@ first-frame-memory:
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
 
+# Use the shipped HUD library and stock animation set. Keep the historical
+# scene-overlay measurement independently reproducible for regression diagnosis.
+display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
+.PHONY: first-display-memory
+first-display-memory:
+	@test -s "$(display_resources)/shaders/FinalHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
+	@test -s "$(display_resources)/games/harbor-district/data/people/stock-tracks/walk.skl"
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
+	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_resources)/shaders/FinalHUD.metallib" \
+	    HARBOR_STOCK_TRACKS_DIR="$(display_resources)/games/harbor-district/data/people/stock-tracks" \
+	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DisplayStartup --startup-display
+
 grand-meridian-review: prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
 
@@ -282,6 +294,9 @@ ifneq ($(wildcard $(city)/tests/$(review).m),)
 review_sources := $(city)/tests/$(review).m
 else
 review_sources := $(tests)/$(review).m $(tests)/Fixtures.m $(tests)/Review.m
+ifeq ($(review),GrandMeridianReview)
+review_sources += sources/app/FinalHUD.m
+endif
 ifeq ($(review),CharacterWorldReview)
 review_sources += tools/review/NativeSceneMovie.m
 review_frameworks += -framework CoreMedia -framework CoreVideo
