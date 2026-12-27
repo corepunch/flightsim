@@ -72,8 +72,12 @@ SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
     __weak id _originalRaster;
 }
 - (SCNMaterial *)makeElevationMaterial {
-    BOOL original;
+    return [self makeElevationMaterialUsingOriginal:NULL];
+}
+- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL *)usesOriginal {
+    BOOL original=NO;
     SCNMaterial *wall=[LCTexture materialForRecord:self.record usesOriginal:&original];
+    if (usesOriginal) *usesOriginal=original;
     // The catalog outlives streamed cells. Never pin the full photo here.
     @synchronized(self) {
         _originalRaster=original ? wall.diffuse.contents : nil;

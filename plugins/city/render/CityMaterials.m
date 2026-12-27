@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "../../../sources/render/ReviewModels.h"
 #import "../src/City.h"
 #import <CoreText/CoreText.h>
 
@@ -492,6 +493,7 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 @interface LCPhotoBlocks : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device roots:(NSArray<NSURL *> *)roots;
 - (void)bind:(SCNMaterial *)material;
+- (void)bind:(SCNMaterial *)material named:(NSString *)name;
 @end
 
 @implementation LCPhotoBlocks {
@@ -553,7 +555,9 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
 - (void)bind:(SCNMaterial *)material {
     NSURL *url=material.diffuse.contents;
     if (![url isKindOfClass:NSURL.class]) return;
-    NSString *name=url.lastPathComponent;
+    [self bind:material named:url.lastPathComponent];
+}
+- (void)bind:(SCNMaterial *)material named:(NSString *)name {
     NSNumber *slot=_entries[name];
     if (!slot) return;
     @synchronized (_live) {
@@ -820,7 +824,17 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
             material.diffuse.mipFilter=SCNFilterModeLinear;material.diffuse.maxAnisotropy=8;
             material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.multiply.contents=warm;
             NSCAssert(material.diffuse.contents==shared.diffuse.contents,@"Landmark photograph was unnecessarily duplicated");
-        } else material=[source makeElevationMaterial];
+        } else {
+            BOOL original=NO;
+            material=[source makeElevationMaterialUsingOriginal:&original];
+#if TARGET_OS_OSX
+            // Only untouched source photos qualify for the cooked mip chain.
+            // Repaired backdrops, transformed thumbnails and missing entries
+            // retain the same calibrated raster and sampler as before.
+            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS"))
+                [library.photos bind:material named:source.record.path.lastPathComponent];
+#endif
+        }
         ApplyPhotoNight(masks,material,source.record,nil);
         return material;
     }
