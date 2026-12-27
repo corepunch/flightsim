@@ -53,10 +53,8 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
 #include "drive.inc"
 static void MinimumRun(NSString *kind,NSURL *map) {
     id<MTLDevice> device=MTLCreateSystemDefaultDevice(); HCheck(device);
-    ReviewDevice=device;
     if (getenv("HARBOR_EARLY")) EarlyStart(device);
     StartSources(device); LedgerStart(device);
-    ReviewQueue=[device newCommandQueue]; HCheck(ReviewQueue);
     PrepareResidentTarget(device);
     SCNScene *scene=SCNScene.scene;
     SCNNode *camera=SCNNode.node; camera.camera=[SCNCamera camera];
@@ -98,8 +96,7 @@ static void MinimumRun(NSString *kind,NSURL *map) {
     if ([kind isEqual:@"simulation"]) {
         session=[[HSession alloc]initSimulationWithMapDirectory:map]; HCheck(session && session.world);
     }
-    if (getenv("HARBOR_VARIANT")) Substitute(scene);
-    NSUInteger verifiedNodes=0,sharedGeometry=0; __block SCNGeometry *shared=nil;
+    __block NSUInteger verifiedNodes=0,sharedGeometry=0; __block SCNGeometry *shared=nil;
     if (copies) [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop) {
         if (node.geometry) {
             ++verifiedNodes;
@@ -114,7 +111,7 @@ static void MinimumRun(NSString *kind,NSURL *map) {
            copies>0 && shared.firstMaterial==material,copies>0 && material.diffuse.contents==boundTexture,
            (unsigned long)(boundTexture ? boundTexture.allocatedSize : 0)); fflush(stdout);
     SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil]; renderer.scene=scene; renderer.pointOfView=camera;
-    Draw(session,renderer,kind,NO);
+    Draw(session,renderer,kind,YES);
     LedgerReport("minimum");
 }
 static void Launch(NSURL *map,NSURL *out) {

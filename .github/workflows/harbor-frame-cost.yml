@@ -46,12 +46,14 @@ jobs:
           if [[ "$MINIMUM_ONLY" == true ]]; then
             for round in 1 2 3; do
               for scenario in empty one copies simulation; do
-                sample "minimum-$scenario-stock-$round" HARBOR_MINIMUM="$scenario"
-                sample "minimum-$scenario-early-$round" HARBOR_MINIMUM="$scenario" HARBOR_EARLY=1
-                sample "minimum-$scenario-tiny-$round" HARBOR_MINIMUM="$scenario" HARBOR_EARLY=1 HARBOR_VARIANT=triangle
+                sample "minimum-$scenario-$round" HARBOR_MINIMUM="$scenario"
               done
+              sample "stock-$round"
+              sample "early-$round" HARBOR_EARLY=1
+              sample "early-tiny-$round" HARBOR_EARLY=1 HARBOR_VARIANT=triangle
             done
-            sample minimum-copies-ledger-tiny HARBOR_MINIMUM=copies HARBOR_LEDGER=1 HARBOR_VARIANT=triangle
+            sample minimum-copies-ledger HARBOR_MINIMUM=copies HARBOR_LEDGER=1
+            sample early-tiny-ledger HARBOR_LEDGER=1 HARBOR_EARLY=1 HARBOR_VARIANT=triangle
             exit "$errors"
           fi
           if [[ "$HEAP_ONLY" != true ]]; then

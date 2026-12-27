@@ -37,7 +37,7 @@ static id<MTLTexture> EarlyMakeTexture(id<MTLDevice> device, MTLTextureType type
     id<MTLTexture> texture=[device newTextureWithDescriptor:d];
     if (texture) {
         uint32_t white=UINT32_MAX;
-        [texture replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0
+        [texture replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0 slice:0
                      withBytes:&white bytesPerRow:4 bytesPerImage:4];
     }
     return texture;

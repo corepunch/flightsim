@@ -41,7 +41,7 @@ static id SingleTexel(id source, NSMapTable *images) {
                 [small replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0 slice:slice
                            withBytes:&white bytesPerRow:4 bytesPerImage:4];
         } else if (d.textureType==MTLTextureType3D) {
-            [small replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0
+            [small replaceRegion:MTLRegionMake3D(0,0,0,1,1,1) mipmapLevel:0 slice:0
                        withBytes:&white bytesPerRow:4 bytesPerImage:4];
         } else {
             [small replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0
