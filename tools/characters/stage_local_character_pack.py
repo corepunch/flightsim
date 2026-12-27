@@ -34,6 +34,13 @@ def name(value: str) -> str:
     return value
 
 
+def profile_family(rig: dict, profile: dict) -> str:
+    family = name(profile.get("family", rig.get("family")))
+    if "family" in rig and rig["family"] != family:
+        raise ValueError("Conflicting profile and rig family")
+    return family
+
+
 def pinned(row: dict, base: Path, maximum: int) -> tuple[dict, str]:
     if not isinstance(row, dict):
         raise ValueError("Invalid input row")
@@ -82,7 +89,10 @@ def checked_clips(rows: dict, bones: int, *, ordinary: bool = False, compact: bo
                 or not finite_number(duration) or not 0 < duration <= 180
                 or type(loop) is not bool or (loop and frame_count < 2)):
             raise ValueError("Malformed sampled source clip")
-        intervals = frame_count if loop else max(1, frame_count-1)
+        end_key = row.get("includesLoopEnd", False)
+        if type(end_key) is not bool or (end_key and not loop):
+            raise ValueError("An explicit loop endpoint requires a loop")
+        intervals = frame_count if loop and not end_key else max(1, frame_count-1)
         if abs(duration - intervals/fps) > .50001/fps:
             raise ValueError("Source clip timing and sample count disagree")
         distance = row.get("distanceMetresPerCycle")
@@ -230,13 +240,14 @@ def stage(plan_path: Path, output: Path) -> dict:
         source_receipt = {"planSHA256": digest(raw_plan), "rigs": {}, "profiles": {}}
         for key, row in plan["rigs"].items():
             key = name(key)
-            family = name(row["family"])
             doc, source_hash = pinned(row, plan_path.parent, 64*1024*1024)
             signatures[key] = rig_signature(doc)
             action_sets[key] = set(doc.get("actionSets", {}))
             motion_sets[key] = set(doc.get("motionSets", {}))
             data = plistlib.dumps(doc, fmt=plistlib.FMT_BINARY, sort_keys=True)
-            rig_rows[key] = {**_atomic_write(scratch, f"rig-{key}.plist", data), "family": family}
+            rig_rows[key] = _atomic_write(scratch, f"rig-{key}.plist", data)
+            if "family" in row:
+                rig_rows[key]["family"] = name(row["family"])
             source_receipt["rigs"][key] = source_hash
         for key, row in plan["profiles"].items():
             key = name(key)
@@ -262,6 +273,9 @@ def stage(plan_path: Path, output: Path) -> dict:
             data = plistlib.dumps(packed, fmt=plistlib.FMT_BINARY, sort_keys=True)
             profiles[key] = {**_atomic_write(scratch, f"model-{key}.plist", data),
                              "rig": rig_key, "height": height}
+            family = profile_family(rig_rows[rig_key], row)
+            if "family" in row:
+                profiles[key]["family"] = family
             if row.get("motionSet") is not None:
                 chosen = name(row["motionSet"])
                 if chosen not in motion_sets[rig_key]:
@@ -276,7 +290,7 @@ def stage(plan_path: Path, output: Path) -> dict:
             if not isinstance(variants, list) or not variants:
                 raise ValueError("An appearance needs at least one actual model")
             for variant in variants:
-                if variant not in profiles or rig_rows[profiles[variant]["rig"]]["family"] != family:
+                if variant not in profiles or profile_family(rig_rows[profiles[variant]["rig"]], profiles[variant]) != family:
                     raise ValueError(f"Invalid appearance/model family: {key}")
             if row.get("actionSet") is not None:
                 chosen = name(row["actionSet"])

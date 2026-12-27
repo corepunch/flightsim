@@ -40,6 +40,8 @@ typedef struct {
 @property(nonatomic,readonly) double duration;
 @property(nonatomic,readonly) double framesPerSecond;
 @property(nonatomic,readonly) NSUInteger frameCount;
+// If the author provided the final key of a cycle, it ends the last interval.
+@property(nonatomic,readonly) NSUInteger sampleIntervals;
 @property(nonatomic,readonly) BOOL looping;
 // Optional authored finite ground-action transition contract. Entry progress
 // must end before the actual contact event; exit duration is in seconds.

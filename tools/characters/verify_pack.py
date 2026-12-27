@@ -6,7 +6,7 @@ from pathlib import Path
 import plistlib
 import re
 
-from stage_local_character_pack import compatible_model, digest, name, rig_signature
+from stage_local_character_pack import compatible_model, digest, name, profile_family, rig_signature
 from compact_offset_tracks import CODEC
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,9 +60,11 @@ def verify(folder, expected=None):
                         or row["sourceRigSHA256"] != doc.get("sourceRigSHA256")):
             raise ValueError("Missing or inconsistent compact source rig provenance")
         signatures[key] = rig_signature(doc, compact=compact)
+    families = {}
     for key, row in profiles.items():
         doc = packet(key, row, 32 * 1024**2)
         compatible_model(doc, signatures[row["rig"]])
+        families[key] = profile_family(rigs[row["rig"]], row)
         # The runtime consumes imageBytes or a solid colour; no texture path
         # on the author's machine is required when the folder is copied.
         for material in doc["elements"]:
@@ -74,7 +76,7 @@ def verify(folder, expected=None):
         if not isinstance(variants, list) or not 1 <= len(variants) <= 16:
             raise ValueError(f"Missing appearance variants: {key}")
         for variant in variants:
-            if rigs[profiles[variant]["rig"]]["family"] != appearance["family"]:
+            if families.get(variant) != name(appearance["family"]):
                 raise ValueError(f"Wrong rig family for {key}/{variant}")
 
     # Owner-local build/QA receipts may sit beside the payload. Unknown
