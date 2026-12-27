@@ -84,7 +84,8 @@ static void Substitute(SCNScene *scene) {
         return;
     }
     BOOL pixel=[arm isEqual:@"pixel"] || [arm isEqual:@"both"];
-    BOOL triangle=[arm isEqual:@"triangle"] || [arm isEqual:@"both"];
+    BOOL shared=[arm isEqual:@"shared"];
+    BOOL triangle=shared || [arm isEqual:@"triangle"] || [arm isEqual:@"both"];
     BOOL flat=[arm isEqual:@"flat"], plain=[arm isEqual:@"plain"];
     HCheck(pixel || triangle || flat || plain || [arm isEqual:@"inspect"]);
     NSMapTable *images=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
@@ -100,6 +101,16 @@ static void Substitute(SCNScene *scene) {
         primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:1 bytesPerIndex:2];
     SCNGeometry *proxy=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:v count:3],
         [SCNGeometrySource geometrySourceWithNormals:n count:3],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:3]] elements:@[e]];
+    if (shared) {
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:1 height:1 mipmapped:NO];
+        d.usage=MTLTextureUsageShaderRead;d.storageMode=MTLStorageModeShared;
+        id<MTLTexture> tex=[ReviewDevice newTextureWithDescriptor:d];HCheck(tex);
+        uint32_t white=UINT32_MAX;
+        [tex replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:&white bytesPerRow:4];
+        neutral.diffuse.contents=tex;
+        proxy.materials=@[neutral];
+        printf("SHARED_TEXTURE %lu\n",(unsigned long)tex.allocatedSize);
+    }
     __block NSUInteger nodes=0;
     [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
         SCNGeometry *original=node.geometry ?: node.skinner.baseGeometry;
@@ -117,7 +128,9 @@ static void Substitute(SCNScene *scene) {
             if (flat) g.materials=@[neutral];
             if (plain || flat) g.shaderModifiers=nil;
         }
-        if (triangle) {
+        if (shared) {
+            node.skinner=nil;node.morpher=nil;node.geometry=proxy;
+        } else if (triangle) {
             SCNGeometry *small=[models objectForKey:original];
             if (!small) {small=Triangle(original,proxy);[models setObject:small forKey:original];}
             node.skinner=nil;node.morpher=nil;node.geometry=small;
@@ -161,13 +174,14 @@ static void Substitute(SCNScene *scene) {
         [scene.rootNode enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
             if (node.geometry) {
                 HCheck(node.geometry.geometryElementCount==1 && [node.geometry geometryElementAtIndex:0].primitiveCount==1);
+                if (shared) HCheck(node.geometry==proxy && node.geometry.firstMaterial==neutral);
                 ++checked;
             }
         }];
         HCheck(checked==nodes && nodes>0);
     }
     printf("VARIANT %s nodes=%lu geometries=%lu materials=%lu bindings=%lu textures=%lu proxies=%lu\n",
-           arm.UTF8String,nodes,seen.count,materials.count,changed,images.count/2,models.count);
+           arm.UTF8String,nodes,seen.count,materials.count,changed,images.count/2,shared ? (NSUInteger)1 : models.count);
     Survivors("before-drain");
     [SCNTransaction flush];
 }

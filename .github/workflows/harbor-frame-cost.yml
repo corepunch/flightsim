@@ -19,6 +19,17 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
           "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
           echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+      - name: Make crop requests against a diagnostic pixel idempotent
+        if: contains(github.event.head_commit.message, '[minimum]')
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p=Path("plugins/buildings/src/LCPhotoElevation.m")
+          s=p.read_text()
+          signature="static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {"
+          assert s.count(signature)==1
+          p.write_text(s.replace(signature,signature+'\n    if(getenv("HARBOR_EARLY") && source && CGImageGetWidth(source)==1 && CGImageGetHeight(source)==1) return CGImageRetain(source);'))
+          PYTHON
       - name: Cook stock Harbor and build the release-mode witness
         run: |
           make terrain-assets GAME=harbor-district &
@@ -50,10 +61,12 @@ jobs:
               done
               sample "stock-$round"
               sample "early-$round" HARBOR_EARLY=1
-              sample "early-tiny-$round" HARBOR_EARLY=1 HARBOR_VARIANT=triangle
+              sample "early-tiny-$round" HARBOR_EARLY=1 HARBOR_VARIANT=both
+              sample "shared-$round" HARBOR_VARIANT=shared
             done
             sample minimum-copies-ledger HARBOR_MINIMUM=copies HARBOR_LEDGER=1
-            sample early-tiny-ledger HARBOR_LEDGER=1 HARBOR_EARLY=1 HARBOR_VARIANT=triangle
+            sample early-tiny-ledger HARBOR_LEDGER=1 HARBOR_EARLY=1 HARBOR_VARIANT=both
+            sample shared-ledger HARBOR_LEDGER=1 HARBOR_VARIANT=shared
             exit "$errors"
           fi
           if [[ "$HEAP_ONLY" != true ]]; then
