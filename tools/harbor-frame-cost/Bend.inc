@@ -31,7 +31,9 @@ static void CheckBend(id<MTLDevice> device) {
             simd_float3 local=p-m.center;
             float t=simd_dot(local,z)/size.z+.5f;
             simd_float3 across=m.startAcross+(m.endAcross-m.startAcross)*t;
+            if(i==10 && j==0 && r==1 && c==0)printf("TEST cpu origin=%a,%a p=%a,%a xz=%a,%a t=%a across=%a,%a product=%a final=%a\n",origin.x,origin.z,p.x,p.z,simd_dot(local,x),simd_dot(local,z),t,across.x,across.z,(across.z-x.z)*simd_dot(local,x),p.z+(across.z-x.z)*simd_dot(local,x));
             p+=(across-x)*simd_dot(local,x);
+            if(i==10 && j==0 && r==1 && c==0)printf("TEST gpu row=%a,%a,%a,%a,%a\n",out->xyz[0],out->xyz[1],out->xyz[2],out->uv[0],out->uv[1]);
             for(int d=0;d<3;++d)if(p[d]!=out->xyz[d]){
                 printf("TEST bend member=%d f=%d row=%d col=%d axis=%d t=%a expected=%a got=%a diff=%g\n",i,j,r,c,d,t,p[d],out->xyz[d],out->xyz[d]-p[d]);
                 ++errors;
