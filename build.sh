@@ -144,19 +144,22 @@ fi
 /bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
 # A local game opts in through the same manifest the host reads at runtime.
 # Build once for this SDK/architecture; never ship source or per-material variants.
-if [[ -z "$platform" && "$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)" == finalDrawable ]]; then
+hud_kind=$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)
+if [[ -z "$platform" && ( "$hud_kind" == triangles || "$hud_kind" == finalDrawable ) ]]; then
+    hud_name=TriangleHUD
+    if [[ "$hud_kind" == finalDrawable ]]; then hud_name=FinalHUD; fi
     hud_build="build/metal-hud/$(xcrun --sdk macosx --show-sdk-version)"
     mkdir -p "$hud_build" "$bundle_resources/shaders"
-    hud_src=sources/app/FinalHUD.metal
-    if [[ ! -s "$hud_build/FinalHUD.metallib" || "$hud_src" -nt "$hud_build/FinalHUD.metallib" ]]; then
+    hud_src=sources/app/$hud_name.metal
+    if [[ ! -s "$hud_build/$hud_name.metallib" || "$hud_src" -nt "$hud_build/$hud_name.metallib" ]]; then
         scratch=$(mktemp -d "$hud_build/cook.XXXXXX")
-        xcrun --sdk macosx metal -std=metal3.0 -c "$hud_src" -o "$scratch/FinalHUD.air"
-        xcrun --sdk macosx metallib "$scratch/FinalHUD.air" -o "$scratch/FinalHUD.metallib"
-        mv "$scratch/FinalHUD.metallib" "$hud_build/FinalHUD.metallib"
-        rm -f "$scratch/FinalHUD.air"
+        xcrun --sdk macosx metal -std=metal3.0 -c "$hud_src" -o "$scratch/$hud_name.air"
+        xcrun --sdk macosx metallib "$scratch/$hud_name.air" -o "$scratch/$hud_name.metallib"
+        mv "$scratch/$hud_name.metallib" "$hud_build/$hud_name.metallib"
+        rm -f "$scratch/$hud_name.air"
         rmdir "$scratch"
     fi
-    cp "$hud_build/FinalHUD.metallib" "$bundle_resources/shaders/FinalHUD.metallib"
+    cp "$hud_build/$hud_name.metallib" "$bundle_resources/shaders/$hud_name.metallib"
 fi
 plutil -replace FSDefaultGame -string "$game_id" "$info_plist"
 locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)

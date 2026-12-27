@@ -48,7 +48,7 @@ static NSData *Trace(HWorld *w) {
 
 static const CGSize ReviewSize={1280,768};
 static BOOL ResidentMode,ResetRendererMode,StartupMode;
-static FXFinalHUD *DisplayHUD;
+static FXTriangleHUD *DisplayHUD;
 static id<MTLDevice> ReviewDevice;
 static id<MTLCommandQueue> ReviewQueue;
 static MTLRenderPassDescriptor *ReviewPass;
@@ -109,16 +109,14 @@ static void RecordStage(NSString *name,SCNScene *scene) {
 static void SampleStartup(NSString *name) {
     @autoreleasepool {ResidentStages[name]=Residency(nil);}
 }
-static void PrepareResidentTarget(id<MTLDevice> device) {
+static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientDepth,BOOL allowViews) {
     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
     MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
     color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
-    if(DisplayHUD){
-        color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
-        color.usage|=MTLTextureUsagePixelFormatView;
-    }
+    if(srgb)color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
+    if(allowViews)color.usage|=MTLTextureUsagePixelFormatView;
     MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
-    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=DisplayHUD?MTLStorageModeMemoryless:MTLStorageModePrivate;
+    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=transientDepth&&[device supportsFamily:MTLGPUFamilyApple1]?MTLStorageModeMemoryless:MTLStorageModePrivate;
     ReviewPass=[MTLRenderPassDescriptor renderPassDescriptor];
     ReviewPass.colorAttachments[0].texture=[device newTextureWithDescriptor:color];
     ReviewPass.colorAttachments[0].loadAction=MTLLoadActionClear;ReviewPass.colorAttachments[0].storeAction=MTLStoreActionStore;
@@ -138,12 +136,9 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
                        commandBuffer:commands passDescriptor:ReviewPass];
             if(DisplayHUD){
                 id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
-                MTLRenderPassDescriptor *pass=[DisplayHUD prepareDrawable:output];
-                // An unsupported backend must not silently score as a direct HUD.
-                HCheck(pass && pass.colorAttachments[0].texture.parentTexture==output);
-                HCheck(pass.stencilAttachment.texture.storageMode==MTLStorageModeMemoryless);
-                HCheck(!renderer.overlaySKScene && session.hud);
-                HCheck([DisplayHUD encodeScene:session.hud time:session.world.elapsed buffer:commands pass:pass]);
+                HCheck(!renderer.overlaySKScene && !session.hud && [session.hudController isKindOfClass:HPolygonHUD.class]);
+                HCheck([DisplayHUD encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:output]);
+                HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
             }
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
@@ -349,17 +344,17 @@ int main(int argc,char **argv){@autoreleasepool {
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
-        HCheck([FSGameManifest(FSGame())[@"presentation"][@"desktopHUD"] isEqual:@"finalDrawable"]);
+        HCheck([FSGameManifest(FSGame())[@"presentation"][@"desktopHUD"] isEqual:@"triangles"]);
         NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
         HCheck(file.isAbsolutePath);
         id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:file] error:NULL];
-        DisplayHUD=[[FXFinalHUD alloc] initWithDevice:device library:library];
+        DisplayHUD=[[FXTriangleHUD alloc] initWithDevice:device library:library];
         HCheck(DisplayHUD);
     }
     // Match the device supplied by SceneKitRefresh in both comparison arms.
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
     if(ResidentMode){
-        PrepareResidentTarget(device);
+        PrepareResidentTarget(device,DisplayHUD!=nil,DisplayHUD!=nil,NO);
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
         if(StartupMode) SampleStartup(@"00-target-before-world");
         else RecordStage(@"00-target-before-world",scene);
@@ -367,7 +362,8 @@ int main(int argc,char **argv){@autoreleasepool {
     // A native app yields back to the event loop after launch. A command-line
     // review must not keep launch autoreleases alive until the entire route ends.
     HSession *session=nil; @autoreleasepool {
-        session=[[HSession alloc]initWithMapDirectory:map scene:scene camera:cam parent:scene.rootNode worldScene:presentation];
+        session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil
+            scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:DisplayHUD?HPolygonHUD.class:HHUD.class];
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
@@ -398,7 +394,7 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
-        ResidentStages[@"presentation"]=DisplayHUD?@"finalDrawable":@"sceneOverlay";
+        ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};

@@ -4,6 +4,9 @@
 #import <SpriteKit/SpriteKit.h>
 #import "../../../plugins/city/native/CityNative.h"
 #import "../../../sources/input/Input.h"
+#if TARGET_OS_OSX
+#import "../../../sources/common/Common.h"
+#endif
 #import "../../../plugins/vehicle-damage/VehicleDamage.h"
 #import "../../../plugins/sandbox/Sandbox.h"
 
@@ -804,8 +807,8 @@ NSString *HMapDistance(float metres);
 - (BOOL)click:(CGPoint)screen; // YES requests close
 @end
 
-@interface HHUD : SKScene
-@property(nonatomic,nullable) SKTexture *evidence;
+@protocol HGameplayHUD <NSObject>
+- (void)setEvidenceImage:(id)image;
 @property(nonatomic) BOOL mapOpen;
 @property(nonatomic,readonly,nullable) NSValue *waypoint;
 - (void)setNavigationDistricts:(NSArray<NSDictionary *> *)districts;
@@ -823,6 +826,50 @@ NSString *HMapDistance(float metres);
 - (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt;
 - (void)shutter;
 @end
+
+@interface HHUD : SKScene <HGameplayHUD>
+@property(nonatomic,nullable) SKTexture *evidence;
+@property(nonatomic) BOOL mapOpen;
+@end
+
+#if TARGET_OS_OSX
+@interface HPolygonChart : NSObject
+- (nullable instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high;
+- (void)drawOn:(FXHUDCanvas *)canvas center:(CGPoint)worldCenter origin:(CGPoint)screenCenter
+         scale:(CGFloat)scale yaw:(CGFloat)yaw bounds:(CGRect)bounds;
+@end
+void HPolygonSymbol(FXHUDCanvas *canvas,HMapSymbol symbol,CGPoint point,CGFloat angle,CGFloat scale);
+
+@interface HPolygonMap : NSObject
+@property(nonatomic,readonly,nullable) NSValue *waypoint; // CGPoint in world metres
+@property(nonatomic,readonly) CGRect pane;
+- (void)drawOn:(FXHUDCanvas *)canvas chart:(HPolygonChart *)chart;
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+- (void)setDistricts:(NSArray<NSDictionary *> *)districts;
+- (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested district:(nullable NSString *)district;
+- (void)openAt:(CGPoint)player;
+- (void)updateFrame:(HarborHUDFrame)frame safe:(CGRect)safe brief:(nullable NSString *)brief;
+- (void)moveCursor:(CGPoint)delta; // screen points, north up
+- (void)confirmWaypoint;
+- (void)clearWaypoint;
+- (void)zoom:(CGFloat)logScale at:(CGPoint)screen;
+- (void)beginPan:(CGPoint)screen;
+- (void)pan:(CGPoint)screen;
+- (void)endPan;
+- (void)setCheckpointResetAvailable:(BOOL)available;
+- (void)confirmCheckpointRestart;
+- (void)cancelCheckpointRestart;
+- (BOOL)consumeCheckpointRestart;
+- (void)checkpointResetFinished:(BOOL)success;
+- (BOOL)click:(CGPoint)screen; // YES requests close
+@end
+
+@interface HPolygonHUD : NSObject <HGameplayHUD,ScreenInput,FXPolygonHUD>
+@property(nonatomic,readonly) CGSize size;
+@property(nonatomic,readonly) CGRect pane;
+@property(nonatomic) BOOL mapOpen;
+@end
+#endif
 
 // MARK: - Sound
 
@@ -861,6 +908,10 @@ int HSoundFootContacts(double before,double after);
 - (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass;
+@property(nonatomic,readonly,nullable) id<HGameplayHUD> hudController;
 - (BOOL)loadQuestPack:(NSData *)data;
 - (void)setSoundEnabled:(BOOL)enabled;
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport;

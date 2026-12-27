@@ -44,10 +44,10 @@ first-frame-memory:
 display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
 .PHONY: first-display-memory
 first-display-memory:
-	@test -s "$(display_resources)/shaders/FinalHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
+	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
 	@test -s "$(display_resources)/games/harbor-district/data/people/stock-tracks/walk.skl"
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
-	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_resources)/shaders/FinalHUD.metallib" \
+	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_resources)/shaders/TriangleHUD.metallib" \
 	    HARBOR_STOCK_TRACKS_DIR="$(display_resources)/games/harbor-district/data/people/stock-tracks" \
 	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DisplayStartup --startup-display
 
@@ -203,7 +203,7 @@ $(build)/%.o: %.m $(build)/toolchain $(rules)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
 libraries := $(native_objects) $(build)/libLibertyBuildings.a
-frameworks := -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
+frameworks := -framework CoreText -framework Cocoa -framework SceneKit -framework SpriteKit -framework Metal -framework ImageIO -framework QuartzCore -framework Accelerate -framework AVFoundation
 
 $(build)/checks: $(test_objects) $(libraries)
 	@clang $(frameworks) $^ -o $@
@@ -223,6 +223,20 @@ plan-residency: $(build)/plan-residency
 
 $(build)/plan-residency: $(build)/$(buildings)/tests/PlanResidencyReview.o $(build)/libLibertyBuildings.a
 	@clang $(frameworks) $^ -o $@
+
+.PHONY: triangle-hud
+triangle-hud: $(build)/triangle-hud
+	@$< "$(or $(hud_library),$(display_resources)/shaders/TriangleHUD.metallib)"
+$(build)/triangle-hud: $(call objects,$(tests)/TriangleHUDReview.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m)
+	@clang $(frameworks) -framework MetalKit $^ -o $@
+-include $(build)/$(tests)/TriangleHUDReview.d
+
+.PHONY: chart-triangles
+chart-triangles: $(build)/chart-triangles
+	@$<
+$(build)/chart-triangles: $(call objects,$(city)/tests/ChartTrianglesReview.m $(city)/native/CityChartTriangles.m)
+	@clang $(frameworks) $^ -o $@
+-include $(build)/$(city)/tests/ChartTrianglesReview.d
 
 # City survey ownership is checked with independent real native clients and
 # temporary alternate package roots, without a presenting renderer.
@@ -287,7 +301,7 @@ endif
 review_frameworks += -framework MetalKit
 render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
 ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview LandmarkStreetReview,$(review)),)
-render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
+render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)

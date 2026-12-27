@@ -13,6 +13,8 @@
 - (instancetype)initWithFrame:(NSRect)frame device:(id<MTLDevice>)device hudLibrary:(id<MTLLibrary>)library;
 @property (nonatomic, readonly) SCNRenderer *worldRenderer;
 @property (nonatomic, strong) SKScene *hud;
+@property (nonatomic, strong) id<FXPolygonHUD> polygonHUD;
+@property (nonatomic, readonly) BOOL drawsTriangles;
 /// The one frame owner updates viewport metrics and runs the normal simulation clock.
 @property (nonatomic, copy) void (^advance)(NSTimeInterval time, CGSize points, CGSize pixels);
 @property (nonatomic, copy) void (^didEncode)(NSTimeInterval time);

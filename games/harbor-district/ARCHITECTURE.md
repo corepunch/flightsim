@@ -22,7 +22,7 @@ flight server, loopback connection, snapshots or client prediction.
    controls to [HarborInput](cgame/Harbor.h) and creates the native
    [HSession](cgame/HSession.m).
 4. The session creates [HWorld](cgame/HWorld.m), [HRenderer](cgame/HRenderer.m)
-   and the [HUD](cgame/HHUD.m). The City plugin exposes the survey through
+   and the [HUD controller](cgame/HPolygonHUD.m). The City plugin exposes the survey through
    [HCity](../../plugins/city/native/CityNative.h) and scene updates through
    [HCityPresentation](../../plugins/city/native/CityNative.h).
    If the city or mission data fails to load, HMode shows a localized
@@ -48,7 +48,7 @@ FlightSim Host → HMode → HSession
                                 └─ present the resulting world and effects
                                      ├─ HRenderer → actors and camera
                                      │                   └─ HCityPresentation → WorldScene → LCCityScenery
-                                     └─ HUD → engine overlay
+                                     └─ HUD → display triangles on macOS
 ```
 
 The host polls [Input](../../sources/input/Input.h) once per frame.
@@ -60,9 +60,12 @@ step consumes them. A frame with no simulation step retains pending input.
 
 After the last step, HSession updates the renderer once using the
 total simulated time for this frame. It handles any photo capture and
-refreshes the HUD. Its [local layout](cgame/HHUD.m) uses the engine's
-[HUD compiler](../../ARCHITECTURE.md#hud-layout-strings). The first local
-stat toggles the camera icon and framing marks in photo mode. Hints and notices use the [English catalog](strings/en.json).
+refreshes the HUD. The Mac [triangle controller](cgame/HPolygonHUD.m)
+draws the panel, markers, text and camera frame through the
+[engine canvas](../../docs/rendering/final-drawable-hud.md). The radar
+and [overview](cgame/HPolygonMap.m) share a [chart mesh](cgame/HPolygonChart.m).
+[HHUD](cgame/HHUD.m) provides the legacy SpriteKit layout for the other
+presenters and comparison reviews. Hints and notices use the [English catalog](strings/en.json).
 Quest text comes from mission data. English is the only declared locale.
 
 ## Simulation and missions
@@ -184,7 +187,11 @@ Before each step, CarPhysics brings nearby cars on the same road level
 into contact with the driven car and any cars it has displaced. Parked
 cars get dynamic chassis and roll against the parking brake until they
 settle. Nearby walls, rails and street fixtures become static physics bodies
-from the district footprints. SceneKit resolves contact, sliding and
+from district footprints within 6 m of a vehicle involved in contact.
+The shared survey stores collision records as polygon slices with 32-bit
+cell indices. A fixture index refers to the same fixture used by the game.
+Only callers requesting building objects expand the compatibility view.
+SceneKit resolves contact, sliding and
 rotation. The bumper box sits at axle height below the center of mass,
 so a frontal impact loads the front springs and lifts the rear.
 Photos and catch-up frames use the last simulated pose.
@@ -676,7 +683,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 | --- | --- |
 | Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
-| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
+| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.
 The flight post-processing setting `r_post` has no effect on Harbor gameplay

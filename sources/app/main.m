@@ -46,7 +46,7 @@
     BOOL startedLocalMode=NO;
     if ([EngineHostClass() isSubclassOfClass:LocalHost.class] && [LocalHost canUseFinalColorHUD]) {
         id<MTLDevice> device=MTLCreateSystemDefaultDevice();
-        NSURL *url=[NSBundle.mainBundle URLForResource:@"FinalHUD" withExtension:@"metallib" subdirectory:@"shaders"];
+        NSURL *url=[NSBundle.mainBundle URLForResource:([LocalHost usesPolygonHUD]?@"TriangleHUD":@"FinalHUD") withExtension:@"metallib" subdirectory:@"shaders"];
         NSError *error=nil;
         id<MTLLibrary> library=url ? [device newLibraryWithURL:url error:&error] : nil;
         DesktopFinalSurface *surface=library ? [[DesktopFinalSurface alloc] initWithFrame:frame device:device hudLibrary:library] : nil;
@@ -61,6 +61,11 @@
                 responder=controls;
                 surface.paused=NO;
             }
+        }
+        if ([LocalHost usesPolygonHUD] && !surface.drawsTriangles) {
+            NSLog(@"Cannot initialize the packaged triangle HUD: %@",error);
+            [NSApp terminate:nil];
+            return;
         }
         if (!surface) NSLog(@"Using standard SceneKit HUD presenter: %@",error.localizedDescription ?: @"unsupported Metal device or library");
     }

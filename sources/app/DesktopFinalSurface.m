@@ -5,17 +5,20 @@
 
 @implementation DesktopFinalSurface {
     FXFinalHUD *_composer;
+    FXTriangleHUD *_triangles;
     BOOL _offscreenHUD;
 }
 - (instancetype)initWithFrame:(NSRect)frame device:(id<MTLDevice>)device hudLibrary:(id<MTLLibrary>)library {
     if (!device || !(self=[super initWithFrame:frame device:device])) return nil;
-    _composer=[[FXFinalHUD alloc] initWithDevice:device library:library];
-    if (!_composer) return nil; // App uses the original SCNView, before creating game state.
-    self.framebufferOnly=NO; // Only the final display drawable needs a BGRA8 byte-view alias.
+    _drawsTriangles=[library.functionNames containsObject:@"hudTriangleVertex"];
+    if (_drawsTriangles) _triangles=[[FXTriangleHUD alloc] initWithDevice:device library:library];
+    else _composer=[[FXFinalHUD alloc] initWithDevice:device library:library];
+    if (!_triangles && !_composer) return nil;
+    self.framebufferOnly=_drawsTriangles;
     self.sampleCount=1;
     self.colorPixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
     self.depthStencilPixelFormat=MTLPixelFormatDepth32Float;
-    self.depthStencilStorageMode=MTLStorageModeMemoryless;
+    self.depthStencilStorageMode=[device supportsFamily:MTLGPUFamilyApple1] ? MTLStorageModeMemoryless : MTLStorageModePrivate;
     CGColorSpaceRef srgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     self.colorspace=srgb; CGColorSpaceRelease(srgb);
     _worldRenderer=[SCNRenderer rendererWithDevice:device options:nil];
@@ -48,6 +51,9 @@
     world.colorAttachments[0].storeAction=MTLStoreActionStore;
     world.depthAttachment.storeAction=MTLStoreActionDontCare;
     [_worldRenderer renderAtTime:time viewport:bounds commandBuffer:cb passDescriptor:world];
+    if (_triangles && ![_triangles encodeHUD:_polygonHUD buffer:cb output:output]) {
+        NSLog(@"Failed to encode triangle HUD");
+    }
     if (_hud && (!hud || ![_composer encodeScene:_hud time:time buffer:cb pass:hud])) {
         // Keep the existing SKRenderer and HUD on fallback. Sharing a live
         // shape node with SceneKit's overlay renderer can stall SpriteKit.

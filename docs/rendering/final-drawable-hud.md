@@ -1,24 +1,48 @@
 # Desktop HUD presentation
 
-Local games can opt in to drawing their SpriteKit HUD directly into their final
-display drawable. The default on every platform and for every game without a
-manifest entry is the existing SceneKit presenter. iOS/tvOS are unchanged.
+Local games can opt in to an explicit Metal view through the game manifest.
+One MTKView presents the world from one SCNRenderer. Keyboard, mouse,
+capture, focus and pointer handling are shared with GameView. A resize
+changes the viewport while preserving a paused map and its waypoint.
+Games without an entry use the existing SceneKit presenter. iOS and tvOS
+are unchanged.
+
+## Triangle HUD
+
+```json
+{"presentation":{"desktopHUD":"triangles"}}
+```
+
+Harbor District uses this path on macOS. The local mode provides an
+`FXPolygonHUD` controller. It receives input through `ScreenInput` and
+writes triangles to [FXHUDCanvas](../../sources/common/HUDCanvas.m).
+[FXTriangleHUD](../../sources/app/TriangleHUD.m) loads the world's sRGB
+drawable, blends directly into it and stores it for presentation in the
+same command buffer. The world alone uses depth, transient where available
+and private elsewhere. No SpriteKit scene, tile shader, color alias,
+stencil, full-screen overlay or extra render target is needed for this HUD.
+The packaged TriangleHUD library is required at startup.
+
+Each dynamic vertex takes 16 bytes. Adjacent draws share a batch while the
+clip and vertex stream stay the same. Scissors convert logical points to
+drawable pixels. Shapes use solid colors. Text uses a single 512 × 512
+R8 glyph page and an optional evidence thumbnail lives only while in use.
+The current English glyph set falls back to a question mark for unknown
+characters. Extend the font coverage before adding other writing systems.
+
+[HPolygonChart](../../games/harbor-district/cgame/HPolygonChart.m)
+clips the packed city chart to the current radar or overview window.
+The tessellator uses nonzero winding and merges unchanged spans between
+scan lines. The chart keeps one Metal buffer of local points and compact
+layer ranges. Rotating and panning within that window change the transform.
+Leaving the overview replaces the large mesh with the local radar mesh.
+Submitted commands retain the previous buffer through completion.
+
+## Legacy SpriteKit presentation
 
 ```json
 {"presentation":{"desktopHUD":"finalDrawable"}}
 ```
-
-Harbor District opts in on macOS. Its radar and map share a single set of
-untextured polygon layers. Only the local chart window is tessellated while
-driving or walking. The first map request builds the overview controls and
-district labels, then reuses those nodes on later visits. Text and the small
-evidence photo still use SpriteKit’s glyph and image resources.
-
-The desktop path is a single MTKView presenting a single SCNRenderer. It owns
-one normal simulation update, the game camera and HUD tree. The usual AppKit
-keyboard, mouse, capture, focus and pointer handling are shared with GameView.
-Changing drawable size updates viewport dimensions; it does not restart the
-game, advance a paused map, replace a waypoint or clear the current scene.
 
 The renderer draws the world to the sRGB drawable exactly once in ordinary
 operation. The HUD uses its BGRA8 byte view as the same attachment, not a second
@@ -45,22 +69,21 @@ does not allocate the fallback color attachment. On resize, the fallback
 replaces that attachment and releases its reference to the old size. Metal
 retains attachments still used by submitted command buffers until they finish.
 
-**Native release gates:** compare actual window pixels at fixed ticks day and
-night, verify keyboard/map/mouse/zoom/odd-size resize and waypoint persistence;
-exercise missing library, preflight failure and encoder failure. Keep the
-shadow map, camera, entity count, timing and original input behavior. Isolate
-the savings from replacing two overlay attachments **on the same renderer**
-from any incidental difference between SCNView and the explicit scene host.
-
 ## Harbor memory regression
 
 After a macOS build with `GAME=harbor-district ./build.sh`, run
-`make -j4 -f games/harbor-district/tests/Checks.mk first-display-memory`.
-This requires a compatible Mac GPU, the packaged HUD library and cooked
-stock tracks. The native review renders into a reusable sRGB color target
-with memoryless depth. Every frame checks that the HUD aliases that exact
-target and uses memoryless stencil. It fails if the old SceneKit overlay is
-also attached. The result is recorded in
-`build/HarborChecks/DisplayStartup/resident-stages.plist`. The existing
-`first-frame-memory` target keeps its historical SceneKit setup. Both
-reviews exclude the AppKit window and swap chain.
+
+```sh
+make -j4 -f games/harbor-district/tests/Checks.mk chart-triangles triangle-hud
+make -j4 -f games/harbor-district/tests/Checks.mk first-display-memory
+```
+
+The first command checks winding, clips, holes, coverage and two frames of
+Metal pixel readback, including an upright glyph. The second runs the
+packaged shader library and stock animation tracks at noon. It checks for
+a single HUD with no SceneKit overlay, then records physical footprint,
+live heap and device allocation in
+`build/HarborChecks/DisplayStartup/resident-stages.plist`. Those counters
+overlap. The review reuses one sRGB display target and excludes the AppKit
+window and system swap chain. The older `first-frame-memory` target keeps
+its historical SceneKit setup.
