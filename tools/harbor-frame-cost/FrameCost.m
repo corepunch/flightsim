@@ -3,10 +3,12 @@
 #import "../../games/harbor-district/tests/GrandMeridianReview.m"
 #undef main
 #import <mach/mach.h>
+#include <unistd.h>
 #include "variants.inc"
 #include "ledger.inc"
 #include "shaders.inc"
 
+int CellSurvey;
 static __weak id weakSession,weakScene,weakRenderer,weakWorld;
 static NSMutableSet<NSString *> *PhotoViews;
 #import "../../sources/app/FinalHUD.m"
@@ -149,6 +151,7 @@ static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float
 #include "owners.inc"
 #include "sharing.inc"
 static void Launch(NSURL *map,NSURL *out) {
+    alarm(getenv("CELL_HEAP") ? 480 : 90);
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     ResidentStages=[NSMutableDictionary dictionary];Measure(@"boot");
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
@@ -239,7 +242,9 @@ static void Launch(NSURL *map,NSURL *out) {
             printf("RAIL %s center=%.2f,%.2f height=%.2f\n",name.UTF8String,center.x,center.y,railHeight);fflush(stdout);
         }
         RailPhase("leaving");
+        CellSurvey=1;
         Settle(session,presentation,&original);
+        CellSurvey=0;
         RailPhase("assembled");
         Draw(session,renderer,@"rail-return",NO);
         printf("RAIL rail-return\n");fflush(stdout);

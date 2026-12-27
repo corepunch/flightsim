@@ -1,0 +1,87 @@
+diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
+index 11b0dbd..a56f322 100644
+--- a/plugins/city/render/CityMaterials.m
++++ b/plugins/city/render/CityMaterials.m
+@@ -370 +370 @@ static id ArchitectureImage(NSString *file,NSUInteger tile,BOOL optional) {
+-SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
++static SCNMaterial *ArchitecturePhoto(NSString *name,BOOL tiled,id<MTLTexture> blocks) {
+@@ -377 +377,3 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+-    if (tiled) {
++    if (blocks) {
++        material.diffuse.contents=blocks;
++    } else if (tiled) {
+@@ -381 +383 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
+-        // Keep full-size photos file-backed until a streamed block uses them.
++        // The uncooked fallback retains the original SceneKit URL semantics.
+@@ -390,0 +393,4 @@ SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
++SCNMaterial *LCArchitecturePhoto(NSString *name,BOOL tiled) {
++    return ArchitecturePhoto(name,tiled,nil);
++}
++
+@@ -496,2 +502 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-- (void)bind:(SCNMaterial *)material;
+-- (void)bind:(SCNMaterial *)material named:(NSString *)name;
++- (id<MTLTexture>)textureNamed:(NSString *)name;
+@@ -556,6 +561 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-- (void)bind:(SCNMaterial *)material {
+-    NSURL *url=material.diffuse.contents;
+-    if (![url isKindOfClass:NSURL.class]) return;
+-    [self bind:material named:url.lastPathComponent];
+-}
+-- (void)bind:(SCNMaterial *)material named:(NSString *)name {
++- (id<MTLTexture>)textureNamed:(NSString *)name {
+@@ -563 +563 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-    if (!slot) return;
++    if (!slot) return nil;
+@@ -569 +569 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-            if (!texture) return;
++            if (!texture) return nil;
+@@ -573 +573 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-        material.diffuse.contents=texture;
++        return texture;
+@@ -584 +584 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-- (void)bindPhoto:(SCNMaterial *)material;
++- (SCNMaterial *)photoNamed:(NSString *)name;
+@@ -594 +594,4 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-- (void)bindPhoto:(SCNMaterial *)material {
++- (SCNMaterial *)photoNamed:(NSString *)name {
++    // Setting an NSURL on the property can decode a full image immediately.
++    // Replacing it later leaves the raster alive until the scene commits.
++    id<MTLTexture> blocks=nil;
+@@ -596 +599 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
+-    [_photos bind:material];
++    blocks=[_photos textureNamed:[name stringByAppendingPathExtension:@"jpg"]];
+@@ -597,0 +601 @@ _Static_assert(sizeof(LCPhotoBlock)==76,"BCP1 directory entry");
++    return ArchitecturePhoto(name,NO,blocks);
+@@ -738,2 +742 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+-        SCNMaterial *wall = LCArchitecturePhoto(fit[@"name"],NO);
+-        [library bindPhoto:wall];
++        SCNMaterial *wall = [library photoNamed:fit[@"name"]];
+@@ -763,2 +766 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+-        SCNMaterial *material = LCArchitecturePhoto(bay[@"name"],NO);
+-        [library bindPhoto:material];
++        SCNMaterial *material = [library photoNamed:bay[@"name"]];
+@@ -772,2 +774 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+-        SCNMaterial *material = LCArchitecturePhoto(name,NO);
+-        [library bindPhoto:material];
++        SCNMaterial *material = [library photoNamed:name];
+@@ -835,2 +836,4 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger
+-            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS"))
+-                [library.photos bind:material named:source.record.path.lastPathComponent];
++            if (original && HReviewExperiment("CITY_BLOCK_ELEVATIONS")) {
++                id<MTLTexture> blocks=[library.photos textureNamed:source.record.path.lastPathComponent];
++                if(blocks)material.diffuse.contents=blocks;
++            }
+diff --git a/plugins/city/tests/check-architecture.py b/plugins/city/tests/check-architecture.py
+index 1f66f88..6239340 100644
+--- a/plugins/city/tests/check-architecture.py
++++ b/plugins/city/tests/check-architecture.py
+@@ -277 +277,7 @@ for tile in ('fit[@"name"]', 'bay[@"name"]', 'name'):
+-    assert f'LCArchitecturePhoto({tile},NO)' in source, tile
++    assert f'[library photoNamed:{tile}]' in source, tile
++# Resolve the compressed chain before assigning any fallback URL to SceneKit.
++recipe=source.split('- (SCNMaterial *)photoNamed:(NSString *)name {',1)[1].split('\n}',1)[0]
++assert recipe.index('[_photos textureNamed:') < recipe.index('ArchitecturePhoto(name,NO,blocks)')
++assert 'diffuse.contents' not in recipe
++factory=source.split('static SCNMaterial *ArchitecturePhoto(',1)[1].split('\n}',1)[0]
++assert re.search(r'if \(blocks\) \{\s*material.diffuse.contents\s*=\s*blocks;\s*\} else if \(tiled\)',factory)
