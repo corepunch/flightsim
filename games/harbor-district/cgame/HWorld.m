@@ -182,7 +182,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableArray<HPerson *> *_people;
     HWalkNetwork *_walkNetwork;
     float _nextPedestrians;
-    NSMutableData *_carObstacles, *_walkerPositions;
+    NSMutableData *_carObstacles, *_walkerPositions, *_laneStorage;
     BOOL _gradeTraffic, _pedestrianContact;
     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
     NSMapTable<NSDictionary *,NSNumber *> *_questLevels; // exact authored option identity → validated surface
@@ -1813,7 +1813,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
                 if(stop&&(!old||stop.floatValue<old.floatValue))stops[other.identifier]=stop;
             }
         }
-        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
+        if (!_laneStorage) _laneStorage=[NSMutableData data];
+        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity laneStorage:_laneStorage];
         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
             walkers[traffic.walkerCount++] = p.position;
             walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);

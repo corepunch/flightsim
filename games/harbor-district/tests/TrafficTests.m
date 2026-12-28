@@ -453,7 +453,27 @@ static void CheckGradeTraffic(void) {
     car.position=(simd_float2){0,15};car.patrol.flow=@0;
     HCar *other=TrafficCar(@"ground",(simd_float2){-10,25},M_PI_2,0,[HCarModel sedan]);
     other.patrol=TrafficPatrol(@[HBox((simd_float2){-10,25}),HBox((simd_float2){0,25}),HBox((simd_float2){20,25})],10);other.patrol.flow=@1;
-    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==0);
+    NSMutableData *laneStorage=[NSMutableData data];
+    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city laneStorage:laneStorage].count==0);
+    NSUInteger laneBytes=laneStorage.length;
+    HCheck(laneBytes>0);
+    NSInteger first=car.patrol.next,second=other.patrol.next;
+    // The positions below cross a waypoint and then reach the end of a
+    // finite route. Only the private cursor may advance during prediction.
+    HPatrol *preview=[car.patrol copy];
+    NSInteger cursor=first;
+    for(int z=15;z<=45;z+=5) {
+        simd_float2 p={0,z};
+        simd_float2 a=[preview lookAheadFrom:p metres:7];
+        simd_float2 b=[car.patrol lookAheadFrom:p metres:7 cursor:&cursor];
+        HCheck(simd_equal(a,b) && cursor==preview.next && car.patrol.next==first);
+    }
+    HCheck(cursor==2);
+    // Change the height profile while reusing the slots. Stale levels
+    // would keep the crossing clear even though both cars now meet.
+    car.patrol.heights=[NSData dataWithBytes:low length:sizeof(low)];
+    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city laneStorage:laneStorage].count==1);
+    HCheck(laneStorage.length==laneBytes && car.patrol.next==first && other.patrol.next==second);
     car.patrol.heights=nil;
     HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==1);
     HCheck(fixture.contactQueries==0); // never triangulate a terrain tile for traffic separation
