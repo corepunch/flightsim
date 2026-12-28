@@ -480,20 +480,10 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
         _pipeEffects=[[WorldPipeEffects alloc] initWithMounts:mounts count:equipment.count louvres:NO];
         [_node addChildNode:_pipeEffects.node];
     }
-    WorldPipeEffects *pipes=_pipeEffects;
-    NSDictionary *finishes=pipes?@{@"prop_iron":@(WorldPipeIron),@"prop_steel":@(WorldPipeSteel),
-                                   @"prop_silver":@(WorldPipeChrome),@"prop_oxide":@(WorldPipePaint)}:nil;
     NSMutableArray *materialsWithEffects=[NSMutableArray array];
     WorldEnumerateStaticMaterials(_levelRenderer,^(NSString *sourceName, SCNMaterial *m) {
         if (!m.multiply.contents) return;
-        NSArray *paint=plan[@"propPaint"][m.name];
-        NSNumber *finish=paint.count==2?finishes[m.name.lastPathComponent]:nil;
-        if (finish) {
-            [pipes bindMaterial:m finish:finish.unsignedIntValue tint:BreachLightRGB([paint[0] unsignedIntValue])];
-            [materialsWithEffects addObject:m];
-            return;
-        }
-        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,paint,materialsWithEffects);
+        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
     });
     if (!materialsWithEffects.count || !DepotBuildLightsAndSigns(_node,plan,directory)) return nil;
     _bspEffectMaterials=[materialsWithEffects copy];

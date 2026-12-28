@@ -203,24 +203,11 @@ static WorldPipeEffects *DServiceRacks(NSDictionary *map) {
     return count?[[WorldPipeEffects alloc] initWithMounts:mounts count:count louvres:YES]:nil;
 }
 
-static void DLightmapMaterial(NSString *sourceName, SCNMaterial *material, WorldPipeEffects *pipes) {
+static void DLightmapMaterial(NSString *sourceName, SCNMaterial *material) {
     // The provider owns static shader/lightmap sharing. Keep this game's
     // actual emissive and MTL tint policy separate from the BSP renderer.
     if (!material.multiply.contents) return;
     material.lightingModelName = SCNLightingModelConstant;
-    if (pipes && [sourceName hasPrefix:@"textures/drift-props/"]) {
-        static NSDictionary *finishes;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            finishes=@{@"PropIron":@(WorldPipeIron),@"PropSteel":@(WorldPipeSteel),
-                       @"PropSilver":@(WorldPipeChrome),@"PropRed":@(WorldPipePaint),@"Light":@(WorldPipeLamp)};
-        });
-        NSNumber *finish=finishes[material.name];
-        if (finish) {
-            [pipes bindMaterial:material finish:finish.unsignedIntValue tint:(simd_float3){1,1,1}];
-            return;
-        }
-    }
     NSMutableString *surface=nil;
     if (RenderTextureRasterRepresentation(material.emission.contents) != RenderTextureRasterNone ||
         [material.name isEqual:@"PropScanStatus"]) {
@@ -618,12 +605,12 @@ static SCNNode *DFarBerth(NSDictionary *record,SCNMaterial *wall,SCNMaterial *da
     }
     NSMutableArray *scanner=[NSMutableArray array];
     if (_bspReady) {
-        WorldPipeEffects *pipes=_pipeEffects=DServiceRacks(_interiorMap);
-        if (pipes) [_worldScene.renderer.node addChildNode:pipes.node];
+        _pipeEffects=DServiceRacks(_interiorMap);
+        if (_pipeEffects) [_worldScene.renderer.node addChildNode:_pipeEffects.node];
         // A scanner material is one world-local binding, not one object per
         // spatial batch. Its warning lens switches with the authored alert.
         WorldEnumerateStaticMaterials(_worldScene.renderer,^(NSString *sourceName, SCNMaterial *material) {
-            DLightmapMaterial(sourceName,material,pipes);
+            DLightmapMaterial(sourceName,material);
             if ([material.name isEqual:@"PropScanStatus"]) [scanner addObject:material];
         });
     }

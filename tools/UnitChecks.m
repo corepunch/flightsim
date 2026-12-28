@@ -162,27 +162,35 @@ static void CheckPipeEffects(void) {
         CHECK(fx.node.childNodes.count==2);
         SCNNode *left=fx.node.childNodes.firstObject,*right=fx.node.childNodes.lastObject;
         CHECK(simd_distance(left.simdPosition,mounts[0].origin)<1.e-5f);
+        CHECK(left.childNodes.count==(tall?5:6));
+        for (SCNNode *part in left.childNodes) {
+            SCNMaterial *material=part.geometry.firstMaterial;
+            CHECK([material.lightingModelName isEqual:SCNLightingModelConstant]);
+            CHECK(!material.shaderModifiers.count && !part.geometry.shaderModifiers.count);
+            CHECK(material.readsFromDepthBuffer && !material.writesToDepthBuffer);
+            CHECK(!part.castsShadow);
+            if (part.constraints.count) {
+                CHECK([part.constraints.firstObject isKindOfClass:SCNBillboardConstraint.class]);
+                CHECK(material.blendMode==SCNBlendModeAlpha);
+            } else {
+                CHECK(!tall && material.blendMode==SCNBlendModeAdd);
+                CHECK(NEAR(part.simdPosition.y,.902f,.0001));
+                CHECK(simd_act(part.simdOrientation,(simd_float3){0,0,1}).y>.999f);
+            }
+        }
         SCNNode *puff=left.childNodes.lastObject;
         CHECK(puff.geometry==right.childNodes.lastObject.geometry);
-        CHECK(!puff.castsShadow && !puff.geometry.firstMaterial.writesToDepthBuffer &&
-              puff.geometry.firstMaterial.readsFromDepthBuffer);
         simd_float3 initial=puff.simdPosition;
+        CGFloat opacity=puff.opacity;
+        float size=puff.simdScale.x;
+        [fx updateAtTime:.09];
+        simd_float3 step=puff.simdPosition-initial;
+        CHECK(step.y>0 && step.z>0 && puff.simdScale.x>size);
+        CHECK(puff.opacity>0 && puff.opacity<opacity);
         [fx updateAtTime:.18];
-        CHECK(simd_distance(initial,puff.simdPosition)>.01f);
-        CHECK(puff.opacity>0 && puff.opacity<.5f);
-        [fx updateAtTime:7.2];
+        CHECK(simd_distance(initial+2*step,puff.simdPosition)<1.e-5f);
+        [fx updateAtTime:1.8];
         CHECK(simd_distance(initial,puff.simdPosition)<1.e-5f);
-        SCNMaterial *steel=[SCNMaterial material],*chrome=[SCNMaterial material];
-        [fx bindMaterial:steel finish:WorldPipeSteel tint:(simd_float3){1,1,1}];
-        [fx bindMaterial:chrome finish:WorldPipeChrome tint:(simd_float3){1,1,1}];
-        CHECK([steel.shaderModifiers isEqual:chrome.shaderModifiers]);
-        CHECK([[chrome valueForKey:@"pipeFinish"] SCNVector4Value].w>[[steel valueForKey:@"pipeFinish"] SCNVector4Value].w);
-        CHECK(NEAR([[steel valueForKey:@"pipeFrame1"] SCNVector4Value].w,mounts[1].yaw,.0001));
-        // SceneKit only registers the first argument declared on each line.
-        NSString *surface=steel.shaderModifiers[SCNShaderModifierEntryPointSurface];
-        NSString *args=[surface componentsSeparatedByString:@"#pragma body"].firstObject;
-        for (NSString *line in [args componentsSeparatedByString:@"\n"])
-            CHECK([line componentsSeparatedByString:@";"].count<=2);
     }
 }
 

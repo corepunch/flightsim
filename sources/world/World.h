@@ -25,17 +25,12 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
 
 // MARK: - Service racks
 
-// Wall origin in metres, local +Z into the room. One fixed-size set of
-// receiver frames is shared by the metallic BSP materials in this world.
+// Wall origin in metres, local +Z into the room.
 enum { WorldPipeMountLimit = 4 };
 typedef struct { simd_float3 origin; float yaw; } WorldPipeMount;
-typedef NS_ENUM(unsigned, WorldPipeFinish) {
-    WorldPipeIron, WorldPipeSteel, WorldPipeChrome, WorldPipePaint, WorldPipeLamp
-};
 @interface WorldPipeEffects : NSObject
 @property(nonatomic, readonly) SCNNode *node;
 - (instancetype)initWithMounts:(const WorldPipeMount *)mounts count:(NSUInteger)count louvres:(BOOL)louvres;
-- (void)bindMaterial:(SCNMaterial *)material finish:(WorldPipeFinish)finish tint:(simd_float3)tint;
 - (void)updateAtTime:(double)time;
 @end
 
