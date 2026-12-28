@@ -202,6 +202,30 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
     AuditPrint("all real terrain base/detail",terrain);AuditPrint("dense actual owner all 3 building LODs",building);CHECK(terrain.groups&&building.groups);printf("PASS exact float adapter attributes, palette and decoded indices.\n");
 }
 
+static void CheckBuildingCorners(void) {
+    LCMeshBatch *batch=[LCMeshBatch new];
+    for (int face=0;face<3;face++) {
+        for (int i=0;i<3;i++) {
+            simd_float3 p={i==1,i==2,0}, n={0,0,1};
+            simd_float2 uv={p.x,p.y};
+            if (face==2 && i==0) n.z=-1;
+            if (face==2 && i==1) uv.x=5;
+            [batch vertex:p normal:n uv:uv color:(simd_float4){.25f,4,.5f,1}];
+        }
+        [batch triangle:face%2];
+    }
+    [batch setColorW:0 atVertex:8];
+    LCMesh *before=batch.mesh;
+    [batch mergeMatchingVertices];
+    LCMesh *after=batch.mesh;
+    CHECK(before.vertices.length==9*LCMeshStride && after.vertices.length==6*LCMeshStride);
+    CHECK(before.groups.count==2 && after.groups.count==2);
+    for (NSUInteger i=0;i<2;++i)
+        CHECK(GroupDigest(before,before.groups[i])==GroupDigest(after,after.groups[i]));
+    [batch mergeMatchingVertices];
+    CHECK(batch.vertexCount==6);
+}
+
 static void CheckColorSnapshot(void) {
     LCMeshBatch *batch=[LCMeshBatch new];
     for (int i=0;i<3;i++)
@@ -242,5 +266,5 @@ static void WideBoundary(void){@autoreleasepool{
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
 }}
 int main(int argc,const char *argv[]){@autoreleasepool{
-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckColorSnapshot();WideBoundary();}return 0;
+    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckBuildingCorners();CheckColorSnapshot();WideBoundary();}return 0;
 }}

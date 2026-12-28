@@ -221,11 +221,37 @@ static float HWallVisibility(LCMesh *mesh, LCRegionalBuilding *plan, simd_float2
     return NAN;
 }
 
+static void HAppendBuildingCorners(NSMutableData *data, LCMesh *mesh, NSInteger slot) {
+    NSData *indices = HBuildingGroup(mesh,slot).indices;
+    const uint32_t *ids = indices.bytes;
+    const HBuildingVertex *v = mesh.vertices.bytes;
+    const vector_float4 *c = mesh.colors.bytes;
+    HCheck(indices.length % (3*sizeof(*ids)) == 0);
+    for (NSUInteger i=0; i<indices.length/sizeof(*ids); ++i) {
+        HCheck(ids[i] < mesh.vertices.length/sizeof(*v) && ids[i] < mesh.colors.length/sizeof(*c));
+        [data appendBytes:v+ids[i] length:sizeof(*v)];
+        [data appendBytes:c+ids[i] length:sizeof(*c)];
+    }
+}
+
 static void HCheckCombinedMesh(LCMesh *combined, LCMesh *near, LCMesh *far) {
-    NSMutableData *vertices = [NSMutableData data];
-    if (near) [vertices appendData:near.vertices];
-    if (far) [vertices appendData:far.vertices];
-    HCheck(combined ? [combined.vertices isEqual:vertices] : vertices.length == 0);
+    // Different levels can share corners. Compare every indexed triangle in
+    // material order, including normals, UVs and the full lighting record.
+    HCheck((combined != nil) == (near != nil || far != nil));
+    HCheck(combined.vertices.length <= near.vertices.length + far.vertices.length);
+    NSMutableIndexSet *slots = [NSMutableIndexSet indexSet];
+    for (LCMeshGroup *group in near.groups) [slots addIndex:group.slot];
+    for (LCMeshGroup *group in far.groups) [slots addIndex:group.slot];
+    HCheck(combined.groups.count == slots.count);
+    for (LCMeshGroup *group in combined.groups) {
+        HCheck(group.slot == slots.firstIndex);
+        [slots removeIndex:group.slot];
+        NSMutableData *expected = [NSMutableData data], *actual = [NSMutableData data];
+        HAppendBuildingCorners(expected,near,group.slot);
+        HAppendBuildingCorners(expected,far,group.slot);
+        HAppendBuildingCorners(actual,combined,group.slot);
+        HCheck([actual isEqual:expected]);
+    }
 }
 
 static NSArray<LCPhotoTile *> *HWallTiles(LCRegionalBuilding *plan, NSRange floors) {
@@ -1351,6 +1377,7 @@ static void HCheckWallContacts(void) {
     HCheckCombinedMesh(mixed.shell, near.shell, far.shell);
     HCheckCombinedMesh(mixed.upper, near.upper, far.upper);
     HCheckCombinedMesh(mixed.street, near.street, far.street);
+    HCheckCombinedMesh(mixed.balconies, near.balconies, far.balconies);
 
     LCRegionalBuilding *plan = HWallPlan(LCBuildingStyleStucco, LCBuildingUseEnclosed, 2, 1, 0, 12, 0);
     HCheckBuildingPlate(plan, NO);
