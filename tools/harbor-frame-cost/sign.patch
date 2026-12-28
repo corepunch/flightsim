@@ -1,0 +1,78 @@
+diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
+index 39e2cce..9ef2e5a 100644
+--- a/games/harbor-district/cgame/HVehicleArt.m
++++ b/games/harbor-district/cgame/HVehicleArt.m
+@@ -67,12 +67,14 @@ static NSString *const SignUniformsShader =
+ ;
+ 
+ static NSString *const SignShader =
++@"if (signRect.z > 0.0) {\n"
+ @"    float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;\n"
+ @"    constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);\n"
+ @"    float4 ink = companySign.sample(signSampler,signUV);\n"
+ @"    if (abs(panelPoint.x)>0.68) {\n"
+ @"        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a*printOpacity);\n"
+ @"    }\n"
++@"}\n"
+ ;
+ 
+ static NSString *const PaintShader =
+@@ -1141,10 +1143,14 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+ 
+ - (void)applyFinish:(HVehicleFinish)finish material:(SCNMaterial *)material trimOnly:(BOOL)trimOnly {
+     NSMutableString *uniforms = [NSMutableString string], *graphics = [NSMutableString string];
+-    if (!trimOnly && finish.livery >= 0 && _hasSide) {
+-        simd_float3 rect = _side;
++    if (_hasSide) {
++        // Keep one paint program for plain and signed panels. Zero width
++        // skips the projection and texture sample, including two-tone trim.
++        // Reuse an already bound map for the inactive texture slot.
++        BOOL signedPanel = !trimOnly && finish.livery >= 0;
++        simd_float3 rect = signedPanel ? _side : (simd_float3){0,0,0};
+         if (finish.livery == 4) rect.z = fminf(rect.z,.42);
+-        [material setValue:_signs[finish.livery] forKey:@"companySign"];
++        [material setValue:(signedPanel ? _signs[finish.livery] : _detail) forKey:@"companySign"];
+         [material setValue:[NSValue valueWithSCNVector3:S(rect)] forKey:@"signRect"];
+         [uniforms appendString:SignUniformsShader];
+         [graphics appendString:SignShader];
+diff --git a/games/harbor-district/tests/VehicleFinishReview.m b/games/harbor-district/tests/VehicleFinishReview.m
+index 5b53771..eadb254 100644
+--- a/games/harbor-district/tests/VehicleFinishReview.m
++++ b/games/harbor-district/tests/VehicleFinishReview.m
+@@ -105,6 +105,28 @@ static void ExactTrim(SCNGeometry *a,SCNGeometry *b,uint32_t paint) {
+     CGColorRelease(expected);
+     HCheck(![a.firstMaterial.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]);
+ }
++static void CheckPanelSigns(HVehicleArt *art) {
++    // All supported service liveries, both LODs, both paint families. A
++    // disabled sign must also stay off the police car's two-tone trim.
++    for (NSInteger livery=0;livery<16;++livery) @autoreleasepool {
++        HVehicleMounted *signedCar=[art mountOn:SCNNode.node finish:(HVehicleFinish){0,0,livery,3}];
++        HVehicleMounted *plain=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x407786,0,-1,signedCar.finish.wear}];
++        for (int far=0;far<=1;++far) {
++            SCNGeometry *body=Surface(far?signedCar.far:signedCar.near,@"Vehicle:body");
++            SCNMaterial *marked=body.materials.lastObject;
++            SCNMaterial *clean=Surface(far?plain.far:plain.near,@"Vehicle:body").firstMaterial;
++            HCheck([marked.shaderModifiers isEqual:clean.shaderModifiers]);
++            HCheck([[marked valueForKey:@"signRect"] SCNVector3Value].z>0);
++            HCheck([[clean valueForKey:@"signRect"] SCNVector3Value].z==0);
++            HCheck([marked valueForKey:@"companySign"]!=[clean valueForKey:@"companySign"]);
++            if (livery==4) {
++                HCheck(body.materials.count==2);
++                HCheck([[body.firstMaterial valueForKey:@"signRect"] SCNVector3Value].z==0);
++            }
++        }
++    }
++}
++
+ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArray *__strong *sharedFaces) {
+     HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node,*other=SCNNode.node;
+     const HVehicleFinish finish={0x407786,3,-1,2};
+@@ -162,6 +184,7 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
+     ExactMaterialSharing(repaintNear,repaintFar);
+     HCheck(repaintNear.firstMaterial!=intact&&Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
+     if(trimNear&&[model.identifier isEqual:HCarModel.sedan.identifier]){
++        CheckPanelSigns(art);
+         // Finish cache intentionally evicts at 32 entries. The bounded wear
+         // owner follows the model, not an arbitrary paint rotation.
+         for(unsigned i=0;i<34;i++)@autoreleasepool{
