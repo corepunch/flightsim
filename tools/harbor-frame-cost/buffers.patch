@@ -1,0 +1,375 @@
+diff --git a/games/harbor-district/tests/ActorSharingReview.m b/games/harbor-district/tests/ActorSharingReview.m
+index 7cf4adf..62056ee 100644
+--- a/games/harbor-district/tests/ActorSharingReview.m
++++ b/games/harbor-district/tests/ActorSharingReview.m
+@@ -1,5 +1,55 @@
+ #import "Checks.h"
+ 
++// Compare the visible near hierarchy without depending on node pointer identity.
++static BOOL VehicleTreeMatches(SCNNode *a, SCNNode *b) {
++    if(![(a.name?:@"") isEqual:(b.name?:@"")] || a.hidden!=b.hidden || a.childNodes.count!=b.childNodes.count) return NO;
++    simd_float4x4 x=a.simdTransform,y=b.simdTransform;
++    if(memcmp(&x,&y,sizeof(x))) return NO;
++    SCNGeometry *ga=a.geometry,*gb=b.geometry;
++    if((ga==nil)!=(gb==nil))return NO;
++    if(ga){
++        if(![(ga.name?:@"") isEqual:(gb.name?:@"")] || ga.geometrySources.count!=gb.geometrySources.count ||
++           ga.geometryElements.count!=gb.geometryElements.count || ga.materials.count!=gb.materials.count)return NO;
++        for(NSUInteger i=0;i<ga.geometrySources.count;i++){
++            SCNGeometrySource *u=ga.geometrySources[i],*v=gb.geometrySources[i];
++            if(![u.semantic isEqual:v.semantic] || ![u.data isEqual:v.data])return NO;
++        }
++        for(NSUInteger i=0;i<ga.geometryElements.count;i++){
++            SCNGeometryElement *u=ga.geometryElements[i],*v=gb.geometryElements[i];
++            if(u.primitiveType!=v.primitiveType || u.primitiveCount!=v.primitiveCount || ![u.data isEqual:v.data])return NO;
++        }
++        for(NSUInteger i=0;i<ga.materials.count;i++)
++            if(![(ga.materials[i].name?:@"") isEqual:(gb.materials[i].name?:@"")])return NO;
++    }
++    for(NSUInteger i=0;i<a.childNodes.count;i++)
++        if(!VehicleTreeMatches(a.childNodes[i],b.childNodes[i]))return NO;
++    return YES;
++}
++static void CheckLazyParity(void) {
++    HVehicleArt *art=[[HVehicleArtLibrary new] required:HCarModel.sedan];
++    HCarModel *model=HCarModel.sedan; HVehicleFinish finish={0x407786,0,-1,0};
++    HVehicleMounted *openEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *openLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!openLazy.near.childNodes.count);
++    [art setOpening:.65f forPanel:HVehiclePanelFrontRight on:openEager];
++    HCheck(!openLazy.near.childNodes.count);
++    [art setOpening:.65f forPanel:HVehiclePanelFrontRight on:openLazy];
++    HCheck(openLazy.near.childNodes.count==openEager.near.childNodes.count && VehicleTreeMatches(openEager.near,openLazy.near));
++    HVehicleMounted *damageEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *damageLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    uint32_t damage=HDamageStrike(0,(simd_float2){0,-2.4f},(simd_float2){0,1},8,model);
++    HCheck(damage && !damageLazy.near.childNodes.count);
++    __block NSUInteger eagerDepartures=0,lazyDepartures=0;
++    [art setDamage:damage model:model on:damageEager departing:^(__unused HVehiclePanel p,__unused SCNNode *n){eagerDepartures++;}];
++    HCheck(!damageLazy.near.childNodes.count);
++    [art setDamage:damage model:model on:damageLazy departing:^(__unused HVehiclePanel p,__unused SCNNode *n){lazyDepartures++;}];
++    HCheck(damageLazy.near.childNodes.count==damageEager.near.childNodes.count && eagerDepartures==lazyDepartures &&
++           VehicleTreeMatches(damageEager.near,damageLazy.near));
++    [art setOpening:.4f forPanel:HVehiclePanelHood on:damageEager];
++    [art setOpening:.4f forPanel:HVehiclePanelHood on:damageLazy];
++    HCheck(VehicleTreeMatches(damageEager.near,damageLazy.near));
++}
++
+ // A mounted vehicle owns mutable transforms and damage. An immutable factory
+ // finish must survive cache churn while any car still uses it.
+ static SCNGeometry *BodyOf(SCNNode *root) {
+@@ -11,6 +61,7 @@ static SCNGeometry *WheelOf(HVehicleMounted *car) {
+     return car.wheels.firstObject.childNodes.firstObject.geometry;
+ }
+ static void CheckCars(void) {
++    CheckLazyParity();
+     HVehicleArtLibrary *library = [HVehicleArtLibrary new];
+     HCarModel *sedan = HCarModel.sedan;
+     HVehicleArt *art = [library required:sedan];
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index f0e8ab2..dfde856 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -1,6 +1,8 @@
+ // Native public landmark walk: one real stock city, on-foot input, image output
+ // through the ordinary world renderer, and byte-exact paused outdoor state.
+ #import "Checks.h"
++#import <malloc/malloc.h>
++#import "../../../sources/render/ReviewModels.h"
+ #import "../../../sources/app/FinalHUD.h"
+ #import "../cgame/HInterior.h"
+ #import "../../../plugins/bsp/BSP.h"
+@@ -128,6 +130,7 @@ static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientD
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
++    if (HReviewExperiment("HD_DRAIN")) malloc_zone_pressure_relief(NULL,0);
+     if (StartupMode) SampleStartup(@"00-ready-before-draw");
+     for(int frame=0;frame<12;frame++) {
+         @autoreleasepool {
+@@ -208,12 +211,41 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
+     _lastProvider=provider;_lastEye=camera.simdWorldPosition;_lastViewport=viewport;++_delivered;
+ }
+ @end
+-static void RecordStreetPrefetch(ReviewedWorldScene *world) {
++static void RecordStreetPrefetch(ReviewedWorldScene *world,SCNNode *cam) {
+     // Let the normal worker queue finish only after the first-frame and
+     // twelfth-frame measurements have been taken.
+     NSOperationQueue *queue = [(id)world.renderer valueForKey:@"streetQueue"];
+     NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
+     HCheck(queue && jobs.count);
++    NSDictionary *base=[(id)world.renderer valueForKey:@"loaded"];
++    NSDictionary *detail=[(id)world.renderer valueForKey:@"close"];
++    NSDictionary *housing=[(id)world.renderer valueForKey:@"housing"];
++    HCheck(base.count && detail.count && housing.count);
++    NSUInteger plans=0,parts=0,pooled=0,groups=0,mixed=0,modifierBytes=0,uniqueSourceBytes=0;
++    NSHashTable *materials=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    NSHashTable *objects=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
++    NSMutableSet *sources=[NSMutableSet set];
++    for (id cell in housing.allValues) {
++        plans+=[(NSArray *)[cell valueForKey:@"plans"] count];
++        SCNNode *node=[cell valueForKey:@"node"];
++        parts+=node.childNodes.count;
++        for (SCNNode *part in node.childNodes) {
++            SCNGeometry *g=part.geometry;
++            groups+=g.geometryElements.count;
++            for (SCNGeometrySource *source in g.geometrySources) if (MeshAttributeBuffer(g,source)) { ++mixed;break; }
++            if (g.levelsOfDetail.count) ++pooled;
++            for (SCNMaterial *m in g.materials) [materials addObject:m];
++        }
++    }
++    for (SCNMaterial *m in materials) for (NSString *s in m.shaderModifiers.allValues) {
++        if (![objects containsObject:s]) { [objects addObject:s]; modifierBytes+=[s lengthOfBytesUsingEncoding:NSUTF8StringEncoding]; }
++        if (![sources containsObject:s]) { [sources addObject:s]; uniqueSourceBytes+=[s lengthOfBytesUsingEncoding:NSUTF8StringEncoding]; }
++    }
++    simd_float3 eye=cam.simdWorldPosition,axis=cam.simdWorldFront;
++    ResidentStages[@"window"]=@{@"base":@(base.count),@"detail":@(detail.count),@"houses":@(plans),
++        @"jobs":@(jobs.count),@"eyeX":@(eye.x),@"eyeY":@(eye.y),@"eyeZ":@(eye.z),@"fx":@(axis.x),@"fy":@(axis.y),@"fz":@(axis.z),
++        @"mixed":@(mixed),@"parts":@(parts),@"pooled":@(pooled),@"groups":@(groups),@"materials":@(materials.count),
++        @"strings":@(objects.count),@"variants":@(sources.count),@"sourceBytes":@(modifierBytes),@"uniqueBytes":@(uniqueSourceBytes)};
+     [queue waitUntilAllOperationsAreFinished];
+     NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
+     NSUInteger storedAttributeBytes = 0, storedIndexBytes = 0;
+@@ -411,10 +443,42 @@ int main(int argc,char **argv){@autoreleasepool {
+             }
+         }
+         ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
+-        RecordStreetPrefetch(presentation);
++        RecordStreetPrefetch(presentation,cam);
+         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
+                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+         SaveResidentStages();
++        if (HReviewExperiment("HD_READBACK")) @autoreleasepool {
++            id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
++            NSUInteger row=output.width*4;
++            id<MTLBuffer> data=[ReviewDevice newBufferWithLength:row*output.height options:MTLResourceStorageModeShared];
++            id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++            id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++            [blit copyFromTexture:output sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++                sourceSize:MTLSizeMake(output.width,output.height,1) toBuffer:data destinationOffset:0
++                destinationBytesPerRow:row destinationBytesPerImage:row*output.height];
++            [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++            HCheck(commands.status==MTLCommandBufferStatusCompleted);
++            HCheck([[NSData dataWithBytes:data.contents length:data.length] writeToURL:[out URLByAppendingPathComponent:@"frame.raw"] atomically:YES]);
++        }
++        if (HReviewExperiment("HD_HITS")) @autoreleasepool {
++            NSDictionary *housing=[(id)presentation.renderer valueForKey:@"housing"];
++            NSDictionary *opts=@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestBoundingBoxOnlyKey:@NO,
++                                SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)};
++            NSMutableArray *receipt=[NSMutableArray array];
++            for (NSNumber *key in [housing.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
++                id cell=housing[key];
++                SCNNode *root=[cell valueForKey:@"node"];
++                for (LCRegionalBuilding *plan in [cell valueForKey:@"plans"]) {
++                    simd_float3 p=(plan.low+plan.high)*.5f;
++                    SCNVector3 a=SCNVector3Make(p.x,plan.high.y+12,p.z),b=SCNVector3Make(p.x,plan.low.y-12,p.z);
++                    SCNHitTestResult *hit=[root hitTestWithSegmentFromPoint:a toPoint:b options:opts].firstObject;
++                    if (!hit) { [receipt addObject:@[]]; continue; }
++                    CGPoint uv=[hit textureCoordinatesWithMappingChannel:0];
++                    [receipt addObject:@[hit.node.name?:@"",@(hit.geometryIndex),@(hit.faceIndex),@(uv.x),@(uv.y)]];
++                }
++            }
++            HCheck([receipt writeToURL:[out URLByAppendingPathComponent:@"hits.plist"] atomically:YES]);
++        }
+         return 0;
+     }
+     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
+diff --git a/plugins/buildings/scene-kit/LCSceneMesh.m b/plugins/buildings/scene-kit/LCSceneMesh.m
+index fca415d..dc062c0 100644
+--- a/plugins/buildings/scene-kit/LCSceneMesh.m
++++ b/plugins/buildings/scene-kit/LCSceneMesh.m
+@@ -179,6 +179,106 @@ static void LCInstallParts(LCBuildingOutput *output, SCNNode *root, NSArray *mat
+     }
+ }
+ 
++extern void QAAttachShading(SCNGeometry *g,id<MTLBuffer> data);
++// QA-only mixed CPU-pick / Metal-shading adapter for a complete building
++// cell. Every source keeps its own immutable backing alive.
++// Position and UV stay byte-exact and CPU-readable for native hit testing;
++// normals and float4 colors stay byte-exact in one shared per-cell buffer.
++typedef struct { float xyz[3], uv[2]; } QAMixedPickVertex;
++typedef struct { float normal[3], color[4]; } QAMixedShadeVertex;
++_Static_assert(sizeof(QAMixedPickVertex)==20 && sizeof(QAMixedShadeVertex)==28,
++               "QA mixed source ABI");
++
++typedef struct { NSUInteger count, offset; } QAMixedRange;
++
++static NSArray<SCNGeometrySource *> *QAMixedSources(LCMesh *mesh,
++                                                     QAMixedRange range) {
++    NSUInteger bytes=mesh.vertices.length;
++    if (!range.count || bytes%LCMeshStride || bytes/LCMeshStride!=range.count ||
++        mesh.colors.length!=range.count*sizeof(((QAMixedShadeVertex *)0)->color)) return nil;
++
++    NSMutableData *pick=[NSMutableData dataWithLength:range.count*sizeof(QAMixedPickVertex)];
++    if (!pick) return nil;
++    const float *vertex=mesh.vertices.bytes, *color=mesh.colors.bytes;
++    QAMixedPickVertex *surface=pick.mutableBytes;
++    for (NSUInteger i=0;i<range.count;i++,vertex+=8,color+=4) {
++        memcpy(surface[i].xyz,vertex,3*sizeof(float));
++        memcpy(surface[i].uv,vertex+6,2*sizeof(float));
++    }
++    SCNGeometrySource *p=[SCNGeometrySource geometrySourceWithData:pick
++        semantic:SCNGeometrySourceSemanticVertex vectorCount:range.count
++        floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
++        dataOffset:0 dataStride:sizeof(QAMixedPickVertex)];
++    SCNGeometrySource *uv=[SCNGeometrySource geometrySourceWithData:pick
++        semantic:SCNGeometrySourceSemanticTexcoord vectorCount:range.count
++        floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
++        dataOffset:offsetof(QAMixedPickVertex,uv) dataStride:sizeof(QAMixedPickVertex)];
++    (void)color;
++    if (!p || !uv) return nil;
++    return @[p,uv];
++}
++
++BOOL QAMixedInstall(LCBuildingOutput *output, SCNNode *root,
++                    NSArray<SCNMaterial *> *materials, id<MTLDevice> device) {
++    LCMesh *meshes[]={output.shell,output.upper,output.street,output.balconies};
++    QAMixedRange ranges[4]={0};
++    NSUInteger totalVertices=0;
++    for (NSUInteger i=0;i<4;i++) if (meshes[i]) {
++        LCMesh *mesh=meshes[i];
++        if (mesh.vertices.length%LCMeshStride || mesh.colors.length!=
++            (mesh.vertices.length/LCMeshStride)*sizeof(simd_float4)) return NO;
++        NSUInteger count=mesh.vertices.length/LCMeshStride;
++        if (!count) continue;
++        if (totalVertices>NSUIntegerMax-count) return NO;
++        ranges[i]=(QAMixedRange){count,totalVertices*sizeof(QAMixedShadeVertex)};
++        totalVertices+=count;
++    }
++    // Empty outputs have nothing to publish. The ordinary adapter is safe
++    // and gives the same no-op behavior for nil/empty parts.
++    if (!totalVertices || !device) return NO;
++    if (totalVertices>NSUIntegerMax/sizeof(QAMixedShadeVertex)) return NO;
++
++    id<MTLBuffer> shading=[device newBufferWithLength:totalVertices*sizeof(QAMixedShadeVertex)
++        options:MTLResourceStorageModeShared];
++    if (!shading || !shading.contents) return NO;
++    QAMixedShadeVertex *dst=shading.contents;
++    for (NSUInteger i=0;i<4;i++) if (meshes[i] && ranges[i].count) {
++        LCMesh *mesh=meshes[i];
++        const float *vertex=mesh.vertices.bytes, *color=mesh.colors.bytes;
++        QAMixedShadeVertex *out=dst+ranges[i].offset/sizeof(QAMixedShadeVertex);
++        for (NSUInteger j=0;j<ranges[i].count;j++,vertex+=8,color+=4) {
++            memcpy(out[j].normal,vertex+3,3*sizeof(float));
++            memcpy(out[j].color,color,4*sizeof(float));
++        }
++    }
++
++    NSArray<SCNGeometrySource *> *sources[4]={nil};
++    for (NSUInteger i=0;i<4;i++) if (meshes[i] && ranges[i].count) {
++        NSArray *cpu=QAMixedSources(meshes[i],ranges[i]);
++        NSUInteger count=ranges[i].count, offset=ranges[i].offset;
++        SCNGeometrySource *normal=[SCNGeometrySource geometrySourceWithBuffer:shading
++            vertexFormat:MTLVertexFormatFloat3 semantic:SCNGeometrySourceSemanticNormal
++            vertexCount:count dataOffset:offset+offsetof(QAMixedShadeVertex,normal)
++            dataStride:sizeof(QAMixedShadeVertex)];
++        SCNGeometrySource *color=[SCNGeometrySource geometrySourceWithBuffer:shading
++            vertexFormat:MTLVertexFormatFloat4 semantic:SCNGeometrySourceSemanticColor
++            vertexCount:count dataOffset:offset+offsetof(QAMixedShadeVertex,color)
++            dataStride:sizeof(QAMixedShadeVertex)];
++        if (!cpu || !normal || !color) return NO;
++        sources[i]=@[cpu[0],normal,cpu[1],color];
++    }
++
++    NSArray * __strong *allSources=sources;
++    LCInstallParts(output,root,materials,^(LCMesh *unused,int i,NSArray *groups,
++                                            NSArray *palette) {
++        (void)unused;
++        SCNNode *node=LCSceneGroups(groups,allSources[i],palette,nil);
++        if (node) QAAttachShading(node.geometry,shading);
++        return node;
++    });
++    return YES;
++}
++
+ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+     __block NSArray *sources=nil;
+     __block int previous=-1;
+@@ -195,6 +295,14 @@ id<MTLBuffer> LCBuildingVertexBuffer(SCNGeometry *geometry) {
+     return objc_getAssociatedObject(geometry,&LCBufferKey);
+ }
+ 
++// Probe only. MeshPoolStaticIndices rebuilds both geometry views.
++void QACarryBuildingBuffer(SCNGeometry *to,SCNGeometry *from) {
++    id<MTLBuffer> cell=LCBuildingVertexBuffer(from);
++    if (!cell) return;
++    SCNVector3 lo,hi;
++    if ([from getBoundingBoxMin:&lo max:&hi]) [to setBoundingBoxMin:&lo max:&hi];
++    objc_setAssociatedObject(to,&LCBufferKey,cell,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++}
+ typedef struct {
+     NSUInteger count, offset, stride;
+     float origin[3];
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 0ff186b..3ad4b30 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -181,6 +181,8 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ - (void)measure:(simd_float3)eye;
+ - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette;
+ @end
++extern BOOL QAMixedInstall(LCBuildingOutput *output,SCNNode *root,NSArray *materials,id<MTLDevice> device);
++extern void QACarryBuildingBuffer(SCNGeometry *to,SCNGeometry *from);
+ @implementation LCHousingCell
+ - (void)measure:(simd_float3)eye {
+     NSMutableArray *levels = [NSMutableArray arrayWithCapacity:_plans.count];
+@@ -196,9 +198,21 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
+     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
+     if (_streams) [_streams install:geometry root:_node palette:palette];
+-    else {
++    else if (!HReviewExperiment("HD_MIXED") || !QAMixedInstall(geometry,_node,palette,_device)) {
+         LCSceneInstallBuilding(geometry,_node,palette);
+-        MeshPoolStaticIndices(_node.childNodes,_device);
++    }
++    if (!_streams && !HReviewExperiment("HD_NO_POOL")) MeshPoolStaticIndices(_node.childNodes,_device);
++    if (_streams && HReviewExperiment("HD_WITH_POOL")) {
++        NSArray<SCNNode *> *parts=_node.childNodes;
++        NSMutableArray<SCNGeometry *> *originals=[NSMutableArray array];
++        for (SCNNode *n in parts) [originals addObject:n.geometry];
++        if (MeshPoolStaticIndices(parts,_device)) {
++            for (NSUInteger i=0;i<parts.count;i++) {
++                SCNGeometry *replacement=parts[i].geometry;
++                QACarryBuildingBuffer(replacement,originals[i]);
++                QACarryBuildingBuffer(replacement.levelsOfDetail.firstObject.geometry,originals[i]);
++            }
++        }
+     }
+ }
+ @end
+@@ -301,7 +315,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
+     LCMaterialSlots *materials = LCCityPalette(city,landCover);
+     _palette = materials;
+-    _buildingPalette = LCBuildingLightPalette(_palette,city);
++    _buildingPalette = HReviewExperiment("HD_NO_CANOPY") ? _palette : LCBuildingLightPalette(_palette,city);
++    if (HReviewExperiment("HD_NEUTRAL")) {
++        SCNMaterial *neutral=[SCNMaterial material];
++        neutral.lightingModelName=SCNLightingModelLambert;
++        _buildingPalette=[[LCMaterialSlots alloc] initWithCount:materials.count resolve:^SCNMaterial *(NSArray *slots,NSUInteger slot) { return neutral; }];
++    }
+     // Keep the CPU-pickable control until native hit, shadow and image
+     // equivalence have been qualified for Metal-backed positions.
+     if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
+@@ -506,6 +525,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     cell.requested = initial;
+     [cell measure:eye];
+     cell.levels = [cell.requested containsObject:@(LCBuildingDetailClose)] ? cell.requested : initial;
++    if (HReviewExperiment("HD_FINAL_LOD")) cell.levels=cell.requested;
+     cell.node = [SCNNode node];
+     cell.node.name = @"CityMap:buildings";
+     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
+diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
+index 2a04518..d9524c3 100644
+--- a/plugins/mesh/MeshPickableAttributes.m
++++ b/plugins/mesh/MeshPickableAttributes.m
+@@ -1,6 +1,9 @@
+ #import "MeshPickableAttributes.h"
+ #import <objc/runtime.h>
+ static char MeshAttributeOwnerKey;
++void QAAttachShading(SCNGeometry *g,id<MTLBuffer> data) {
++    objc_setAssociatedObject(g,&MeshAttributeOwnerKey,data,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++}
+ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source){
+     if(![source.semantic isEqual:SCNGeometrySourceSemanticNormal] && ![source.semantic isEqual:SCNGeometrySourceSemanticColor])return nil;
+     return objc_getAssociatedObject(geometry,&MeshAttributeOwnerKey);
