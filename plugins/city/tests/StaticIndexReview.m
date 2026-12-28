@@ -59,7 +59,22 @@ static void CheckTerrain(id<MTLDevice> device,NSArray *palette) {
     values[0][3]=70000;
     ReviewRequire(!MeshTerrainGeometry(vertices,[NSData dataWithBytes:values length:sizeof(values)],g.geometryElements,device),
                   @"Out-of-range channel clipped");
+    values[0][3]=-1024.25f;
+    SCNGeometry *walk=MeshTerrainGeometry(vertices,[NSData dataWithBytes:values length:sizeof(values)],g.geometryElements,device);
+    SCNGeometrySource *code=[walk geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+    id<MTLBuffer> wide=MeshAttributeBuffer(walk,code);
+    ReviewRequire(wide && wide.length==12*sizeof(MeshTerrainFloatShading),@"Rounded sidewalk course");
+    const MeshTerrainFloatShading *full=wide.contents;
+    for (int i=0;i<12;i++)
+        ReviewRequire(!memcmp(full[i].channels,values[i],sizeof(values[i])),@"Walkway channels changed");
     values[0][3]=0;
+    values[0][1]=2049;
+    SCNGeometry *lanes=MeshTerrainGeometry(vertices,[NSData dataWithBytes:values length:sizeof(values)],g.geometryElements,device);
+    code=[lanes geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+    wide=MeshAttributeBuffer(lanes,code);
+    ReviewRequire(wide && wide.length==12*sizeof(MeshTerrainFloatShading) &&
+                  ((const MeshTerrainFloatShading *)wide.contents)->channels[1]==2049,@"Rounded integer code");
+    values[0][1]=6;
     SCNGeometry *compact=MeshTerrainGeometry(vertices,colors,g.geometryElements,device);
     compact.materials=palette;
     panel.geometry=compact;

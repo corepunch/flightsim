@@ -26,7 +26,12 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
 // Extended terrain channels carry lighting, lane IDs, widths and walkway
 // coordinates. Keep their signed range, including values outside [0,1].
 typedef struct { int8_t normal[3]; uint8_t reserved; __fp16 channels[4]; } MeshTerrainShading;
-_Static_assert(sizeof(MeshTerrainShading)==12,"Terrain shading vertex ABI");
+// A fractional course can exceed a kilometre. Keep float4 whenever the
+// half conversion would move a texture along a walk or alter an integer code.
+typedef struct { int8_t normal[3]; uint8_t reserved; float channels[4]; } MeshTerrainFloatShading;
+_Static_assert(sizeof(MeshTerrainShading)==12 && sizeof(MeshTerrainFloatShading)==20 &&
+               offsetof(MeshTerrainShading,channels)==offsetof(MeshTerrainFloatShading,channels),
+               "Terrain shading vertex ABI");
 
 // Newly generated position/normal/UV float records and a separate float4
 // stream. Returns nil for unsupported data, devices or failed allocations.
