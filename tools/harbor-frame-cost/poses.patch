@@ -1,0 +1,513 @@
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index f0e8ab2..38d2bf8 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -1,6 +1,85 @@
+ // Native public landmark walk: one real stock city, on-foot input, image output
+ // through the ordinary world renderer, and byte-exact paused outdoor state.
+ #import "Checks.h"
++#import <mach/mach.h>
++#import "../../../sources/render/ReviewModels.h"
++// Optional QA-only aggregate heap census. Include from a macOS review target
++// after Foundation is imported. It intentionally reports class/count/bytes
++// only: no allocation addresses, process arguments, or heap contents.
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++static void QAReadHeap(NSString *phase) {
++    char command[96];
++    snprintf(command,sizeof(command),"/usr/bin/heap -sortBySize %d 2>/dev/null",getpid());
++    FILE *stream=popen(command,"r");
++    if (!stream) {
++        printf("QAHEAP %s unavailable\n",phase.UTF8String ?: "unknown");
++        fflush(stdout);
++        return;
++    }
++
++    char line[2048];
++    unsigned emitted=0;
++    const char *label=phase.UTF8String ?: "unknown";
++    while (fgets(line,sizeof(line),stream)) {
++
++
++        // The aggregate rows begin with count, total bytes, and average size.
++        // Reject headers/other heap output; do not print the original line.
++        char *p=line;
++        while (*p==' ' || *p=='\t') ++p;
++        char *end=NULL;
++        unsigned long long count=strtoull(p,&end,10);
++        if (end==p) continue;
++        p=end;
++        while (*p==' ' || *p=='\t') ++p;
++        unsigned long long bytes=strtoull(p,&end,10);
++        if (end==p) continue;
++        p=end;
++        while (*p==' ' || *p=='\t') ++p;
++        char *averageEnd=NULL;
++        (void)strtod(p,&averageEnd);
++        if (averageEnd==p) continue;
++
++        // Emit only bounded numeric aggregates and a class label from the
++        // allowlist above. Avoid dumping arbitrary heap tool output.
++        char className[160]={0};
++        const char *known[]={
++            "CFString (Storage)","NSConcreteMutableData (Bytes Storage)",
++            "NSConcreteData (Bytes Storage)","NSMutableArray (Storage)",
++            "NSMutableDictionary (Storage)","NSDictionary (Storage)",
++            "NSArray (Storage)","CFDictionary (Key Storage)",
++            "CFDictionary (Value Storage)","CFSet (Value Storage)",
++            "C3DAnimationNode","C3DKeyframedAnimation","C3DModelValueStorageItem",
++            "C3DEffectCommonProfile","C3DParametricGeometry","C3DShaderModifier",
++            "C3DTextureSampler","C3DMeshElement","C3DSourceAccessor",
++            "C3DModelTarget","C3DEffectSlot","C3DGeometry","C3DMeshSource",
++            "C3DMaterial","C3DTexture","C3DMesh","C3DNode",
++            "NSMutableDictionary","NSMutableArray","NSDictionary","NSArray",
++            "NSData","CFString",NULL
++        };
++        for (NSUInteger i=0; known[i]; ++i) {
++            if (strncmp(averageEnd+strspn(averageEnd," \t"),known[i],strlen(known[i]))==0 && strchr(" \t",averageEnd[strspn(averageEnd," \t")+strlen(known[i])])) {
++                strlcpy(className,known[i],sizeof(className));
++                break;
++            }
++        }
++        if (!className[0]) continue;
++        printf("QAHEAP %s %s %llu %llu\n",label,className,count,bytes);
++        ++emitted;
++    }
++    int status=pclose(stream);
++    if (status!=0) printf("QAHEAP %s heap-status %d\n",label,status);
++    else if (!emitted) printf("QAHEAP %s no-matching-rows\n",label);
++    fflush(stdout);
++}
++
++static double frameGPU;
++static void QAStage(NSString *name);
++static BOOL startupScored;
+ #import "../../../sources/app/FinalHUD.h"
+ #import "../cgame/HInterior.h"
+ #import "../../../plugins/bsp/BSP.h"
+@@ -125,10 +204,16 @@ static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientD
+     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
+     ResidentStages=[NSMutableDictionary dictionary];
+ }
++static double qaInitStart;
+ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
+     // Same native SceneKit device, real command-buffer draws, reused targets,
+     // explicit completion. No snapshot, image readback, conversion or PNG.
+-    if (StartupMode) SampleStartup(@"00-ready-before-draw");
++    if (!startupScored) {
++        printf("COLDREADY %.3f\n",1000*(CACurrentMediaTime()-qaInitStart));
++        QAStage(@"ready");
++        if (getenv("HD_HEAP")) QAReadHeap(@"ready");
++    }
++    frameGPU=0;
+     for(int frame=0;frame<12;frame++) {
+         @autoreleasepool {
+             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+@@ -141,10 +226,15 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
+                 HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
+             }
+             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
++            frameGPU+=(commands.GPUEndTime-commands.GPUStartTime)*1000.0/12.0;
++        }
++        if (!startupScored && !frame) {
++            printf("COLDFIRST %.3f\n",1000*(CACurrentMediaTime()-qaInitStart));
++            QAStage(@"first");
++            if (getenv("HD_HEAP")) QAReadHeap(@"first");
+         }
+-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+     }
+-    if (StartupMode) SampleStartup(name);
++    if (StartupMode) { startupScored=YES; SampleStartup(name); }
+     else RecordStage(name,renderer.scene);
+ }
+ static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
+@@ -331,8 +421,218 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger
+     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
+     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
+ }
+-int main(int argc,char **argv){@autoreleasepool {
+-    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
++static __weak HSession *lastSession;
++static __weak SCNScene *lastScene;
++static __weak HWorld *lastWorld;
++static __weak SCNRenderer *lastRenderer;
++
++static void QAStage(NSString *name) {
++    HReviewMemory m=HReviewProcessMemory();
++    task_vm_info_data_t vm={0};
++    mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
++    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&n)==KERN_SUCCESS);
++    printf("MEM %s %llu %llu %llu %llu %.3f\n",name.UTF8String,(unsigned long long)m.physical,
++      (unsigned long long)m.live,(unsigned long long)ReviewDevice.currentAllocatedSize,(unsigned long long)vm.ledger_phys_footprint_peak,frameGPU);
++    fflush(stdout);
++}
++static void QAPhoto(NSString *name) {
++        if (getenv("HD_READBACK")) @autoreleasepool {
++            id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
++            NSUInteger row=output.width*4;
++            id<MTLBuffer> data=[ReviewDevice newBufferWithLength:row*output.height options:MTLResourceStorageModeShared];
++            id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];
++            id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++            [blit copyFromTexture:output sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0)
++                sourceSize:MTLSizeMake(output.width,output.height,1) toBuffer:data destinationOffset:0
++                destinationBytesPerRow:row destinationBytesPerImage:row*output.height];
++            [blit endEncoding];[commands commit];[commands waitUntilCompleted];
++            HCheck(commands.status==MTLCommandBufferStatusCompleted);
++            HCheck([[NSData dataWithBytes:data.contents length:data.length] writeToURL:[ResidentReceiptURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:[name stringByAppendingString:@".raw"]] atomically:YES]);
++        }
++}
++static void Draw(HSession *session,SCNRenderer *renderer,NSString *name,BOOL first) {
++    ResidentDraw(session,renderer,name);
++    QAStage(name);QAPhoto(name);
++}
++static void Settle(HSession *session,ReviewedWorldScene *presentation,simd_float4x4 *pose) {
++    CFTimeInterval started=CACurrentMediaTime();
++    HRenderer *active=[session valueForKey:@"renderer"];
++    for(int poll=0;poll<360;poll++) {
++        if ((!pose || poll) && [(id)presentation.renderer buildingsReady]) break;
++        @autoreleasepool {[active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:pose];}
++        [NSThread sleepForTimeInterval:.01];
++    }
++    HCheck([(id)presentation.renderer buildingsReady]);[SCNTransaction flush];
++    printf("SETTLE %.3f\n",1000*(CACurrentMediaTime()-started));
++}
++
++// Use the same surveyed parked-car selection as the player-action check.
++#define main PlayerActionsMain
++#import "PlayerActionsReview.m"
++#undef main
++
++static void Drive(HSession *session,ReviewedWorldScene *presentation,SCNRenderer *renderer) {
++    HWorld *w=session.world;
++    PlayerWitness *q=[PlayerWitness new];q.world=w;
++    HCarTracks *track=nil;
++    HCar *car=ChooseCar(q,HCarSideLeft,&track,NO);HCheck(car&&track);
++    simd_float2 spawn=w.player.position;
++    float yaw=w.cameraYaw,heading=w.player.yaw;
++    [w.player enter:HActivityOnFoot vehicle:nil at:[car worldPoint:track.stance]];
++    w.cameraYaw=car.yaw;
++    void (^advance)(HarborInput)=^(HarborInput input) {
++        @autoreleasepool {[session tick:1.f/30 input:input viewport:ReviewSize];}
++    };
++    for(int i=0;i<12;i++) advance((HarborInput){0});
++    advance((HarborInput){.interact=true});
++    HCheck(w.carTransition);
++    for(int i=0;i<240&&w.carTransition;i++) advance((HarborInput){0});
++    HCheck(w.currentCar==car && w.driverPose.seated);
++    Settle(session,presentation,NULL);Draw(session,renderer,@"seated",NO);
++    simd_float2 start=car.position;
++    for(int i=0;i<50;i++) {
++        advance((HarborInput){.gas=.42f});
++        if(i==24) Draw(session,renderer,@"moving",NO);
++    }
++    for(int i=0;i<90&&fabsf(car.speed)>.15f;i++) advance((HarborInput){.brake=.85f});
++    float distance=simd_distance(car.position,start);
++    printf("DRIVE metres=%.3f\n",distance);HCheck(distance>1 && fabsf(car.speed)<.2f);
++    Settle(session,presentation,NULL);Draw(session,renderer,@"parked",NO);
++    advance((HarborInput){.interact=true});
++    for(int i=0;i<240&&w.carTransition;i++) advance((HarborInput){0});
++    HCheck(!w.occupiedCar && w.player.activity==HActivityOnFoot);
++    // Reset only the actor's stance for a same-position memory sample.
++    [w.player enter:HActivityOnFoot vehicle:nil at:spawn];w.cameraYaw=yaw;w.player.yaw=heading;
++    advance((HarborInput){0});
++    Settle(session,presentation,NULL);Draw(session,renderer,@"spawn-return",NO);
++}
++
++static uint64_t HDPHash(uint64_t h,const void *p,NSUInteger n){const uint8_t *b=p;for(NSUInteger i=0;i<n;++i)h=(h^b[i])*UINT64_C(1099511628211);return h;}
++static uint64_t HDPValue(uint64_t h,uint64_t n){return HDPHash(h,&n,sizeof(n));}
++static uint64_t HDPFloat(uint64_t h,float n){return HDPHash(h,&n,sizeof(n));}
++static uint64_t HDPData(uint64_t h,NSData *d){h=HDPValue(h,d!=nil);return HDPHash(HDPValue(h,d.length),d.bytes,d.length);}
++static uint64_t HDPText(uint64_t h,NSString *s){return HDPData(h,[s dataUsingEncoding:NSUTF8StringEncoding]);}
++static uint64_t HDPState(uint64_t h,SCNMaterial *m,NSMutableDictionary *memo) {
++    NSValue *key=[NSValue valueWithNonretainedObject:m];
++    NSNumber *prior=memo[key]; if(prior)return HDPValue(h,prior.unsignedLongLongValue);
++    uint64_t v=HDPValue(HDPValue(HDPValue(HDPValue(0,m.doubleSided),m.writesToDepthBuffer),m.readsFromDepthBuffer),m.blendMode);
++    for(SCNMaterialProperty *slot in @[m.diffuse,m.normal,m.emission,m.multiply,m.ambient,m.reflective,m.specular]){
++        SCNMatrix4 mat=slot.contentsTransform;
++        v=HDPHash(HDPFloat(v,slot.intensity),&mat,sizeof(mat));v=HDPValue(HDPValue(v,slot.wrapS),slot.wrapT);
++        id image=slot.contents;
++        if(!image) {v=HDPValue(v,0);continue;}
++        v=HDPText(v,NSStringFromClass([image class]));
++        if([image conformsToProtocol:@protocol(MTLTexture)]){
++            id<MTLTexture> tex=image;
++            v=HDPText(HDPValue(HDPValue(HDPValue(v,tex.width),tex.height),tex.pixelFormat),tex.label);
++        } else if([image isKindOfClass:NSColor.class]) {
++            NSColor *color=[image colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
++            v=HDPFloat(HDPFloat(HDPFloat(HDPFloat(v,color.redComponent),color.greenComponent),color.blueComponent),color.alphaComponent);
++        } else if([image isKindOfClass:NSURL.class])v=HDPText(v,[(NSURL *)image lastPathComponent]);
++        else if([image isKindOfClass:NSString.class])v=HDPText(v,image);
++        else if(CFGetTypeID((__bridge CFTypeRef)image)==CGImageGetTypeID()){
++            CGImageRef pic=(__bridge CGImageRef)image;
++            v=HDPValue(HDPValue(v,CGImageGetWidth(pic)),CGImageGetHeight(pic));
++            NSValue *pk=[NSValue valueWithNonretainedObject:image];
++            NSNumber *digest=memo[pk];
++            if(!digest){
++                NSData *d=CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(pic)));
++                digest=@(HDPData(0,d));memo[pk]=digest;
++            }
++            v=HDPValue(v,digest.unsignedLongLongValue);
++        }
++    }
++    memo[key]=@(v);return HDPValue(h,v);
++}
++static uint64_t HDPGeometry(SCNGeometry *g,NSMutableDictionary *memo){
++    if(!g)return 0;NSValue *key=[NSValue valueWithNonretainedObject:g];NSNumber *prior=memo[key];if(prior)return prior.unsignedLongLongValue;
++    uint64_t h=UINT64_C(14695981039346656037);h=HDPValue(h,g.geometryElementCount);
++    for(NSString *semantic in @[SCNGeometrySourceSemanticVertex,SCNGeometrySourceSemanticNormal,SCNGeometrySourceSemanticTexcoord,SCNGeometrySourceSemanticColor,SCNGeometrySourceSemanticTangent]){
++        NSArray<SCNGeometrySource *> *sources=[g geometrySourcesForSemantic:semantic];h=HDPValue(h,sources.count);
++        for(SCNGeometrySource *s in sources){h=HDPText(h,s.semantic);h=HDPValue(HDPValue(HDPValue(HDPValue(HDPValue(h,s.vectorCount),s.dataStride),s.dataOffset),s.componentsPerVector),s.bytesPerComponent);NSUInteger n=0;const void *bytes=MeshAttributeBytes(g,s,&n);h=HDPHash(HDPValue(HDPValue(h,bytes!=NULL),n),bytes,n);}
++    }
++    for(SCNGeometryElement *e in g.geometryElements){h=HDPValue(HDPValue(HDPValue(h,e.primitiveCount),e.primitiveType),e.bytesPerIndex);h=HDPData(h,e.data);}
++    for(SCNMaterial *m in g.materials){h=HDPState(h,m,memo);h=HDPText(HDPText(h,m.name),m.lightingModelName);h=HDPFloat(HDPFloat(HDPFloat(h,m.transparency),m.diffuse.intensity),m.emission.intensity);NSDictionary *mods=m.shaderModifiers;for(NSString *name in [mods.allKeys sortedArrayUsingSelector:@selector(compare:)])h=HDPText(HDPText(h,name),mods[name]);}
++    for(SCNLevelOfDetail *lod in g.levelsOfDetail){h=HDPFloat(h,lod.worldSpaceDistance);h=HDPValue(h,HDPGeometry(lod.geometry,memo));}
++    memo[key]=@(h);return h;
++}
++static uint64_t HDPTree(uint64_t h,SCNNode *node,NSMutableDictionary *memo,NSUInteger *count){
++    ++*count;h=HDPValue(h,node.hidden);h=HDPText(h,node.name);simd_float4x4 pose=node.simdTransform;h=HDPHash(h,&pose,sizeof(pose));h=HDPValue(HDPValue(h,node.castsShadow),node.renderingOrder);h=HDPValue(h,HDPGeometry(node.geometry,memo));h=HDPValue(h,node.childNodes.count);
++    for(SCNNode *child in node.childNodes)h=HDPTree(h,child,memo,count);return h;
++}
++static void StateAtPose(ReviewedWorldScene *world,SCNRenderer *renderer,NSString *name) { @autoreleasepool {
++    NSDictionary *loaded=[(id)world.renderer valueForKey:@"loaded"];
++    NSDictionary *housing=[(id)world.renderer valueForKey:@"housing"];
++    NSMutableDictionary *memo=[NSMutableDictionary dictionary];
++    uint64_t h=0,lh=0;NSUInteger count=0;
++    for(NSNumber *k in [loaded.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
++        uint64_t part=HDPTree(k.unsignedLongLongValue,loaded[k],memo,&count);
++        h=HDPValue(h,part);
++        uint64_t levels=0;
++        for(NSNumber *n in [housing[k] valueForKey:@"levels"]) levels=HDPValue(levels,n.integerValue);
++        lh=HDPValue(lh,levels);
++        printf("CELL %s %ld %016llx %016llx\n",name.UTF8String,k.longValue,part,levels);
++    }
++    SCNNode *cam=renderer.pointOfView;
++    simd_float4x4 pose=cam.simdWorldTransform;
++    printf("POSE %s %016llx %016llx %016llx %lu\n",name.UTF8String,h,lh,HDPHash(0,&pose,sizeof(pose)),(unsigned long)count);
++    fflush(stdout);
++}}
++
++static void QATravel(HSession *session,SCNRenderer *renderer,ReviewedWorldScene *presentation,SCNNode *cam) {
++    HWorld *w=session.world;
++    if(getenv("HARBOR_TURNS")) {
++        simd_float4x4 initial=cam.simdTransform;
++        const float angles[]={1.57079633f,3.14159265f,-1.57079633f,0.f};
++        for(int step=0;step<(getenv("HARBOR_PHOTO_MODE") ? 4 : 8);step++) @autoreleasepool {
++            simd_float4x4 pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(angles[step%4],(simd_float3){0,1,0})));
++            Settle(session,presentation,&pose);
++            Draw(session,renderer,[NSString stringWithFormat:@"turn-%d",(step+1)*90],NO);
++        }
++    }
++    if(getenv("RAIL_STATIONS")) @autoreleasepool {
++        LCCityMap *city=(LCCityMap *)w.city;
++        NSArray *stations=city.elevatedRail[@"stations"];
++        HCheck(stations.count>=3);
++        simd_float4x4 original=cam.simdTransform;
++        float railHeight=[city.elevatedRail[@"height"] floatValue];
++        int circuits=getenv("RAIL_REPEAT")?atoi(getenv("RAIL_REPEAT")):1;
++        for(int trip=1;trip<=circuits;trip++) @autoreleasepool {
++        printf("RAIL trip=%d\n",trip);
++        for(NSUInteger i=0;i<3;i++) {
++            NSDictionary *station=stations[i];
++            NSArray *point=station[@"center"],*direction=station[@"along"];
++            simd_float2 center={(float)[point[0] doubleValue],(float)[point[1] doubleValue]};
++            simd_float2 along=simd_normalize((simd_float2){(float)[direction[0] doubleValue],(float)[direction[1] doubleValue]});
++            SCNNode *observer=SCNNode.node;
++            observer.simdPosition=(simd_float3){center.x-along.x*36,railHeight+9,center.y-along.y*36};
++            [observer simdLookAt:(simd_float3){center.x,railHeight+1.5f,center.y} up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
++            simd_float4x4 pose=observer.simdTransform;
++            Settle(session,presentation,&pose);
++            NSString *name=[NSString stringWithFormat:@"station-%lu",(unsigned long)i];
++            Draw(session,renderer,name,NO);
++            if(i==2 && getenv("HD_HASH"))StateAtPose(presentation,renderer,name);
++            printf("RAIL %s center=%.2f,%.2f height=%.2f\n",name.UTF8String,center.x,center.y,railHeight);fflush(stdout);
++        }
++        Settle(session,presentation,&original);
++        Draw(session,renderer,@"rail-return",NO);
++        if(getenv("HD_HASH"))StateAtPose(presentation,renderer,@"rail-return");
++        if(getenv("HD_RESET")) @autoreleasepool {
++           SCNRenderer *second=[SCNRenderer rendererWithDevice:ReviewDevice options:nil];
++           second.scene=renderer.scene;second.pointOfView=cam;
++           Draw(session,second,@"fresh-return",NO);
++           second.scene=nil;
++        }
++        printf("RAIL rail-return\n");fflush(stdout);
++        }
++    }
++    if(getenv("HARBOR_DRIVE")) @autoreleasepool {Drive(session,presentation,renderer);}
++}
++
++static int QALaunch(int argc,char **argv){@autoreleasepool {
++    startupScored=NO;
++    frameGPU=0;
++    HCheck(argc==4);
+     if(argc==4){
+         ResidentMode=YES;
+         StartupMode=!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
+@@ -365,12 +665,13 @@ int main(int argc,char **argv){@autoreleasepool {
+     }
+     // A native app yields back to the event loop after launch. A command-line
+     // review must not keep launch autoreleases alive until the entire route ends.
++    qaInitStart=CACurrentMediaTime();
+     HSession *session=nil; @autoreleasepool {
+         session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil
+             scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:DisplayHUD?HPolygonHUD.class:HHUD.class];
+     }
+     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
+-    if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
++    if(StartupMode) { printf("COLDINIT %.3f %d\n",1000*(CACurrentMediaTime()-qaInitStart),[(id)presentation.renderer buildingsReady]); QAStage(@"cpu"); }
+     else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
+     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
+     if(StartupMode) {
+@@ -380,41 +681,22 @@ int main(int argc,char **argv){@autoreleasepool {
+             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
+         }
+         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
+-        NSDictionary *first=ResidentStages[@"01-first-completed-frame"];
+-        uint64_t physical=[first[@"physicalBytes"] unsignedLongLongValue];
+-        HCheck(physical>0);
+-        // The ownership census can materialize lazy SceneKit objects.
+-        // Run it after all scored samples and keep it out of those rows.
+-        @autoreleasepool {
+-            ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
+-            HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
+-            ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
+-            // Rail, garages and actors are siblings of the city renderer.
+-            // These nested scopes overlap and must never be added together.
+-            ResidentStages[@"06-mounted-scene-geometry"]=CityGeometryBacking(scene.rootNode);
+-            if ([NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
+-                HCheck([ResidentStages[@"04-mounted-city-geometry"][@"packedBuildingCells"] unsignedIntegerValue]>0);
+-        }
+-        printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
+-            physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
+-            [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+-        if (DisplayHUD) {
+-            SCNLight *sun=[scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES].light;
+-            HCheck(sun);
+-            CGSize size=sun.shadowMapSize;
+-            ResidentStages[@"cityView"]=@{@"metres":@(displayDistance),
+-                @"shadowWidth":@(size.width),@"shadowHeight":@(size.height),
+-                @"shadowMetres":@(sun.maximumShadowDistance),@"castsShadow":@(sun.castsShadow)};
+-            if (!NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"].length) {
+-                HCheck(displayDistance==525 && size.width==1536 && size.height==1536);
+-                HCheck(sun.maximumShadowDistance==84);
+-            }
+-        }
+-        ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
+-        RecordStreetPrefetch(presentation);
+-        ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
+-                                      @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+-        SaveResidentStages();
++        QAStage(@"twelve");
++        if (getenv("HD_HEAP")) QAReadHeap(@"twelve");
++        SCNLight *sun=[scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES].light;
++        HCheck(sun && displayDistance==525 && sun.maximumShadowDistance==84);
++        HCheck(sun.shadowMapSize.width==1536 && sun.shadowMapSize.height==1536);
++        HCheck(w.cars.count==330 && w.npcs.count==121 && DisplayHUD);
++        NSDictionary *base=[(id)presentation.renderer valueForKey:@"loaded"];
++        NSDictionary *detail=[(id)presentation.renderer valueForKey:@"close"];
++        simd_float3 eye=cam.simdWorldPosition;
++        printf("SCENE %lu %lu %d %.5f %.5f %.5f\n",(unsigned long)base.count,(unsigned long)detail.count,sun.castsShadow,eye.x,eye.y,eye.z);
++        QAPhoto(@"spawn");
++        if(getenv("HD_HASH"))StateAtPose(presentation,renderer,@"spawn");
++        QATravel(session,renderer,presentation,cam);
++        lastSession=session;lastWorld=w;lastScene=scene;lastRenderer=renderer;
++        DisplayHUD=nil;renderer.scene=nil;renderer.pointOfView=nil;
++        [SCNTransaction flush];
+         return 0;
+     }
+     NSString *expected=NSProcessInfo.processInfo.environment[@"HARBOR_REVIEW_INTERIOR"]?:@"grand-meridian";
+@@ -548,3 +830,21 @@ int main(int argc,char **argv){@autoreleasepool {
+     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
+     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
+ }}
++
++int main(int argc,char **argv){@autoreleasepool {
++    HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
++    int launches=getenv("HARBOR_RELOAD") ? 2:1;
++    for(int pass=0;pass<launches;pass++) {
++        printf("LAUNCH %d\n",pass+1);
++        if (QALaunch(argc,argv)!=0) return 1;
++        @autoreleasepool {
++            [SCNTransaction flush];
++            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.75]];
++        }
++        frameGPU=0;
++        QAStage(@"unloaded");
++        if(getenv("HD_HEAP")) QAReadHeap(@"unloaded");
++        printf("ALIVE %d %d %d %d\n",!!lastSession,!!lastScene,!!lastWorld,!!lastRenderer);
++    }
++    return 0;
++}}
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 0ff186b..dbd0616 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -489,7 +489,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
+ }
+ 
+-- (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
++- (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye initialWindow:(BOOL)initialWindow {
+     if (_skipHouses) return;
+     NSError *error;
+     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
+@@ -505,7 +505,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
+     cell.requested = initial;
+     [cell measure:eye];
+-    cell.levels = [cell.requested containsObject:@(LCBuildingDetailClose)] ? cell.requested : initial;
++    // Build the requested detail once during initial scene construction.
++    // Later arrivals keep a quick skyline while workers build the final mesh.
++    cell.levels = (initialWindow || [cell.requested containsObject:@(LCBuildingDetailClose)]) ? cell.requested : initial;
+     cell.node = [SCNNode node];
+     cell.node.name = @"CityMap:buildings";
+     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
+@@ -591,6 +593,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+         (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
+         (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
+     if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
++    BOOL initialWindow = !_hasLastCell;
+     _lastCell = center;
+     _hasLastCell = YES;
+     _lastStreamForward=forward;
+@@ -674,7 +677,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                     buildingRoot.name = @"CityMap:buildings";
+                     [terrain addChildNode:buildingRoot];
+                     if (!_emptyModels) [self industrialLandmarks:key parent:terrain];
+-                    if (!_emptyModels && !_skipHouses) [self loadHousing:box parent:terrain eye:eye];
++                    if (!_emptyModels && !_skipHouses) [self loadHousing:box parent:terrain eye:eye initialWindow:initialWindow];
+                     else {
+                         LCHousingCell *housing = [LCHousingCell new];
+                         housing.key = key; housing.node = buildingRoot;
+@@ -733,7 +736,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+                     LCMesh *landmark=_skipRoads ? nil : [_city landmarkBridgeGeometry:key detail:YES];
+                     if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
+                     [self industrialLandmarks:key parent:terrain];
+-                    [self loadHousing:box parent:terrain eye:eye];
++                    [self loadHousing:box parent:terrain eye:eye initialWindow:initialWindow];
+                     [_node addChildNode:terrain];
+                     _loaded[box] = terrain;
+                 }
+diff --git a/plugins/city/tests/StreamingWindowReview.m b/plugins/city/tests/StreamingWindowReview.m
+index 517fea5..13a4996 100644
+--- a/plugins/city/tests/StreamingWindowReview.m
++++ b/plugins/city/tests/StreamingWindowReview.m
+@@ -94,12 +94,15 @@ int main(int argc,const char *argv[]){@autoreleasepool{
+         for(int i=0;i<3;i++)@autoreleasepool{
+             Pose(city,cam,points[i],(simd_float2){1,0});Peak peak={.running=true,.peak=Footprint()};pthread_t meter;CHECK(!pthread_create(&meter,NULL,Meter,&peak));uint64_t before=Footprint();
+             double ms=Update(scenery,cam,i);atomic_store(&peak.running,false);pthread_join(meter,NULL);uint64_t after=Footprint();
++            if(i==0) CHECK(scenery.buildingsReady);
+             AssertWindow(city,scenery,[city cell:points[i]]);printf("transition=%s eye=%.3f %.3f update_ms=%.3f before=%llu sampled-peak=%llu after=%llu\n",names[i],points[i].x,points[i].y,ms,(unsigned long long)before,(unsigned long long)peak.peak,(unsigned long long)after);
+             Settle(scenery,cam,i);AssertWindow(city,scenery,[city cell:points[i]]);Memory(names[i]);Snapshot(scenery,names[i]);CHECK(Collision(city)==collision);
+         }
+     }else{
+         NSArray *raw=[city flowPoints:0];CHECK(raw.count>100);simd_float2 initial=HVec(raw[0]);Pose(city,cam,initial,HVec(raw[1])-initial);
+-        Update(scenery,cam,0);Settle(scenery,cam,0);AssertWindow(city,scenery,[city cell:initial]);
++        Update(scenery,cam,0);
++        CHECK(scenery.buildingsReady);
++        Settle(scenery,cam,0);AssertWindow(city,scenery,[city cell:initial]);
+         NSMutableArray *idle=[NSMutableArray array],*drive=[NSMutableArray array],*cross=[NSMutableArray array];
+         for(int i=0;i<180;i++)@autoreleasepool{[idle addObject:@(Update(scenery,cam,0))];}
+         simd_int2 prior=[city cell:initial];NSUInteger changes=0,ready=0,required=0;
