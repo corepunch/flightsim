@@ -1,0 +1,259 @@
+diff --git a/games/harbor-district/tests/DistrictTests.m b/games/harbor-district/tests/DistrictTests.m
+index 8f964ab..670a2b8 100644
+--- a/games/harbor-district/tests/DistrictTests.m
++++ b/games/harbor-district/tests/DistrictTests.m
+@@ -180,7 +180,14 @@ static void CheckRoadRepair(void) {
+     LCCityTriangle face = {{-1,0,-3},{-1,0,3},{1,0,-3}};
+     LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return .5f+.2f*p.x+.05f*p.y; });
+     LCMesh *mesh = batch.mesh;
+-    HCheck(mesh.vertices.length);
++    // This face clips to four corners. A second stamp starts after the first fan.
++    HCheck(mesh.vertices.length==4*LCMeshStride && mesh.groups.count==1);
++    LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return 1; });
++    LCMesh *pair = batch.mesh;
++    const uint32_t expected[] = {0,1,2,0,2,3,4,5,6,4,6,7};
++    NSData *indices = pair.groups.firstObject.indices;
++    HCheck(pair.vertices.length==8*LCMeshStride && indices.length==sizeof(expected));
++    HCheck(!memcmp(indices.bytes,expected,sizeof(expected)));
+     const float *v = mesh.vertices.bytes;
+     const simd_float4 *colors = mesh.colors.bytes;
+     for (NSUInteger i = 0; i < mesh.vertices.length/(8*sizeof(float)); ++i, v+=8) {
+diff --git a/plugins/city/src/RoadDetails.m b/plugins/city/src/RoadDetails.m
+index f962063..3527870 100644
+--- a/plugins/city/src/RoadDetails.m
++++ b/plugins/city/src/RoadDetails.m
+@@ -49,15 +49,16 @@ void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *ba
+     simd_float3 lift = {0,liftMetres,0};
+     simd_float3 normal = simd_normalize(simd_cross(triangle.b-triangle.a,triangle.c-triangle.a));
+     simd_float2 size = {1/simd_length(stamp.u),1/simd_length(stamp.v)};
++    // The clipped polygon is convex. Reuse its corners in the original fan order.
++    uint32_t first = batch.vertexCount;
++    for (int i = 0; i < count; ++i) {
++        Corner corner = ring[i];
++        float ao = corner.light;
++        simd_float4 color = LCRoadStampIsRepair(stamp.slot) ? (simd_float4){ao,size.x,size.y,1} : (simd_float4){ao,ao,ao,1};
++        [batch vertex:corner.p+lift normal:normal uv:corner.uv color:color];
++    }
+     for (int i = 2; i < count; ++i) {
+-        Corner face[] = {ring[0],ring[i-1],ring[i]};
+-        for (int j = 0; j < 3; ++j) {
+-            Corner corner = face[j];
+-            float ao = corner.light;
+-            simd_float4 color = LCRoadStampIsRepair(stamp.slot) ? (simd_float4){ao,size.x,size.y,1} : (simd_float4){ao,ao,ao,1};
+-            [batch vertex:corner.p+lift normal:normal uv:corner.uv color:color];
+-        }
+-        [batch triangle:stamp.slot];
++        [batch triangle:stamp.slot a:first b:first+i-1 c:first+i];
+     }
+ }
+ 
+diff --git a/plugins/buildings/scene-kit/LCSceneMesh.m b/plugins/buildings/scene-kit/LCSceneMesh.m
+index fca415d..d68e5a2 100644
+--- a/plugins/buildings/scene-kit/LCSceneMesh.m
++++ b/plugins/buildings/scene-kit/LCSceneMesh.m
+@@ -12,12 +12,28 @@ NSArray<SCNGeometrySource *> *LCSceneMeshSources(NSData *stream) {
+              MeshFloatSource(stream,SCNGeometrySourceSemanticTexcoord,2,6*sizeof(float),LCMeshStride)];
+ }
+ 
+-static NSArray<SCNGeometrySource *> *LCSceneAttributes(NSData *vertices, NSData *colors) {
+-    SCNGeometrySource *color=MeshFloatSource(colors,SCNGeometrySourceSemanticColor,4,0,4*sizeof(float));
+-    return [LCSceneMeshSources(vertices) arrayByAddingObject:color];
++static SCNGeometrySource *LCSceneColor(NSData *colors, NSArray<SCNMaterial *> *materials) {
++    // Roofs, painted signs and road profiles give meaning to the other
++    // channels. Require the exact scalar stage on every group in the mesh.
++    BOOL scalar = materials.count != 0;
++    for (SCNMaterial *material in materials) {
++        if (!LCUsesScalarVisibility(material)) { scalar = NO; break; }
++    }
++    if (scalar) {
++        NSUInteger count = colors.length / sizeof(simd_float4);
++        const float *rgba = colors.bytes;
++        float *values = malloc(count * sizeof(float));
++        if (values) {
++            for (NSUInteger i=0; i<count; ++i) values[i] = rgba[4*i];
++            NSData *data = [NSData dataWithBytesNoCopy:values length:count*sizeof(float) freeWhenDone:YES];
++            return MeshFloatSource(data,SCNGeometrySourceSemanticColor,1,0,sizeof(float));
++        }
++    }
++    return MeshFloatSource(colors,SCNGeometrySourceSemanticColor,4,0,4*sizeof(float));
+ }
+-static NSArray<SCNGeometrySource *> *LCSceneSources(LCMesh *mesh) {
+-    return LCSceneAttributes(mesh.vertices, mesh.colors);
++
++static NSArray *LCSceneAttributes(NSData *vertices, NSData *colors, NSArray *materials) {
++    return [LCSceneMeshSources(vertices) arrayByAddingObject:LCSceneColor(colors,materials)];
+ }
+ 
+ static SCNNode *LCSceneNode(NSArray<SCNGeometrySource *> *sources, NSArray<SCNGeometryElement *> *elements,
+@@ -98,12 +114,13 @@ static NSData *LCReadStream(NSData *stream,NSUInteger length) {
+         [elements addObject:MeshTriangles(indices, group.width)];
+         [materials addObject:palette[group.slot]];
+     }
+-    return LCSceneNode(LCSceneAttributes(vertices, colors), elements, materials);
++    return LCSceneNode(LCSceneAttributes(vertices, colors, materials), elements, materials);
+ }
+ @end
+-static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometrySource *> *sources,NSArray<SCNMaterial *> *palette,NSHashTable<NSData *> *pool) {
++static SCNNode *LCSceneGroups(LCMesh *mesh, NSArray<LCMeshGroup *> *groups, NSArray<SCNGeometrySource *> *sources,
++                              NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool) {
+     if(!groups.count)return nil;
+-    NSUInteger vertexCount=sources.firstObject.vectorCount;
++    NSUInteger vertexCount=mesh.vertices.length/LCMeshStride;
+     NSMutableArray *elements=[NSMutableArray array],*materials=[NSMutableArray array];
+     for(LCMeshGroup *group in groups) {
+         SCNGeometryElement *element=MeshCompactTriangleElementInPool(group.indices,vertexCount,pool);
+@@ -112,6 +129,7 @@ static SCNNode *LCSceneGroups(NSArray<LCMeshGroup *> *groups,NSArray<SCNGeometry
+         [elements addObject:element];
+         [materials addObject:palette[group.slot]];
+     }
++    if (!sources) sources = LCSceneAttributes(mesh.vertices, mesh.colors, materials);
+     return LCSceneNode(sources, elements, materials);
+ }
+ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
+@@ -119,7 +137,7 @@ SCNNode *LCSceneMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette) {
+ }
+ SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *palette, NSHashTable<NSData *> *pool) {
+     if(!mesh)return nil;
+-    return LCSceneGroups(mesh.groups,LCSceneSources(mesh),palette,pool);
++    return LCSceneGroups(mesh,mesh.groups,nil,palette,pool);
+ }
+ 
+ SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled) {
+@@ -180,11 +198,12 @@ static void LCInstallParts(LCBuildingOutput *output, SCNNode *root, NSArray *mat
+ }
+ 
+ void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials) {
+-    __block NSArray *sources=nil;
+-    __block int previous=-1;
++    __block NSArray *shell=nil;
+     LCInstallParts(output,root,materials,^(LCMesh *mesh,int i,NSArray *groups,NSArray *palette) {
+-        if (previous!=i) { sources=LCSceneSources(mesh); previous=i; }
+-        return LCSceneGroups(groups,sources,palette,nil);
++        // A split shell shares one full source with both decal layers.
++        BOOL split = groups != mesh.groups;
++        if (split && !shell) shell=LCSceneAttributes(mesh.vertices,mesh.colors,nil);
++        return LCSceneGroups(mesh,groups,split ? shell : nil,palette,nil);
+     });
+ }
+ 
+@@ -335,15 +354,14 @@ static NSArray *LCStreamSources(id<MTLBuffer> buffer, LCStreamRange r) {
+     buffer.label=@"Buildings: static cell";
+     NSArray *sources[4]={nil};
+     for (int i=0;i<4;i++) if (meshes[i]) {
+-        sources[i]=ranges[i].count ? LCStreamSources(buffer,ranges[i]) : LCSceneSources(meshes[i]);
++        sources[i]=ranges[i].count ? LCStreamSources(buffer,ranges[i]) : LCSceneAttributes(meshes[i].vertices,meshes[i].colors,nil);
+         if (!sources[i]) { LCSceneInstallBuilding(output,root,palette); return; }
+     }
+     // LCInstallParts calls the block synchronously.
+     NSArray * __strong *streams=sources;
+     const LCStreamRange *parts=ranges;
+-    LCInstallParts(output,root,palette,^(LCMesh *unused,int i,NSArray *groups,NSArray *materials) {
+-        (void)unused;
+-        SCNNode *node=LCSceneGroups(groups,streams[i],materials,nil);
++    LCInstallParts(output,root,palette,^(LCMesh *mesh,int i,NSArray *groups,NSArray *materials) {
++        SCNNode *node=LCSceneGroups(mesh,groups,streams[i],materials,nil);
+         LCStreamRange r=parts[i];
+         if (!node || !r.count) return node;
+         if (r.stride==sizeof(MeshTiledBuildingVertex)) {
+diff --git a/plugins/buildings/src/LCAmbient.m b/plugins/buildings/src/LCAmbient.m
+index 41a9168..297ab73 100644
+--- a/plugins/buildings/src/LCAmbient.m
++++ b/plugins/buildings/src/LCAmbient.m
+@@ -15,6 +15,25 @@ NSString *LCShaderExtension(NSString *source, NSString *section, NSString *decla
+     return shader;
+ }
+ 
++static NSString *const LCReadVisibility =
++    @"out.lcSkyVisibility = saturate(_geometry.color.r); _geometry.color = float4(1.0);";
++
++static NSString *LCVisibilityStage(void) {
++    static NSString *stage;
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        stage = [LCShaderExtension(nil, @"#pragma varyings", @"float lcSkyVisibility;", LCReadVisibility) copy];
++    });
++    return stage;
++}
++
++BOOL LCUsesScalarVisibility(SCNMaterial *material) {
++    // Match the complete shared stage, including on material copies. Any
++    // extra geometry work or a custom program needs its original input.
++    return !material.program &&
++        [material.shaderModifiers[SCNShaderModifierEntryPointGeometry] isEqualToString:LCVisibilityStage()];
++}
++
+ void LCUseVertexVisibility(SCNMaterial *material, BOOL painted) {
+     @synchronized(material) {
+         NSMutableDictionary *shaders = [material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+@@ -24,9 +43,10 @@ void LCUseVertexVisibility(SCNMaterial *material, BOOL painted) {
+         // fascia: RGB is true albedo, A is visibility, never material opacity.
+         NSString *read = painted ?
+             @"out.lcPaint = _geometry.color.rgb; out.lcSkyVisibility = saturate(_geometry.color.a); _geometry.color = float4(1.0);" :
+-            @"out.lcSkyVisibility = saturate(_geometry.color.r); _geometry.color = float4(1.0);";
++            LCReadVisibility;
+         NSString *varyings = painted ? @"float lcSkyVisibility;\nfloat3 lcPaint;" : @"float lcSkyVisibility;";
+-        shaders[SCNShaderModifierEntryPointGeometry] = LCShaderExtension(geometry,@"#pragma varyings",varyings,read);
++        shaders[SCNShaderModifierEntryPointGeometry] = !painted && !geometry.length ?
++            LCVisibilityStage() : LCShaderExtension(geometry,@"#pragma varyings",varyings,read);
+         if (![material.lightingModelName isEqual:SCNLightingModelConstant]) {
+             // With SceneKit's classic lighting models ambientOcclusion also
+             // attenuates direct lighting. Use the independent ambient reflectance
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index 213abe4..d760710 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -297,6 +297,8 @@ NSString *LCShaderExtension(NSString * _Nullable source, NSString * _Nullable se
+                             NSString * _Nullable declarations, NSString *body);
+ /// Interpret vertex visibility as sky/ambient only (painted: RGB albedo, A visibility).
+ void LCUseVertexVisibility(SCNMaterial *material, BOOL painted);
++/// True only when the installed geometry stage consumes R and replaces the full color.
++BOOL LCUsesScalarVisibility(SCNMaterial *material);
+ 
+ @interface LCPalette : NSObject
+ 
+diff --git a/plugins/city/tests/StaticIndexReview.m b/plugins/city/tests/StaticIndexReview.m
+index b052b74..d231b93 100644
+--- a/plugins/city/tests/StaticIndexReview.m
++++ b/plugins/city/tests/StaticIndexReview.m
+@@ -62,10 +62,41 @@ static void CheckSurfaceTable(id<MTLDevice> device) {
+                   page.material.blendMode==SCNBlendModeReplace,@"Incorrect opaque surface state");
+ }
+ 
++static void CheckVisibility(void) {
++    SCNMaterial *sky = SCNMaterial.material, *paint = SCNMaterial.material;
++    LCUseVertexVisibility(sky,NO);
++    LCUseVertexVisibility(paint,YES);
++    SCNMaterial *copy = [sky copy];
++    ReviewRequire(LCUsesScalarVisibility(copy) && !LCUsesScalarVisibility(paint),@"Wrong visibility layout");
++    LCMeshBatch *batch = [LCMeshBatch new];
++    for (int i=0;i<6;++i) {
++        [batch vertex:(simd_float3){i%3,i/3,0} normal:(simd_float3){0,0,1}
++                   uv:(simd_float2){0,0} color:(simd_float4){i/7.f,5,2,.75f}];
++        if (i%3==2) [batch triangle:i/3];
++    }
++    LCMesh *mesh = batch.mesh;
++    LCPreparedSceneMesh *prepared = [[LCPreparedSceneMesh alloc] initWithMesh:mesh];
++    for (NSArray *palette in @[@[sky,copy],@[sky,paint]]) {
++        BOOL scalar = palette.lastObject==copy;
++        for (SCNNode *node in @[LCSceneMeshNode(mesh,palette),[prepared nodeWithPalette:palette]]) {
++            SCNGeometrySource *s = [node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
++            ReviewRequire(s.vectorCount==6 && s.componentsPerVector==(scalar?1:4),@"Wrong color source");
++            if (scalar) {
++                const float *values = s.data.bytes;
++                ReviewRequire(s.data.length==6*sizeof(float),@"Unexpected sky bytes");
++                for (int i=0;i<6;++i) ReviewRequire(values[i]==i/7.f,@"Sky visibility changed");
++            } else ReviewRequire([s.data isEqual:mesh.colors],@"A mixed group lost color data");
++        }
++    }
++    copy.shaderModifiers = nil;
++    ReviewRequire(!LCUsesScalarVisibility(copy),@"Stale visibility layout after stage change");
++}
++
+ int main(void) { @autoreleasepool {
+     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+     ReviewRequire(device!=nil,@"Native Metal required");
+     NSArray *palette=@[SCNMaterial.material,SCNMaterial.material,SCNMaterial.material,SCNMaterial.material];
++    CheckVisibility();
+     CheckCompactSources(device,palette);
+     CheckSurfaceTable(device);
+     SCNNode *original=Panel(palette),*packed=Panel(palette);
