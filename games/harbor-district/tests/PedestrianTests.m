@@ -1292,7 +1292,17 @@ static NSData *OracleEdges(HWalkNetwork *net) {
     NSUInteger n=src.length/sizeof(HWalkEdge);const HWalkEdge *in=src.bytes;
     NSMutableData *copy=[NSMutableData dataWithLength:n*sizeof(HSearchOracleEdge)];
     HSearchOracleEdge *out=copy.mutableBytes;
-    for(NSUInteger i=0;i<n;++i)out[i]=(HSearchOracleEdge){in[i].to,in[i].crossing,in[i].cost,in[i].lanes};
+    NSData *table=[net valueForKey:@"crossingCosts"];
+    HCheck(table.length%sizeof(HWalkCrossing)==0);
+    const HWalkCrossing *crossings=table.bytes;
+    NSUInteger used=0;
+    for(NSUInteger i=0;i<n;++i) {
+        HCheck(!in[i].hasCrossing || in[i].crossingIndex<table.length/sizeof(*crossings));
+        used+=in[i].hasCrossing;
+        out[i]=(HSearchOracleEdge){in[i].to,HWalkCrossingID(in[i],crossings),HWalkCost(in[i],crossings),in[i].lanes};
+    }
+    HCheck(used==2*(table.length/sizeof(*crossings)));
+    HCheck(src.length+table.length<=12*n);
     return copy;
 }
 typedef struct {int node;float score;} HSearchOracleItem;
@@ -1462,6 +1472,9 @@ static void CheckSearchActual(void) {
     }
     const simd_float2 *points=nodeData.bytes;int n=(int)(nodeData.length/sizeof(*points));
     __attribute__((objc_precise_lifetime)) NSData *liveEdges=OracleEdges(network);
+    NSData *liveOffsets=[network valueForKey:@"offsets"];
+    const uint32_t *starts=liveOffsets.bytes;
+    uint32_t liveNodes=(uint32_t)(liveOffsets.length/sizeof(*starts)-1);
     const HSearchOracleEdge *live=liveEdges.bytes;NSUInteger liveCount=liveEdges.length/sizeof(*live);
     const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
     float *d=malloc(n*sizeof(*d)),*oracleCongestion=malloc(n*sizeof(*oracleCongestion));int *prev=malloc(n*sizeof(*prev));
@@ -1501,7 +1514,7 @@ static void CheckSearchActual(void) {
         BOOL found=[network searchFrom:from to:goal avoid:avoid];
         newTime+=CFAbsoluteTimeGetCurrent()-start;
         NSData *actualState=[network valueForKey:@"searchState"],*actualDistance=[network valueForKey:@"searchDistance"],
-            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"];
+            *actualVia=[network valueForKey:@"searchVia"];
         HCheck(actualState.length>=n);
         start=CFAbsoluteTimeGetCurrent();
         memset(closed,0,n);for(int i=0;i<n;++i)d[i]=INFINITY;
@@ -1529,11 +1542,13 @@ static void CheckSearchActual(void) {
             HCheck(((state[i]&0x80)!=0)==(closed[i]!=0));
             HCheck(2.5f*(state[i]&0x0f)==fminf(20,oracleCongestion[i]));
         }
-        const int *ap=actualPrev.bytes;const uint32_t *av=actualVia.bytes;
+        const uint32_t *av=actualVia.bytes;
         HCheck(actualVia.length>=n*sizeof(*av));
         for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i])){
             HCheck(av[i]<liveCount); HSearchOracleEdge actual=live[av[i]];
-            HCheck(ap[i]==prev[i]&&actual.to==via[i].to&&actual.crossing==via[i].crossing&&actual.cost==via[i].cost&&(actual.lanes&3u)==via[i].lanes);
+            HCheck(HWalkOrigin(starts,liveNodes,av[i])==(uint32_t)prev[i]);
+            HCheck(starts[prev[i]]<=av[i]&&av[i]<starts[prev[i]+1]);
+            HCheck(actual.to==via[i].to&&actual.crossing==via[i].crossing&&actual.cost==via[i].cost&&(actual.lanes&3u)==via[i].lanes);
         }
         queries++;failures+=!found;caps+=expanded==3500;
         candidateWork+=expanded;legacyWork+=expanded*(found?1:2);

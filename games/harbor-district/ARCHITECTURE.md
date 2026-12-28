@@ -514,7 +514,13 @@ Route parsing, collision solids and fixtures release temporary objects
 before loading the next store. Local crossing validation reads the packed
 route points directly and drains surface probes after each crossing.
 
-[HWalkNetwork](cgame/HPedestrians.m) computes walking distances to each
+[HWalkNetwork](cgame/HPedestrians.m) stores each directed edge in eight
+bytes. Ordinary edges keep their float cost inline. Both directions of a
+crossing share its ID and cost. A* records the incoming edge, recovers
+its origin from the adjacency offsets on the chosen route and reuses the
+finished queue for the reverse path. The cooked map format is unchanged.
+
+The network computes walking distances to each
 served bus stop up to 215 m. It retains reachable costs rounded up to
 centimetres. A mask per 32 nodes and the index of its first cost allow
 constant-time reads with a population count. Dense rows keep one 16-bit
