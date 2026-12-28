@@ -289,8 +289,8 @@ index f0e8ab2..e0b6577 100644
 +    if ([n.geometry.name hasPrefix:@"Vehicle:"]) return @"cars";
 +    if ([n.name isEqual:@"CityMap:terrain"]) return @"base";
 +    if ([n.name isEqual:@"QA:details"]) return @"road";
-+    for(SCNNode *q=n;q;q=q.parent){
-+        if([q.name isEqual:@"CityMap:buildings"]) return q==n.parent?n.name?:@"houses":@"houses";
++    for(SCNNode *q=n;q;q=q.parentNode){
++        if([q.name isEqual:@"CityMap:buildings"]) return q==n.parentNode?n.name?:@"houses":@"houses";
 +        if([q.name hasPrefix:@"Harbor:pedestrian:"]||[q.name hasPrefix:@"Harbor:civilian-occupant:"])return @"people";
 +        if([q.name isEqual:@"CityMap:bridges"]||[q.name isEqual:@"CityMap:suspension-bridge"])return @"bridges";
 +    }
