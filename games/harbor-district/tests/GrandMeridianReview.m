@@ -343,11 +343,12 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
+    float displayDistance=0;
     if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
         NSDictionary *presentation=FSGameManifest(FSGame())[@"presentation"];
         HCheck([presentation[@"desktopHUD"] isEqual:@"triangles"]);
-        float distance=HCityConfigureView(presentation);
-        printf("City view distance %.0f m\n",distance);
+        displayDistance=HCityConfigureView(presentation);
+        printf("City view distance %.0f m\n",displayDistance);
         NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
         HCheck(file.isAbsolutePath);
         id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:file] error:NULL];
@@ -397,6 +398,18 @@ int main(int argc,char **argv){@autoreleasepool {
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
+        if (DisplayHUD) {
+            SCNLight *sun=[scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES].light;
+            HCheck(sun);
+            CGSize size=sun.shadowMapSize;
+            ResidentStages[@"cityView"]=@{@"metres":@(displayDistance),
+                @"shadowWidth":@(size.width),@"shadowHeight":@(size.height),
+                @"shadowMetres":@(sun.maximumShadowDistance),@"castsShadow":@(sun.castsShadow)};
+            if (!NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"].length) {
+                HCheck(displayDistance==525 && size.width==1536 && size.height==1536);
+                HCheck(sun.maximumShadowDistance==84);
+            }
+        }
         ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
         RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),

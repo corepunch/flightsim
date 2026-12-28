@@ -396,15 +396,16 @@ with lossless LZ4 when smaller. Mounting restores the exact bytes and index widt
 Boundary cells keep the original mesh for coastal extensions. The startup
 receipt records the stored size separately from the decoded size.
 
-On macOS Harbor requests 100 m in `presentation.cityViewMetres` in
-[game.json](game.json). The City renderer reads the launch override
-`CITY_VIEW_METRES` once at startup. Set it to 525 for the full window.
-Tools without a manifest and other platforms keep 525 m by default. Values from 96 to 525 scale the fog and
-building LOD distances. Stream coverage uses the nearest possible point
+Harbor uses a 525 m view and one 1536 × 1536 sun shadow map covering 84 m.
+The macOS app reads `presentation.cityViewMetres` from [game.json](game.json).
+Other clients default to the same distance. The City renderer reads the
+optional `CITY_VIEW_METRES` override once at startup. Values from 96 to 525
+scale the fog and building LOD distances.
+Stream coverage uses the nearest possible point
 in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
 and missions continue across the entire survey.
 
-At the standard 100 m setting the camera keeps
+At the optional 100 m setting the camera keeps
 a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
 ordinary city material images use up to 256 pixels on the longest edge
 where the texture dimensions do not set physical scale. Shadow resolution
@@ -412,9 +413,10 @@ and distance change together from 1536 pixels over 84 m to 768 over 42 m.
 The stock packed façade photos, cropped sources, actor atlases and
 land-cover lookup keep their own recipes. These settings trade distant
 visibility and some surface detail for lower residency. After building
-the app, run `make -f games/harbor-district/tests/Checks.mk first-compact-display-memory`
-to force 100 m, `first-display-memory` to use the manifest, or prefix the
-latter command with `CITY_VIEW_METRES=525` to measure the full view.
+the app, unset `CITY_VIEW_METRES` and run
+`make -f games/harbor-district/tests/Checks.mk first-display-memory` for the
+default view. The startup receipt records the distance and shadow settings
+under `cityView`. Use `first-compact-display-memory` for a separate 100 m run.
 
 In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
 keeps a spatial index of shared construction patterns. Each 16-byte run
@@ -763,7 +765,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 
 | To change | Look here |
 | --- | --- |
-| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
+| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and a single shadow cascade. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
 | Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
