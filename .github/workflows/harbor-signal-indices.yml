@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   native-startup:
+    if: ${{ !contains(github.event.head_commit.message, '[boxes]') }}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -81,3 +82,45 @@ jobs:
         run: |
           make -j 4 -f games/harbor-district/tests/Checks.mk root=build/SignalCheck review=SignalSurfaceReview build/SignalCheck/Reviews/SignalSurfaceReview/review
           build/SignalCheck/Reviews/SignalSurfaceReview/review
+  boxes:
+    if: contains(github.event.head_commit.message, '[boxes]')
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Compare one and four hundred visible boxes
+        run: |
+          set -euo pipefail
+          xcrun clang -O2 -fobjc-arc -framework Cocoa -framework SceneKit -framework Metal -framework QuartzCore \
+            tools/harbor-frame-cost/Boxes.m plugins/mesh/MeshPickableAttributes.m -o "$RUNNER_TEMP/boxes"
+          unset RAMP_VERIFY
+          for i in 1 2 3; do
+            for sample in single separate pool shared; do
+              count=400
+              if [[ "$sample" == single ]]; then count=1; fi
+              "$RUNNER_TEMP/boxes" "$sample-$i" "$count" "$sample"
+            done
+          done | tee "$RUNNER_TEMP/boxes.log"
+          python3 - <<'PY'
+          import collections,os,pathlib,statistics
+          data=collections.defaultdict(list)
+          coverage=collections.defaultdict(set)
+          for line in (pathlib.Path(os.environ['RUNNER_TEMP'])/'boxes.log').read_text().splitlines():
+              row=line.split()
+              if not row or row[0] not in ('RAMP','VISIBLE'): continue
+              sample=row[1].split('-')[0]
+              if row[0]=='VISIBLE':
+                  assert int(row[4])>0
+                  coverage[sample].add(tuple(row[4:]))
+              elif row[3]=='boxes.1':
+                  data[sample].append([int(row[j]) for j in [4,5,8]])
+          for key in ['single','separate','pool','shared']:
+              assert len(data[key])==3 and len(coverage[key])==1
+              print(key,'physical heap Metal medians',list(map(statistics.median,zip(*data[key]))),coverage[key])
+          assert coverage['separate']==coverage['pool']==coverage['shared']
+          assert int(next(iter(coverage['shared']))[0])>300*int(next(iter(coverage['single']))[0])
+          PY
