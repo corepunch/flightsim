@@ -822,6 +822,10 @@ palette belongs to the pack. Models with matching wheel radius, width and
 segment counts share both wheel meshes for each disc style. Each car owns
 its hub transforms, lights and damage state. The finish index holds weak
 references to the paint and wear recipes held by mounted cars.
+For supported float layouts, each wheel or body part shares one immutable
+vertex stream across attributes. Damage reads positions and normals by
+offset and stride. [VehicleFinishReview](tests/VehicleFinishReview.m)
+checks intact and deformed vectors against the original vehicle packs.
 [ActorSharingReview](tests/ActorSharingReview.m) checks reuse across models,
 paint changes and independent skeletons for every civilian appearance.
 

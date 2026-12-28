@@ -417,6 +417,7 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
     NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
                          [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
                          [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
+    sources = MeshInterleaveFloatSources(sources);
     NSArray *elements = @[MeshPooledTriangleElement16(pool,indices)];
     NSMutableArray *result = [NSMutableArray array];
     for (SCNMaterial *material in materials) {
@@ -723,7 +724,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticColor
             vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(*color)]];
     }
-    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[MeshPooledTriangleElement16(pool,indexData)]];
+    result.geometry = [SCNGeometry geometryWithSources:MeshInterleaveFloatSources(sources) elements:@[MeshPooledTriangleElement16(pool,indexData)]];
     SCNMaterial *material = palette[name];
     if (!material) palette[name] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
     result.geometry.firstMaterial = material;

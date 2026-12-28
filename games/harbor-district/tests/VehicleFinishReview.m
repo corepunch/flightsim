@@ -35,6 +35,33 @@ static NSUInteger CheckDent(HVehicleArtLibrary *library,HCarModel *model,NSURL *
         .halfWidth=model.halfSize.x,.halfLength=model.halfSize.y,.lift=model.lift,.hinge=model.hinge.y,.pillar=HDamagePillar(model),.crown=crown}];
     HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node;
     HVehicleMounted *mount=[art mountOn:root finish:(HVehicleFinish){0x407786,3,-1,0}];
+    // Check intact positions and normals through the shared stream before
+    // comparing the independently deformed mesh with the original math.
+    for (int lod=0;lod<2;++lod) {
+        NSArray *parts=mesh[lod?@"farParts":@"parts"];
+        NSArray<SCNNode *> *nodes=(lod?mount.far:mount.near).childNodes;
+        HCheck(nodes.count>=parts.count);
+        for (NSUInteger k=0;k<parts.count;++k) @autoreleasepool {
+            NSDictionary *part=parts[k];
+            SCNGeometry *geometry=nodes[k].geometry;
+            SCNGeometrySource *p=[geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+            SCNGeometrySource *n=[geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+            HCheck(p && n && p.vectorCount==n.vectorCount && (NSUInteger)p.vectorCount==[part[@"positions"] count]/3);
+            if (p.bytesPerComponent!=4 || n.bytesPerComponent!=4) continue;
+            HCheck(p.data==n.data && p.dataOffset==0 && n.dataOffset==12 && p.dataStride==n.dataStride);
+            for (SCNGeometrySource *s in geometry.geometrySources) {
+                HCheck(s.data==p.data && s.dataStride==p.dataStride && s.vectorCount==p.vectorCount);
+                HCheck(s.dataOffset+s.componentsPerVector*s.bytesPerComponent<=s.dataStride);
+            }
+            NSData *stream=p.data;
+            HCheck(stream.length==(NSUInteger)(p.dataStride*p.vectorCount));
+            for (NSInteger i=0;i<p.vectorCount;++i) {
+                const uint8_t *row=(const uint8_t *)stream.bytes+i*p.dataStride;
+                simd_float3 pos=AuthoredVector(part[@"positions"],i*3),normal=AuthoredVector(part[@"normals"],i*3);
+                HCheck(!memcmp(row,&pos,3*sizeof(float)) && !memcmp(row+n.dataOffset,&normal,3*sizeof(float)));
+            }
+        }
+    }
     [art setDamage:damage model:model on:mount departing:nil];
     NSUInteger total=0;
     for(int lod=0;lod<2;++lod){
