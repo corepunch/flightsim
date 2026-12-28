@@ -38,6 +38,8 @@ typedef struct { simd_float3 origin; float yaw; } WorldPipeMount;
 - (instancetype)initWithParent:(SCNNode *)parent;
 - (instancetype)initWithParent:(SCNNode *)parent device:(id<MTLDevice>)device;
 @property(nonatomic,readonly) id<MTLDevice> device;
+// Optional presentation queue for ordered dynamic geometry uploads.
+@property(nonatomic,strong) id<MTLCommandQueue> commandQueue;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
 // Commit a prepared renderer without leaving the same node installed in two
 // owners. A failed transfer leaves both scenes unchanged.

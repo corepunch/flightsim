@@ -1,5 +1,7 @@
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalCharacterMotion.h"
+#import "SkeletalCompactInfluence.h"
+#import <Metal/Metal.h>
 #import <TargetConditionals.h>
 
 #if TARGET_OS_OSX
@@ -242,7 +244,129 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     return m;
 }
 
+// MARK: - Metal skinning
+
+// The pack stores a different point and normal in each bone's local frame.
+// Preserve those offsets (including seams) through both scene and shadow draws.
+static NSString *const SkinSource =
+    @"#include <metal_stdlib>\n"
+    "using namespace metal;\n"
+    "struct Row { uint bone; float weight; packed_float3 p, n; };\n"
+    "struct Compact { float weight; ushort bone; packed_ushort3 p; packed_char3 n; uchar pad; };\n"
+    "struct Range { packed_float3 lo, hi; float normalScale; };\n"
+    "struct Bone { float4 x, y, z; };\n"
+    "struct Vertex { packed_float3 p, n; };\n"
+    "kernel void poseVertices(device const uint *starts [[buffer(0)]], device const Row *rows [[buffer(1)]],\n"
+    "                         device const Range *ranges [[buffer(2)]], constant uint& compact [[buffer(3)]],\n"
+    "                         constant Bone *pose [[buffer(4)]], device Vertex *out [[buffer(5)]],\n"
+    "                         uint i [[thread_position_in_grid]]) {\n"
+    "    float3 pos = 0, normal = 0;\n"
+    "    for (uint j = starts[i]; j < starts[i+1]; ++j) {\n"
+    "        Row r;\n"
+    "        if (compact) {\n"
+    "            Compact c = reinterpret_cast<device const Compact *>(rows)[j];\n"
+    "            Range b = ranges[c.bone];\n"
+    "            r.bone = c.bone; r.weight = c.weight;\n"
+    "            r.p = mix(float3(b.lo), float3(b.hi), float3(c.p) / 65535.f);\n"
+    "            r.n = float3(c.n) * (b.normalScale / 127.f);\n"
+    "        } else r = rows[j];\n"
+    "        Bone m = pose[r.bone];\n"
+    "        float4 p = float4(float3(r.p), 1);\n"
+    "        float3 n = float3(r.n);\n"
+    "        pos += float3(dot(m.x,p), dot(m.y,p), dot(m.z,p)) * r.weight;\n"
+    "        normal += float3(dot(m.x.xyz,n), dot(m.y.xyz,n), dot(m.z.xyz,n)) * r.weight;\n"
+    "    }\n"
+    "    out[i].p = pos; out[i].n = normalize(normal);\n"
+    "}\n";
+
+typedef struct { simd_float4 x, y, z; } SkinBone;
+enum { SkinVertexStride = 6 * sizeof(float) };
+
+// One lazy batch per presentation. Queue order protects the shared outputs
+// from the preceding draw and makes them available to all passes of this draw.
+@interface SkeletalSkinBatch : NSObject
+@property(nonatomic,readonly) id<MTLCommandQueue> queue;
+- (instancetype)initWithQueue:(id<MTLCommandQueue>)queue;
+- (id<MTLComputeCommandEncoder>)encoder;
+- (void)commit;
+- (void)wait;
+@end
+@implementation SkeletalSkinBatch {
+    id<MTLComputePipelineState> _pipeline;
+    id<MTLCommandBuffer> _commands, _last;
+    id<MTLComputeCommandEncoder> _encoder;
+}
+- (instancetype)initWithQueue:(id<MTLCommandQueue>)queue {
+    if (!(self = [super init])) return nil;
+    _queue = queue;
+    NSError *error = nil;
+    id<MTLLibrary> library = [queue.device newLibraryWithSource:SkinSource options:nil error:&error];
+    id<MTLFunction> kernel = [library newFunctionWithName:@"poseVertices"];
+    if (kernel) _pipeline = [queue.device newComputePipelineStateWithFunction:kernel error:&error];
+    if (!_pipeline) { NSLog(@"Metal skinning: %@",error); return nil; }
+    return self;
+}
+- (id<MTLComputeCommandEncoder>)encoder {
+    if (!_encoder) {
+        _commands = [_queue commandBuffer];
+        _commands.label = @"Character skinning";
+        _encoder = [_commands computeCommandEncoder];
+        [_encoder setComputePipelineState:_pipeline];
+    }
+    return _encoder;
+}
+- (void)commit {
+    if (!_encoder) return;
+    [_encoder endEncoding];
+    [_commands commit];
+    _last = _commands;
+    _encoder = nil;
+    _commands = nil;
+}
+- (void)wait {
+    [self commit];
+    [_last waitUntilCompleted];
+}
+@end
+
+static id<MTLBuffer> Upload(id<MTLDevice> device, NSData *bytes) {
+    return [device newBufferWithBytes:bytes.bytes length:bytes.length options:MTLResourceStorageModeShared];
+}
+
+// Only project the designated support points onto Y. Gameplay receives this
+// frame's contact before submission, without a GPU readback or a frame of lag.
+static float SupportHeight(NSData *support, const uint32_t *starts, const void *records,
+                           const FSSkinBoneRange *ranges, const SkinBone *pose) {
+    if (!support.length) return 0;
+    const uint16_t *indices = support.bytes;
+    float lowest = INFINITY;
+    for (NSUInteger k=0; k<support.length/sizeof(uint16_t); ++k) {
+        uint16_t i = indices[k];
+        float y = 0;
+        for (uint32_t j=starts[i]; j<starts[i+1]; ++j) {
+            if (ranges) {
+                const FSSkinInfluence16 *r = (const FSSkinInfluence16 *)records+j;
+                const FSSkinBoneRange *b = ranges+r->bone;
+                simd_float4 p = {0,0,0,1};
+                for (unsigned c=0; c<3; ++c)
+                    p[c] = b->minimum[c]+(b->maximum[c]-b->minimum[c])*(r->position[c]/65535.f);
+                y += simd_dot(pose[r->bone].y,p) * r->weight;
+            } else {
+                const FSSkinInfluence32 *r = (const FSSkinInfluence32 *)records+j;
+                y += simd_dot(pose[r->bone].y,(simd_float4){r->x,r->y,r->z,1}) * r->weight;
+            }
+        }
+        lowest = fminf(lowest,y);
+    }
+    return lowest;
+}
+
 @interface SkeletalLocalProfile : NSObject
+@property(nonatomic,strong) SkeletalSkinBatch *batch;
+- (NSUInteger)influenceBytes;
+- (id<MTLBuffer>)newVertexBuffer;
+- (SCNGeometry *)geometryForBuffer:(id<MTLBuffer>)buffer materials:(NSArray *)materials;
+- (BOOL)encodePose:(NSData *)pose into:(id<MTLBuffer>)vertices supportY:(float *)supportY;
 @property(nonatomic,readonly) NSString *key;
 @property(nonatomic,readonly) SkeletalLocalRig *rig;
 @property(nonatomic,readonly) double height;
@@ -260,6 +384,9 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     // The immutable layout belongs to this profile, not to every actor.
     NSData *_materialLayout;
     NSData *_supportVertices;
+    id<MTLBuffer> _starts, _records, _ranges;
+    simd_double4x4 _basis;
+    NSUInteger _vertexCount;
 }
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images {
     NSUInteger n, triangleCount;
@@ -356,6 +483,76 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     for (NSUInteger i = 0; i < _elements.count; ++i) [ordered addObject:states[slots[i]]];
     return ordered.copy;
 }
+- (NSUInteger)influenceBytes {
+    return _skin ? _skin.retainedInfluenceBytes : _starts.length + _records.length + _ranges.length;
+}
+- (id<MTLBuffer>)newVertexBuffer {
+    id<MTLDevice> device = _batch.queue.device;
+    if (_skin) {
+        // Migrate on first presentation. One immutable copy per model across
+        // all actors, with no second CPU backing for the GPU streams.
+        id<MTLBuffer> starts = Upload(device,_skin.starts), records = Upload(device,_skin.records);
+        id<MTLBuffer> ranges = _skin.ranges ? Upload(device,_skin.ranges) : nil;
+        if (!starts || !records || (_skin.ranges && !ranges)) return nil;
+        _starts = starts;
+        _records = records;
+        _ranges = ranges;
+        _vertexCount = _skin.vertexCount;
+        _basis = _skin.basis;
+        _skin = nil;
+    }
+    return [device newBufferWithLength:_vertexCount*SkinVertexStride options:MTLResourceStorageModeShared];
+}
+- (SCNGeometry *)geometryForBuffer:(id<MTLBuffer>)buffer materials:(NSArray *)materials {
+    NSMutableArray *sources = [NSMutableArray arrayWithObjects:
+        [SCNGeometrySource geometrySourceWithBuffer:buffer vertexFormat:MTLVertexFormatFloat3
+            semantic:SCNGeometrySourceSemanticVertex vertexCount:_vertexCount dataOffset:0 dataStride:SkinVertexStride],
+        [SCNGeometrySource geometrySourceWithBuffer:buffer vertexFormat:MTLVertexFormatFloat3
+            semantic:SCNGeometrySourceSemanticNormal vertexCount:_vertexCount dataOffset:3*sizeof(float) dataStride:SkinVertexStride],nil];
+    [sources addObjectsFromArray:_staticSources];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:_elements];
+    geometry.materials = materials;
+    // GPU buffers have no initial CPU bounds. Cover limb reach, crouches and
+    // vertical action tracks without querying the previous frame's vertices.
+    SCNVector3 lo = SCNVector3Make(-_height,-_height,-_height);
+    SCNVector3 hi = SCNVector3Make(_height,2*_height,_height);
+    [geometry setBoundingBoxMin:&lo max:&hi];
+    return geometry;
+}
+- (BOOL)encodePose:(NSData *)pose into:(id<MTLBuffer>)vertices supportY:(float *)supportY {
+    NSUInteger count = _rig.rig.names.count;
+    if (pose.length != count*sizeof(simd_double4x4)) return NO;
+    SkinBone palette[count];
+    const uint8_t *bytes = pose.bytes;
+    for (NSUInteger i=0; i<count; ++i) {
+        simd_double4x4 world;
+        memcpy(&world,bytes+i*sizeof(world),sizeof(world));
+        simd_double4x4 rows = simd_transpose(simd_mul(_basis,world));
+        palette[i] = (SkinBone){__builtin_convertvector(rows.columns[0],simd_float4),
+                                __builtin_convertvector(rows.columns[1],simd_float4),
+                                __builtin_convertvector(rows.columns[2],simd_float4)};
+    }
+    *supportY = SupportHeight(_supportVertices,_starts.contents,_records.contents,_ranges.contents,palette);
+    id<MTLComputeCommandEncoder> encoder = _batch.encoder;
+    if (!encoder) return NO;
+    uint32_t compact = _ranges != nil;
+    [encoder setBuffer:_starts offset:0 atIndex:0];
+    [encoder setBuffer:_records offset:0 atIndex:1];
+    [encoder setBuffer:_ranges ?: _records offset:0 atIndex:2];
+    [encoder setBytes:&compact length:sizeof(compact) atIndex:3];
+    // 65 bones fit in 3,120 bytes. Larger imported rigs exceed setBytes' limit.
+    if (sizeof(palette) <= 4096) {
+        [encoder setBytes:palette length:sizeof(palette) atIndex:4];
+    } else {
+        id<MTLBuffer> large = [_batch.queue.device newBufferWithBytes:palette length:sizeof(palette)
+                                                            options:MTLResourceStorageModeShared];
+        if (!large) return NO;
+        [encoder setBuffer:large offset:0 atIndex:4];
+    }
+    [encoder setBuffer:vertices offset:0 atIndex:5];
+    [encoder dispatchThreads:MTLSizeMake(_vertexCount,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    return YES;
+}
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials supportY:(float *)supportY {
     NSData *positions = nil, *normals = nil;
     if (![_skin evaluate:pose positions:&positions normals:&normals]) return nil;
@@ -395,7 +592,18 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
                         identity:(NSString *)identity targetHeight:(double)height;
 @end
-@implementation SkeletalLocalPack
+@implementation SkeletalLocalPack {
+    SkeletalSkinBatch *_batch;
+}
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue {
+    if (_batch) return _batch.queue == queue;
+    _batch = [[SkeletalSkinBatch alloc] initWithQueue:queue];
+    if (!_batch) return NO;
+    for (SkeletalLocalProfile *profile in _profiles.objectEnumerator) profile.batch = _batch;
+    return YES;
+}
+- (void)commitSkinning { [_batch commit]; }
+- (void)waitForSkinning { [_batch wait]; }
 - (instancetype)initWithURL:(NSURL *)url {
     NSURL *file = url.URLByResolvingSymlinksInPath;
     NSNumber *size = nil;
@@ -468,7 +676,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 }
 - (NSUInteger)retainedSkinInfluenceBytes {
     NSUInteger n=0;
-    for (NSString *key in _profiles) n+=_profiles[key].skin.retainedInfluenceBytes;
+    for (NSString *key in _profiles) n+=_profiles[key].influenceBytes;
     return n;
 }
 - (NSArray<NSString *> *)appearanceKeys { return [_appearances.allKeys sortedArrayUsingSelector:@selector(compare:)]; }
@@ -514,6 +722,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSString *_identity;
     NSArray<SCNMaterial *> *_materials;
     NSData *_drawnPose;
+    id<MTLBuffer> _vertexBuffer;
     float _supportY;
     BOOL _onFoot;
     NSMutableSet<NSString *> *_missingActions;
@@ -543,6 +752,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     [_node removeFromParentNode];
     _node=nil;
     _materials=nil;
+    _vertexBuffer=nil;
     _drawnPose=nil;
     return YES;
 }
@@ -563,7 +773,14 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     // are reapplied by the current world, never retained from the old map.
     NSArray *owned=[_profile makeActorMaterialSlots];
     NSData *pose=_animation.worldPose;
-    SCNGeometry *geometry=[_profile geometry:pose materials:owned supportY:&_supportY];
+    SCNGeometry *geometry;
+    if (_profile.batch) {
+        _vertexBuffer = [_profile newVertexBuffer];
+        if (!_vertexBuffer || ![_profile encodePose:pose into:_vertexBuffer supportY:&_supportY]) return NO;
+        geometry = [_profile geometryForBuffer:_vertexBuffer materials:owned];
+    } else {
+        geometry = [_profile geometry:pose materials:owned supportY:&_supportY];
+    }
     if (!geometry) return NO;
     _materials=owned;
     _node=[SCNNode nodeWithGeometry:geometry];
@@ -578,7 +795,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 - (int)footContacts { return (int)_animation.footContacts; }
 - (void)setVisible:(BOOL)visible { _visible = visible; }
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {
-    if (!_node) return NO;
+    if (!_node && _visible) return NO;
     if (![_animation applyRequest:action deltaTime:dt evaluatePose:_visible]) {
         NSString *semantic = action.semantic ?: @"invalid";
         if (![_missingActions containsObject:semantic]) {
@@ -595,9 +812,13 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     if (!_visible) return YES;
     NSData *pose = _animation.worldPose;
     if (![pose isEqual:_drawnPose]) {
-        SCNGeometry *geometry = [_profile geometry:pose materials:_materials supportY:&_supportY];
-        if (!geometry) { _node.hidden = YES; return NO; }
-        _node.geometry = geometry;
+        if (_vertexBuffer) {
+            if (![_profile encodePose:pose into:_vertexBuffer supportY:&_supportY]) { _node.hidden = YES; return NO; }
+        } else {
+            SCNGeometry *geometry = [_profile geometry:pose materials:_materials supportY:&_supportY];
+            if (!geometry) { _node.hidden = YES; return NO; }
+            _node.geometry = geometry;
+        }
         _drawnPose = pose;
     }
     [self placeOnGround];

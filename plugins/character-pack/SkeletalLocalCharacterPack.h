@@ -17,8 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Authored height in metres, including any requested uniform scale.
 @property(nonatomic,readonly) double height;
 // Retire an obsolete visual while retaining the exact logical pose/timeline.
-// A suspended character has neither node nor per-instance materials; it must
-// be explicitly rebound before advancing another animation request.
+// Hidden requests may advance the clock without a node or materials.
+// Resume presentation before submitting a visible request.
 - (BOOL)suspendPresentation;
 - (BOOL)resumePresentation;
 - (void)setVisible:(BOOL)visible;
@@ -27,6 +27,12 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface SkeletalLocalPack : NSObject
+// Select the scene's queue before mounting any characters. CPU-only clients
+// can continue to evaluate a pack without a renderer.
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue;
+- (void)commitSkinning;
+// Only needed when another queue (e.g. photo capture) consumes the scene.
+- (void)waitForSkinning;
 @property(nonatomic,readonly) BOOL comparisonOnly;
 // Shared immutable skin source only: vertex offset table, influences and any
 // per-joint decode ranges. Excludes rendered streams, textures and animations.

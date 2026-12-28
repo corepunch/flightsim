@@ -4,7 +4,11 @@
 #include <math.h>
 #include <stdint.h>
 
-// CPU skin-input storage. Dynamic SceneKit position/normal streams are unrelated.
+// Shared CPU and Metal skin-input layouts. Dynamic draw streams are separate.
+typedef struct {
+    uint32_t bone;
+    float weight, x, y, z, nx, ny, nz;
+} FSSkinInfluence32;
 // Per-bone offsets, never one reconstructed bind point or one normal per vertex.
 typedef struct {
     float weight;

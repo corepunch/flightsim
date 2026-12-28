@@ -43,6 +43,9 @@ NSArray<NSString *> *HPlayableMotionFamilies(NSString *appearance);
 // resident after the last owner closes. Invalid explicit input never falls
 // back to the stock cast.
 @interface HCharacterVisualLibrary : NSObject
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue;
+- (void)commitSkinning;
+- (void)waitForSkinning;
 @property(nonatomic,readonly) BOOL localPackRequested;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

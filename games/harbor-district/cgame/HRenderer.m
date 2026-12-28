@@ -1,6 +1,7 @@
 #import "Harbor.h"
 #import "../../../sources/render/ReviewModels.h"
 #import "HCharacterVisual.h"
+#import "World.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 
@@ -310,6 +311,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     if (!characters) return nil;
     if ((self = [super init])) {
         _characters=characters;
+        if (worldScene.commandQueue && ![_characters prepareForCommandQueue:worldScene.commandQueue]) return nil;
         _scene = scene;
         _camera = camera;
         _cameraBoomScale = 1;
@@ -686,6 +688,7 @@ static int HSeatCompare(const void *a,const void *b) {
     HCar *current=world.currentCar;
     [self updateHeadlights:current ? _vehicles[current.identifier] : nil night:night];
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
+    [_characters commitSkinning];
 }
 @end
 
