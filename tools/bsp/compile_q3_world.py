@@ -247,7 +247,9 @@ def stage_game(world, textures, game):
         for kind, color in [('playerclip', (194, 66, 197)), ('solidclip', (218, 112, 33))]:
             shader = 'textures/depot/_' + kind
             Image.new('RGB', (16, 16), color).save(game/(shader + '.tga'))
-            mask = '  surfaceparm playerclip\n' if kind == 'playerclip' else ''
+            # playerclip already implies C_TRANSLUCENT. Keep solid proxies
+            # blocking traces but let q3map2 light the actual mesh inside.
+            mask = '  surfaceparm playerclip\n' if kind == 'playerclip' else '  surfaceparm trans\n'
             shaders['depot'].append(f'{shader}\n{{\n  qer_editorimage {shader}.tga\n  qer_trans 0.4\n'
                            f'  surfaceparm nodraw\n  surfaceparm nolightmap\n{mask}}}\n')
     (scripts/'shaderlist.txt').write_text(''.join(name + '\n' for name in sorted(shaders)))

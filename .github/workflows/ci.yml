@@ -98,6 +98,7 @@ jobs:
           py="$RUNNER_TEMP/driftline-checks/bin/python"
           "$py" -m pip install 'numpy==2.0.2' 'Pillow==11.3.0' 'usd-core==26.11'
           "$py" -B tools/art/test_industrial_profiles.py
+          "$py" -B tools/bsp/test_compile_q3_world.py
           "$py" -B games/driftline/tests/test_sandbox.py
           "$py" -B games/driftline/tests/test_direct_fixture_authoring.py
           "$py" -B -m unittest discover -s tools/characters -p 'test_*.py'

@@ -43,7 +43,9 @@ entity in the exported map.
 
 Optional `clip_boxes` contain `min` and `max` corners in map metres and a
 `kind`. `playerclip` blocks player hulls. `solidclip` blocks player hulls and
-shot traces. Both compile to invisible Quake III brushes.
+shot traces. Both let q3map2 light the mesh inside the invisible brush.
+The compiler emits `surfaceparm trans` for `solidclip` and `collisionOnly`
+solids. Quake III's `playerclip` already passes light.
 
 Quake III's draw vertices carry diffuse and lightmap UVs, a normal, and RGBA.
 Its triangle surfaces can use vertex lighting and its moving entities query a
