@@ -1,10 +1,10 @@
 {
-  "bounces": 4,
-  "bsp": "ee37e33b6eefe9b35b715f776586f7496d583d34caeea95ba17af58ee08c22b1",
-  "bytes": 5527996,
-  "compiler": "2231d0c898f6ed72538867391d55e185fa6f3cba89437c5cc4bff95a42f99599",
-  "description": "Public Drift four-bounce production cook for the freight material joins. Retains the departure gallery and exchange service plant. Hashes bind the BSP, source world, gameplay sidecar and deduplicated CC0 material set.",
-  "gameplay": "fe01a8ee137e25c90a668e2b0bfc0f35ff0d2915fe5c0b4a53632d246fa4816d",
+  "bounces": 0,
+  "bsp": "606bbed445fcf7e0808e7aedc73c4ea3455dadd8dcd1392e3c9adbf7c678df5d",
+  "bytes": 5978844,
+  "compiler": "bb748d76154b3943ce7b55687163a71d31f1a7693a31969903a42590262a9556",
+  "description": "Direct-light fixture for the four pairs of service racks in Drift Station. The compiler hash identifies the q3map2 binary. The playable station uses a separate private four-bounce ts_andromeda bake.",
+  "gameplay": "2e6da307083541e5a1df98b8d8372af11f78fdcd5c2373adf99f3c6bac41718f",
   "materialSet": "62cc651bf66dcd6262d3793215e985e61f569217d48a751e7cd35914719f9caa",
   "observation": {
     "actualDownwardEmittingArea": 2.7891,
@@ -23,21 +23,21 @@
       "radiator": 1276
     },
     "localBakedFloorMedians": [
-      101.91,
-      121.27,
-      85.84
+      87.98,
+      105.55,
+      72.77
     ],
     "localMountedLenses": 3,
     "maxMidpointCurvatureMetres": 0.04977452317452879,
     "maximumPanoramaVisiblePanes": 12,
     "nativeRouteExteriorMedianVisibleVertexLuminance": {
       "dish": [
-        124.08,
-        119.74
+        111.86,
+        107.75
       ],
       "radiator": [
-        37.63,
-        71.01
+        33.38,
+        64.89
       ]
     },
     "nativeRouteExteriorRays": [
@@ -58,12 +58,12 @@
     "patchFaces": 5,
     "patchTriangles": 8960,
     "quadraticSpans": 70,
-    "reachableFootSamples": 52794,
+    "reachableFootSamples": 52764,
     "sealedPressureAndPlayerRays": 247,
     "serviceBakedFloorMedians": [
-      92.26,
-      126.6,
-      59.03
+      79.41,
+      113.46,
+      48.9
     ],
     "serviceEmittingAreas": [
       0.5585,
@@ -83,20 +83,20 @@
     ],
     "viewingBakedFloorRGB": [
       [
-        105.0,
-        100.0,
-        84.0
+        90.0,
+        86.0,
+        73.0
       ],
       [
-        105.0,
-        100.0,
-        84.0
+        91.0,
+        87.0,
+        73.0
       ]
     ],
     "viewingMountedWarmLenses": 2
   },
   "profile": "cc0",
-  "q3map2Revision": "68ecbed",
+  "q3map2Revision": null,
   "schema": 1,
-  "source": "ec94bdf37930c94a6fff81e98ffba1a4b6c698f3b149c0c91fabdd92555cd077"
+  "source": "cb258535aa5fcba0c03f9bdf2a33fc5db661f084dd3e537dcedf22b06e2fa25e"
 }
