@@ -2,8 +2,6 @@
 #import "../src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
-#import "../../mesh/MeshPickableAttributes.h"
-#include <stdio.h>
 
 typedef struct { simd_float3 center,right,normal; NSUInteger first; } SignalFace;
 
@@ -116,14 +114,11 @@ static simd_float4 LinearPaint(uint32_t rgb) {
     NSMutableArray<MeshSurfacePalette *> *_pages;
     NSMutableArray<SCNGeometry *> *_geometry;
     SCNMaterial *_paint[SignalUnlit+1];
-    BOOL _pooled;
 }
-- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street
-                      device:(id<MTLDevice>)device mode:(LCSignalMode)mode {
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street device:(id<MTLDevice>)device {
     if (!(self=[super init])) return nil;
     _banks=[NSMutableData data];
-    id<MTLLibrary> library=mode==LCSignalCompiled && city.signals.count ? MeshSurfaceLibrary(device) : nil;
-    NSMutableArray<SCNNode *> *parts=mode==LCSignalPooledIndices ? [NSMutableArray array] : nil;
+    id<MTLLibrary> library=city.signals.count ? MeshSurfaceLibrary(device) : nil;
     if (library) _pages=[NSMutableArray array];
     else if (city.signals.count) {
         _geometry=[NSMutableArray array];
@@ -169,24 +164,12 @@ static simd_float4 LinearPaint(uint32_t rgb) {
                     NSUInteger slot=mesh.groups[j].slot;
                     if (slot>=start && slot<start+count) bank.group[slot-start]=(uint8_t)j;
                 }
-                if (!parts) [self->_geometry addObject:node.geometry];
+                [self->_geometry addObject:node.geometry];
             }
             [self->_banks appendBytes:&bank length:sizeof(bank)];
-            if (parts) [parts addObject:node];
-            else [parent addChildNode:node];
-        }
-    }];
-    if (parts) {
-        // Banks share one lifetime, but keep their own bounds and triangle order.
-        // Publish only after the pool has installed both views or fallen back.
-        _pooled=MeshPoolStaticIndices(parts,device);
-        for (SCNNode *node in parts) {
-            [_geometry addObject:node.geometry];
             [parent addChildNode:node];
         }
-        printf("Signal index heap: %lu of %lu banks\n",(unsigned long)(_pooled ? parts.count : 0),
-               (unsigned long)parts.count);
-    }
+    }];
     [self update:0];
     return self;
 }
@@ -203,8 +186,6 @@ static simd_float4 LinearPaint(uint32_t rgb) {
         if (bank->shown==aspect) continue;
         bank->shown=(int)aspect;
         NSUInteger count=bank->stage<0 ? 2 : 3;
-        SCNGeometry *query=_pages ? nil : _geometry[i];
-        SCNGeometry *draw=_pooled ? query.levelsOfDetail.firstObject.geometry : nil;
         MeshSurfaceRecord rows[3];
         for (NSUInteger j=0;j<count;j++) {
             LCSignalAspect lens=bank->stage<0 && j==1 ? LCSignalWalk : (LCSignalAspect)j;
@@ -214,9 +195,7 @@ static simd_float4 LinearPaint(uint32_t rgb) {
                 rows[j]=(MeshSurfaceRecord){LinearPaint(base),LinearPaint(on ? base : 0)};
             } else {
                 SCNMaterial *material=_paint[on ? lens : SignalUnlit];
-                // The root answers hits, the distance-zero LOD draws the lamps.
-                [query replaceMaterialAtIndex:bank->group[j] withMaterial:material];
-                if (draw) [draw replaceMaterialAtIndex:bank->group[j] withMaterial:material];
+                [_geometry[i] replaceMaterialAtIndex:bank->group[j] withMaterial:material];
             }
         }
         if (_pages) [_pages[bank->page] setRows:rows range:NSMakeRange(bank->first,count)];

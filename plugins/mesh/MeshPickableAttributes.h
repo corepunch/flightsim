@@ -25,7 +25,6 @@ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *sourc
 
 // Pool freshly built, immutable, local-space triangle indices with the
 // default primitive range. Only call before attaching unmodified geometries
-// without authored LODs, animation or custom bounds. Later material swaps
-// must update both the query root and its distance-zero draw geometry.
+// without authored LODs, animation, custom bounds or material replacement.
 // Failure leaves all input nodes unchanged.
 BOOL MeshPoolStaticIndices(NSArray<SCNNode *> *parts,id<MTLDevice> device);

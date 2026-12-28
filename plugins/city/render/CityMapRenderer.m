@@ -332,10 +332,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     // Keep custom programs opt-in until SceneKit's daytime shadow pass
     // matches the native materials in a complete outdoor frame.
     BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
-    LCSignalMode mode=compiledSignals ? LCSignalCompiled : LCSignalNative;
-    if (HReviewExperiment("CITY_POOL_SIGNAL_INDICES")) mode=LCSignalPooledIndices;
-    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette
-                                                             device:device mode:mode];
+    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
     return self;
 }
 
