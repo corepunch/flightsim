@@ -489,7 +489,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
 }
 
-- (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye initialWindow:(BOOL)initialWindow {
+- (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
     if (_skipHouses) return;
     NSError *error;
     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
@@ -505,9 +505,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     for (NSUInteger i=0;i<plans.count;++i) [initial addObject:@(LCBuildingDetailSkyline)];
     cell.requested = initial;
     [cell measure:eye];
-    // Build the requested detail once during initial scene construction.
-    // Later arrivals keep a quick skyline while workers build the final mesh.
-    cell.levels = (initialWindow || [cell.requested containsObject:@(LCBuildingDetailClose)]) ? cell.requested : initial;
+    cell.levels = [cell.requested containsObject:@(LCBuildingDetailClose)] ? cell.requested : initial;
     cell.node = [SCNNode node];
     cell.node.name = @"CityMap:buildings";
     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
@@ -593,7 +591,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         (simd_length_squared(forward)>.5f && simd_dot(forward,_lastStreamForward)<.995f) ||
         (simd_length_squared(forward)<=.5f && simd_length_squared(_lastStreamForward)>.5f));
     if (_hasLastCell && simd_all(center==_lastCell) && !directionChanged) return;
-    BOOL initialWindow = !_hasLastCell;
     _lastCell = center;
     _hasLastCell = YES;
     _lastStreamForward=forward;
@@ -677,7 +674,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                     buildingRoot.name = @"CityMap:buildings";
                     [terrain addChildNode:buildingRoot];
                     if (!_emptyModels) [self industrialLandmarks:key parent:terrain];
-                    if (!_emptyModels && !_skipHouses) [self loadHousing:box parent:terrain eye:eye initialWindow:initialWindow];
+                    if (!_emptyModels && !_skipHouses) [self loadHousing:box parent:terrain eye:eye];
                     else {
                         LCHousingCell *housing = [LCHousingCell new];
                         housing.key = key; housing.node = buildingRoot;
@@ -736,7 +733,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                     LCMesh *landmark=_skipRoads ? nil : [_city landmarkBridgeGeometry:key detail:YES];
                     if (landmark) [terrain addChildNode:LCLandmarkNode(landmark,[_city landmarkBridgeGeometry:key detail:NO],_streetPalette)];
                     [self industrialLandmarks:key parent:terrain];
-                    [self loadHousing:box parent:terrain eye:eye initialWindow:initialWindow];
+                    [self loadHousing:box parent:terrain eye:eye];
                     [_node addChildNode:terrain];
                     _loaded[box] = terrain;
                 }

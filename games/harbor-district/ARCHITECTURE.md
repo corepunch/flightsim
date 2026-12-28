@@ -405,13 +405,6 @@ Stream coverage uses the nearest possible point
 in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
 and missions continue across the entire survey.
 
-[CityMapRenderer](../../plugins/city/render/CityMapRenderer.m) builds the
-first window at the detail measured from the starting camera. Subsequent
-arrivals keep the skyline fallback and bounded background jobs.
-[StreamingWindowReview](../../plugins/city/tests/StreamingWindowReview.m)
-checks readiness on the first update, then exercises driving and disjoint
-camera jumps.
-
 At the optional 100 m setting the camera keeps
 a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
 ordinary city material images use up to 256 pixels on the longest edge
