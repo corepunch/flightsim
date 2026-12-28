@@ -46,7 +46,8 @@ def check_mesh(key,scene,texture,names,*,joined_shoes=True,merged_hands=True):
     counts = numbers(field(scene,'faceVertexCounts'))
     faces = numbers(field(scene,'faceVertexIndices')).astype(int).reshape(len(counts),3)
     triangles={'player':3428,'street':3092,'local':3428,'woman':3092,'hoodie':3380,
-               'cruz':3128,'drew':3380,'hank':3380,'vera':3584,'rico':3092,'mara':3188,'ruth':3380}
+               'cruz':3128,'drew':3380,'hank':3380,'vera':3584,'rico':3092,'mara':3188,'ruth':3380,
+               'otis':3778}
     expected=triangles[key]
     if not merged_hands: expected+=316
     if not joined_shoes and key not in ('cruz','mara'): expected+=244
@@ -58,6 +59,8 @@ def check_mesh(key,scene,texture,names,*,joined_shoes=True,merged_hands=True):
     w = numbers(field(scene,'primvars:skel:jointWeights')).reshape(len(p),4)
     assert (w>=0).all() and j.min()>=0 and j.max()<len(names)
     np.testing.assert_allclose(w.sum(axis=1),1,atol=1e-5)
+    if key=='otis':
+        assert np.all(np.count_nonzero(w,axis=1)<=3)
     seen = {}
     for point,row,blend in zip(p,j,w):
         skin = tuple((i,round(v,5)) for i,v in zip(row,blend) if v)
@@ -177,7 +180,7 @@ def main():
                 np.testing.assert_allclose(worlds[key],expected,atol=5e-6)
         print('PASS: all seven approved Mixamo takes and all independently authored door/seat families match every rig key.')
     # The geometry varies independently of each unique atlas. Original male
-    # mission keys are retained; all twelve skins preserve the same rig.
+    # mission keys are retained; all skins preserve the same rig.
     assert len({sha256(p.tobytes()).digest() for p,j,w in meshes.values()})==len(CAST)
     for key in ('idle','walk','run','idle-female','walk-female','run-female',*seat_clips):
         np.testing.assert_allclose(worlds[key][0],worlds[key][-1],atol=1e-6)
@@ -238,7 +241,7 @@ def main():
         from fit_vehicle_cast import measurements
         fit=measurements(rig,cabins,meshes,meta['cast'])
         assert catalog['vehicles']=={k:{field:v[field] for field in ('driver','passenger')} for k,v in fit.items()}
-    print('PASS: twelve single-atlas meshes, 28 native clips, ground contact, original fitted seats and no duplicate reverse asset.')
+    print(f'PASS: {len(meshes)} single-atlas meshes, {len(clips)} native clips, ground contact, original fitted seats and no duplicate reverse asset.')
 
 
 if __name__ == '__main__':

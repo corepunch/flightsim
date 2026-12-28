@@ -1,10 +1,10 @@
 # Harbor District characters
 
-The player and eleven civilian appearances use the original section-based
+The player and twelve civilian appearances use the original section-based
 basemesh, authored garments, fictional ImageGen skin/cloth paintings, and a
 shared 38-joint skinned rig. Pike continues to use `street`, Ward `local`.
-The original ten appearance keys are retained; `mara` and `ruth` broaden the
-ambient cast. [cast_design.py](tools/characters/cast_design.py) is the source
+The original ten appearance keys are retained. The ambient cast also includes
+`mara`, `ruth` and `otis`. [cast_design.py](tools/characters/cast_design.py) is the source
 of the generated appearance/height/motion catalogue consumed by the world
 and renderer. No GTA mesh, texture, extracted weight, source-game motion or
 training cache is used in this character asset cook.
@@ -23,6 +23,7 @@ training cache is used in this character asset cook.
 | vera | Blue-grey blouse, tailored trousers, sculpted bob | 1.74m | female |
 | mara | Teal floral shirt, shorts, natural hair knot | 1.70m | female |
 | ruth | Sage patterned knit, shorter older woman | 1.60m | female |
+| otis | Dockworker in a gold jacket, watch cap and cargo trousers | 1.79m | male |
 
 ## Art provenance and mesh method
 
@@ -32,14 +33,23 @@ uses local wardrobe refinements on top of `e84dc9826c69866880f060cef8ddb5122b3e9
 that project contains its own editable cages, saved head UVs, procedural head
 shape keys, fit profiles, painted wardrobe sheets and `src/garment_rig.py`.
 Do not replace it with a GTA asset or the separate local GTA study/training
-project. No Blender is invoked by this workflow.
+project. The wardrobe cooker runs without Blender.
+
+Otis uses the heavy crew-neck body from `hoodie`. A neutral Blender
+turnaround of that mesh guided the ImageGen design. The original UV sheet
+and the design guided the [painted atlas](tools/characters/otis.jpg).
+The [fitting recipe](tools/characters/otis.py) used in Blender also runs in
+the wardrobe cooker. It shapes the beard and waistband, removes the hidden
+crown and adds a knit cap, standing collar and cargo pockets. Otis uses
+at most three normalized joint influences per vertex. His cap follows the
+head rigidly and his pockets follow the thigh and pelvis.
 
 The female silhouettes use a continuous pelvis/waist/chest/neck/jaw
 fit field on the actual original mesh vertices, not a rescaled male texture.
 Hair is actual low-poly mesh: rounded crop, closed bob shell or compact
 closed knot. The male casual cast also varies body girth and muscularity
 using existing authored fit profiles. The three story-critical frames are
-kept unchanged. All twelve costumes retain the same skinning bind and UV
+kept unchanged. All thirteen costumes retain the same skinning bind and UV
 continuity after deformation. All texture seams are padded in the final
 single atlas; normals smooth over UV-split vertices.
 
@@ -57,9 +67,9 @@ The runtime has one `Body` mesh and one sRGB `Body.jpg` per USDZ. The
 player is 1024²; civilians are 512². Long trouser cuffs join the shoes, and
 baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
-All near meshes are 3,092–3,584 triangles (player 3,428). No extra runtime
-material or extra texture allocation was added for hair. The twelve models
-and 28 cooked clips total about 4.7 MB, including all animations and
+All near meshes are 3,092–3,778 triangles (player 3,428). No extra runtime
+material or extra texture allocation was added for hair. The thirteen models
+and 28 cooked clips total about 5.0 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
@@ -127,12 +137,12 @@ files byte exactly, plus the same wheel, hinge and physics datums. The
 cushion/footwell corrections add sixteen near triangles to each car.
 The twenty original native vehicle takes total 777,214 bytes, including
 four shared static driver and passenger posture pairs; compared with the
-prior six vehicle takes this adds 533,468 bytes. All twelve character
-meshes and eight approved locomotion/punch clips remain byte-identical.
+prior six vehicle takes this adds 533,468 bytes. The vehicle change preserved the
+twelve original character meshes and eight locomotion and punch clips.
 The actual fitted CPU skin proof found nominal dynamic roof margin
 17–156 mm across eleven cars and maximum driver knuckle/rim discrepancy
-33 mm. The small cast table is a result of these checks (104 safe
-civilian driver/model combinations). Minor fixed limb/sill contacts around Marlin/Coral and the Muelle
+33 mm. The small cast table is a result of these checks (111 safe
+civilian driver/model combinations, including seven for Otis). Minor fixed limb/sill contacts around Marlin/Coral and the Muelle
 high threshold remain visual review items; the source proof does not claim collision-free cloth/hand physics.
 
 ## Cook and test

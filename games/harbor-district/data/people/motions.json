@@ -76,6 +76,11 @@
       "key": "ruth",
       "height": 1.6,
       "motion": "female"
+    },
+    {
+      "key": "otis",
+      "height": 1.79,
+      "motion": "male"
     }
   ],
   "walk": {

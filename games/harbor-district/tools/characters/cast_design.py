@@ -35,13 +35,13 @@ WOMEN = {
     'mara': Woman(3, 10, 3.0, -1.8, 3.0, -.2, .09, .6, (.420,.628,.782)),
 }
 
-# Appearance keys retain all existing story/save roles and add two civilians.
+# Appearance keys retain all existing story/save roles and extend the ambient cast.
 # Number is our original wardrobe texture/design reference. Female head art
 # is sampled from FACE_ART, not from the masculine design in that slot.
 CAST = dict(player=9, street=3, local=8, woman=12, hoodie=6,
-            cruz=4, drew=7, hank=14, vera=10, rico=16, mara=5, ruth=11)
+            cruz=4, drew=7, hank=14, vera=10, rico=16, mara=5, ruth=11, otis=6)
 HEIGHTS=dict(player=1.79,street=1.83,local=1.74,woman=1.67,hoodie=1.82,
-             cruz=1.82,drew=1.82,hank=1.84,vera=1.74,rico=1.79,mara=1.70,ruth=1.60)
+             cruz=1.82,drew=1.82,hank=1.84,vera=1.74,rico=1.79,mara=1.70,ruth=1.60,otis=1.79)
 
 def manifest():
     return [dict(key=key,height=HEIGHTS[key],motion='female' if key in WOMEN else 'male') for key in CAST]
@@ -49,7 +49,7 @@ def manifest():
 # to preserve the cleared door/seat/punch contact measurements.
 PROFILES = {
     'player':('standard',0), 'street':('standard',0), 'local':('standard',0),
-    'hoodie':('heavy',.3), 'cruz':('athletic',.6), 'drew':('skinny',-.8),
+    'hoodie':('heavy',.3), 'otis':('heavy',.3), 'cruz':('athletic',.6), 'drew':('skinny',-.8),
     'hank':('stocky',.3), 'rico':('lean',.2),
     'woman':('lean',-1.1), 'vera':('standard',-1.0),
     'mara':('lean',-1.25), 'ruth':('round',-1.15),

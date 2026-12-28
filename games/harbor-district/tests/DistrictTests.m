@@ -200,9 +200,9 @@ static void CheckMotions(void) {
     HMotionSet *female=set.female;
     HCheck([female.idle isEqual:@"idle-female"] && [female.walk.take isEqual:@"walk-female"] && [female.run.take isEqual:@"run-female"]);
     HCheck(female.run.strides==3 && set.run.strides==1);
-    HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==11);
+    HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==12);
     for (NSString *key in @[@"woman",@"vera",@"mara",@"ruth"]) HCheck([set motionForAppearance:key]==female);
-    for (NSString *key in @[@"player",@"street",@"local",@"hoodie",@"cruz",@"drew",@"hank",@"rico"]) HCheck([set motionForAppearance:key]==set);
+    for (NSString *key in @[@"player",@"street",@"local",@"hoodie",@"cruz",@"drew",@"hank",@"rico",@"otis"]) HCheck([set motionForAppearance:key]==set);
     HCheck(![set motionForAppearance:@"unknown"] && fabsf(HAppearanceHeight(@"ruth")-1.6f)<.0001f);
     for (NSString *take in @[set.idle,set.walk.take,set.run.take,female.idle,female.walk.take,female.run.take,
                               set.jump,@"punch",@"seat-driver",@"seat-passenger"]) {

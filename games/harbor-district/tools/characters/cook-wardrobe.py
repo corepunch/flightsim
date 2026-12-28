@@ -9,6 +9,7 @@ from wardrobe_rig import Rig
 from wardrobe_actions import punch_clip
 import mixamo_motion
 import cast_design
+import otis
 import original_doors
 import usd_format as usd
 
@@ -33,7 +34,11 @@ def main():
                 size = 1024 if look == 'player' else 512
                 mesh = bind_wardrobe.make(model,number,rig,size,Path(work),appearance=look,
                                            joined_shoes=args.joined_shoes,merged_hands=args.merged_hands)
-                usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,Path(work)/'Body.jpg')
+                texture = Path(work)/'Body.jpg'
+                if look == 'otis':
+                    mesh = otis.tailor(mesh)
+                    texture = otis.ATLAS
+                usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,texture)
     manifest = dict(idle='idle',jump='jump',female={'idle':'idle-female'},cast=cast_design.manifest())
     for name in mixamo_motion.TAKES:
         clip,positions,soles = mixamo_motion.transfer(rig,name,details=True)
