@@ -282,6 +282,12 @@ while keeping all current patrols at walking pace. The player runs at up to
 6.5 m/s. [Character cooking and playback](CHARACTERS.md) describes how
 measured stride length and actor scale determine the animation rate.
 
+[HRenderer](cgame/HRenderer.m) advances character clocks every frame.
+It updates a posed mesh when the body or its directional shadow can enter the
+camera view. The city supplies the current sun ray. A photo uses the wider
+of the display and saved photo views. [CrowdReview](tests/CrowdReview.m)
+checks hidden mesh reuse, reentry and shadow coverage with `--visibility-only`.
+
 [Headless checks](tests/check.sh) cover character scale and bone ownership,
 interrupted animation blends, culling, jump and door poses, punch recovery,
 blocked movement, gait thresholds,
