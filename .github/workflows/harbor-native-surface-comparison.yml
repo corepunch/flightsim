@@ -1,0 +1,60 @@
+name: Test scalar sky visibility and a shared precompiled Metal program
+on:
+  push:
+    branches: [qa/harbor-native-surface-comparison-261]
+permissions:
+  contents: read
+jobs:
+  native-startup:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Select Xcode and install Metal toolchain
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --find metal
+      - name: Prepare the full district and release HUD
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          mkdir -p build/QA/shaders build/QA/games/harbor-district/data/people
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
+          xcrun --sdk macosx metallib build/TriangleHUD.air -o build/QA/shaders/TriangleHUD.metallib
+          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
+          cp -R games/harbor-district/data/people/stock-tracks build/QA/games/harbor-district/data/people/
+      - name: Build the instrumented city review
+        run: |
+          set -euo pipefail
+          git apply --check tools/harbor-frame-cost/owner.patch
+          git apply tools/harbor-frame-cost/owner.patch
+          git diff --check
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/Grid/Optimized startup_release=1 prepare-public-interior-review
+          tools/build-rail-instances-shader.sh macosx "build/Grid/Optimized/Reviews/GrandMeridianReview/shaders/RailInstances.metallib"
+      - name: Compare original, visibility, compiled surfaces, and combined buffers
+        run: python3 -u tools/harbor-frame-cost/owners.py audit
+      - name: Measure two launches per variant
+        if: always()
+        run: python3 -u tools/harbor-frame-cost/owners.py cold
+      - name: Compare matched day and night views
+        if: always()
+        run: python3 -u tools/harbor-frame-cost/owners.py photos
