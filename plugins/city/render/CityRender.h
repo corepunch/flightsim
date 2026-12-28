@@ -144,8 +144,13 @@ static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metr
 
 // MARK: - Signal presentation
 
+typedef NS_ENUM(NSUInteger, LCSignalMode) {
+    LCSignalNative, LCSignalPooledIndices, LCSignalCompiled
+};
+
 @interface LCSignalRenderer : NSObject
-- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street device:(id<MTLDevice>)device;
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street
+                      device:(id<MTLDevice>)device mode:(LCSignalMode)mode;
 - (void)update:(float)time;
 - (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
 @end
