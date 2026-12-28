@@ -1,0 +1,139 @@
+diff --git a/games/harbor-district/tests/DistrictTests.m b/games/harbor-district/tests/DistrictTests.m
+index 8f964ab..670a2b8 100644
+--- a/games/harbor-district/tests/DistrictTests.m
++++ b/games/harbor-district/tests/DistrictTests.m
+@@ -180,7 +180,14 @@ static void CheckRoadRepair(void) {
+     LCCityTriangle face = {{-1,0,-3},{-1,0,3},{1,0,-3}};
+     LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return .5f+.2f*p.x+.05f*p.y; });
+     LCMesh *mesh = batch.mesh;
+-    HCheck(mesh.vertices.length);
++    // This face clips to four corners. A second stamp starts after the first fan.
++    HCheck(mesh.vertices.length==4*LCMeshStride && mesh.groups.count==1);
++    LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return 1; });
++    LCMesh *pair = batch.mesh;
++    const uint32_t expected[] = {0,1,2,0,2,3,4,5,6,4,6,7};
++    NSData *indices = pair.groups.firstObject.indices;
++    HCheck(pair.vertices.length==8*LCMeshStride && indices.length==sizeof(expected));
++    HCheck(!memcmp(indices.bytes,expected,sizeof(expected)));
+     const float *v = mesh.vertices.bytes;
+     const simd_float4 *colors = mesh.colors.bytes;
+     for (NSUInteger i = 0; i < mesh.vertices.length/(8*sizeof(float)); ++i, v+=8) {
+diff --git a/plugins/city/src/RoadDetails.m b/plugins/city/src/RoadDetails.m
+index f962063..3527870 100644
+--- a/plugins/city/src/RoadDetails.m
++++ b/plugins/city/src/RoadDetails.m
+@@ -49,15 +49,16 @@ void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *ba
+     simd_float3 lift = {0,liftMetres,0};
+     simd_float3 normal = simd_normalize(simd_cross(triangle.b-triangle.a,triangle.c-triangle.a));
+     simd_float2 size = {1/simd_length(stamp.u),1/simd_length(stamp.v)};
++    // The clipped polygon is convex. Reuse its corners in the original fan order.
++    uint32_t first = batch.vertexCount;
++    for (int i = 0; i < count; ++i) {
++        Corner corner = ring[i];
++        float ao = corner.light;
++        simd_float4 color = LCRoadStampIsRepair(stamp.slot) ? (simd_float4){ao,size.x,size.y,1} : (simd_float4){ao,ao,ao,1};
++        [batch vertex:corner.p+lift normal:normal uv:corner.uv color:color];
++    }
+     for (int i = 2; i < count; ++i) {
+-        Corner face[] = {ring[0],ring[i-1],ring[i]};
+-        for (int j = 0; j < 3; ++j) {
+-            Corner corner = face[j];
+-            float ao = corner.light;
+-            simd_float4 color = LCRoadStampIsRepair(stamp.slot) ? (simd_float4){ao,size.x,size.y,1} : (simd_float4){ao,ao,ao,1};
+-            [batch vertex:corner.p+lift normal:normal uv:corner.uv color:color];
+-        }
+-        [batch triangle:stamp.slot];
++        [batch triangle:stamp.slot a:first b:first+i-1 c:first+i];
+     }
+ }
+ 
+diff --git a/plugins/city/src/TerrainPlan.m b/plugins/city/src/TerrainPlan.m
+index 7eacdd7..05425d3 100644
+--- a/plugins/city/src/TerrainPlan.m
++++ b/plugins/city/src/TerrainPlan.m
+@@ -673,6 +673,22 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
+ static LCGroundFaceView TileFaceView(LCGroundPatch *tile) {
+     return (LCGroundFaceView){.packed=tile.faces.bytes,.count=tile.faces.length/sizeof(GroundFace),.origin=tile.origin};
+ }
++static uint32_t CurbVertex(LCMeshBatch *batch, WordIndex *map, simd_float3 point, simd_float3 normal,
++                           simd_float2 uv, float light) {
++    // Match the entire corner, including hard normals and UV seams. The
++    // other three color channels are derived from light by LCMeshBatch.
++    const float key[] = {point.x,point.y,point.z,normal.x,normal.y,normal.z,uv.x,uv.y,light};
++    bool found;
++    uint32_t *index = TerrainSlotForKey(map,key,&found);
++    if (!found) *index = [batch vertex:point normal:normal uv:uv light:light];
++    return *index;
++}
++
++static void CurbQuad(LCMeshBatch *batch, NSInteger slot, const uint32_t corner[4]) {
++    [batch triangle:slot a:corner[0] b:corner[1] c:corner[2]];
++    [batch triangle:slot a:corner[0] b:corner[2] c:corner[3]];
++}
++
+ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayEdges *walks,
+                              LCFootwayEdges *banks, LCMeshBatch *batch) {
+     // Tile decoding also serves height/collision queries. Boundary splitting
+@@ -682,6 +698,8 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
+         if (!tile.curbs) tile.curbs = [LCCurbEdges boundaryFromRaisedView:TileFaceView(tile) origin:tile.origin];
+         curbs = tile.curbs;
+     }
++    __attribute__((cleanup(WordIndexRelease))) WordIndex corners={.keyWords=9};
++    uint32_t quad[4];
+     const LCCurbEdge *edges = curbs.bytes;
+     const RoadAxis *axes = tile.axes.bytes;
+     NSUInteger axesCount = tile.axes.length/sizeof(*axes);
+@@ -697,11 +715,11 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
+         float lightA = TileLight(tile,p), lightB = TileLight(tile,q);
+         simd_float3 bottomA = {a.x,floorA,a.z}, bottomB = {b.x,floorB,b.z};
+         if ([walks bordersGroundFrom:p to:q]) {
+-            [batch vertex:bottomA normal:normal uv:p light:lightA];
+-            [batch vertex:bottomB normal:normal uv:q light:lightB];
+-            [batch vertex:b normal:normal uv:q light:lightB];
+-            [batch vertex:a normal:normal uv:p light:lightA];
+-            [batch quad:0];
++            quad[0] = CurbVertex(batch,&corners,bottomA,normal,p,lightA);
++            quad[1] = CurbVertex(batch,&corners,bottomB,normal,q,lightB);
++            quad[2] = CurbVertex(batch,&corners,b,normal,q,lightB);
++            quad[3] = CurbVertex(batch,&corners,a,normal,p,lightA);
++            CurbQuad(batch,0,quad);
+             continue;
+         }
+         NSInteger aAxis = WalkAxis(axes,axesCount,p,NULL), bAxis = WalkAxis(axes,axesCount,q,NULL);
+@@ -711,23 +729,23 @@ static void DrawTerrainCurbs(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootway
+             u = simd_dot(p,simd_normalize(q-p));
+             v = u+width;
+         }
+-        [batch vertex:bottomA normal:normal uv:(simd_float2){u,0} light:lightA];
+-        [batch vertex:bottomB normal:normal uv:(simd_float2){v,0} light:lightB];
++        quad[0] = CurbVertex(batch,&corners,bottomA,normal,(simd_float2){u,0},lightA);
++        quad[1] = CurbVertex(batch,&corners,bottomB,normal,(simd_float2){v,0},lightB);
+         if ([walks bordersPathFrom:p to:q] || [banks bordersPathFrom:p to:q]) {
+-            [batch vertex:b normal:normal uv:(simd_float2){v,riseB} light:lightB];
+-            [batch vertex:a normal:normal uv:(simd_float2){u,riseA} light:lightA];
+-            [batch quad:3];
++            quad[2] = CurbVertex(batch,&corners,b,normal,(simd_float2){v,riseB},lightB);
++            quad[3] = CurbVertex(batch,&corners,a,normal,(simd_float2){u,riseA},lightA);
++            CurbQuad(batch,3,quad);
+             continue;
+         }
+         simd_float3 lip = up*(0.018f/0.13f);
+-        [batch vertex:b+lip*riseB normal:normal uv:(simd_float2){v,0.148f} light:lightB];
+-        [batch vertex:a+lip*riseA normal:normal uv:(simd_float2){u,0.148f} light:lightA];
+-        [batch quad:3];
+-        [batch vertex:a+lip*riseA normal:up uv:(simd_float2){u,0.148f} light:lightA];
+-        [batch vertex:b+lip*riseB normal:up uv:(simd_float2){v,0.148f} light:lightB];
+-        [batch vertex:b-normal*0.16f normal:up uv:(simd_float2){v,0.308f} light:lightB];
+-        [batch vertex:a-normal*0.16f normal:up uv:(simd_float2){u,0.308f} light:lightA];
+-        [batch quad:3];
++        quad[2] = CurbVertex(batch,&corners,b+lip*riseB,normal,(simd_float2){v,0.148f},lightB);
++        quad[3] = CurbVertex(batch,&corners,a+lip*riseA,normal,(simd_float2){u,0.148f},lightA);
++        CurbQuad(batch,3,quad);
++        quad[0] = CurbVertex(batch,&corners,a+lip*riseA,up,(simd_float2){u,0.148f},lightA);
++        quad[1] = CurbVertex(batch,&corners,b+lip*riseB,up,(simd_float2){v,0.148f},lightB);
++        quad[2] = CurbVertex(batch,&corners,b-normal*0.16f,up,(simd_float2){v,0.308f},lightB);
++        quad[3] = CurbVertex(batch,&corners,a-normal*0.16f,up,(simd_float2){u,0.308f},lightA);
++        CurbQuad(batch,3,quad);
+     }
+ }
+ // Water planes are deliberately level. Their noded contour may meet a

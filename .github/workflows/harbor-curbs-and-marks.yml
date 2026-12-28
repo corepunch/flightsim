@@ -1,0 +1,97 @@
+name: Compare indexed curbs and road markings on the full map
+on:
+  push:
+    branches: [qa/harbor-curbs-and-marks-261]
+permissions:
+  contents: read
+jobs:
+  native-startup:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Select Xcode and install Metal toolchain
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --find metal
+      - name: Prepare the full district and release HUD
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          mkdir -p build/QA/shaders build/QA/games/harbor-district/data/people
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
+          xcrun --sdk macosx metallib build/TriangleHUD.air -o build/QA/shaders/TriangleHUD.metallib
+          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
+          cp -R games/harbor-district/data/people/stock-tracks build/QA/games/harbor-district/data/people/
+      - name: Build both optimized binaries without experimental model switches
+        run: |
+          set -euo pipefail
+          root=build/Grid/Optimized
+          bin="$root/Reviews/GrandMeridianReview"
+          patch=tools/harbor-frame-cost/motion-review.patch
+          git apply --check "$patch"
+          git apply "$patch"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 prepare-public-interior-review
+          tools/build-rail-instances-shader.sh macosx "$bin/shaders/RailInstances.metallib"
+          cp "$bin/review" "$bin/before"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 "$root/compact-mesh"
+          cp "$root/compact-mesh" "$root/compact-before"
+          git apply --check tools/harbor-frame-cost/motion.patch
+          git apply tools/harbor-frame-cost/motion.patch
+          git diff --check
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 prepare-public-interior-review
+          if cmp -s "$bin/before" "$bin/review"; then exit 1; fi
+      - name: Isolate live Metal storage for the two builds
+        run: python3 -u tools/harbor-frame-cost/motion.py audit
+      - name: Compare independent cold launches
+        if: always()
+        run: python3 -u tools/harbor-frame-cost/motion.py cold
+      - name: Turn, enter traffic, drive, exit and reload
+        if: always()
+        run: python3 -u tools/harbor-frame-cost/motion.py route
+      - name: Verify the two builds at noon and midnight
+        if: always()
+        run: python3 -u tools/harbor-frame-cost/motion.py photos
+      - name: Compare ordered triangle attributes across all terrain cells
+        if: always()
+        run: |
+          set -euo pipefail
+          root=build/Grid/Optimized
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" startup_release=1 "$root/compact-mesh"
+          for test in compact-before compact-mesh; do
+            "$root/$test" games/harbor-district/data/maps/smena games/harbor-district/data 137 > "$root/$test.txt"
+            grep -e 'semantic-digest=' -e '^PASS' "$root/$test.txt"
+            grep 'semantic-digest=' "$root/$test.txt" | sed 's/.*semantic-digest=//' > "$root/$test.digest"
+          done
+          diff -u "$root/compact-before.digest" "$root/compact-mesh.digest"
+      - name: Check clipped road stamps, buildings and scene buffers
+        if: always()
+        run: |
+          set -euo pipefail
+          root=build/Grid/Tests
+          bin="$root/Reviews/StaticIndexReview"
+          make -j 4 -f games/harbor-district/tests/Checks.mk root="$root" review=StaticIndexReview "$bin/review"
+          "$bin/review"
+          games/harbor-district/tests/check.sh district buildings
+      - name: Check shared consumers
+        if: always()
+        run: ./tools/run-unit-checks.sh
