@@ -1,0 +1,108 @@
+diff --git a/games/harbor-district/cgame/HSession.m b/games/harbor-district/cgame/HSession.m
+index 07f113e..03e4fa3 100644
+--- a/games/harbor-district/cgame/HSession.m
++++ b/games/harbor-district/cgame/HSession.m
+@@ -114,6 +114,13 @@
+             [_game notice:@"harbor.notice.checkpoint_unreadable"];
+         }
+     }
++    // Keep the mission validation and player camera. Use the existing test
++    // roster setters before initializing any renderer or traffic services.
++    if (HReviewExperiment("HD_VACANT")) {
++        _game.npcs=@[];
++        _game.cars=@[];
++        return self;
++    }
+     // Restored player/mission cars reserve their actual positions before
+     // fresh public buses and ordinary ambient traffic choose stations.
+     // Only surveys cooked with validated, unobstructed pull-outs opt into
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index f0e8ab2..3059fb6 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -213,7 +213,21 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+     // twelfth-frame measurements have been taken.
+     NSOperationQueue *queue = [(id)world.renderer valueForKey:@"streetQueue"];
+     NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
+-    HCheck(queue && jobs.count);
++    NSString *window=NSProcessInfo.processInfo.environment[@"HD_WINDOW"];
++    NSDictionary *base=[(id)world.renderer valueForKey:@"loaded"];
++    NSDictionary *detail=[(id)world.renderer valueForKey:@"close"];
++    NSDictionary *housing=[(id)world.renderer valueForKey:@"housing"];
++    HCheck(base && detail && housing && queue && jobs);
++    NSUInteger plans=0;
++    for (id cell in housing.allValues) plans+=[(NSArray *)[cell valueForKey:@"plans"] count];
++    ResidentStages[@"window"]=@{@"base":@(base.count),@"detail":@(detail.count),
++        @"houses":@(plans),@"jobs":@(jobs.count),@"eyeX":@(world.lastEye.x),
++        @"eyeY":@(world.lastEye.y),@"eyeZ":@(world.lastEye.z)};
++    if (window.length) {
++        HCheck(!jobs.count);
++        return;
++    }
++    HCheck(jobs.count);
+     [queue waitUntilAllOperationsAreFinished];
+     NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
+     NSUInteger storedAttributeBytes = 0, storedIndexBytes = 0;
+@@ -297,7 +311,8 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
+             indexBytes+=data.length;
+         }
+     }
+-    HCheck(geometries.count && sourceBytes && indexBytes);
++    if (![NSProcessInfo.processInfo.environment[@"HD_WINDOW"] isEqualToString:@"0"])
++        HCheck(geometries.count && sourceBytes && indexBytes);
+     return @{@"uniqueGeometries":@(geometries.count),@"logicalSourceBytes":@(sourceBytes),
+              @"logicalIndexBytes":@(indexBytes),@"packedBuildingCells":@(packed.count),
+              @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
+diff --git a/plugins/city/native/CityPresentation.m b/plugins/city/native/CityPresentation.m
+index ecbfe1f..863d6ab 100644
+--- a/plugins/city/native/CityPresentation.m
++++ b/plugins/city/native/CityPresentation.m
+@@ -195,7 +195,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     }
+     if (!HReviewSkip(HReviewCity)) {
+         SCNMaterial *letter = HReviewSkip(HReviewHouses) ? nil : LCParkingLetter(_scenery.palette[LCMeshLetters]);
+-        NSUInteger count = HReviewSkip(HReviewHouses) ? 0 : MIN(city.garages.count,gates.count);
++        NSUInteger count = (HReviewSkip(HReviewHouses) || HReviewExperiment("HD_LOCAL")) ? 0 : MIN(city.garages.count,gates.count);
+         NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
+         for (NSUInteger i=0;i<count;++i) {
+             LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
+@@ -232,7 +232,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
+     fill.light.castsShadow = NO;
+     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
+     // CityMap owns the same clock used by ambient gameplay.
+-    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
++    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps) && !HReviewExperiment("HD_LOCAL")) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
+     [self updateClock:0 initial:YES];
+     return self;
+ }
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 0ff186b..e59105a 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -332,7 +332,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     // Keep custom programs opt-in until SceneKit's daytime shadow pass
+     // matches the native materials in a complete outdoor frame.
+     BOOL compiledSignals=[NSProcessInfo.processInfo.environment[@"CITY_COMPILED_SIGNALS"] boolValue];
+-    if (!_skipProps) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
++    if (!_skipProps && !HReviewExperiment("HD_LOCAL")) _signals=[[LCSignalRenderer alloc] initWithCity:city parent:_node street:_streetPalette device:compiledSignals ? device : nil];
+     return self;
+ }
+ 
+@@ -599,9 +599,17 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     NSMutableSet *visible=[NSMutableSet set],*detailed=[NSMutableSet set],*usefulJobs=[NSMutableSet set];
+     typedef struct { NSInteger key,x,z; LCCityStreamDemand demand; } StreamCell;
+     StreamCell cells[15*15];NSUInteger count=0;
++    // QA only. Keep the 525 m camera, shadows, LOD rules and simulation.
++    // -1 is the ordinary base/detail set without its prefetch halo.
++    NSString *window=NSProcessInfo.processInfo.environment[@"HD_WINDOW"];
++    NSInteger side=window.integerValue;
+     for (NSInteger x=MAX(0,center.x-7);x<MIN(grid.columns,center.x+8);++x) {
+         for (NSInteger z=MAX(0,center.y-7);z<MIN(grid.rows,center.y+8);++z) {
+             LCCityStreamDemand demand=LCCityDemandForView((simd_int2){(int)(x-center.x),(int)(z-center.y)},_viewDistance);
++            if (window.length) {
++                if (side==0 || (side>0 && (labs(x-center.x)>side/2 || labs(z-center.y)>side/2))) continue;
++                demand &= LCStreamBase | LCStreamDetail;
++            }
+             if(!demand)continue;
+             // Trim only far rear base cells. Keep two full survey rings beyond
+             // detail demand, plus a wide angular margin, for the 84 m sun
