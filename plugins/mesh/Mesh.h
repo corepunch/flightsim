@@ -4,6 +4,8 @@
 #import <Metal/Metal.h>
 #import <simd/simd.h>
 #import <math.h>
+#import <stdlib.h>
+#import <string.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -30,6 +32,42 @@ static inline SCNGeometrySource *MeshFloatSource(NSData *data, SCNGeometrySource
     return [SCNGeometrySource geometrySourceWithData:data semantic:semantic vectorCount:data.length / stride
                                      floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
                                           dataOffset:offset dataStride:stride];
+}
+
+// Planar attributes can each cost a full Metal allocation. Publish one
+// immutable float stream with CPU-readable offsets for hits and deformation.
+// Leave unsupported or already interleaved layouts untouched.
+static inline NSArray<SCNGeometrySource *> *MeshInterleaveFloatSources(NSArray<SCNGeometrySource *> *sources) {
+    NSInteger count = sources.firstObject.vectorCount;
+    if (count <= 0 || sources.count < 2 || sources.count > 4) return sources;
+    NSUInteger stride = 0;
+    for (SCNGeometrySource *s in sources) {
+        if (s.vectorCount != count || !s.floatComponents || s.bytesPerComponent != sizeof(float) ||
+            s.componentsPerVector < 1 || s.componentsPerVector > 4 || s.dataOffset != 0) return sources;
+        NSUInteger width = s.componentsPerVector * sizeof(float);
+        if (s.dataStride != (NSInteger)width || (NSUInteger)count > s.data.length / width) return sources;
+        stride += width;
+    }
+    if ((NSUInteger)count > NSUIntegerMax / stride) return sources;
+    uint8_t *bytes = (uint8_t *)malloc(count * stride);
+    if (!bytes) return sources;
+    NSUInteger offset = 0;
+    for (SCNGeometrySource *s in sources) {
+        NSUInteger width = s.dataStride;
+        __attribute__((objc_precise_lifetime)) NSData *data = s.data;
+        const uint8_t *input = data.bytes;
+        for (NSInteger i = 0; i < count; ++i)
+            memcpy(bytes + i * stride + offset, input + i * width, width);
+        offset += width;
+    }
+    NSData *stream = [NSData dataWithBytesNoCopy:bytes length:count * stride freeWhenDone:YES];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:sources.count];
+    offset = 0;
+    for (SCNGeometrySource *s in sources) {
+        [result addObject:MeshFloatSource(stream, s.semantic, s.componentsPerVector, offset, stride)];
+        offset += s.dataStride;
+    }
+    return result;
 }
 
 static inline SCNGeometryElement *MeshTriangles(NSData *indices, NSUInteger indexSize) {
