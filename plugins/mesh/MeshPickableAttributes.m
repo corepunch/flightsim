@@ -43,25 +43,37 @@ SCNGeometry *MeshTerrainGeometry(NSData *vertices, NSData *colors,
     if (!device || !count || vertices.length%stride || colors.length!=count*4*sizeof(float) || !elements.count)
         return nil;
 
-    id<MTLBuffer> shading = [device newBufferWithLength:count*sizeof(MeshTerrainShading)
+    const float *v=vertices.bytes, *c=colors.bytes;
+    BOOL wide = NO;
+    for (NSUInteger i=0; i<count; ++i) {
+        for (int j=0; j<4; ++j) {
+            float x=c[4*i+j];
+            if (!isfinite(x) || fabsf(x)>65504.f) return nil;
+            if ((j==3 || x==truncf(x)) && (float)(__fp16)x!=x) wide=YES;
+        }
+    }
+    NSUInteger step = wide ? sizeof(MeshTerrainFloatShading) : sizeof(MeshTerrainShading);
+    id<MTLBuffer> shading = [device newBufferWithLength:count*step
                                                options:MTLResourceStorageModeShared];
-    MeshTerrainShading *gpu = shading.contents;
+    uint8_t *gpu = shading.contents;
     if (!gpu) return nil;
     MeshPickableVertex *cpu = malloc(count*sizeof(*cpu));
     if (!cpu) return nil;
-    const float *v=vertices.bytes, *c=colors.bytes;
-    for (NSUInteger i=0; i<count; ++i, v+=8, c+=4) {
+    for (NSUInteger i=0; i<count; ++i, v+=8, c+=4, gpu+=step) {
         memcpy(cpu[i].xyz,v,sizeof(cpu[i].xyz));
         memcpy(cpu[i].uv,v+6,sizeof(cpu[i].uv));
+        int8_t normal[4] = {0};
         for (int j=0; j<3; ++j) {
             float n = v[3+j];
             if (!isfinite(n) || fabsf(n)>1.000001f) { free(cpu); return nil; }
-            gpu[i].normal[j] = (int8_t)lrintf(n*127.f);
+            normal[j] = (int8_t)lrintf(n*127.f);
         }
-        gpu[i].reserved = 0;
-        for (int j=0; j<4; ++j) {
-            if (!isfinite(c[j]) || fabsf(c[j])>65504.f) { free(cpu); return nil; }
-            gpu[i].channels[j] = (__fp16)c[j];
+        memcpy(gpu,normal,sizeof(normal));
+        if (wide) {
+            memcpy(gpu+offsetof(MeshTerrainFloatShading,channels),c,4*sizeof(float));
+        } else {
+            MeshTerrainShading *row = (MeshTerrainShading *)gpu;
+            for (int j=0; j<4; ++j) row->channels[j] = (__fp16)c[j];
         }
     }
 
@@ -73,9 +85,9 @@ SCNGeometry *MeshTerrainGeometry(NSData *vertices, NSData *colors,
         vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
         dataOffset:offsetof(MeshPickableVertex,uv) dataStride:sizeof(*cpu)];
     SCNGeometrySource *normal = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatChar3Normalized
-        semantic:SCNGeometrySourceSemanticNormal vertexCount:count dataOffset:0 dataStride:sizeof(*gpu)];
-    SCNGeometrySource *color = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatHalf4
-        semantic:SCNGeometrySourceSemanticColor vertexCount:count dataOffset:offsetof(MeshTerrainShading,channels) dataStride:sizeof(*gpu)];
+        semantic:SCNGeometrySourceSemanticNormal vertexCount:count dataOffset:0 dataStride:step];
+    SCNGeometrySource *color = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:wide ? MTLVertexFormatFloat4 : MTLVertexFormatHalf4
+        semantic:SCNGeometrySourceSemanticColor vertexCount:count dataOffset:offsetof(MeshTerrainShading,channels) dataStride:step];
     if (!pos || !uv || !normal || !color) return nil;
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[pos,normal,uv,color] elements:elements];
     if (geometry) objc_setAssociatedObject(geometry,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
