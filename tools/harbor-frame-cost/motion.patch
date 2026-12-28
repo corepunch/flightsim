@@ -1,0 +1,731 @@
+diff --git a/games/harbor-district/cgame/HPedestrians.m b/games/harbor-district/cgame/HPedestrians.m
+index b140c94..86a913c 100644
+--- a/games/harbor-district/cgame/HPedestrians.m
++++ b/games/harbor-district/cgame/HPedestrians.m
+@@ -3,7 +3,8 @@
+ // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
+ // not road centerlines. Whole zebra traversals own their signal controller.
+ #include "HWalkEdge.h"
+-typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
++typedef struct { uint32_t node:28,kind:3,waiting:1; float facing; simd_float2 target; } HWalkStop;
++_Static_assert(sizeof(HWalkStop)==16,"Walk place layout");
+ typedef struct { int node; float score; } HWalkQueue;
+ enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
+ static int HWalkPlaceCell(float value,float low,int limit) {
+@@ -344,7 +345,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+ 
+ @implementation HWalkNetwork {
+     id<HCity> _city;
+-    NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
++    NSData *_nodes,*_edges,*_crossingCosts,*_offsets,*_components,*_places,*_spatialRandomKeys;
+     NSArray<HWalkTransitOffer *> *_transitOffers,*_publishedTransitLegs;
+     NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals;
+     NSArray<HWalkTransitOffer *> *_commuterLines; // unique per physical itinerary, not per coach
+@@ -357,7 +358,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+ 
+ 
+     NSMutableData *_proofs;
+-    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchState,*_searchHeap;
++    NSMutableData *_searchDistance,*_searchVia,*_searchState,*_searchHeap;
++    NSUInteger _pathLength;
+     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
+     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
+     NSUInteger _ordinaryNodeCount;
+@@ -398,15 +400,20 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     // adjacency directly. The second pass preserves wire order within each
+     // node without staging one source/edge pair per directed link.
+     const uint8_t *linkStart=read;
++    uint32_t crossingCount=0;
+     for(uint32_t i=0;i<linkCount;i++) {
+         uint32_t a=Read32(&read),b=Read32(&read);
+         int32_t w=(int32_t)Read32(&read);uint8_t lanes=*read++;
+         if(a>=n||b>=n||a==b||w< -1||w>=city.walkCount||lanes>3)return nil;
+         off[a+1]++;off[b+1]++;
++        if(w>=0)++crossingCount;
+     }
+     for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
+     NSMutableData *adj=[NSMutableData dataWithLength:(NSUInteger)off[n]*sizeof(HWalkEdge)];
+     HWalkEdge *e=adj.mutableBytes;
++    NSMutableData *crossingData=[NSMutableData dataWithLength:(NSUInteger)crossingCount*sizeof(HWalkCrossing)];
++    HWalkCrossing *crossings=crossingData.mutableBytes;
++    uint32_t nextCrossing=0;
+     NSMutableData *cursor=[offsets mutableCopy];uint32_t *c=cursor.mutableBytes;
+     read=linkStart;
+     id ownPads=data[@"busQueuePads"];NSUInteger privateCount=[ownPads isKindOfClass:NSArray.class]?[ownPads count]:0;
+@@ -425,8 +432,15 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+             cost=0; for(NSUInteger j=1;j<=end;j++) cost+=simd_distance(HRoutePointAt(path,j),HRoutePointAt(path,j-1));
+             if ([city crossing:w]) cost+=8; // prefer an equally short, ungated sidewalk
+         } else if(cost>26 || cost<.015f) return nil;
+-        e[c[a]++]=(HWalkEdge){.to=b,.lanes=lanes,.crossing=w,.cost=cost};
+-        e[c[b]++]=(HWalkEdge){.to=a,.lanes=(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1)),.crossing=w,.cost=cost};
++        HWalkEdge edge={.to=b,.lanes=lanes,.hasCrossing=w>=0};
++        if(w>=0) {
++            edge.crossingIndex=nextCrossing;
++            crossings[nextCrossing++]=(HWalkCrossing){w,cost};
++        } else edge.directCost=cost;
++        e[c[a]++]=edge;
++        edge.to=a;
++        edge.lanes=((lanes&5)<<1)|((lanes&10)>>1);
++        e[c[b]++]=edge;
+     }
+     NSMutableData *component=[NSMutableData dataWithLength:n*sizeof(int)];
+     int *roots=component.mutableBytes; for(uint32_t i=0;i<n;i++) roots[i]=-1;
+@@ -467,7 +481,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+                ![row[2] isKindOfClass:NSNumber.class]||![row[3] isKindOfClass:NSNumber.class])return nil;
+             NSNumber *index=indices[@((uint64_t)node*5+kind)];
+             if(!index||stops[index.unsignedIntegerValue].waiting||off[node+1]-off[node]!=1||
+-               e[off[node]].crossing>=0)return nil;
++               e[off[node]].hasCrossing)return nil;
+             simd_float2 target={ [row[2] floatValue], [row[3] floatValue] },delta=target-xy[node];
+             float distance=simd_length(delta);
+             if(!isfinite(distance)||distance<.20f||distance>15||![city contains:target margin:0])return nil;
+@@ -483,7 +497,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+             HWalkStop *stop=&stops[i];int node=stop->node;
+             if(off[node+1]-off[node]!=1)continue;
+             HWalkEdge edge=e[off[node]];
+-            if(edge.crossing>=0||edge.cost<1.34f)continue;
++            if(edge.hasCrossing||edge.directCost<1.34f)continue;
+             stop->waiting=YES;stop->facing=HBearing(xy[node]-xy[edge.to]);
+         }
+     }
+@@ -505,8 +519,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+                !Index(row[1],(int)n,&pad)||pad!=(int)(_ordinaryNodeCount+i)||byStop[@(stop)]||byPad[@(pad)]||
+                off[stop+1]-off[stop]!=1||off[pad+1]-off[pad]!=1)return nil;
+             HWalkEdge sa=e[off[stop]],pa=e[off[pad]];
+-            if(roots[stop]!=roots[pad]||sa.crossing>=0||pa.crossing>=0||pa.to==sa.to||pa.to>=_ordinaryNodeCount||
+-               pa.cost>4.82f||pa.cost<=.05f||simd_distance(xy[stop],xy[pad])<1.10f||simd_distance(xy[stop],xy[pad])>2.05f)return nil;
++            if(roots[stop]!=roots[pad]||sa.hasCrossing||pa.hasCrossing||pa.to==sa.to||pa.to>=_ordinaryNodeCount||
++               pa.directCost>4.82f||pa.directCost<=.05f||simd_distance(xy[stop],xy[pad])<1.10f||simd_distance(xy[stop],xy[pad])>2.05f)return nil;
+             HWalkStop *original=NULL;
+             for(NSUInteger j=0;j<stopCount;j++){if(stops[j].node==pad)return nil;
+                 if(stops[j].node==stop&&stops[j].kind==HWalkTransit&&stops[j].waiting)original=&stops[j];}
+@@ -561,8 +575,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+                simd_distance_squared(xy[node],xy[endpoint])>16.001f||
+                node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
+             BOOL existingCrossing=NO,ordinary=NO;
+-            for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
+-            for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
++            for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(HWalkCrossingID(e[j],crossings)==crossing){existingCrossing=YES;break;}
++            for(uint32_t j=off[node];j<off[node+1];++j)if(!e[j].hasCrossing&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
+             if(!existingCrossing||!ordinary){valid=NO;break;}
+             HLandingRoom accepted[HLandingRoomsPerNode];NSUInteger count=0;BOOL wide=NO;
+             for(id disk in row[3]){
+@@ -590,7 +604,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     int width=(int)ceilf((city.high.x-low.x)/3.8f)+1;
+     for(int i=0;i<(int)_ordinaryNodeCount;i++) {
+         if(off[i+1]==off[i]) continue;
+-        BOOL crossing=NO;for(uint32_t j=off[i];j<off[i+1];j++) crossing|=e[j].crossing>=0;
++        BOOL crossing=NO;for(uint32_t j=off[i];j<off[i+1];j++) crossing|=e[j].hasCrossing;
+         if(crossing) continue;
+         simd_float2 tile=(xy[i]-low)/3.8f;
+         simd_int2 at={(int)floorf(tile.x),(int)floorf(tile.y)};
+@@ -598,7 +612,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+         if(cells[key]) continue;
+         cells[key]=@(i);[seeds addObject:@(i)];
+     }
+-    _nodes=nodes;_edges=adj;_offsets=offsets;_components=component;_places=stopData;
++    _nodes=nodes;_edges=adj;_crossingCosts=crossingData;_offsets=offsets;_components=component;_places=stopData;
+     // Older packed leaves and small compatibility fixtures retain their
+     // historical index draws; every newly cooked graph declares this rule.
+     id randomIdentity=data[@"randomIdentity"];
+@@ -615,7 +629,6 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+         // allocation; keep the original direct-mapped capacity.
+         _proofs=[NSMutableData dataWithLength:HWalkProofCount*(sizeof(HWalkProofKey)+sizeof(uint8_t))];
+     _searchDistance=[NSMutableData dataWithLength:n*sizeof(float)];
+-    _searchPrevious=[NSMutableData dataWithLength:n*sizeof(int)];
+     // Store the chosen adjacency ordinal, not a second copy of each edge.
+     _searchVia=[NSMutableData dataWithLength:n*sizeof(uint32_t)];
+     _searchState=[NSMutableData dataWithLength:n];
+@@ -686,16 +699,17 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     for(NSString *k in [distinct.allKeys sortedArrayUsingSelector:@selector(compare:)])[ordered addObject:distinct[k]];
+     _commuterLines=ordered.copy;
+     NSUInteger n=_ordinaryNodeCount;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
++    const HWalkCrossing *crossings=_crossingCosts.bytes;
+     NSMutableDictionary *maps=[NSMutableDictionary dictionary],*jobs=[NSMutableDictionary dictionary];
+     NSMutableData *tmp=[NSMutableData dataWithLength:n*sizeof(float)],*heapStorage=[NSMutableData dataWithLength:256*sizeof(HWalkQueue)];
+     const HWalkStop *places=_places.bytes;
+     for(NSNumber *stop in served){
+-        NSInteger origin=stop.integerValue;if(origin<0||(NSUInteger)origin>=n||off[origin+1]-off[origin]!=1||edges[off[origin]].crossing>=0||edges[off[origin]].cost>8.f)continue;
++        NSInteger origin=stop.integerValue;if(origin<0||(NSUInteger)origin>=n||off[origin+1]-off[origin]!=1||edges[off[origin]].hasCrossing||edges[off[origin]].directCost>8.f)continue;
+         float *d=tmp.mutableBytes;for(NSUInteger i=0;i<n;++i)d[i]=INFINITY;d[origin]=0;
+         HWalkHeap heap={heapStorage.mutableBytes,0,heapStorage.length/sizeof(HWalkQueue)};Push(&heap,heapStorage,(HWalkQueue){(int)origin,0});
+         while(heap.count){HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
+             for(uint32_t j=off[q.node];j<off[q.node+1];++j){HWalkEdge e=edges[j];
+-                if(e.to>=n)continue;float v=q.score+e.cost;
++                if(e.to>=n)continue;float v=q.score+HWalkCost(e,crossings);
+                 if(v>215||v>=d[e.to])continue;d[e.to]=v;Push(&heap,heapStorage,(HWalkQueue){(int)e.to,v});
+             }
+         }
+@@ -1108,8 +1122,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     const simd_float2 *points=_nodes.bytes; const int *roots=_components.bytes;
+     if(from==goal||roots[from]!=roots[goal]) return NO;
+     // Route searches are synchronous on this network's simulation thread.
+-    // Reuse immutable-sized workspaces rather than allocate ~0.9MB per A*.
+-    float *d=_searchDistance.mutableBytes;int *prev=_searchPrevious.mutableBytes;
++    const HWalkCrossing *crossings=_crossingCosts.bytes;
++    float *d=_searchDistance.mutableBytes;
+     uint32_t *via=_searchVia.mutableBytes;uint8_t *state=_searchState.mutableBytes;
+     memset(state,0,n);
+     // Plan through less occupied sidewalk junctions rather than feed the
+@@ -1128,7 +1142,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+         }
+     }
+     for(int i=0;i<n;i++)d[i]=INFINITY;
+-    d[from]=0;prev[from]=-1;
++    d[from]=0;
+     HWalkHeap heap={_searchHeap.mutableBytes,0,_searchHeap.length/sizeof(HWalkQueue)};
+     Push(&heap,_searchHeap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
+     NSUInteger expansions=0;
+@@ -1137,29 +1151,44 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+         if(a==goal)break;
+         for(uint32_t j=off[a];j<off[a+1];j++) {
+             HWalkEdge e=edges[j];int b=e.to;if((NSUInteger)b>=_ordinaryNodeCount&&b!=goal)continue;
+-            float cost=d[a]+e.cost+2.5f*(state[b]&HWalkCongestionMask);
+-            if(e.crossing<0)cost+=e.cost*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
++            float length=HWalkCost(e,crossings);
++            float cost=d[a]+length+2.5f*(state[b]&HWalkCongestionMask);
++            if(!e.hasCrossing)cost+=length*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
+             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
+             if(cost>=d[b]||cost>440)continue;
+-            d[b]=cost;prev[b]=a;via[b]=j;
++            d[b]=cost;via[b]=j;
+             Push(&heap,_searchHeap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
+         }
+     }
+     if(!(state[goal]&HWalkClosedMask))return NO;
+-    float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=edges[via[i]].cost;
++    // Once A* finishes, reuse its queue storage for the reverse route.
++    // The verified centreline retry consumes the same immutable steps.
++    float routeCost=0;
++    _pathLength=0;
++    for(int i=goal;i!=from;) {
++        if(_pathLength==heap.capacity) {
++            _searchHeap.length*=2;
++            heap.q=_searchHeap.mutableBytes;
++            heap.capacity=_searchHeap.length/sizeof(HWalkQueue);
++        }
++        heap.q[_pathLength++].node=i;
++        routeCost+=HWalkCost(edges[via[i]],crossings);
++        i=(int)HWalkOrigin(off,(uint32_t)n,via[i]);
++    }
+     return !(routeCost>310);
+ }
+ - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
+-    const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
++    const simd_float2 *points=_nodes.bytes;const HWalkQueue *back=_searchHeap.bytes;
+     const uint32_t *via=_searchVia.bytes;const HWalkEdge *edges=_edges.bytes;
+-    NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
++    const HWalkCrossing *crossings=_crossingCosts.bytes;
+     NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(points[from])];
+     void (^append)(simd_float2)=^(simd_float2 v){
+         if(simd_distance(HVec(route.lastObject),v)>.012f)[route addObject:HBox(v)];
+     };
+     int last=from;
+-    for(NSNumber *step in back.reverseObjectEnumerator){
+-        int next=step.intValue;HWalkEdge edge=edges[via[next]];int w=edge.crossing;
++    for(NSUInteger i=_pathLength;i>0;--i) {
++        int next=back[i-1].node;HWalkEdge edge=edges[via[next]];
++        int w=HWalkCrossingID(edge,crossings);
+         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
+         simd_float2 offset=(lanes&&(edge.lanes&1))?.68f*side:(simd_float2){0,0};
+         if(lanes&&w<0&&!(edge.lanes&1)&&(edge.lanes&4))offset=.60f*side;
+@@ -1209,7 +1238,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
+     BOOL found=NO;
+     for(uint32_t j=offsets[a.lastNode];j<offsets[a.lastNode+1];++j) {
+         if(edges[j].to!=nextNode)continue;
+-        if(edges[j].crossing>=0)return NO; // never backtrack an occupied zebra
++        if(edges[j].hasCrossing)return NO; // never backtrack an occupied zebra
+         found=YES;
+     }
+     if(!found)return NO;
+@@ -1326,7 +1355,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
+     for(NSUInteger n=nodes.firstIndex;n!=NSNotFound;n=[nodes indexGreaterThanIndex:n])
+         for(uint32_t j=off[n];j<off[n+1];++j){
+             HWalkEdge e=edges[j];
+-            if(e.crossing<0&&(e.lanes&3)&&_approachRooms[@(e.to)])[anchors addIndex:e.to];
++            if(!e.hasCrossing&&(e.lanes&3)&&_approachRooms[@(e.to)])[anchors addIndex:e.to];
+         }
+     HLandingRoom rooms[HLocalLandingRoomLimit];int count=0;
+     for(NSUInteger n=anchors.firstIndex;n!=NSNotFound&&count<HLocalLandingRoomLimit;n=[anchors indexGreaterThanIndex:n]){
+@@ -1471,7 +1500,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
+     for(NSUInteger n=nodes.firstIndex;n!=NSNotFound&&count<96;n=[nodes indexGreaterThanIndex:n]) {
+         for(uint32_t j=off[n];j<off[n+1]&&count<96;++j) {
+             HWalkEdge e=edges[j];
+-            if(e.crossing>=0)continue;
++            if(e.hasCrossing)continue;
+             simd_float2 delta=points[e.to]-points[n];float length=simd_length(delta);
+             if(length<.015f)continue;
+             float t=HClamp(simd_dot(p.position-points[n],delta)/(length*length),0,1);
+@@ -1643,7 +1672,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
+         NSArray *r=head==a.current?nil:[self path:(int)a.current to:(int)head gates:g nodesAt:n];
+         if(head!=a.current&&(!r||(focus&&!NeighborhoodTrip(r,1,p.position,*focus))))continue;
+         if(head==a.current&&focus&&simd_distance(p.position,*focus)>60)continue;
+-        float approach=(r?TransitFootAccess(r,g,p,speed,time,eta):0)+edges[off[l.origin.intValue]].cost/speed+2.f;
++        float approach=(r?TransitFootAccess(r,g,p,speed,time,eta):0)+HWalkCost(edges[off[l.origin.intValue]],_crossingCosts.bytes)/speed+2.f;
+         if(!isfinite(approach)||eta<approach||eta>approach+65.f)continue;
+         float ride=l.datedRideSeconds;if(!isfinite(ride)||eta+ride+last/speed>=bestTime)continue;
+         NSMutableDictionary *endG=[NSMutableDictionary dictionary],*endN=[NSMutableDictionary dictionary];
+@@ -1877,7 +1906,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
+         float gap=simd_distance_squared(person.position,points[node]);
+         if(gap>=gaps[2]||offsets[node]==offsets[node+1])continue;
+         BOOL zebra=NO;
+-        for(uint32_t j=offsets[node];j<offsets[node+1];++j)zebra|=edges[j].crossing>=0;
++        for(uint32_t j=offsets[node];j<offsets[node+1];++j)zebra|=edges[j].hasCrossing;
+         if(zebra)continue; // do not enter at a crosswalk gate from mid-lane
+         int k=2;while(k>0&&gap<gaps[k-1]){gaps[k]=gaps[k-1];bestNodes[k]=bestNodes[k-1];--k;}
+         gaps[k]=gap;bestNodes[k]=node;
+@@ -2067,7 +2096,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
+     NSInteger end=h;while(end<(NSInteger)rp.route.count&&!a.nodesAt[@(end)])++end;
+     if(end>=(NSInteger)rp.route.count)return NO;
+     int start=(int)a.lastNode,finish=[a.nodesAt[@(end)] intValue];const uint32_t *off=_offsets.bytes;const HWalkEdge *links=_edges.bytes;
+-    int zebra=-1;for(uint32_t i=off[start];i<off[start+1];i++)if(links[i].to==finish&&(links[i].lanes&1)&&links[i].crossing>=0){zebra=links[i].crossing;break;}
++    int zebra=-1;for(uint32_t i=off[start];i<off[start+1];i++)if(links[i].to==finish&&(links[i].lanes&1)&&links[i].hasCrossing){zebra=HWalkCrossingID(links[i],_crossingCosts.bytes);break;}
+     if(zebra<0)return NO;
+     simd_float2 left=[self point:start],right=[self point:finish],axis=right-left;
+     float length=simd_length(axis);if(length<3)return NO;axis/=length;simd_float2 side={-axis.y,axis.x};
+@@ -2125,6 +2154,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
+     NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(float)],*storage=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
+     HWalkHeap heap={storage.mutableBytes,0,storage.length/sizeof(HWalkQueue)};
+     float *d=data.mutableBytes;
++    const HWalkCrossing *crossings=_crossingCosts.bytes;
+     for(int i=0;i<n;++i) {
+         d[i]=INFINITY;
+         if(i<_ordinaryNodeCount&&simd_distance_squared(points[i],focus)<=52*52){d[i]=0;Push(&heap,storage,(HWalkQueue){i,0});}
+@@ -2132,7 +2162,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
+     while(heap.count) {
+         HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
+         for(uint32_t j=off[q.node];j<off[q.node+1];++j) {
+-            HWalkEdge e=edges[j];float candidate=q.score+e.cost;
++            HWalkEdge e=edges[j];float candidate=q.score+HWalkCost(e,crossings);
+             if(candidate>=d[e.to]||candidate>115)continue;
+             d[e.to]=candidate;Push(&heap,storage,(HWalkQueue){e.to,candidate});
+         }
+diff --git a/games/harbor-district/cgame/HWalkEdge.h b/games/harbor-district/cgame/HWalkEdge.h
+index 988850c..9468527 100644
+--- a/games/harbor-district/cgame/HWalkEdge.h
++++ b/games/harbor-district/cgame/HWalkEdge.h
+@@ -1,11 +1,35 @@
+ #pragma once
+ #include <stdint.h>
+ 
+-// In-memory only. Nodes are bounded at 200,000 and all four lane bits
+-// are retained; crossing and path cost stay full precision. Never serialize
+-// this implementation-defined bit-field layout or take its member address.
+-typedef struct { uint32_t to:28, lanes:4; int32_t crossing; float cost; } HWalkEdge;
+-_Static_assert(sizeof(HWalkEdge)==12,"Packed immutable pedestrian adjacency edge");
++// Each undirected crossing has two directed edges with the same exact cost
++// and survey ID. Ordinary edges keep their float cost inline. The graph
++// loader validates all endpoints (at most 200,000 nodes) before packing.
++// This layout is private to memory, never used as a wire format.
++typedef struct { int32_t identifier; float cost; } HWalkCrossing;
++typedef struct {
++    uint32_t to:27, lanes:4, hasCrossing:1;
++    union { float directCost; uint32_t crossingIndex; };
++} HWalkEdge;
++_Static_assert(sizeof(HWalkEdge)==8 && sizeof(HWalkCrossing)==8,"Pedestrian adjacency layout");
++
++static inline float HWalkCost(HWalkEdge edge,const HWalkCrossing *crossings) {
++    return edge.hasCrossing ? crossings[edge.crossingIndex].cost : edge.directCost;
++}
++static inline int32_t HWalkCrossingID(HWalkEdge edge,const HWalkCrossing *crossings) {
++    return edge.hasCrossing ? crossings[edge.crossingIndex].identifier : -1;
++}
++
++// A predecessor edge belongs to exactly one half-open adjacency range.
++// Look it up only on the final path, including past isolated nodes.
++static inline uint32_t HWalkOrigin(const uint32_t *offsets,uint32_t count,uint32_t edge) {
++    uint32_t low=0,high=count;
++    while(low+1<high) {
++        uint32_t mid=low+(high-low)/2;
++        if(offsets[mid]<=edge)low=mid;
++        else high=mid;
++    }
++    return low;
++}
+ 
+ // A bus stop only reaches nodes within a 215 m walk. Each group of 32 nodes
+ // stores a reachability mask and an offset into the packed centimetres.
+diff --git a/games/harbor-district/tests/PedestrianTests.m b/games/harbor-district/tests/PedestrianTests.m
+index f2fa06e..1c6a357 100644
+--- a/games/harbor-district/tests/PedestrianTests.m
++++ b/games/harbor-district/tests/PedestrianTests.m
+@@ -1292,7 +1292,17 @@ static NSData *OracleEdges(HWalkNetwork *net) {
+     NSUInteger n=src.length/sizeof(HWalkEdge);const HWalkEdge *in=src.bytes;
+     NSMutableData *copy=[NSMutableData dataWithLength:n*sizeof(HSearchOracleEdge)];
+     HSearchOracleEdge *out=copy.mutableBytes;
+-    for(NSUInteger i=0;i<n;++i)out[i]=(HSearchOracleEdge){in[i].to,in[i].crossing,in[i].cost,in[i].lanes};
++    NSData *table=[net valueForKey:@"crossingCosts"];
++    HCheck(table.length%sizeof(HWalkCrossing)==0);
++    const HWalkCrossing *crossings=table.bytes;
++    NSUInteger used=0;
++    for(NSUInteger i=0;i<n;++i) {
++        HCheck(!in[i].hasCrossing || in[i].crossingIndex<table.length/sizeof(*crossings));
++        used+=in[i].hasCrossing;
++        out[i]=(HSearchOracleEdge){in[i].to,HWalkCrossingID(in[i],crossings),HWalkCost(in[i],crossings),in[i].lanes};
++    }
++    HCheck(used==2*(table.length/sizeof(*crossings)));
++    HCheck(src.length+table.length<=12*n);
+     return copy;
+ }
+ typedef struct {int node;float score;} HSearchOracleItem;
+@@ -1462,6 +1472,9 @@ static void CheckSearchActual(void) {
+     }
+     const simd_float2 *points=nodeData.bytes;int n=(int)(nodeData.length/sizeof(*points));
+     __attribute__((objc_precise_lifetime)) NSData *liveEdges=OracleEdges(network);
++    NSData *liveOffsets=[network valueForKey:@"offsets"];
++    const uint32_t *starts=liveOffsets.bytes;
++    uint32_t liveNodes=(uint32_t)(liveOffsets.length/sizeof(*starts)-1);
+     const HSearchOracleEdge *live=liveEdges.bytes;NSUInteger liveCount=liveEdges.length/sizeof(*live);
+     const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
+     float *d=malloc(n*sizeof(*d)),*oracleCongestion=malloc(n*sizeof(*oracleCongestion));int *prev=malloc(n*sizeof(*prev));
+@@ -1501,7 +1514,7 @@ static void CheckSearchActual(void) {
+         BOOL found=[network searchFrom:from to:goal avoid:avoid];
+         newTime+=CFAbsoluteTimeGetCurrent()-start;
+         NSData *actualState=[network valueForKey:@"searchState"],*actualDistance=[network valueForKey:@"searchDistance"],
+-            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"];
++            *actualVia=[network valueForKey:@"searchVia"];
+         HCheck(actualState.length>=n);
+         start=CFAbsoluteTimeGetCurrent();
+         memset(closed,0,n);for(int i=0;i<n;++i)d[i]=INFINITY;
+@@ -1529,11 +1542,13 @@ static void CheckSearchActual(void) {
+             HCheck(((state[i]&0x80)!=0)==(closed[i]!=0));
+             HCheck(2.5f*(state[i]&0x0f)==fminf(20,oracleCongestion[i]));
+         }
+-        const int *ap=actualPrev.bytes;const uint32_t *av=actualVia.bytes;
++        const uint32_t *av=actualVia.bytes;
+         HCheck(actualVia.length>=n*sizeof(*av));
+         for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i])){
+             HCheck(av[i]<liveCount); HSearchOracleEdge actual=live[av[i]];
+-            HCheck(ap[i]==prev[i]&&actual.to==via[i].to&&actual.crossing==via[i].crossing&&actual.cost==via[i].cost&&(actual.lanes&3u)==via[i].lanes);
++            HCheck(HWalkOrigin(starts,liveNodes,av[i])==(uint32_t)prev[i]);
++            HCheck(starts[prev[i]]<=av[i]&&av[i]<starts[prev[i]+1]);
++            HCheck(actual.to==via[i].to&&actual.crossing==via[i].crossing&&actual.cost==via[i].cost&&(actual.lanes&3u)==via[i].lanes);
+         }
+         queries++;failures+=!found;caps+=expanded==3500;
+         candidateWork+=expanded;legacyWork+=expanded*(found?1:2);
+diff --git a/games/harbor-district/tests/WalkAccessTest.c b/games/harbor-district/tests/WalkAccessTest.c
+index 9e545f5..774e7a7 100644
+--- a/games/harbor-district/tests/WalkAccessTest.c
++++ b/games/harbor-district/tests/WalkAccessTest.c
+@@ -30,7 +30,24 @@ static void check(size_t count,unsigned density) {
+     free(data);free(d);
+ }
+ 
++static void checkEdges(void) {
++    HWalkCrossing crossings[]={{0,1.25f},{INT32_MAX,12.345f}};
++    HWalkEdge lane={.to=199999,.lanes=15,.directCost=.015f};
++    assert(lane.to==199999 && lane.lanes==15 && !lane.hasCrossing);
++    assert(HWalkCrossingID(lane,NULL)==-1 && HWalkCost(lane,NULL)==.015f);
++    for(uint32_t i=0;i<2;++i) {
++        HWalkEdge step={.to=i,.lanes=5,.hasCrossing=1,.crossingIndex=i};
++        assert(HWalkCost(step,crossings)==crossings[i].cost);
++        assert(HWalkCrossingID(step,crossings)==crossings[i].identifier);
++    }
++    // Empty rows before, between and after vertices with parallel edges.
++    const uint32_t starts[]={0,0,2,2,2,3,7,7};
++    for(uint32_t node=0;node<7;++node)
++        for(uint32_t e=starts[node];e<starts[node+1];++e)
++            assert(HWalkOrigin(starts,7,e)==node);
++}
+ int main(void) {
++    checkEdges();
+     const size_t counts[]={1,4,5,31,32,33,63,64,65,50094,200000};
+     const unsigned densities[]={0,1,5,49,86,87,88,100,101};
+     for(size_t i=0;i<sizeof(counts)/sizeof(*counts);++i)
+diff --git a/games/harbor-district/cgame/HTraffic.m b/games/harbor-district/cgame/HTraffic.m
+index 25fa589..ee0e63e 100644
+--- a/games/harbor-district/cgame/HTraffic.m
++++ b/games/harbor-district/cgame/HTraffic.m
+@@ -170,15 +170,16 @@ static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
+     simd_float2 delta=lead.position-follower.position;
+     if(simd_dot(delta,v)<=lead.model.halfSize.y+follower.model.halfSize.y+.15f)return NO;
+     simd_float2 rear=follower.position-v*follower.model.rearOffset;
+-    HPatrol *public=[follower.patrol copy],*private=[lead.patrol copy];
++    HPatrol *public=follower.patrol,*private=lead.patrol;
++    NSInteger leadCursor=private.next,followCursor=public.next;
+     simd_float2 leadRear=lead.position-u*lead.model.rearOffset;
+     // Do not sample beyond the signed original-source handback of a finite leg.
+     float remaining=[private remainingFrom:leadRear maximum:6];
+     simd_float2 witness[]={lead.position-u*lead.model.halfSize.y,lead.position+u*lead.model.halfSize.y,
+-        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining))]};
++        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining)) cursor:&leadCursor]};
+     for(unsigned i=0;i<sizeof(witness)/sizeof(witness[0]);i++){
+         float forward=simd_dot(witness[i]-rear,v);
+-        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward],witness[i])>.4f)return NO;
++        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward cursor:&followCursor],witness[i])>.4f)return NO;
+     }
+     return YES;
+ }
+@@ -211,12 +212,14 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+     float radius=hypotf(h.x,h.y+offset),maxCurve=tanf(lock)/wheel;
+     float length=simd_length(delta)+h.y+other.halfSize.y+offset+1.f;
+     if(!isfinite(length)||length>21.f)return 0;
+-    HPatrol *preview=[bus.patrol copy];float yaw=bus.yaw,last=first;
++    HPatrol *preview=bus.patrol;
++    NSInteger cursor=preview.next;
++    float yaw=bus.yaw,last=first;
+     // The real 3m look-ahead controller, not an imaginary straight chord.
+     // A footprint point travels at most ds + radius*abs(angle). Deduct half
+     // that bound from endpoint gaps to include the middle of every interval.
+     for(float s=0;s<length;s+=ds) {
+-        simd_float2 right={-nose.y,nose.x},aim=[preview lookAheadFrom:rear metres:3]-rear;
++        simd_float2 right={-nose.y,nose.x},aim=[preview lookAheadFrom:rear metres:3 cursor:&cursor]-rear;
+         float curve=HClamp(2*simd_dot(aim,right)/fmaxf(.01f,simd_length_squared(aim)),-maxCurve,maxCurve);
+         float angle=curve*ds;rear+=HForward(yaw+.5f*angle)*ds;yaw+=angle;nose=HForward(yaw);
+         float gap=HCarHullGap(rear+nose*offset,nose,h,other.position,v,other.halfSize);
+@@ -263,22 +266,34 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
+     return [self approachLimits:cars signals:signals gradeCity:nil];
+ }
+ + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(id<HCity>)city {
+-    __attribute__((objc_precise_lifetime)) NSMutableData *laneStorage = [NSMutableData dataWithLength:cars.count * sizeof(HTrafficLane)];
+-    HTrafficLane *lanes = laneStorage.mutableBytes;
++    return [self approachLimits:cars signals:signals gradeCity:city laneStorage:[NSMutableData data]];
++}
+++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals
++                                                gradeCity:(id<HCity>)city laneStorage:(NSMutableData *)storage {
++    // One world owns this scratch space. Only moving lanes need samples.
++    NSUInteger capacity=storage.length/sizeof(HTrafficLane);
++    HTrafficLane *lanes=storage.mutableBytes;
+     NSUInteger laneCount = 0;
+     for (NSUInteger i = 0; i < cars.count; ++i) {
+         HCar *car = cars[i];
+         if (!car.patrol.flow || car.patrol.dwellUntil>0) continue;
+-        HPatrol *path = [car.patrol copy];
++        HPatrol *path=car.patrol;
++        NSInteger cursor=path.next;
++        if(laneCount==capacity) {
++            capacity=MIN(cars.count,MAX((NSUInteger)8,capacity*2));
++            storage.length=capacity*sizeof(HTrafficLane);
++            lanes=storage.mutableBytes;
++        }
+         NSNumber *signal = signals[car.identifier];
+         float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
+         HTrafficLane *lane = &lanes[laneCount++];
++        lane->levelsReady=NO;
+         lane->carIndex = i;
+         lane->points[0] = car.position;
+         lane->graded=city && (car.patrol.heights || car.travelHeight);
+         lane->count = 1;
+         for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i)
+-            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep];
++            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep cursor:&cursor];
+     }
+     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
+     for (NSUInteger i = 0; i < laneCount; ++i) {
+diff --git a/games/harbor-district/cgame/HTypes.m b/games/harbor-district/cgame/HTypes.m
+index 2b51400..a10b3b3 100644
+--- a/games/harbor-district/cgame/HTypes.m
++++ b/games/harbor-district/cgame/HTypes.m
+@@ -149,18 +149,24 @@ static uint32_t HCivilianSeed(NSString *identity) {
+     return sqrtf(limit);
+ }
+ - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres {
++    return [self lookAheadFrom:point metres:metres cursor:NULL];
++}
++- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger *)cursor {
++    NSInteger next=cursor ? *cursor : _next;
+     NSInteger count = _route.count;
+     simd_float2 origin = point;
+     for (NSInteger n = 0; n < count; n++) {
+-        simd_float2 start = HRoutePointAt(_route,(_next+count-1)%count), segment = HRoutePointAt(_route,_next)-start;
++        simd_float2 start = HRoutePointAt(_route,(next+count-1)%count), segment = HRoutePointAt(_route,next)-start;
+         float span = simd_length_squared(segment), projection = simd_dot(point-start,segment);
+-        if (projection < span || self.lastLeg) {
++        if (projection < span || (_flow && !_circuit && next==count-1)) {
+             origin = start + segment*fmaxf(0,projection/span);
+             break;
+         }
+-        [self advance];
++        if (cursor) next=[self after:next];
++        else { [self advance]; next=_next; }
+     }
+-    NSInteger i = _next;
++    if (cursor) *cursor=next;
++    NSInteger i = next;
+     for (NSInteger n = 0; n < count; n++) {
+         simd_float2 end = HRoutePointAt(_route,i), delta = end-origin;
+         float span = simd_length(delta);
+diff --git a/games/harbor-district/cgame/HWorld.m b/games/harbor-district/cgame/HWorld.m
+index 2772196..845429f 100644
+--- a/games/harbor-district/cgame/HWorld.m
++++ b/games/harbor-district/cgame/HWorld.m
+@@ -182,7 +182,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
+     NSMutableArray<HPerson *> *_people;
+     HWalkNetwork *_walkNetwork;
+     float _nextPedestrians;
+-    NSMutableData *_carObstacles, *_walkerPositions;
++    NSMutableData *_carObstacles, *_walkerPositions, *_laneStorage;
+     BOOL _gradeTraffic, _pedestrianContact;
+     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
+     NSMapTable<NSDictionary *,NSNumber *> *_questLevels; // exact authored option identity → validated surface
+@@ -1813,7 +1813,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
+                 if(stop&&(!old||stop.floatValue<old.floatValue))stops[other.identifier]=stop;
+             }
+         }
+-        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
++        if (!_laneStorage) _laneStorage=[NSMutableData data];
++        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity laneStorage:_laneStorage];
+         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
+             walkers[traffic.walkerCount++] = p.position;
+             walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);
+diff --git a/games/harbor-district/cgame/Harbor.h b/games/harbor-district/cgame/Harbor.h
+index c3633ed..838038e 100644
+--- a/games/harbor-district/cgame/Harbor.h
++++ b/games/harbor-district/cgame/Harbor.h
+@@ -88,6 +88,8 @@ NSURL *HDataDirectory(void);
+ - (void)advance;
+ - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake;
+ - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres;
++// Preview several samples with a caller-owned waypoint, leaving the live patrol untouched.
++- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger * _Nullable)cursor;
+ @end
+ 
+ @interface HCarModel : NSObject
+@@ -484,6 +486,8 @@ BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, si
+ - (nullable NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time;
+ + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals;
+ + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(nullable id<HCity>)city;
+++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals
++                                                gradeCity:(nullable id<HCity>)city laneStorage:(NSMutableData *)storage;
+ - (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
+                        approach:(nullable NSNumber *)approach;
+ @end
+diff --git a/games/harbor-district/tests/TrafficTests.m b/games/harbor-district/tests/TrafficTests.m
+index 8de45eb..6bf2808 100644
+--- a/games/harbor-district/tests/TrafficTests.m
++++ b/games/harbor-district/tests/TrafficTests.m
+@@ -453,7 +453,27 @@ static void CheckGradeTraffic(void) {
+     car.position=(simd_float2){0,15};car.patrol.flow=@0;
+     HCar *other=TrafficCar(@"ground",(simd_float2){-10,25},M_PI_2,0,[HCarModel sedan]);
+     other.patrol=TrafficPatrol(@[HBox((simd_float2){-10,25}),HBox((simd_float2){0,25}),HBox((simd_float2){20,25})],10);other.patrol.flow=@1;
+-    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==0);
++    NSMutableData *laneStorage=[NSMutableData data];
++    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city laneStorage:laneStorage].count==0);
++    NSUInteger laneBytes=laneStorage.length;
++    HCheck(laneBytes>0);
++    NSInteger first=car.patrol.next,second=other.patrol.next;
++    // The positions below cross a waypoint and then reach the end of a
++    // finite route. Only the private cursor may advance during prediction.
++    HPatrol *preview=[car.patrol copy];
++    NSInteger cursor=first;
++    for(int z=15;z<=45;z+=5) {
++        simd_float2 p={0,z};
++        simd_float2 a=[preview lookAheadFrom:p metres:7];
++        simd_float2 b=[car.patrol lookAheadFrom:p metres:7 cursor:&cursor];
++        HCheck(simd_equal(a,b) && cursor==preview.next && car.patrol.next==first);
++    }
++    HCheck(cursor==2);
++    // Change the height profile while reusing the slots. Stale levels
++    // would keep the crossing clear even though both cars now meet.
++    car.patrol.heights=[NSData dataWithBytes:low length:sizeof(low)];
++    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city laneStorage:laneStorage].count==1);
++    HCheck(laneStorage.length==laneBytes && car.patrol.next==first && other.patrol.next==second);
+     car.patrol.heights=nil;
+     HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==1);
+     HCheck(fixture.contactQueries==0); // never triangulate a terrain tile for traffic separation
+diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
+index c7d463f..39e2cce 100644
+--- a/games/harbor-district/cgame/HVehicleArt.m
++++ b/games/harbor-district/cgame/HVehicleArt.m
+@@ -417,6 +417,7 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
+     NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
+                          [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
+                          [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
++    sources = MeshInterleaveFloatSources(sources);
+     NSArray *elements = @[MeshPooledTriangleElement16(pool,indices)];
+     NSMutableArray *result = [NSMutableArray array];
+     for (SCNMaterial *material in materials) {
+@@ -723,7 +724,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
+         [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticColor
+             vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(*color)]];
+     }
+-    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[MeshPooledTriangleElement16(pool,indexData)]];
++    result.geometry = [SCNGeometry geometryWithSources:MeshInterleaveFloatSources(sources) elements:@[MeshPooledTriangleElement16(pool,indexData)]];
+     SCNMaterial *material = palette[name];
+     if (!material) palette[name] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
+     result.geometry.firstMaterial = material;
+diff --git a/games/harbor-district/tests/VehicleFinishReview.m b/games/harbor-district/tests/VehicleFinishReview.m
+index 822bfa0..5b53771 100644
+--- a/games/harbor-district/tests/VehicleFinishReview.m
++++ b/games/harbor-district/tests/VehicleFinishReview.m
+@@ -35,6 +35,33 @@ static NSUInteger CheckDent(HVehicleArtLibrary *library,HCarModel *model,NSURL *
+         .halfWidth=model.halfSize.x,.halfLength=model.halfSize.y,.lift=model.lift,.hinge=model.hinge.y,.pillar=HDamagePillar(model),.crown=crown}];
+     HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node;
+     HVehicleMounted *mount=[art mountOn:root finish:(HVehicleFinish){0x407786,3,-1,0}];
++    // Check intact positions and normals through the shared stream before
++    // comparing the independently deformed mesh with the original math.
++    for (int lod=0;lod<2;++lod) {
++        NSArray *parts=mesh[lod?@"farParts":@"parts"];
++        NSArray<SCNNode *> *nodes=(lod?mount.far:mount.near).childNodes;
++        HCheck(nodes.count>=parts.count);
++        for (NSUInteger k=0;k<parts.count;++k) @autoreleasepool {
++            NSDictionary *part=parts[k];
++            SCNGeometry *geometry=nodes[k].geometry;
++            SCNGeometrySource *p=[geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
++            SCNGeometrySource *n=[geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
++            HCheck(p && n && p.vectorCount==n.vectorCount && (NSUInteger)p.vectorCount==[part[@"positions"] count]/3);
++            if (p.bytesPerComponent!=4 || n.bytesPerComponent!=4) continue;
++            HCheck(p.data==n.data && p.dataOffset==0 && n.dataOffset==12 && p.dataStride==n.dataStride);
++            for (SCNGeometrySource *s in geometry.geometrySources) {
++                HCheck(s.data==p.data && s.dataStride==p.dataStride && s.vectorCount==p.vectorCount);
++                HCheck(s.dataOffset+s.componentsPerVector*s.bytesPerComponent<=s.dataStride);
++            }
++            NSData *stream=p.data;
++            HCheck(stream.length==(NSUInteger)(p.dataStride*p.vectorCount));
++            for (NSInteger i=0;i<p.vectorCount;++i) {
++                const uint8_t *row=(const uint8_t *)stream.bytes+i*p.dataStride;
++                simd_float3 pos=AuthoredVector(part[@"positions"],i*3),normal=AuthoredVector(part[@"normals"],i*3);
++                HCheck(!memcmp(row,&pos,3*sizeof(float)) && !memcmp(row+n.dataOffset,&normal,3*sizeof(float)));
++            }
++        }
++    }
+     [art setDamage:damage model:model on:mount departing:nil];
+     NSUInteger total=0;
+     for(int lod=0;lod<2;++lod){
+diff --git a/plugins/mesh/Mesh.h b/plugins/mesh/Mesh.h
+index ac369f8..e6b671b 100644
+--- a/plugins/mesh/Mesh.h
++++ b/plugins/mesh/Mesh.h
+@@ -32,6 +32,42 @@ static inline SCNGeometrySource *MeshFloatSource(NSData *data, SCNGeometrySource
+                                           dataOffset:offset dataStride:stride];
+ }
+ 
++// Planar attributes can each cost a full Metal allocation. Publish one
++// immutable float stream with CPU-readable offsets for hits and deformation.
++// Leave unsupported or already interleaved layouts untouched.
++static inline NSArray<SCNGeometrySource *> *MeshInterleaveFloatSources(NSArray<SCNGeometrySource *> *sources) {
++    NSInteger count = sources.firstObject.vectorCount;
++    if (count <= 0 || sources.count < 2 || sources.count > 4) return sources;
++    NSUInteger stride = 0;
++    for (SCNGeometrySource *s in sources) {
++        if (s.vectorCount != count || !s.floatComponents || s.bytesPerComponent != sizeof(float) ||
++            s.componentsPerVector < 1 || s.componentsPerVector > 4 || s.dataOffset != 0) return sources;
++        NSUInteger width = s.componentsPerVector * sizeof(float);
++        if (s.dataStride != (NSInteger)width || (NSUInteger)count > s.data.length / width) return sources;
++        stride += width;
++    }
++    if ((NSUInteger)count > NSUIntegerMax / stride) return sources;
++    uint8_t *bytes = (uint8_t *)malloc(count * stride);
++    if (!bytes) return sources;
++    NSUInteger offset = 0;
++    for (SCNGeometrySource *s in sources) {
++        NSUInteger width = s.dataStride;
++        __attribute__((objc_precise_lifetime)) NSData *data = s.data;
++        const uint8_t *input = data.bytes;
++        for (NSInteger i = 0; i < count; ++i)
++            memcpy(bytes + i * stride + offset, input + i * width, width);
++        offset += width;
++    }
++    NSData *stream = [NSData dataWithBytesNoCopy:bytes length:count * stride freeWhenDone:YES];
++    NSMutableArray *result = [NSMutableArray arrayWithCapacity:sources.count];
++    offset = 0;
++    for (SCNGeometrySource *s in sources) {
++        [result addObject:MeshFloatSource(stream, s.semantic, s.componentsPerVector, offset, stride)];
++        offset += s.dataStride;
++    }
++    return result;
++}
++
+ static inline SCNGeometryElement *MeshTriangles(NSData *indices, NSUInteger indexSize) {
+     return [SCNGeometryElement geometryElementWithData:indices primitiveType:SCNGeometryPrimitiveTypeTriangles
+                                         primitiveCount:indices.length / (3 * indexSize)
