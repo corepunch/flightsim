@@ -90,6 +90,17 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     SkeletalLocalPack *_pack;
 #endif
 }
+#if TARGET_OS_OSX
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue {
+    return !_pack || [_pack prepareForCommandQueue:queue];
+}
+- (void)commitSkinning { [_pack commitSkinning]; }
+- (void)waitForSkinning { [_pack waitForSkinning]; }
+#else
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue { return YES; }
+- (void)commitSkinning {}
+- (void)waitForSkinning {}
+#endif
 - (instancetype)initWithError:(NSError **)error {
     if (!(self=[super init])) return nil;
 #if TARGET_OS_OSX

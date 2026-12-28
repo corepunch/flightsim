@@ -130,6 +130,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 // from that exact native camera (including collision-adjusted third person).
 - (void)publishInteriorCameraInViewport:(CGSize)viewport dt:(float)dt {
     [_interior publishToCamera:_camera dt:dt];
+    [_characters commitSkinning];
     [_worldScene updateForCamera:_camera viewport:viewport time:_game.elapsed];
 }
 - (HInteriorPortal *)nearbyPublicDoor {
@@ -370,6 +371,8 @@ static const CGSize PhotoSize = {960, 540};
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.scene = _scene;
     renderer.pointOfView = _camera;
+    // Snapshot rendering uses its own queue.
+    [_characters waitForSkinning];
     id image = [renderer snapshotAtTime:_game.elapsed withSize:PhotoSize
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
     if (evidence && image) _overlay.evidence = [SKTexture textureWithImage:image];

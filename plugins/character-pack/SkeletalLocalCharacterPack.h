@@ -27,6 +27,12 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface SkeletalLocalPack : NSObject
+// Select the scene's queue before mounting any characters. CPU-only clients
+// can continue to evaluate a pack without a renderer.
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue;
+- (void)commitSkinning;
+// Only needed when another queue (e.g. photo capture) consumes the scene.
+- (void)waitForSkinning;
 @property(nonatomic,readonly) BOOL comparisonOnly;
 // Shared immutable skin source only: vertex offset table, influences and any
 // per-joint decode ranges. Excludes rendered streams, textures and animations.

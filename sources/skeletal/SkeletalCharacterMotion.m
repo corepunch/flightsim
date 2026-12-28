@@ -7,10 +7,7 @@ typedef struct {
     simd_double3 translation;
 } LocalTransform;
 
-typedef struct {
-    uint32_t bone;
-    float weight, x, y, z, nx, ny, nz;
-} Influence;
+typedef FSSkinInfluence32 Influence;
 _Static_assert(sizeof(Influence) == 32, "exact local-offset encoding");
 static uint32_t OffsetAt(const uint8_t *bytes, NSUInteger index) {
     uint32_t value;
