@@ -1,5 +1,7 @@
 DRIFT_WITNESS := Fleet
+ifneq ($(WITNESS_ARGS),--fleet-only)
 WITNESS_INDUSTRIAL := 1
+endif
 include games/driftline/tests/Witness.mk
 .PHONY: fleet-review-resources
 witness: fleet-review-resources

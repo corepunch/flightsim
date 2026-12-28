@@ -70,10 +70,16 @@ static void Aim(DWorld *w,simd_float3 p){
 - (void)sync:(float)dt{[_renderer sync:dt viewport:CGSizeMake(1280,720)];[_hud refresh];CHECK(!_renderer.stationLoadError);}
 - (void)frame:(NSString *)name{
     [self sync:1.f/30];
+    // The fleet-only pass tests the live hulls and HUD without drawing a
+    // station. Keep the real BSP loaded for collision and placement checks.
+    SCNNode *station=_worldScene.renderer.node;
+    BOOL hidden=station.hidden;
+    if(!_out)station.hidden=YES;
     NSImage *img=[_metal snapshotAtTime:1 withSize:NSMakeSize(1280,720) antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    if(!_out)station.hidden=hidden;
     CHECK(img);NSBitmapImageRep *bmp=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
     NSData *png=[bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}];CHECK(png.length>10000);
-    CHECK([png writeToURL:[_out URLByAppendingPathComponent:name] atomically:YES]);
+    if(_out)CHECK([png writeToURL:[_out URLByAppendingPathComponent:name] atomically:YES]);
 }
 - (void)checkLayout:(DWorld *)w {
     // Measure real SpriteKit text rectangles, not a string-length estimate.
@@ -159,8 +165,12 @@ static void TransferFrames(DWorld *w,FleetVisual *v,NSString *name){
 int main(int argc,const char *argv[]){@autoreleasepool {
     setvbuf(stdout,NULL,_IONBF,0);[NSApplication sharedApplication];FSSetGame(@"Driftline");EngineRegisterPackages(EngineRegistry.shared);
     saveURL=[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
-    NSURL *out=argc>1?[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]:[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-    CHECK([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    BOOL fleetOnly=argc==2 && [@(argv[1]) isEqual:@"--fleet-only"];
+    NSURL *out=nil;
+    if(!fleetOnly){
+        out=argc>1?[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]:[[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+        CHECK([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    }
     DTrade *trade=[DTrade loadDefault:NULL];CHECK(trade);trade.ledger.credits=7000;
     DWorld *w=[[FleetSaveWorld alloc]initWithTrade:trade];CHECK(w&&w.trade.ledger.credits==7000);
     CHECK([w parkedCraftAt:@"drift"].count==6);for(NSString *sid in @[@"sluice",@"cinder",@"helix",@"freeport"])CHECK([w parkedCraftAt:sid].count==2);

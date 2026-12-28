@@ -206,6 +206,9 @@ fit and active dock checks as dealer hulls.
 combinations in the shipping compiled maps; native Portal and Outpost
 witnesses check actual moving hull/door collision, and Career/Fleet
 witnesses check real player input, payments, stock and saved ownership.
+The Fleet witness with `WITNESS_ARGS=--fleet-only` exercises the ship meshes
+and HUD in Metal without drawing the station or writing frames. The full
+Fleet capture includes station scenery and requires the private pack and bakes.
 
 [DMode](cgame/DMode.m) plays [GameAudio](../../sources/audio/Audio.h) cues
 and the shared engine/boost loops. Original Driftline clips live in

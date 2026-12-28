@@ -65,7 +65,7 @@ jobs:
           make -f tools/review/TextureImagesChecks.mk check-texture-images
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CareerWitness.mk witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/CrewPopulationWitness.mk witness
-          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FleetWitness.mk witness
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/FleetWitness.mk witness WITNESS_ARGS=--fleet-only
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Facing witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=Sky witness
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/driftline/tests/Witness.mk DRIFT_WITNESS=CrewContact witness
