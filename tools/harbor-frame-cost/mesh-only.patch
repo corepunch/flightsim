@@ -1,0 +1,88 @@
+diff --git a/plugins/mesh/MeshPickableAttributes.h b/plugins/mesh/MeshPickableAttributes.h
+index 3c55bc7..e514e3a 100644
+--- a/plugins/mesh/MeshPickableAttributes.h
++++ b/plugins/mesh/MeshPickableAttributes.h
+@@ -23,6 +23,17 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+ const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger *length);
+ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source);
+ 
++// Extended terrain channels carry lighting, lane IDs, widths and walkway
++// coordinates. Keep their signed range, including values outside [0,1].
++typedef struct { int8_t normal[3]; uint8_t reserved; __fp16 channels[4]; } MeshTerrainShading;
++_Static_assert(sizeof(MeshTerrainShading)==12,"Terrain shading vertex ABI");
++
++// Newly generated position/normal/UV float records and a separate float4
++// stream. Returns nil for unsupported data, devices or failed allocations.
++// Retains exact CPU-readable position and UV values for native picking.
++SCNGeometry *MeshTerrainGeometry(NSData *vertices, NSData *colors,
++                                 NSArray<SCNGeometryElement *> *elements, id<MTLDevice> device);
++
+ // Pool freshly built, immutable, local-space triangle indices with the
+ // default primitive range. Only call before attaching unmodified geometries
+ // without authored LODs, animation, custom bounds or material replacement.
+diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
+index 2a04518..ce2e33c 100644
+--- a/plugins/mesh/MeshPickableAttributes.m
++++ b/plugins/mesh/MeshPickableAttributes.m
+@@ -1,5 +1,8 @@
+ #import "MeshPickableAttributes.h"
+ #import <objc/runtime.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
+ static char MeshAttributeOwnerKey;
+ id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source){
+     if(![source.semantic isEqual:SCNGeometrySourceSemanticNormal] && ![source.semantic isEqual:SCNGeometrySourceSemanticColor])return nil;
+@@ -33,6 +36,52 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
+     return geometry;
+ }
+ 
++SCNGeometry *MeshTerrainGeometry(NSData *vertices, NSData *colors,
++                                 NSArray<SCNGeometryElement *> *elements, id<MTLDevice> device) {
++    const NSUInteger stride = 8*sizeof(float);
++    NSUInteger count = vertices.length / stride;
++    if (!device || !count || vertices.length%stride || colors.length!=count*4*sizeof(float) || !elements.count)
++        return nil;
++
++    id<MTLBuffer> shading = [device newBufferWithLength:count*sizeof(MeshTerrainShading)
++                                               options:MTLResourceStorageModeShared];
++    MeshTerrainShading *gpu = shading.contents;
++    if (!gpu) return nil;
++    MeshPickableVertex *cpu = malloc(count*sizeof(*cpu));
++    if (!cpu) return nil;
++    const float *v=vertices.bytes, *c=colors.bytes;
++    for (NSUInteger i=0; i<count; ++i, v+=8, c+=4) {
++        memcpy(cpu[i].xyz,v,sizeof(cpu[i].xyz));
++        memcpy(cpu[i].uv,v+6,sizeof(cpu[i].uv));
++        for (int j=0; j<3; ++j) {
++            float n = v[3+j];
++            if (!isfinite(n) || fabsf(n)>1.000001f) { free(cpu); return nil; }
++            gpu[i].normal[j] = (int8_t)lrintf(n*127.f);
++        }
++        gpu[i].reserved = 0;
++        for (int j=0; j<4; ++j) {
++            if (!isfinite(c[j]) || fabsf(c[j])>65504.f) { free(cpu); return nil; }
++            gpu[i].channels[j] = (__fp16)c[j];
++        }
++    }
++
++    NSData *surface = [[NSData alloc] initWithBytesNoCopy:cpu length:count*sizeof(*cpu) freeWhenDone:YES];
++    SCNGeometrySource *pos = [SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticVertex
++        vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
++        dataOffset:0 dataStride:sizeof(*cpu)];
++    SCNGeometrySource *uv = [SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticTexcoord
++        vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
++        dataOffset:offsetof(MeshPickableVertex,uv) dataStride:sizeof(*cpu)];
++    SCNGeometrySource *normal = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatChar3Normalized
++        semantic:SCNGeometrySourceSemanticNormal vertexCount:count dataOffset:0 dataStride:sizeof(*gpu)];
++    SCNGeometrySource *color = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatHalf4
++        semantic:SCNGeometrySourceSemanticColor vertexCount:count dataOffset:offsetof(MeshTerrainShading,channels) dataStride:sizeof(*gpu)];
++    if (!pos || !uv || !normal || !color) return nil;
++    SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[pos,normal,uv,color] elements:elements];
++    if (geometry) objc_setAssociatedObject(geometry,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++    return geometry;
++}
++
+ // SceneKit only exposes the buffer-based element constructor on newer
+ // systems. Test the selector at runtime and retain the data path elsewhere.
+ @interface SCNGeometryElement (MeshMetalElements)

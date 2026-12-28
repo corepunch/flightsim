@@ -1,0 +1,27 @@
+name: Check SceneKit walkway color precision
+on:
+  push:
+    branches: [qa/harbor-walkway-precision-261]
+permissions:
+  contents: read
+jobs:
+  native-startup:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Compare original and packed inputs on a calibrated gradient
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          git apply --check tools/harbor-frame-cost/mesh-only.patch
+          git apply tools/harbor-frame-cost/mesh-only.patch
+          git diff --check
+          xcrun clang -O2 -Wall -fobjc-arc -I. tools/harbor-frame-cost/Walkway.m plugins/mesh/MeshPickableAttributes.m -framework Metal -framework Cocoa -framework SceneKit -o "$RUNNER_TEMP/Walkway"
+          "$RUNNER_TEMP/Walkway"
