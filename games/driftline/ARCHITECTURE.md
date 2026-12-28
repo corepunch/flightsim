@@ -20,6 +20,10 @@ deck. Four [service bays](art/station_service_bay.py) line the solid spans
 on either side of the junction. Their [lower pipes](../../tools/art/service_bay.py)
 also appear in Signal Breach. The [station cook](art/STATION_GEOMETRY.md#airlock-services)
 bakes the fixtures, lights and collision into Drift Station.
+[WorldPipeEffects](../../sources/world/WorldPipeEffects.m) uses the sill
+placements to shade the pipe runs and polished unions in the original BSP.
+The louvres occlude the recessed light. Steam shares the lifetime of the loaded
+interior and follows the station clock.
 Other stations use their own dock interiors after a slow approach.
 T cycles the five stations, asteroid belt and wreck in flight. Docking corridors with
 glowing beacons lead into each hangar or outpost gate.

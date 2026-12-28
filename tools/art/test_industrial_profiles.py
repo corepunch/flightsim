@@ -103,6 +103,11 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(row['surfacePalette'],campaign.PROFILE)
                 side=json.loads((dest/key/'battlefield.json').read_text())
                 original=json.loads((source/key/'battlefield.json').read_text())
+                if key=='cold-return':
+                    authored=json.loads((a.ROOT/'games/signal-breach/tools/cold-return.json').read_text())
+                    self.assertEqual(side['wallEquipment'],authored['wallEquipment'])
+                else:
+                    self.assertNotIn('wallEquipment',side)
                 self.assertEqual(side['tactics'],original['tactics'])
                 self.assertEqual(side['shaders'],original['shaders'])
                 self.assertEqual(side['bspSHA256'],a.sha(dest/key/(key+'.bsp')))
@@ -116,6 +121,20 @@ class ProfileTests(unittest.TestCase):
                         self.assertEqual(registry['samplers'][role],sampler,role)
             with self.assertRaisesRegex(ValueError,'missing Andromeda role'):
                 campaign.pins({'a':'industrial/missing'},registry,outputs)
+
+    def test_private_campaign_rejects_malformed_wall_equipment(self):
+        import andromeda_campaign as campaign
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=root/'environment';(root/'tools').mkdir();source.mkdir()
+            path=root/'tools'/'cold-return.json'
+            for value in (
+                    {'wallEquipment':[{'model':'lower_bank','origin':[0,0,0],'quarterTurns':0}]*5},
+                    {'wallEquipment':[{'model':'lower_bank','origin':[0,0,float('nan')],'quarterTurns':0}]},
+                    {'wallEquipment':[{'model':'lower_bank','origin':[0,0,0],'quarterTurns':4}]},
+                    {'wallEquipment':[{'model':'unknown','origin':[0,0,0],'quarterTurns':0}]}):
+                path.write_text(json.dumps(value))
+                with self.assertRaisesRegex(ValueError,'wall equipment'):
+                    campaign.wall_equipment(source)
 
     def test_station_extensions_do_not_modify_the_tactical_material_set(self):
         import sys

@@ -319,6 +319,7 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
 
 @implementation BreachDepot {
     NSArray<SCNNode *> *_beacons;
+    WorldPipeEffects *_pipeEffects;
     NSArray<SCNMaterial *> *_bspEffectMaterials;
     BOOL _effectActive;
     id<WorldRenderer> _levelRenderer;
@@ -464,10 +465,35 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
     }
     // Configure the actual static world bindings once; the provider owns
     // shader/lightmap sharing across spatial batches for every map.
+    NSArray *equipment=JSONArray(plan,@"wallEquipment");
+    if (equipment.count>WorldPipeMountLimit) return nil;
+    WorldPipeMount mounts[WorldPipeMountLimit];
+    for (NSUInteger i=0;i<equipment.count;i++) {
+        NSDictionary *row=equipment[i];
+        int turns=JSONInt(row,@"quarterTurns",-1);
+        simd_float3 origin=JSONVec3(row,@"origin",(simd_float3){NAN,NAN,NAN});
+        if (![JSONString(row,@"model") isEqual:@"lower_bank"] || turns<0 || turns>3 ||
+            !isfinite(simd_length(origin))) return nil;
+        mounts[i]=(WorldPipeMount){origin,turns*(float)M_PI_2};
+    }
+    if (equipment.count) {
+        _pipeEffects=[[WorldPipeEffects alloc] initWithMounts:mounts count:equipment.count louvres:NO];
+        [_node addChildNode:_pipeEffects.node];
+    }
+    WorldPipeEffects *pipes=_pipeEffects;
+    NSDictionary *finishes=pipes?@{@"prop_iron":@(WorldPipeIron),@"prop_steel":@(WorldPipeSteel),
+                                   @"prop_silver":@(WorldPipeChrome),@"prop_oxide":@(WorldPipePaint)}:nil;
     NSMutableArray *materialsWithEffects=[NSMutableArray array];
     WorldEnumerateStaticMaterials(_levelRenderer,^(NSString *sourceName, SCNMaterial *m) {
         if (!m.multiply.contents) return;
-        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
+        NSArray *paint=plan[@"propPaint"][m.name];
+        NSNumber *finish=paint.count==2?finishes[m.name.lastPathComponent]:nil;
+        if (finish) {
+            [pipes bindMaterial:m finish:finish.unsignedIntValue tint:BreachLightRGB([paint[0] unsignedIntValue])];
+            [materialsWithEffects addObject:m];
+            return;
+        }
+        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,paint,materialsWithEffects);
     });
     if (!materialsWithEffects.count || !DepotBuildLightsAndSigns(_node,plan,directory)) return nil;
     _bspEffectMaterials=[materialsWithEffects copy];
@@ -525,6 +551,7 @@ static BOOL Millimeters(simd_float3 p,WTPoint *out) {
 }
 
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    [_pipeEffects updateAtTime:time];
     if ([_levelRenderer respondsToSelector:@selector(updateForCamera:viewport:time:)])
         [_levelRenderer updateForCamera:camera viewport:viewport time:time];
 }

@@ -153,6 +153,39 @@ static void CheckPluginSelection(void) {
     FSSetGame(game);
 }
 
+static void CheckPipeEffects(void) {
+    WorldPipeMount mounts[]={{{-3,0,1},M_PI_2},{{3,0,1},-M_PI_2}};
+    CHECK(![[WorldPipeEffects alloc] initWithMounts:NULL count:0 louvres:NO]);
+    CHECK(![[WorldPipeEffects alloc] initWithMounts:mounts count:WorldPipeMountLimit+1 louvres:YES]);
+    for (int tall=0;tall<2;tall++) {
+        WorldPipeEffects *fx=[[WorldPipeEffects alloc] initWithMounts:mounts count:2 louvres:tall];
+        CHECK(fx.node.childNodes.count==2);
+        SCNNode *left=fx.node.childNodes.firstObject,*right=fx.node.childNodes.lastObject;
+        CHECK(simd_distance(left.simdPosition,mounts[0].origin)<1.e-5f);
+        SCNNode *puff=left.childNodes.lastObject;
+        CHECK(puff.geometry==right.childNodes.lastObject.geometry);
+        CHECK(!puff.castsShadow && !puff.geometry.firstMaterial.writesToDepthBuffer &&
+              puff.geometry.firstMaterial.readsFromDepthBuffer);
+        simd_float3 initial=puff.simdPosition;
+        [fx updateAtTime:.18];
+        CHECK(simd_distance(initial,puff.simdPosition)>.01f);
+        CHECK(puff.opacity>0 && puff.opacity<.5f);
+        [fx updateAtTime:7.2];
+        CHECK(simd_distance(initial,puff.simdPosition)<1.e-5f);
+        SCNMaterial *steel=[SCNMaterial material],*chrome=[SCNMaterial material];
+        [fx bindMaterial:steel finish:WorldPipeSteel tint:(simd_float3){1,1,1}];
+        [fx bindMaterial:chrome finish:WorldPipeChrome tint:(simd_float3){1,1,1}];
+        CHECK([steel.shaderModifiers isEqual:chrome.shaderModifiers]);
+        CHECK([[chrome valueForKey:@"pipeFinish"] SCNVector4Value].w>[[steel valueForKey:@"pipeFinish"] SCNVector4Value].w);
+        CHECK(NEAR([[steel valueForKey:@"pipeFrame1"] SCNVector4Value].w,mounts[1].yaw,.0001));
+        // SceneKit only registers the first argument declared on each line.
+        NSString *surface=steel.shaderModifiers[SCNShaderModifierEntryPointSurface];
+        NSString *args=[surface componentsSeparatedByString:@"#pragma body"].firstObject;
+        for (NSString *line in [args componentsSeparatedByString:@"\n"])
+            CHECK([line componentsSeparatedByString:@";"].count<=2);
+    }
+}
+
 // A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
 static void CheckWorldRenderer(void) {
     NSURL *url=[NSBundle.mainBundle URLForResource:@"fixture" withExtension:@"bsp"];
@@ -2394,6 +2427,7 @@ int main(void) {
         CheckPluginSelection();
         CheckWorldLoader();
         CheckWorldRenderer();
+        CheckPipeEffects();
         CheckAtmosphericFlight();
         CheckShipWeapons();
         CheckAimAssist();

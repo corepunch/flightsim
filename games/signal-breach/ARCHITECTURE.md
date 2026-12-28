@@ -86,6 +86,11 @@ profile supplies their pixels. Stop if the originals are unavailable.
 The Pressure Lock wall equipment uses the shared [service-bay model](../../tools/art/service_bay.py).
 Its shallow wall mounts supply real solid clips and leave the tactical grid and
 sight masks unchanged.
+The private campaign stager copies the authored `wallEquipment` transforms
+into Cold Return's sidecar. [WorldPipeEffects](../../sources/world/WorldPipeEffects.m)
+uses those transforms for moving reflections, illuminated slots in the top
+rail and drifting steam. These surfaces participate in the existing shot
+lighting and squad visibility pass.
 Perihelion Relay uses separate `floor/orbital-*` and `trim/orbital-*` original
 roles bound to Andromeda floor and trim textures. Its floor modules and fixed-aspect
 inlaid expansion joints partition the existing physical support exactly.

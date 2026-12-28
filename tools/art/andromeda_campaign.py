@@ -1,5 +1,6 @@
 """Signal Breach bindings for the owner's verified, noncommercial working pack."""
 import json
+import math
 import shutil
 
 PROFILE = 'andromeda-wip'
@@ -47,6 +48,25 @@ def pins(shaders, registry, outputs):
     return result
 
 
+def wall_equipment(source):
+    path=source.parent/'tools'/'cold-return.json'
+    document=json.loads(path.read_text())
+    rows=document.get('wallEquipment') if isinstance(document,dict) else None
+    if not isinstance(rows,list) or not 1<=len(rows)<=4:
+        raise ValueError('invalid Cold Return wall equipment')
+    for row in rows:
+        if not isinstance(row,dict) or row.get('model')!='lower_bank':
+            raise ValueError('invalid Cold Return wall equipment')
+        origin=row.get('origin')
+        if (not isinstance(origin,list) or len(origin)!=3 or
+            any(type(value) not in (int,float) or not math.isfinite(value) for value in origin)):
+            raise ValueError('invalid Cold Return wall equipment origin')
+        turns=row.get('quarterTurns')
+        if type(turns) is not int or turns not in range(4):
+            raise ValueError('invalid Cold Return wall equipment rotation')
+    return rows
+
+
 def stage(source, dest, art, outputs, overrides, digest):
     registry=bindings(art)
     catalog=json.loads((source/'levels.json').read_text())
@@ -57,6 +77,8 @@ def stage(source, dest, art, outputs, overrides, digest):
             raise ValueError('invalid campaign identifier')
         original=source/key
         plan=json.loads((original/'battlefield.json').read_text())
+        if key=='cold-return':
+            plan['wallEquipment']=wall_equipment(source)
         bsp=original/(key+'.bsp')
         if 'bspSHA256' in plan and plan['bspSHA256']!=digest(bsp):
             raise ValueError('unmatched original BSP '+key)
