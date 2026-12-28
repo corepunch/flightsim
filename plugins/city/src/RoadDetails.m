@@ -49,15 +49,16 @@ void LCRoadStampDraw(LCRoadStamp stamp, LCCityTriangle triangle, LCMeshBatch *ba
     simd_float3 lift = {0,liftMetres,0};
     simd_float3 normal = simd_normalize(simd_cross(triangle.b-triangle.a,triangle.c-triangle.a));
     simd_float2 size = {1/simd_length(stamp.u),1/simd_length(stamp.v)};
+    // The clipped polygon is convex. Reuse its corners in the original fan order.
+    uint32_t first = batch.vertexCount;
+    for (int i = 0; i < count; ++i) {
+        Corner corner = ring[i];
+        float ao = corner.light;
+        simd_float4 color = LCRoadStampIsRepair(stamp.slot) ? (simd_float4){ao,size.x,size.y,1} : (simd_float4){ao,ao,ao,1};
+        [batch vertex:corner.p+lift normal:normal uv:corner.uv color:color];
+    }
     for (int i = 2; i < count; ++i) {
-        Corner face[] = {ring[0],ring[i-1],ring[i]};
-        for (int j = 0; j < 3; ++j) {
-            Corner corner = face[j];
-            float ao = corner.light;
-            simd_float4 color = LCRoadStampIsRepair(stamp.slot) ? (simd_float4){ao,size.x,size.y,1} : (simd_float4){ao,ao,ao,1};
-            [batch vertex:corner.p+lift normal:normal uv:corner.uv color:color];
-        }
-        [batch triangle:stamp.slot];
+        [batch triangle:stamp.slot a:first b:first+i-1 c:first+i];
     }
 }
 
