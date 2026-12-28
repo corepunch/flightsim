@@ -386,7 +386,7 @@ index 3c3508b..a5f7f10 100644
                  id<MTLTexture> blocks=[library.photos textureNamed:source.record.path.lastPathComponent];
                  if(blocks)material.diffuse.contents=blocks;
 diff --git a/plugins/mesh/MeshPickableAttributes.m b/plugins/mesh/MeshPickableAttributes.m
-index 2a04518..6d8cbb1 100644
+index 2a04518..f6f3fb5 100644
 --- a/plugins/mesh/MeshPickableAttributes.m
 +++ b/plugins/mesh/MeshPickableAttributes.m
 @@ -43,7 +43,11 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
@@ -415,7 +415,7 @@ index 2a04518..6d8cbb1 100644
 +        if(objc_getAssociatedObject(g,&MeshAttributeOwnerKey)) {share=NO;break;}
 +        for(SCNGeometrySource *src in g.geometrySources){
 +            NSData *d=src.data;
-+            if(!d.length || ![src usesFloatComponents] || src.bytesPerComponent!=4 || src.componentsPerVector<2 || src.componentsPerVector>4 ||
++            if(!d.length || !src.floatComponents || src.bytesPerComponent!=4 || src.componentsPerVector<2 || src.componentsPerVector>4 ||
 +               src.dataStride<=0 || src.dataOffset<0 || src.vectorCount<=0 ||
 +               src.dataOffset+(src.vectorCount-1)*src.dataStride+4*src.componentsPerVector>d.length){share=NO;break;}
 +            if([offsets objectForKey:d])continue;
