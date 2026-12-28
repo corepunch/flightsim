@@ -1,11 +1,35 @@
 #pragma once
 #include <stdint.h>
 
-// In-memory only. Nodes are bounded at 200,000 and all four lane bits
-// are retained; crossing and path cost stay full precision. Never serialize
-// this implementation-defined bit-field layout or take its member address.
-typedef struct { uint32_t to:28, lanes:4; int32_t crossing; float cost; } HWalkEdge;
-_Static_assert(sizeof(HWalkEdge)==12,"Packed immutable pedestrian adjacency edge");
+// Each undirected crossing has two directed edges with the same exact cost
+// and survey ID. Ordinary edges keep their float cost inline. The graph
+// loader validates all endpoints (at most 200,000 nodes) before packing.
+// This layout is private to memory, never used as a wire format.
+typedef struct { int32_t identifier; float cost; } HWalkCrossing;
+typedef struct {
+    uint32_t to:27, lanes:4, hasCrossing:1;
+    union { float directCost; uint32_t crossingIndex; };
+} HWalkEdge;
+_Static_assert(sizeof(HWalkEdge)==8 && sizeof(HWalkCrossing)==8,"Pedestrian adjacency layout");
+
+static inline float HWalkCost(HWalkEdge edge,const HWalkCrossing *crossings) {
+    return edge.hasCrossing ? crossings[edge.crossingIndex].cost : edge.directCost;
+}
+static inline int32_t HWalkCrossingID(HWalkEdge edge,const HWalkCrossing *crossings) {
+    return edge.hasCrossing ? crossings[edge.crossingIndex].identifier : -1;
+}
+
+// A predecessor edge belongs to exactly one half-open adjacency range.
+// Look it up only on the final path, including past isolated nodes.
+static inline uint32_t HWalkOrigin(const uint32_t *offsets,uint32_t count,uint32_t edge) {
+    uint32_t low=0,high=count;
+    while(low+1<high) {
+        uint32_t mid=low+(high-low)/2;
+        if(offsets[mid]<=edge)low=mid;
+        else high=mid;
+    }
+    return low;
+}
 
 // A bus stop only reaches nodes within a 215 m walk. Each group of 32 nodes
 // stores a reachability mask and an offset into the packed centimetres.

@@ -3,7 +3,8 @@
 // Immutable sparse graph. Pedestrian geometry is cooked from clear footways,
 // not road centerlines. Whole zebra traversals own their signal controller.
 #include "HWalkEdge.h"
-typedef struct { int32_t node,kind; float facing; BOOL waiting; simd_float2 target; } HWalkStop;
+typedef struct { uint32_t node:28,kind:3,waiting:1; float facing; simd_float2 target; } HWalkStop;
+_Static_assert(sizeof(HWalkStop)==16,"Walk place layout");
 typedef struct { int node; float score; } HWalkQueue;
 enum { HWalkPlaceCellSize=128, HWalkPlaceGridMax=65536 };
 static int HWalkPlaceCell(float value,float low,int limit) {
@@ -344,7 +345,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 
 @implementation HWalkNetwork {
     id<HCity> _city;
-    NSData *_nodes,*_edges,*_offsets,*_components,*_places,*_spatialRandomKeys;
+    NSData *_nodes,*_edges,*_crossingCosts,*_offsets,*_components,*_places,*_spatialRandomKeys;
     NSArray<HWalkTransitOffer *> *_transitOffers,*_publishedTransitLegs;
     NSUInteger _scheduledTransitTrips,_scheduledTransitArrivals;
     NSArray<HWalkTransitOffer *> *_commuterLines; // unique per physical itinerary, not per coach
@@ -357,7 +358,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
 
 
     NSMutableData *_proofs;
-    NSMutableData *_searchDistance,*_searchPrevious,*_searchVia,*_searchState,*_searchHeap;
+    NSMutableData *_searchDistance,*_searchVia,*_searchState,*_searchHeap;
+    NSUInteger _pathLength;
     NSDictionary<NSNumber *,NSNumber *> *_dwellFacings;
     NSDictionary<NSNumber *,NSNumber *> *_reservePadAtStop,*_canonicalStopAtPad;
     NSUInteger _ordinaryNodeCount;
@@ -398,15 +400,20 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     // adjacency directly. The second pass preserves wire order within each
     // node without staging one source/edge pair per directed link.
     const uint8_t *linkStart=read;
+    uint32_t crossingCount=0;
     for(uint32_t i=0;i<linkCount;i++) {
         uint32_t a=Read32(&read),b=Read32(&read);
         int32_t w=(int32_t)Read32(&read);uint8_t lanes=*read++;
         if(a>=n||b>=n||a==b||w< -1||w>=city.walkCount||lanes>3)return nil;
         off[a+1]++;off[b+1]++;
+        if(w>=0)++crossingCount;
     }
     for(uint32_t i=1;i<=n;i++) off[i]+=off[i-1];
     NSMutableData *adj=[NSMutableData dataWithLength:(NSUInteger)off[n]*sizeof(HWalkEdge)];
     HWalkEdge *e=adj.mutableBytes;
+    NSMutableData *crossingData=[NSMutableData dataWithLength:(NSUInteger)crossingCount*sizeof(HWalkCrossing)];
+    HWalkCrossing *crossings=crossingData.mutableBytes;
+    uint32_t nextCrossing=0;
     NSMutableData *cursor=[offsets mutableCopy];uint32_t *c=cursor.mutableBytes;
     read=linkStart;
     id ownPads=data[@"busQueuePads"];NSUInteger privateCount=[ownPads isKindOfClass:NSArray.class]?[ownPads count]:0;
@@ -425,8 +432,15 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             cost=0; for(NSUInteger j=1;j<=end;j++) cost+=simd_distance(HRoutePointAt(path,j),HRoutePointAt(path,j-1));
             if ([city crossing:w]) cost+=8; // prefer an equally short, ungated sidewalk
         } else if(cost>26 || cost<.015f) return nil;
-        e[c[a]++]=(HWalkEdge){.to=b,.lanes=lanes,.crossing=w,.cost=cost};
-        e[c[b]++]=(HWalkEdge){.to=a,.lanes=(uint8_t)(((lanes&5)<<1)|((lanes&10)>>1)),.crossing=w,.cost=cost};
+        HWalkEdge edge={.to=b,.lanes=lanes,.hasCrossing=w>=0};
+        if(w>=0) {
+            edge.crossingIndex=nextCrossing;
+            crossings[nextCrossing++]=(HWalkCrossing){w,cost};
+        } else edge.directCost=cost;
+        e[c[a]++]=edge;
+        edge.to=a;
+        edge.lanes=((lanes&5)<<1)|((lanes&10)>>1);
+        e[c[b]++]=edge;
     }
     NSMutableData *component=[NSMutableData dataWithLength:n*sizeof(int)];
     int *roots=component.mutableBytes; for(uint32_t i=0;i<n;i++) roots[i]=-1;
@@ -467,7 +481,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                ![row[2] isKindOfClass:NSNumber.class]||![row[3] isKindOfClass:NSNumber.class])return nil;
             NSNumber *index=indices[@((uint64_t)node*5+kind)];
             if(!index||stops[index.unsignedIntegerValue].waiting||off[node+1]-off[node]!=1||
-               e[off[node]].crossing>=0)return nil;
+               e[off[node]].hasCrossing)return nil;
             simd_float2 target={ [row[2] floatValue], [row[3] floatValue] },delta=target-xy[node];
             float distance=simd_length(delta);
             if(!isfinite(distance)||distance<.20f||distance>15||![city contains:target margin:0])return nil;
@@ -483,7 +497,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
             HWalkStop *stop=&stops[i];int node=stop->node;
             if(off[node+1]-off[node]!=1)continue;
             HWalkEdge edge=e[off[node]];
-            if(edge.crossing>=0||edge.cost<1.34f)continue;
+            if(edge.hasCrossing||edge.directCost<1.34f)continue;
             stop->waiting=YES;stop->facing=HBearing(xy[node]-xy[edge.to]);
         }
     }
@@ -505,8 +519,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                !Index(row[1],(int)n,&pad)||pad!=(int)(_ordinaryNodeCount+i)||byStop[@(stop)]||byPad[@(pad)]||
                off[stop+1]-off[stop]!=1||off[pad+1]-off[pad]!=1)return nil;
             HWalkEdge sa=e[off[stop]],pa=e[off[pad]];
-            if(roots[stop]!=roots[pad]||sa.crossing>=0||pa.crossing>=0||pa.to==sa.to||pa.to>=_ordinaryNodeCount||
-               pa.cost>4.82f||pa.cost<=.05f||simd_distance(xy[stop],xy[pad])<1.10f||simd_distance(xy[stop],xy[pad])>2.05f)return nil;
+            if(roots[stop]!=roots[pad]||sa.hasCrossing||pa.hasCrossing||pa.to==sa.to||pa.to>=_ordinaryNodeCount||
+               pa.directCost>4.82f||pa.directCost<=.05f||simd_distance(xy[stop],xy[pad])<1.10f||simd_distance(xy[stop],xy[pad])>2.05f)return nil;
             HWalkStop *original=NULL;
             for(NSUInteger j=0;j<stopCount;j++){if(stops[j].node==pad)return nil;
                 if(stops[j].node==stop&&stops[j].kind==HWalkTransit&&stops[j].waiting)original=&stops[j];}
@@ -561,8 +575,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
                simd_distance_squared(xy[node],xy[endpoint])>16.001f||
                node<=prior||![row[3] isKindOfClass:NSArray.class]||[row[3] count]<1||[row[3] count]>HLandingRoomsPerNode){valid=NO;break;}
             BOOL existingCrossing=NO,ordinary=NO;
-            for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(e[j].crossing==crossing){existingCrossing=YES;break;}
-            for(uint32_t j=off[node];j<off[node+1];++j)if(e[j].crossing<0&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
+            for(uint32_t j=off[endpoint];j<off[endpoint+1];++j)if(HWalkCrossingID(e[j],crossings)==crossing){existingCrossing=YES;break;}
+            for(uint32_t j=off[node];j<off[node+1];++j)if(!e[j].hasCrossing&&(e[j].lanes&3)&&e[j].to==endpoint){ordinary=YES;break;}
             if(!existingCrossing||!ordinary){valid=NO;break;}
             HLandingRoom accepted[HLandingRoomsPerNode];NSUInteger count=0;BOOL wide=NO;
             for(id disk in row[3]){
@@ -590,7 +604,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     int width=(int)ceilf((city.high.x-low.x)/3.8f)+1;
     for(int i=0;i<(int)_ordinaryNodeCount;i++) {
         if(off[i+1]==off[i]) continue;
-        BOOL crossing=NO;for(uint32_t j=off[i];j<off[i+1];j++) crossing|=e[j].crossing>=0;
+        BOOL crossing=NO;for(uint32_t j=off[i];j<off[i+1];j++) crossing|=e[j].hasCrossing;
         if(crossing) continue;
         simd_float2 tile=(xy[i]-low)/3.8f;
         simd_int2 at={(int)floorf(tile.x),(int)floorf(tile.y)};
@@ -598,7 +612,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         if(cells[key]) continue;
         cells[key]=@(i);[seeds addObject:@(i)];
     }
-    _nodes=nodes;_edges=adj;_offsets=offsets;_components=component;_places=stopData;
+    _nodes=nodes;_edges=adj;_crossingCosts=crossingData;_offsets=offsets;_components=component;_places=stopData;
     // Older packed leaves and small compatibility fixtures retain their
     // historical index draws; every newly cooked graph declares this rule.
     id randomIdentity=data[@"randomIdentity"];
@@ -615,7 +629,6 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         // allocation; keep the original direct-mapped capacity.
         _proofs=[NSMutableData dataWithLength:HWalkProofCount*(sizeof(HWalkProofKey)+sizeof(uint8_t))];
     _searchDistance=[NSMutableData dataWithLength:n*sizeof(float)];
-    _searchPrevious=[NSMutableData dataWithLength:n*sizeof(int)];
     // Store the chosen adjacency ordinal, not a second copy of each edge.
     _searchVia=[NSMutableData dataWithLength:n*sizeof(uint32_t)];
     _searchState=[NSMutableData dataWithLength:n];
@@ -686,16 +699,17 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     for(NSString *k in [distinct.allKeys sortedArrayUsingSelector:@selector(compare:)])[ordered addObject:distinct[k]];
     _commuterLines=ordered.copy;
     NSUInteger n=_ordinaryNodeCount;const uint32_t *off=_offsets.bytes;const HWalkEdge *edges=_edges.bytes;
+    const HWalkCrossing *crossings=_crossingCosts.bytes;
     NSMutableDictionary *maps=[NSMutableDictionary dictionary],*jobs=[NSMutableDictionary dictionary];
     NSMutableData *tmp=[NSMutableData dataWithLength:n*sizeof(float)],*heapStorage=[NSMutableData dataWithLength:256*sizeof(HWalkQueue)];
     const HWalkStop *places=_places.bytes;
     for(NSNumber *stop in served){
-        NSInteger origin=stop.integerValue;if(origin<0||(NSUInteger)origin>=n||off[origin+1]-off[origin]!=1||edges[off[origin]].crossing>=0||edges[off[origin]].cost>8.f)continue;
+        NSInteger origin=stop.integerValue;if(origin<0||(NSUInteger)origin>=n||off[origin+1]-off[origin]!=1||edges[off[origin]].hasCrossing||edges[off[origin]].directCost>8.f)continue;
         float *d=tmp.mutableBytes;for(NSUInteger i=0;i<n;++i)d[i]=INFINITY;d[origin]=0;
         HWalkHeap heap={heapStorage.mutableBytes,0,heapStorage.length/sizeof(HWalkQueue)};Push(&heap,heapStorage,(HWalkQueue){(int)origin,0});
         while(heap.count){HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
             for(uint32_t j=off[q.node];j<off[q.node+1];++j){HWalkEdge e=edges[j];
-                if(e.to>=n)continue;float v=q.score+e.cost;
+                if(e.to>=n)continue;float v=q.score+HWalkCost(e,crossings);
                 if(v>215||v>=d[e.to])continue;d[e.to]=v;Push(&heap,heapStorage,(HWalkQueue){(int)e.to,v});
             }
         }
@@ -1108,8 +1122,8 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     const simd_float2 *points=_nodes.bytes; const int *roots=_components.bytes;
     if(from==goal||roots[from]!=roots[goal]) return NO;
     // Route searches are synchronous on this network's simulation thread.
-    // Reuse immutable-sized workspaces rather than allocate ~0.9MB per A*.
-    float *d=_searchDistance.mutableBytes;int *prev=_searchPrevious.mutableBytes;
+    const HWalkCrossing *crossings=_crossingCosts.bytes;
+    float *d=_searchDistance.mutableBytes;
     uint32_t *via=_searchVia.mutableBytes;uint8_t *state=_searchState.mutableBytes;
     memset(state,0,n);
     // Plan through less occupied sidewalk junctions rather than feed the
@@ -1128,7 +1142,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         }
     }
     for(int i=0;i<n;i++)d[i]=INFINITY;
-    d[from]=0;prev[from]=-1;
+    d[from]=0;
     HWalkHeap heap={_searchHeap.mutableBytes,0,_searchHeap.length/sizeof(HWalkQueue)};
     Push(&heap,_searchHeap,(HWalkQueue){from,simd_distance(points[from],points[goal])});
     NSUInteger expansions=0;
@@ -1137,29 +1151,44 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
         if(a==goal)break;
         for(uint32_t j=off[a];j<off[a+1];j++) {
             HWalkEdge e=edges[j];int b=e.to;if((NSUInteger)b>=_ordinaryNodeCount&&b!=goal)continue;
-            float cost=d[a]+e.cost+2.5f*(state[b]&HWalkCongestionMask);
-            if(e.crossing<0)cost+=e.cost*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
+            float length=HWalkCost(e,crossings);
+            float cost=d[a]+length+2.5f*(state[b]&HWalkCongestionMask);
+            if(!e.hasCrossing)cost+=length*((e.lanes&3)==0?.45f:(e.lanes&3)==3?0:.15f);
             if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
             if(cost>=d[b]||cost>440)continue;
-            d[b]=cost;prev[b]=a;via[b]=j;
+            d[b]=cost;via[b]=j;
             Push(&heap,_searchHeap,(HWalkQueue){b,cost+simd_distance(points[b],points[goal])});
         }
     }
     if(!(state[goal]&HWalkClosedMask))return NO;
-    float routeCost=0;for(int i=goal;i!=from;i=prev[i])routeCost+=edges[via[i]].cost;
+    // Once A* finishes, reuse its queue storage for the reverse route.
+    // The verified centreline retry consumes the same immutable steps.
+    float routeCost=0;
+    _pathLength=0;
+    for(int i=goal;i!=from;) {
+        if(_pathLength==heap.capacity) {
+            _searchHeap.length*=2;
+            heap.q=_searchHeap.mutableBytes;
+            heap.capacity=_searchHeap.length/sizeof(HWalkQueue);
+        }
+        heap.q[_pathLength++].node=i;
+        routeCost+=HWalkCost(edges[via[i]],crossings);
+        i=(int)HWalkOrigin(off,(uint32_t)n,via[i]);
+    }
     return !(routeCost>310);
 }
 - (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes {
-    const simd_float2 *points=_nodes.bytes;const int *prev=_searchPrevious.bytes;
+    const simd_float2 *points=_nodes.bytes;const HWalkQueue *back=_searchHeap.bytes;
     const uint32_t *via=_searchVia.bytes;const HWalkEdge *edges=_edges.bytes;
-    NSMutableArray *back=[NSMutableArray array];for(int i=goal;i!=from;i=prev[i])[back addObject:@(i)];
+    const HWalkCrossing *crossings=_crossingCosts.bytes;
     NSMutableArray *route=[NSMutableArray arrayWithObject:HBox(points[from])];
     void (^append)(simd_float2)=^(simd_float2 v){
         if(simd_distance(HVec(route.lastObject),v)>.012f)[route addObject:HBox(v)];
     };
     int last=from;
-    for(NSNumber *step in back.reverseObjectEnumerator){
-        int next=step.intValue;HWalkEdge edge=edges[via[next]];int w=edge.crossing;
+    for(NSUInteger i=_pathLength;i>0;--i) {
+        int next=back[i-1].node;HWalkEdge edge=edges[via[next]];
+        int w=HWalkCrossingID(edge,crossings);
         simd_float2 along=simd_normalize(points[next]-points[last]),side=(simd_float2){-along.y,along.x};
         simd_float2 offset=(lanes&&(edge.lanes&1))?.68f*side:(simd_float2){0,0};
         if(lanes&&w<0&&!(edge.lanes&1)&&(edge.lanes&4))offset=.60f*side;
@@ -1209,7 +1238,7 @@ static NSData *DecodeCompactWalks(id sidecar,NSData *graph,uint32_t n,uint32_t l
     BOOL found=NO;
     for(uint32_t j=offsets[a.lastNode];j<offsets[a.lastNode+1];++j) {
         if(edges[j].to!=nextNode)continue;
-        if(edges[j].crossing>=0)return NO; // never backtrack an occupied zebra
+        if(edges[j].hasCrossing)return NO; // never backtrack an occupied zebra
         found=YES;
     }
     if(!found)return NO;
@@ -1326,7 +1355,7 @@ static BOOL HLandingConnector(simd_float2 from,simd_float2 to,const HLandingRoom
     for(NSUInteger n=nodes.firstIndex;n!=NSNotFound;n=[nodes indexGreaterThanIndex:n])
         for(uint32_t j=off[n];j<off[n+1];++j){
             HWalkEdge e=edges[j];
-            if(e.crossing<0&&(e.lanes&3)&&_approachRooms[@(e.to)])[anchors addIndex:e.to];
+            if(!e.hasCrossing&&(e.lanes&3)&&_approachRooms[@(e.to)])[anchors addIndex:e.to];
         }
     HLandingRoom rooms[HLocalLandingRoomLimit];int count=0;
     for(NSUInteger n=anchors.firstIndex;n!=NSNotFound&&count<HLocalLandingRoomLimit;n=[anchors indexGreaterThanIndex:n]){
@@ -1471,7 +1500,7 @@ typedef struct {simd_float2 from,to;} HLandingProtectedSegment;
     for(NSUInteger n=nodes.firstIndex;n!=NSNotFound&&count<96;n=[nodes indexGreaterThanIndex:n]) {
         for(uint32_t j=off[n];j<off[n+1]&&count<96;++j) {
             HWalkEdge e=edges[j];
-            if(e.crossing>=0)continue;
+            if(e.hasCrossing)continue;
             simd_float2 delta=points[e.to]-points[n];float length=simd_length(delta);
             if(length<.015f)continue;
             float t=HClamp(simd_dot(p.position-points[n],delta)/(length*length),0,1);
@@ -1643,7 +1672,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
         NSArray *r=head==a.current?nil:[self path:(int)a.current to:(int)head gates:g nodesAt:n];
         if(head!=a.current&&(!r||(focus&&!NeighborhoodTrip(r,1,p.position,*focus))))continue;
         if(head==a.current&&focus&&simd_distance(p.position,*focus)>60)continue;
-        float approach=(r?TransitFootAccess(r,g,p,speed,time,eta):0)+edges[off[l.origin.intValue]].cost/speed+2.f;
+        float approach=(r?TransitFootAccess(r,g,p,speed,time,eta):0)+HWalkCost(edges[off[l.origin.intValue]],_crossingCosts.bytes)/speed+2.f;
         if(!isfinite(approach)||eta<approach||eta>approach+65.f)continue;
         float ride=l.datedRideSeconds;if(!isfinite(ride)||eta+ride+last/speed>=bestTime)continue;
         NSMutableDictionary *endG=[NSMutableDictionary dictionary],*endN=[NSMutableDictionary dictionary];
@@ -1877,7 +1906,7 @@ static float TransitFootAccess(NSArray<NSValue *> *route,NSDictionary *gates,HPe
         float gap=simd_distance_squared(person.position,points[node]);
         if(gap>=gaps[2]||offsets[node]==offsets[node+1])continue;
         BOOL zebra=NO;
-        for(uint32_t j=offsets[node];j<offsets[node+1];++j)zebra|=edges[j].crossing>=0;
+        for(uint32_t j=offsets[node];j<offsets[node+1];++j)zebra|=edges[j].hasCrossing;
         if(zebra)continue; // do not enter at a crosswalk gate from mid-lane
         int k=2;while(k>0&&gap<gaps[k-1]){gaps[k]=gaps[k-1];bestNodes[k]=bestNodes[k-1];--k;}
         gaps[k]=gap;bestNodes[k]=node;
@@ -2067,7 +2096,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     NSInteger end=h;while(end<(NSInteger)rp.route.count&&!a.nodesAt[@(end)])++end;
     if(end>=(NSInteger)rp.route.count)return NO;
     int start=(int)a.lastNode,finish=[a.nodesAt[@(end)] intValue];const uint32_t *off=_offsets.bytes;const HWalkEdge *links=_edges.bytes;
-    int zebra=-1;for(uint32_t i=off[start];i<off[start+1];i++)if(links[i].to==finish&&(links[i].lanes&1)&&links[i].crossing>=0){zebra=links[i].crossing;break;}
+    int zebra=-1;for(uint32_t i=off[start];i<off[start+1];i++)if(links[i].to==finish&&(links[i].lanes&1)&&links[i].hasCrossing){zebra=HWalkCrossingID(links[i],_crossingCosts.bytes);break;}
     if(zebra<0)return NO;
     simd_float2 left=[self point:start],right=[self point:finish],axis=right-left;
     float length=simd_length(axis);if(length<3)return NO;axis/=length;simd_float2 side={-axis.y,axis.x};
@@ -2125,6 +2154,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(float)],*storage=[NSMutableData dataWithLength:128*sizeof(HWalkQueue)];
     HWalkHeap heap={storage.mutableBytes,0,storage.length/sizeof(HWalkQueue)};
     float *d=data.mutableBytes;
+    const HWalkCrossing *crossings=_crossingCosts.bytes;
     for(int i=0;i<n;++i) {
         d[i]=INFINITY;
         if(i<_ordinaryNodeCount&&simd_distance_squared(points[i],focus)<=52*52){d[i]=0;Push(&heap,storage,(HWalkQueue){i,0});}
@@ -2132,7 +2162,7 @@ static BOOL BenchPlayerBlocks(HPerson *person,simd_float2 point,BOOL reserve) {
     while(heap.count) {
         HWalkQueue q=Pop(&heap);if(q.score>d[q.node])continue;
         for(uint32_t j=off[q.node];j<off[q.node+1];++j) {
-            HWalkEdge e=edges[j];float candidate=q.score+e.cost;
+            HWalkEdge e=edges[j];float candidate=q.score+HWalkCost(e,crossings);
             if(candidate>=d[e.to]||candidate>115)continue;
             d[e.to]=candidate;Push(&heap,storage,(HWalkQueue){e.to,candidate});
         }
