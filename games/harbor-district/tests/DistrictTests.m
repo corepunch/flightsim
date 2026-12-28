@@ -180,7 +180,14 @@ static void CheckRoadRepair(void) {
     LCCityTriangle face = {{-1,0,-3},{-1,0,3},{1,0,-3}};
     LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return .5f+.2f*p.x+.05f*p.y; });
     LCMesh *mesh = batch.mesh;
-    HCheck(mesh.vertices.length);
+    // This face clips to four corners. A second stamp starts after the first fan.
+    HCheck(mesh.vertices.length==4*LCMeshStride && mesh.groups.count==1);
+    LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return 1; });
+    LCMesh *pair = batch.mesh;
+    const uint32_t expected[] = {0,1,2,0,2,3,4,5,6,4,6,7};
+    NSData *indices = pair.groups.firstObject.indices;
+    HCheck(pair.vertices.length==8*LCMeshStride && indices.length==sizeof(expected));
+    HCheck(!memcmp(indices.bytes,expected,sizeof(expected)));
     const float *v = mesh.vertices.bytes;
     const simd_float4 *colors = mesh.colors.bytes;
     for (NSUInteger i = 0; i < mesh.vertices.length/(8*sizeof(float)); ++i, v+=8) {
