@@ -1,0 +1,133 @@
+diff --git a/plugins/buildings/src/LCBuilding.h b/plugins/buildings/src/LCBuilding.h
+index 213abe4..566f20d 100644
+--- a/plugins/buildings/src/LCBuilding.h
++++ b/plugins/buildings/src/LCBuilding.h
+@@ -616,6 +616,8 @@ enum {
+ - (void)triangle:(NSInteger)slot;
+ - (void)triangle:(NSInteger)slot a:(uint32_t)a b:(uint32_t)b c:(uint32_t)c;
+ - (void)quad:(NSInteger)slot;
++/// Finish vertex edits first. Rewrites indices in place and invalidates prior vertex IDs.
++- (void)mergeMatchingVertices;
+ - (nullable LCMesh *)mesh;
+ @end
+ 
+diff --git a/plugins/buildings/src/LCBuildingGenerator.m b/plugins/buildings/src/LCBuildingGenerator.m
+index e8cc58a..78a5ead 100644
+--- a/plugins/buildings/src/LCBuildingGenerator.m
++++ b/plugins/buildings/src/LCBuildingGenerator.m
+@@ -725,6 +725,10 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
+         }
+     }
+     LCBuildingOutput *output = [LCBuildingOutput new];
++    [shell mergeMatchingVertices];
++    [upper mergeMatchingVertices];
++    [street mergeMatchingVertices];
++    [balconies mergeMatchingVertices];
+     output.shell = shell.mesh;
+     output.upper = upper.mesh;
+     output.street = street.mesh;
+diff --git a/plugins/buildings/src/LCMesh.m b/plugins/buildings/src/LCMesh.m
+index a21d46c..8fccf10 100644
+--- a/plugins/buildings/src/LCMesh.m
++++ b/plugins/buildings/src/LCMesh.m
+@@ -211,6 +211,58 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
+     [[self indicesForSlot:slot] appendBytes:indices length:sizeof(indices)];
+ }
+ 
++// Compact in insertion order after all vertex edits. The table stores
++// offsets into the compacted prefix, never a second copy of the attributes.
++- (void)mergeMatchingVertices {
++    NSUInteger count = _vertices.length / LCMeshStride;
++    if (count < 2 || count > UINT32_MAX || count > SIZE_MAX / 32) return;
++    for (NSData *group in _indices.objectEnumerator) {
++        const uint32_t *ids = group.bytes;
++        for (NSUInteger i=0; i<group.length/sizeof(*ids); ++i)
++            if (ids[i] >= count) return;
++    }
++
++    NSUInteger capacity = 4;
++    while (capacity < 2*count) capacity *= 2;
++    uint32_t *slots = calloc(capacity + count, sizeof(uint32_t));
++    if (!slots) return;
++    uint32_t *remap = slots + capacity;
++    uint8_t *vertices = _vertices.mutableBytes, *colors = _colors.mutableBytes;
++    const size_t paint = sizeof(vector_float4);
++    uint32_t used = 0;
++    for (NSUInteger i=0; i<count; ++i) {
++        uint8_t *v = vertices + i*LCMeshStride, *c = colors + i*paint;
++        uint32_t words[(LCMeshStride+sizeof(vector_float4))/sizeof(uint32_t)];
++        memcpy(words,v,LCMeshStride);
++        memcpy(words+LCMeshStride/sizeof(uint32_t),c,paint);
++        uint32_t hash = 2166136261u;
++        for (NSUInteger k=0; k<sizeof(words)/sizeof(*words); ++k) hash = (hash ^ words[k])*16777619u;
++        NSUInteger slot = (hash ^ (hash>>16)) & (capacity-1);
++        while (slots[slot]) {
++            NSUInteger j = slots[slot]-1;
++            if (!memcmp(vertices+j*LCMeshStride,v,LCMeshStride) && !memcmp(colors+j*paint,c,paint)) break;
++            slot = (slot+1) & (capacity-1);
++        }
++        if (!slots[slot]) {
++            if (used != i) {
++                memcpy(vertices+used*LCMeshStride,v,LCMeshStride);
++                memcpy(colors+used*paint,c,paint);
++            }
++            slots[slot] = ++used;
++        }
++        remap[i] = slots[slot]-1;
++    }
++    if (used < count) {
++        for (NSMutableData *group in _indices.objectEnumerator) {
++            uint32_t *ids = group.mutableBytes;
++            for (NSUInteger i=0; i<group.length/sizeof(*ids); ++i) ids[i] = remap[ids[i]];
++        }
++        _vertices.length = used*LCMeshStride;
++        _colors.length = used*paint;
++    }
++    free(slots);
++}
++
+ - (LCMesh *)mesh {
+     if (!_vertices.length) return nil;
+     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:_indices.count];
+diff --git a/plugins/city/tests/CompactMeshReview.m b/plugins/city/tests/CompactMeshReview.m
+index 8571350..ebe135c 100644
+--- a/plugins/city/tests/CompactMeshReview.m
++++ b/plugins/city/tests/CompactMeshReview.m
+@@ -202,6 +202,30 @@ static void AuditCity(LCCityMap *city,NSInteger key,BOOL compact){
+     AuditPrint("all real terrain base/detail",terrain);AuditPrint("dense actual owner all 3 building LODs",building);CHECK(terrain.groups&&building.groups);printf("PASS exact float adapter attributes, palette and decoded indices.\n");
+ }
+ 
++static void CheckBuildingCorners(void) {
++    LCMeshBatch *batch=[LCMeshBatch new];
++    for (int face=0;face<3;face++) {
++        for (int i=0;i<3;i++) {
++            simd_float3 p={i==1,i==2,0}, n={0,0,1};
++            simd_float2 uv={p.x,p.y};
++            if (face==2 && i==0) n.z=-1;
++            if (face==2 && i==1) uv.x=5;
++            [batch vertex:p normal:n uv:uv color:(simd_float4){.25f,4,.5f,1}];
++        }
++        [batch triangle:face%2];
++    }
++    [batch setColorW:0 atVertex:8];
++    LCMesh *before=batch.mesh;
++    [batch mergeMatchingVertices];
++    LCMesh *after=batch.mesh;
++    CHECK(before.vertices.length==9*LCMeshStride && after.vertices.length==6*LCMeshStride);
++    CHECK(before.groups.count==2 && after.groups.count==2);
++    for (NSUInteger i=0;i<2;++i)
++        CHECK(GroupDigest(before,before.groups[i])==GroupDigest(after,after.groups[i]));
++    [batch mergeMatchingVertices];
++    CHECK(batch.vertexCount==6);
++}
++
+ static void CheckColorSnapshot(void) {
+     LCMeshBatch *batch=[LCMeshBatch new];
+     for (int i=0;i<3;i++)
+@@ -242,5 +266,5 @@ static void WideBoundary(void){@autoreleasepool{
+     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
+ }}
+ int main(int argc,const char *argv[]){@autoreleasepool{
+-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckColorSnapshot();WideBoundary();}return 0;
++    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckBuildingCorners();CheckColorSnapshot();WideBoundary();}return 0;
+ }}
