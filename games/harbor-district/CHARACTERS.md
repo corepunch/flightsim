@@ -63,6 +63,31 @@ and 28 cooked clips total about 4.7 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
+## Night clerk
+
+The [night clerk](art/characters/clerk/clerk.glb) is a standalone character
+outside the shipped cast. The GLB opens in a relaxed stance. Clear the
+joint rotations for a T-pose before retargeting. Its 29 `mixamorig:` joints
+include a three-part spine, toe pivots and a two-joint finger pad per hand.
+The [USDZ](art/characters/clerk/clerk.usdz) uses the native 38-joint bind
+from the packaged male idle clip. Both exports share one 1,532-triangle
+mesh and use at most two influences per vertex. Motion clips stay separate.
+
+Edit the [64 × 64 indexed PNG](art/characters/clerk/clerk.png) at native
+resolution. Keep nearest filtering for crisp pixels. The GLB sets this on
+its sampler. USD viewers choose their own filtering. The [mesh source](tools/characters/cook-clerk.py)
+expresses sections in centimetres and UVs in pixels from the top left.
+The shirt occupies the top 26 rows, the face begins at row 26, and the
+trousers and shoes start at row 42. Small solid facets sample texel centres.
+
+From the game directory, use Python with NumPy and Pillow plus Apple's
+`usdcat` and `usdzip` to rebuild and check both exports.
+
+```sh
+python3 -B tools/characters/cook-clerk.py
+python3 -B tests/check-clerk.py
+```
+
 ## Motion provenance and timing
 
 Seven previously approved Adobe Mixamo takes are converted offline by

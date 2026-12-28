@@ -82,7 +82,8 @@ def cook(usda, name, out, texture=None):
         subprocess.run(["usdcat","Actor.usda","-o","Actor.usdc"], cwd=temp,check=True)
         members = ["Actor.usdc"]
         if texture:
-            (temp/"Body.jpg").write_bytes(texture.read_bytes())
-            members.append("Body.jpg")
+            member = "Body" + texture.suffix
+            (temp/member).write_bytes(texture.read_bytes())
+            members.append(member)
         subprocess.run(["usdzip",name,*members],cwd=temp,check=True)
         shutil.copyfile(temp/name,out/name)
