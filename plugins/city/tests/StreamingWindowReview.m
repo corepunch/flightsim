@@ -94,12 +94,15 @@ int main(int argc,const char *argv[]){@autoreleasepool{
         for(int i=0;i<3;i++)@autoreleasepool{
             Pose(city,cam,points[i],(simd_float2){1,0});Peak peak={.running=true,.peak=Footprint()};pthread_t meter;CHECK(!pthread_create(&meter,NULL,Meter,&peak));uint64_t before=Footprint();
             double ms=Update(scenery,cam,i);atomic_store(&peak.running,false);pthread_join(meter,NULL);uint64_t after=Footprint();
+            if(i==0) CHECK(scenery.buildingsReady);
             AssertWindow(city,scenery,[city cell:points[i]]);printf("transition=%s eye=%.3f %.3f update_ms=%.3f before=%llu sampled-peak=%llu after=%llu\n",names[i],points[i].x,points[i].y,ms,(unsigned long long)before,(unsigned long long)peak.peak,(unsigned long long)after);
             Settle(scenery,cam,i);AssertWindow(city,scenery,[city cell:points[i]]);Memory(names[i]);Snapshot(scenery,names[i]);CHECK(Collision(city)==collision);
         }
     }else{
         NSArray *raw=[city flowPoints:0];CHECK(raw.count>100);simd_float2 initial=HVec(raw[0]);Pose(city,cam,initial,HVec(raw[1])-initial);
-        Update(scenery,cam,0);Settle(scenery,cam,0);AssertWindow(city,scenery,[city cell:initial]);
+        Update(scenery,cam,0);
+        CHECK(scenery.buildingsReady);
+        Settle(scenery,cam,0);AssertWindow(city,scenery,[city cell:initial]);
         NSMutableArray *idle=[NSMutableArray array],*drive=[NSMutableArray array],*cross=[NSMutableArray array];
         for(int i=0;i<180;i++)@autoreleasepool{[idle addObject:@(Update(scenery,cam,0))];}
         simd_int2 prior=[city cell:initial];NSUInteger changes=0,ready=0,required=0;
