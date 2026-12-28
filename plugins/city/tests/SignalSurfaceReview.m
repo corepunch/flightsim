@@ -52,11 +52,9 @@ int main(void) { @autoreleasepool {
     id<MTLCommandQueue> queue=[device newCommandQueue];
     NSMutableArray *street=[NSMutableArray array];
     for (int i=0;i<60;i++) [street addObject:LCCityMaterial(0x171717,YES)];
-    const LCSignalMode modes[]={LCSignalNative,LCSignalCompiled,LCSignalPooledIndices};
-    enum { Count=sizeof(modes)/sizeof(*modes) };
-    SCNRenderer *renderers[Count];
-    LCSignalRenderer *signals[Count];
-    for (int i=0;i<Count;i++) {
+    SCNRenderer *renderers[2];
+    LCSignalRenderer *signals[2];
+    for (int i=0;i<2;i++) {
         SCNRenderer *r=renderers[i]=[SCNRenderer rendererWithDevice:device options:nil];
         SCNScene *scene=r.scene=SCNScene.scene;
         SCNNode *eye=SCNNode.node;
@@ -67,17 +65,17 @@ int main(void) { @autoreleasepool {
         [scene.rootNode addChildNode:eye];
         r.pointOfView=eye;
         signals[i]=[[LCSignalRenderer alloc] initWithCity:(id)[SignalTestMap new] parent:scene.rootNode
-                                                  street:street device:device mode:modes[i]];
+                                                  street:street device:i ? device : nil];
         NSMutableSet *pages=[NSMutableSet set];
         for (SCNNode *node in scene.rootNode.childNodes)
             for (SCNMaterial *m in node.geometry.materials) if (m.program) [pages addObject:m];
-        ReviewRequire(pages.count==(modes[i]==LCSignalCompiled ? 2 : 0),@"Missing surface page or broken fallback");
+        ReviewRequire(pages.count==(i ? 2 : 0),@"Missing surface page or broken fallback");
     }
     const float times[]={0,5,17,23,32};
     NSData *previous=nil;
     for (NSUInteger step=0;step<sizeof(times)/sizeof(*times);step++) @autoreleasepool {
         float time=times[step];
-        for (int i=0;i<Count;i++) {
+        for (int i=0;i<2;i++) {
             [signals[i] update:time];
             SCNScene *scene=renderers[i].scene;
             scene.fogColor=LCCityPaint(0x789abc,1);
@@ -90,34 +88,8 @@ int main(void) { @autoreleasepool {
         for (SCNNode *node in renderers[0].scene.rootNode.childNodes)
             for (SCNMaterial *m in node.geometry.materials) if (![street containsObject:m]) [paints addObject:m];
         ReviewRequire(paints.count>1 && paints.count<=5,@"Expected shared native off and lit finishes");
-        SCNNode *pooled=renderers[2].scene.rootNode;
-        NSUInteger banks=0;
-        for (SCNNode *node in pooled.childNodes) {
-            SCNGeometry *g=node.geometry;
-            if (!g) continue;
-            SCNLevelOfDetail *level=g.levelsOfDetail.firstObject;
-            ReviewRequire(level && level.worldSpaceDistance==0 &&
-                          [level.geometry.materials isEqualToArray:g.materials],@"Signal draw and hit materials differ");
-            banks++;
-        }
-        ReviewRequire(banks==50,@"Expected vehicle and pedestrian banks at every junction");
         [SCNTransaction flush];
         NSData *a=Frame(renderers[0],queue,time),*b=Frame(renderers[1],queue,time);
-        ReviewRequire([a isEqualToData:Frame(renderers[2],queue,time)],@"Pooled signal pixels changed");
-        // Intersect both a vehicle lens and a pedestrian sign away from triangle edges.
-        for (int i=0;i<2;i++) {
-            SCNVector3 from=SCNVector3Make(i ? -.88 : -1.02,i ? 2.29 : 3.28,2);
-            SCNVector3 to=SCNVector3Make(from.x,from.y,-1);
-            NSDictionary *options=@{SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),
-                                    SCNHitTestBackFaceCullingKey:@NO};
-            SCNNode *control=renderers[0].scene.rootNode;
-            SCNHitTestResult *x=[control hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
-            SCNHitTestResult *y=[pooled hitTestWithSegmentFromPoint:from toPoint:to options:options].firstObject;
-            ReviewRequire(x && y && x.geometryIndex==y.geometryIndex && x.faceIndex==y.faceIndex,
-                          @"Pooled signal triangle changed");
-            CGPoint u=[x textureCoordinatesWithMappingChannel:0],v=[y textureCoordinatesWithMappingChannel:0];
-            ReviewRequire(fabs(u.x-v.x)<.00001 && fabs(u.y-v.y)<.00001,@"Pooled signal UV changed");
-        }
         const uint8_t *old=a.bytes,*now=b.bytes;
         int worst=0,changed=0;
         for (NSUInteger j=0;j<a.length;j++) {
