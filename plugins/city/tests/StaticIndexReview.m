@@ -45,6 +45,45 @@ static void CheckCompactSources(id<MTLDevice> device,NSArray *palette) {
     }
 }
 
+static void CheckTerrain(id<MTLDevice> device,NSArray *palette) {
+    SCNNode *panel=Panel(palette);
+    SCNGeometry *g=panel.geometry;
+    NSData *vertices=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.data;
+    float values[12][4];
+    for (int i=0;i<12;i++) {
+        values[i][0]=.25f; values[i][1]=6; values[i][2]=-.125f; values[i][3]=i==0?0:512.5f;
+    }
+    NSData *colors=[NSData dataWithBytes:values length:sizeof(values)];
+    ReviewRequire(!MeshTerrainGeometry(vertices,colors,g.geometryElements,nil) &&
+                  !MeshTerrainGeometry(vertices,NSData.data,g.geometryElements,device),@"Invalid terrain accepted");
+    values[0][3]=70000;
+    ReviewRequire(!MeshTerrainGeometry(vertices,[NSData dataWithBytes:values length:sizeof(values)],g.geometryElements,device),
+                  @"Out-of-range channel clipped");
+    values[0][3]=0;
+    SCNGeometry *compact=MeshTerrainGeometry(vertices,colors,g.geometryElements,device);
+    compact.materials=palette;
+    panel.geometry=compact;
+    ReviewRequire(compact && MeshPoolStaticIndices(@[panel],device),@"Terrain index pooling failed");
+    for (SCNGeometry *view in @[panel.geometry,panel.geometry.levelsOfDetail.firstObject.geometry]) {
+        SCNGeometrySource *p=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        SCNGeometrySource *uv=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
+        SCNGeometrySource *c=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+        SCNGeometrySource *n=[view geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        id<MTLBuffer> buffer=MeshAttributeBuffer(view,c);
+        ReviewRequire(p.data==uv.data && p.data.length==12*sizeof(MeshPickableVertex) &&
+                      buffer && buffer==MeshAttributeBuffer(view,n) && buffer.length==12*sizeof(MeshTerrainShading),
+                      @"Duplicated terrain data");
+        const MeshTerrainShading *shade=buffer.contents;
+        const MeshPickableVertex *positions=p.data.bytes;
+        const float *raw=vertices.bytes;
+        for (int i=0;i<12;i++) {
+            ReviewRequire(!memcmp(positions[i].xyz,raw+8*i,12) && !memcmp(positions[i].uv,raw+8*i+6,8) &&
+                          shade[i].normal[2]==127,@"Terrain vertex changed");
+            for (int j=0;j<4;j++) ReviewRequire((float)shade[i].channels[j]==values[i][j],@"Terrain code changed");
+        }
+    }
+}
+
 static void CheckSurfaceTable(id<MTLDevice> device) {
     ReviewRequire(!MeshSurfaceLibrary(nil),@"Unexpected shader without a device");
     NSURL *bin=NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent;
@@ -66,6 +105,7 @@ int main(void) { @autoreleasepool {
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Native Metal required");
     NSArray *palette=@[SCNMaterial.material,SCNMaterial.material,SCNMaterial.material,SCNMaterial.material];
+    CheckTerrain(device,palette);
     CheckCompactSources(device,palette);
     CheckSurfaceTable(device);
     SCNNode *original=Panel(palette),*packed=Panel(palette);

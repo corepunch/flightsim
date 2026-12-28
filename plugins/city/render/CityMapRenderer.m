@@ -377,6 +377,21 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     [_streetQueue addOperation:job];
 }
 
+- (SCNNode *)publishStreet:(SCNNode *)node {
+    // Only the two generated terrain streams have this attribute contract.
+    // Coastline extensions keep the original mesh and CPU terrain contacts.
+    SCNGeometry *source = node.geometry;
+    if (!_meshDevice || !source) return node;
+    SCNGeometrySource *p = [source geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    SCNGeometrySource *c = [source geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
+    SCNGeometry *packed = MeshTerrainGeometry(p.data,c.data,source.geometryElements,_meshDevice);
+    if (packed) {
+        packed.materials = source.materials;
+        node.geometry = packed;
+    }
+    return node;
+}
+
 - (SCNNode *)takeStreet:(NSInteger)key detail:(BOOL)detail boundaryMesh:(LCMesh * __strong *)boundaryMesh {
     if (_skipRoads && (detail || _skipGround)) return nil;
     NSNumber *request = @(2*key+detail);
@@ -385,9 +400,9 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     if (job.finished && !job.cancelled) {
         NSAssert(!job.error,@"Invalid map cell %@: %@",@(key),job.error);
         if (boundaryMesh) *boundaryMesh = job.mesh;
-        if (!job.prepared) return LCSceneMeshNode(job.mesh,_streetPalette);
+        if (!job.prepared) return [self publishStreet:LCSceneMeshNode(job.mesh,_streetPalette)];
         SCNNode *prepared=[job.prepared nodeWithPalette:_streetPalette];
-        if (prepared) return prepared;
+        if (prepared) return [self publishStreet:prepared];
         // A failed decode follows the same synchronous path as a missed prefetch.
     }
     [job cancel];
@@ -395,7 +410,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     LCMesh *mesh = [_city terrainMesh:key detail:detail error:&error];
     NSAssert(!error,@"Invalid map cell %@: %@",@(key),error);
     if (boundaryMesh) *boundaryMesh = mesh;
-    return LCSceneMeshNode(mesh,_streetPalette);
+    return [self publishStreet:LCSceneMeshNode(mesh,_streetPalette)];
 }
 
 // Broad industrial landmarks belong to every visible terrain cell, not
