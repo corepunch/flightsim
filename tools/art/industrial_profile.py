@@ -1,7 +1,4 @@
-"""Private, explicitly selected local development material profile. Never downloads anything.
-
-The release path is independent of Pillow or the optional original pack.
-"""
+"""Verify and stage the owner-local ts_andromeda industrial surfaces."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 import station_surface_roles
@@ -12,10 +9,12 @@ SOURCE_DIGEST='8d1b7946e961650717fb0776d0750cf157750fce8f243413974173fd2bfc12c1'
 ARCHIVE_DIGEST='9cfe53f7e0155381b516549c9fb120d95d4283198f04de9c797a5226f2c7c795'
 NAMES=('drift','sluice','cinder','helix','freeport','ship')
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
-def profile(): 
-    value=os.getenv('FLIGHT_SURFACE_PROFILE','andromeda-wip' if os.getenv('FLIGHT_PRIVATE_DEVELOPMENT')=='1' else 'cc0')
-    if value not in ('cc0','andromeda-wip'):raise ValueError('unknown FLIGHT_SURFACE_PROFILE')
+def profile():
+    value=os.getenv('FLIGHT_SURFACE_PROFILE','andromeda-wip')
+    if value!='andromeda-wip':
+        raise ValueError('unknown or disallowed FLIGHT_SURFACE_PROFILE: only ts_andromeda (andromeda-wip) is supported')
     return value
+
 def private_root():
     p=Path(os.environ.get('FLIGHT_PRIVATE_ASSET_CACHE') or (Path.home()/'Library/Caches/CorePunch/FlightSimPrivate')).expanduser().resolve()
     if p==ROOT or ROOT in p.parents:raise ValueError('private asset cache must be outside source checkout')
@@ -23,7 +22,9 @@ def private_root():
     if directory.is_symlink():raise ValueError('private cache must not redirect to another folder')
     return directory
 def assert_dev(dest=None):
-    if os.environ.get('FLIGHT_PRIVATE_DEVELOPMENT')!='1':raise ValueError('private build requires FLIGHT_PRIVATE_DEVELOPMENT=1')
+    profile()
+    if os.environ.get('FLIGHT_PRIVATE_DEVELOPMENT','1')!='1':raise ValueError('ts_andromeda requires private development')
+    if os.environ.get('GITHUB_ACTIONS')=='true':raise ValueError('Private Andromeda artwork cannot be staged in GitHub Actions')
     if os.environ.get('CONFIGURATION','debug').lower()!='debug' or os.environ.get('ACTION','build').lower() in ('archive','install') or os.environ.get('DEPLOYMENT_POSTPROCESSING','no').lower()=='yes':
         raise ValueError('Andromeda WIP cannot be archived or released')
     if dest is not None and ('.xcarchive' in str(Path(dest).resolve()) or '.ipa' in str(Path(dest).resolve())):raise ValueError('archive destination')
@@ -35,9 +36,26 @@ def assert_dev(dest=None):
             raise ValueError('symlink in private output tree')
 
 
+def local_checkout():
+    # Linked worktrees share the primary checkout's ignored owner pack.
+    if not (ROOT/'.git').is_file():
+        return ROOT
+    common=subprocess.check_output(
+        ['git','-C',str(ROOT),'rev-parse','--path-format=absolute','--git-common-dir'],text=True)
+    return Path(common.strip()).parent.resolve()
+
+
 def source():
     explicit=os.environ.get('FLIGHT_ANDROMEDA_SOURCE')
-    p=(Path(explicit).expanduser() if explicit else private_root()/'ts_andromeda').resolve()
+    if explicit:
+        p=Path(explicit).expanduser()
+    else:
+        p=private_root()/'ts_andromeda'
+        if not p.exists():
+            p=ROOT/'resources/ts_andromeda'
+            if not p.exists():p=local_checkout()/'resources/ts_andromeda'
+    if p.is_symlink():raise ValueError('no symlinks in authoring pack')
+    p=p.resolve()
     if p.is_file() and p.suffix.lower()=='.zip':
         # The owner's original archive is pinned before extraction. No network
         # or Git checkout is involved, and existing sources are never replaced.
@@ -51,11 +69,12 @@ def source():
                     with zipfile.ZipFile(stream) as original:original.extractall(tmp)
                     (Path(tmp)/'ts_andromeda').rename(unpacked)
         p=unpacked.resolve()
-    if not p.is_dir():raise FileNotFoundError('Set FLIGHT_ANDROMEDA_SOURCE to your authorized ts_andromeda directory; nothing was downloaded.')
-    if ROOT==p or ROOT in p.parents:
-        if p!=ROOT/'resources/ts_andromeda':raise ValueError('unexpected in-checkout source')
-        rel=str(p.relative_to(ROOT))
-        if subprocess.run(['git','-C',str(ROOT),'ls-files','--',rel],check=True,capture_output=True).stdout or subprocess.run(['git','-C',str(ROOT),'check-ignore','-q',rel+'/speedys_andromeda.txt']).returncode:
+    if not p.is_dir():raise FileNotFoundError(f'Missing ts_andromeda at {p}. Set FLIGHT_ANDROMEDA_SOURCE to the original pack.')
+    owner=ROOT if p.is_relative_to(ROOT) else local_checkout()
+    if p.is_relative_to(owner):
+        if p!=owner/'resources/ts_andromeda':raise ValueError('unexpected in-checkout source')
+        rel=str(p.relative_to(owner))
+        if subprocess.run(['git','-C',str(owner),'ls-files','--',rel],check=True,capture_output=True).stdout or subprocess.run(['git','-C',str(owner),'check-ignore','-q',rel+'/speedys_andromeda.txt']).returncode:
             raise ValueError('local pack must be wholly untracked and .gitignored')
     # Check every original file and relative name, not merely the license text or source count.
     h=hashlib.sha256();n=0
@@ -74,9 +93,6 @@ def _validate_private(s):
         raise ValueError('invalid or stale private profile; rebuild it from the original')
     return p
 def prepare():
-    if profile()=='cc0':
-        from stage_industrial_surfaces import stage
-        stage(None,CLEAN);return CLEAN
     assert_dev();pack=source();cache=private_root();out=cache/'industrial-surfaces'
     if out.is_symlink():raise ValueError('symlink in private material cache')
     from PIL import Image,ImageOps
@@ -139,9 +155,6 @@ def prepare():
         (tmp/'PRIVATE-PROFILE.json').replace(out/'PRIVATE-PROFILE.json')
     return out
 def stage_materials(dest):
-    if profile()=='cc0':
-        from stage_industrial_surfaces import stage
-        stage(dest);return
     assert_dev(dest);src=prepare();record=_validate_private(src)
     allow=set(record['outputs'])|{'materials.json','PRIVATE-PROFILE.json','speedys_andromeda.txt','speedys_andromeda2.txt'}
     dest.mkdir(parents=True,exist_ok=True)
@@ -163,15 +176,18 @@ def stamp_world(path,art,inputs):
         start,length=struct.unpack_from('<ii',data,8+i*8)
         if length<=0 or start+length>len(data):raise ValueError('Missing light/visibility data')
     return {'profile':'andromeda-wip','source':SOURCE_DIGEST,'materialSet':hashlib.sha256(json.dumps(_validate_private(art)['outputs'],sort_keys=True).encode()).hexdigest(),'bsp':sha(path),'inputs':{k:sha(v) for k,v in sorted(inputs.items())}}
-def drift_inputs(name,maps):
-    base=ROOT/'games/driftline/art'
+def drift_inputs(name,maps,root=None):
+    root=root or ROOT
+    base=root/'games/driftline/art'
     inputs={'source':maps/(name+'.world.json'),'gameplay':maps/(name+'.json'),'builder':base/'build_interiors.py',
-            'compiler':ROOT/'tools/bsp/compile_q3_world.py','sharedGeometry':ROOT/'tools/bsp/compile_world.py'}
+            'compiler':root/'tools/bsp/compile_q3_world.py','sharedGeometry':root/'tools/bsp/compile_world.py'}
     # Each station_ module is an authoring input even when its changes leave
     # terminals/sidecars untouched. New station programs are picked up by name.
     inputs.update({p.name:p for p in sorted(base.glob('station_*.py'))})
-    inputs['modelInterchange']=ROOT/'tools/bsp/static_model_obj.py'
-    inputs['serviceBay']=ROOT/'tools/art/service_bay.py'
+    inputs['modelInterchange']=root/'tools/bsp/static_model_obj.py'
+    # A comparison may reference a revision from before the shared service bay.
+    service=root/'tools/art/service_bay.py'
+    if root==ROOT or service.is_file():inputs['serviceBay']=service
     # Actual vertex-lit model corners and albedo affect the Q3 shadow and
     # irradiance bake. Bind these original source inputs as well as brushes.
     # Shared industrial albedo hashes are already part of stamp_world(art).
@@ -184,7 +200,7 @@ def drift_inputs(name,maps):
                 raise ValueError('invalid static model name')
             for ext in ('.obj','.mtl'):
                 path=game/'models/props'/(mesh+ext)
-                inputs[str(path.relative_to(ROOT))]=path
+                inputs[str(path.relative_to(root))]=path
             for line in path.read_text().splitlines():
                 parts=line.split()
                 if parts[:1]!=['map_Kd']:continue
@@ -192,48 +208,26 @@ def drift_inputs(name,maps):
                 rel=Path(parts[1])
                 if rel.parts[:3]==('..','..','textures'):
                     texture=game/'textures'/rel.name
-                    inputs[str(texture.relative_to(ROOT))]=texture
+                    inputs[str(texture.relative_to(root))]=texture
     return inputs
 
 def sign_world(path,art,inputs):
     assert_dev();path=Path(path)
     if private_root() not in path.resolve().parents:raise ValueError('never seal in-checkout or unrelated output')
     path.with_suffix('.private.json').write_text(json.dumps(stamp_world(path,art,inputs),sort_keys=True))
+def verified_drift_world(name,art,root=None):
+    p=world_dir('driftline')/(name+'.bsp')
+    maps=(root or ROOT)/'games/driftline/maps'
+    expected=stamp_world(p,art,drift_inputs(name,maps,root))
+    if expected!=json.loads(p.with_suffix('.private.json').read_text()):raise ValueError('private BSP is stale: '+name)
+    return p
+
 def stage_worlds(dest,game):
-    if profile()=='cc0':
-        # rsync's quick check can miss same-size WIP/CC0 BSPs cooked in one second.
-        # Release verifies actual payload rather than a marker that rsync might delete.
-        names=['maps/'+n+'.bsp' for n in NAMES] if game=='driftline' else ['environment/cold-return/cold-return.bsp'] if game=='signal-breach' else []
-        for rel in names:
-            current=ROOT/'games'/game/rel;out=dest/rel
-            if not current.is_file():raise FileNotFoundError('missing checked-in clean game BSP: '+str(current))
-            if not out.is_file() or sha(out)!=sha(current):
-                out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(current,out)
-        if game=='signal-breach':
-            from level_surface_palette import stage_original_levels
-            env=ROOT/'games'/game/'environment'
-            # Direct staging must also undo a previous campaign's private pins.
-            if (env/'levels.json').exists():
-                for row in json.loads((env/'levels.json').read_text())['levels']:
-                    key=row['id']
-                    for name in ('battlefield.json',key+'.bsp'):
-                        original=env/key/name
-                        target=dest/'environment'/key/name
-                        if original.is_file() and (not target.is_file() or sha(target)!=sha(original)):
-                            target.parent.mkdir(parents=True,exist_ok=True)
-                            shutil.copy2(original,target)
-                shutil.copy2(env/'levels.json',dest/'environment/levels.json')
-            stage_original_levels(ROOT/'games'/game,dest,CLEAN)
-        return
-    assert_dev(dest);src=world_dir(game);art=prepare()
+    assert_dev(dest);art=prepare()
     if game=='driftline':
-        pairs=[]
-        for name in NAMES:
-            p=src/(name+'.bsp');orig=ROOT/'games/driftline/maps'
-            expected=stamp_world(p,art,drift_inputs(name,orig))
-            if expected!=json.loads(p.with_suffix('.private.json').read_text()):raise ValueError('private BSP is stale: '+name)
-            pairs.append((p,dest/'maps'/p.name))
+        pairs=[(verified_drift_world(name,art),dest/'maps'/(name+'.bsp')) for name in NAMES]
     elif game=='signal-breach':
+        src=world_dir(game)
         p=src/'cold-return.bsp';inp=cold_inputs(src)
         clean_side=ROOT/'games/signal-breach/environment/cold-return/battlefield.json'
         if sha(src/'battlefield.json')!=sha(clean_side):raise ValueError('private bake changed battlefield gameplay or shader-role schema')
@@ -251,7 +245,7 @@ def stage_worlds(dest,game):
                 overrides[key]=local
         stage(env,dest/'environment',art,_validate_private(art)['outputs'],overrides,sha)
         return
-    else:return
+    else:raise ValueError(game)
     for p,out in pairs:out.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,out)
 
 

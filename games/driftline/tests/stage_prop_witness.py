@@ -22,4 +22,6 @@ if runtime is not None:
  print('Exact runtime prop selection:',sorted(actual))
 for p in (game/'textures').glob('*'):
  if p.is_file():shutil.copyfile(p,target/'textures'/p.name)
-shutil.copytree(source/'resources/industrial-surfaces',out/'industrial-surfaces',dirs_exist_ok=True)
+sys.path.insert(0,str(Path(__file__).resolve().parents[3]/'tools/art'))
+from industrial_profile import stage_materials
+stage_materials(out/'industrial-surfaces')

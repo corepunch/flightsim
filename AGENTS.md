@@ -11,6 +11,10 @@ Choose checks by what changed. Reuse passing results and existing tools. Keep ro
 
 Use [ARCHITECTURE.md](ARCHITECTURE.md) to find owners, [plugins](ARCHITECTURE.md#plugins) and [UI folders](ARCHITECTURE.md#screens). Update only affected entries when a contract, feature, location or check changes.
 
+## Tactical and Driftline surfaces
+
+Use only the verified `ts_andromeda` pack for Signal Breach (Tactical) and Driftline industrial surfaces. This covers map bakes, game builds, previews and both sides of comparisons. If the pack or a matching bake is missing, report it and stop that step. Never substitute another palette. Keep private textures, bakes and captures out of Git and public artifacts.
+
 ## Native code
 
 Keep one shared header per folder. Group declarations by subsystem with `// MARK: - Name` and import that header from the folder’s implementations. Use the short class prefix for filenames, as in `games/harbor-district/cgame/Harbor.h` and `HWorld.m`.

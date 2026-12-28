@@ -45,14 +45,13 @@ the Sentry; taking the open transfer lane trades speed for exposure.
 
 ## Build and play
 
-Use the [verified Andromeda pack](../../tools/art/INDUSTRIAL_PROFILES.md)
-for private map reviews. The authored working surfaces are available only in
-that profile. Public CI checks the independently distributable package.
+Use only the [verified ts_andromeda pack](../../tools/art/INDUSTRIAL_PROFILES.md)
+for local authoring, builds and reviews. Prepare the sealed Cold Return bake
+before packaging. Keep private assets and captures out of Git and releases.
 
 From the repository root, run `make macos GAME=signal-breach` or
 `make ios-simulator GAME=signal-breach`. Cold Return, its lightmaps, the
 tactical board and the industrial materials are in the app on first launch.
-No simulator container, private texture pack or external level download is needed.
 `make ios-device GAME=signal-breach` builds an unsigned device bundle.
 For an authorized development install use the normal signed `make iphone
 GAME=signal-breach DEVICE="<iPhone name or UDID>"` workflow.
@@ -65,10 +64,11 @@ Install Python 3, Pillow and a q3map2 executable (tested with NetRadiant-custom
 
 ```sh
 python3 games/signal-breach/tools/cook_cold_return_bsp.py --q3map2 /path/to/q3map2
+python3 -B tools/art/industrial_profile.py --seal-cold
 python3 -B -m unittest discover -s games/signal-breach/tests
 ```
 
-The shipping outputs in `environment/cold-return/` are `cold-return.bsp`
+The private cache holds `cold-return.bsp`
 and `battlefield.json`. To inspect the intermediate Radiant map, shaders,
 ASE, portal and light compiler outputs, add `--work /tmp/cold-return-cook`.
 Do not commit intermediate data or any third-party study pack.
@@ -185,13 +185,10 @@ The dry return bypass is a permanently open physical threshold, not a fictional
 moving gate. The three 0/.6/1.2m elevations and physical trim/treads share the
 existing supported-grid, collision and rendering stack.
 
-The single original 128² water diffuse is a scoped, hash-pinned procedural
-extension of the existing industrial library. Public packages reuse common textures.
-[Private working builds](../../tools/art/INDUSTRIAL_PROFILES.md) use the
-verified Andromeda pack for every deck, including the reservoir surfaces.
+The verified Andromeda registry supplies the reservoir surface and the
+surfaces for all other decks.
 
 ```sh
-python3 games/signal-breach/tools/build_sump_water.py
 python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 flooded-maintenance
 python3 games/signal-breach/tests/test_sump.py
 python3 games/signal-breach/tests/test_campaign_geometry.py
@@ -213,8 +210,7 @@ The clean wards, darker utility/PPE areas, lower examination alcove next to the
 raised observation deck, and operating theatre use one actual BSP and a single
 logical 1.5 m grid with physical 0/.6/1.2 m heights. Medical beds, scan gantries,
 privacy partitions, operating lamp and power banks are baked vertex-lit meshes.
-The four 128² clinical textures are original procedural scoped extensions of
-the existing common surface pack, not external photographs or donor assets.
+The four clinical roles use the shared Andromeda registry.
 
 Prism is a stationary charged ranged species: it visibly locks an exact cell
 for its next turn with four distinct red warning corners, and the player can step aside. It cannot retarget. The
@@ -224,7 +220,6 @@ Prism cancels the exact lock without issuing an attack. No balancing data or
 existing mission roster is changed.
 
 ```sh
-python3 games/signal-breach/tools/build_infirmary_surfaces.py
 python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 quarantine-infirmary
 python3 games/signal-breach/tests/test_infirmary.py
 python3 games/signal-breach/tests/test_campaign.py quarantine-infirmary --seeds 32
@@ -240,12 +235,10 @@ guard, retrieve the cold backup, clear the actual 2×2 melee guard, muster at
 courier dispatch and reach the physical escape lock. The 52×46 single logical
 board has true 0/.6/1.2m floors and a separately traversable recessed cold
 inspection aisle; neither route uses a special renderer or fake stacked floor.
-Fitted modular server racks use original tiny diffuse textures with static
-vertex lighting instead of thousands of detail polygons. Shared palette and
-all earlier packages remain unchanged.
+Fitted modular server racks use the shared Andromeda textures and static
+vertex lighting.
 
 ```sh
-python3 games/signal-breach/tools/build_archive_surfaces.py
 python3 games/signal-breach/tools/cook_campaign.py --q3map2 /path/to/q3map2 memory-archive
 python3 games/signal-breach/tests/test_archive.py
 python3 games/signal-breach/tests/test_campaign.py memory-archive --seeds 32

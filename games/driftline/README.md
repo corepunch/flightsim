@@ -53,9 +53,9 @@ The public source compile does not download licensed files:
 make all GAME=driftline
 ```
 
-A playable app requires the separately supplied owner-authorized crew runtime
-pack. Keep it outside the repository; see
-[crew installation and provenance](art/crew/INTEGRATION.md).
+A playable app requires the [verified ts_andromeda pack](../../tools/art/INDUSTRIAL_PROFILES.md)
+and six matching station and ship bakes. The authorized [crew runtime pack](art/crew/INTEGRATION.md)
+is a separate dependency. Keep both packs and private outputs out of Git.
 
 ```sh
 export FLIGHT_CREW_PACK=flightdeck-v3

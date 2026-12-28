@@ -107,10 +107,9 @@ compilation remains available. The runtime has no source-tree search or
 placeholder-only playable fallback. Only the exact pinned 12 files are copied
 into the app's `games/driftline/data/people/`; existing stale data and obsolete
 motion packages are replaced. The receipt and private sources are not copied
-into the app. No private files are downloaded by these commands. The separately
-licensed crew pack can be used with the clean CC0 surface profile for the
-integrated game; the local noncommercial Andromeda-WIP surface profile is
-independently guarded. The two profiles do not modify each other's cache.
+into the app. No private files are downloaded by these commands. The licensed crew pack
+has its own cache and checks. Industrial surfaces require the verified
+`ts_andromeda` pack for every local build and preview.
 
 The runtime manifest is checked against the public pinned byte hashes, not an
 untrusted manifest supplied by the cache. To validate binary payloads explicitly,

@@ -4,8 +4,43 @@ from pathlib import Path
 from unittest.mock import patch
 import industrial_profile as a
 class ProfileTests(unittest.TestCase):
-    def test_release_default_has_verified_roles(self):
-        with patch.dict(os.environ,{},clear=True):self.assertEqual(a.prepare(),a.CLEAN)
+    def test_only_andromeda_is_allowed(self):
+        with patch.dict(os.environ,{},clear=True):
+            self.assertEqual(a.profile(),'andromeda-wip')
+            a.assert_dev()
+            os.environ['FLIGHT_SURFACE_PROFILE']='cc0'
+            with self.assertRaisesRegex(ValueError,'only ts_andromeda'):a.prepare()
+
+    def fixture(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env=patch.dict(os.environ,{'FLIGHT_PRIVATE_ASSET_CACHE':tmp.name},clear=True)
+        env.start();self.addCleanup(env.stop)
+        art=a.private_root()/'industrial-surfaces'
+        art.mkdir(parents=True)
+        reg=a.private_registry(json.loads((a.CLEAN/'materials.json').read_text()))
+        (art/'materials.json').write_text(json.dumps(reg))
+        for name in set(v for v in reg.values() if isinstance(v,str))|{'speedys_andromeda.txt','speedys_andromeda2.txt'}:
+            (art/name).write_text('fixture/'+name)
+        record={'profile':a.profile(),'source':a.SOURCE_DIGEST,'outputs':a.hashes(art,reg)}
+        (art/'PRIVATE-PROFILE.json').write_text(json.dumps(record))
+        return art
+
+    def test_staging_replaces_old_palette_and_rejects_tampering(self):
+        art=self.fixture()
+        dest=art.parent/'app/industrial-surfaces';dest.mkdir(parents=True)
+        (dest/'stale.jpg').touch();(dest/'provenance.json').touch()
+        with patch.object(a,'prepare',return_value=art):
+            a.stage_materials(dest)
+            self.assertEqual(set(dest.iterdir()),{dest/p.name for p in art.iterdir()})
+            registry=json.loads((dest/'materials.json').read_text())
+            self.assertEqual(registry['profile'],a.profile())
+            tile=registry['industrial/prop-detail']
+            self.assertEqual(a.sha(dest/tile),a.sha(art/tile))
+            (art/tile).write_bytes(b'tampered')
+            with self.assertRaisesRegex(ValueError,'stale'):a.stage_materials(dest)
+            self.assertNotEqual(a.sha(dest/tile),a.sha(art/tile))
+
     def test_clean_author_regenerates_exact_checked_in_station_aliases(self):
         import station_surface_roles as roles
         current=json.loads((a.CLEAN/'materials.json').read_text())
@@ -35,7 +70,7 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(local['andromeda-lamp/observation-exterior'+suffix],local['andromeda-lamp/work'+suffix])
     def test_private_defaults_require_the_real_pack(self):
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{
-                'FLIGHT_PRIVATE_ASSET_CACHE':t,'FLIGHT_PRIVATE_DEVELOPMENT':'1'},clear=True):
+                'FLIGHT_PRIVATE_ASSET_CACHE':t,'FLIGHT_ANDROMEDA_SOURCE':t+'/missing'},clear=True):
             self.assertEqual(a.profile(),'andromeda-wip')
             with self.assertRaises(FileNotFoundError):a.prepare()
             archive=Path(t)/'other.zip';archive.write_bytes(b'wrong pack')
@@ -94,12 +129,12 @@ class ProfileTests(unittest.TestCase):
         for k,v in original.items():self.assertEqual(full[k],v)
         for source in full.values():self.assertFalse(Path(source).is_absolute())
 
-    def test_wip_requires_explicit_development_not_release_or_archive(self):
-        for env in ({},{'CONFIGURATION':'Release','FLIGHT_PRIVATE_DEVELOPMENT':'1'},{'ACTION':'archive','FLIGHT_PRIVATE_DEVELOPMENT':'1'}):
+    def test_wip_refuses_disabled_private_builds_ci_release_and_archive(self):
+        for env in ({'FLIGHT_PRIVATE_DEVELOPMENT':'0'},{'GITHUB_ACTIONS':'true'},{'CONFIGURATION':'Release'},{'ACTION':'archive'}):
             with patch.dict(os.environ,env,clear=True):
                 with self.assertRaises(ValueError):a.assert_dev()
     def test_source_and_output_are_confined(self):
-        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'FLIGHT_PRIVATE_ASSET_CACHE':tmp,'FLIGHT_SURFACE_PROFILE':'andromeda-wip','FLIGHT_PRIVATE_DEVELOPMENT':'1'},clear=True):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(a,'ROOT',Path(tmp).resolve()/'repo'),patch.dict(os.environ,{'FLIGHT_PRIVATE_ASSET_CACHE':tmp},clear=True):
             with self.assertRaises(FileNotFoundError):a.source()
             pack=a.private_root()/'ts_andromeda';pack.mkdir(parents=True);(pack/'x').write_bytes(b'unknown')
             with self.assertRaisesRegex(ValueError,'does not match'):a.source()
@@ -107,11 +142,22 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'symlink'):a.source()
             with patch.dict(os.environ,{'FLIGHT_PRIVATE_ASSET_CACHE':str(a.ROOT/'build')}):
                 with self.assertRaisesRegex(ValueError,'outside'):a.private_root()
-    def test_clean_restored_even_if_private_has_same_size(self):
-        with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,{},clear=True),patch.object(a,'ROOT',Path(t)/'repo'):
-            src=a.ROOT/'games/signal-breach/environment/cold-return';out=Path(t)/'app/environment/cold-return'
-            src.mkdir(parents=True);out.mkdir(parents=True);(src/'cold-return.bsp').write_bytes(b'good');(out/'cold-return.bsp').write_bytes(b'evil')
-            a.stage_worlds(Path(t)/'app','signal-breach');self.assertEqual((out/'cold-return.bsp').read_bytes(),b'good')
+    def test_only_matching_private_bakes_replace_same_size_worlds(self):
+        art=self.fixture()
+        src=a.world_dir('driftline')/'drift.bsp';src.parent.mkdir(parents=True)
+        dest=art.parent/'app';out=dest/'maps/drift.bsp';out.parent.mkdir(parents=True)
+        bsp=bytearray(b'IBSP'+struct.pack('<i',46)+bytes(8*17)+b'xx')
+        for i in (14,16):struct.pack_into('<ii',bsp,8+i*8,len(bsp)-2,2)
+        out.write_bytes(bytes(len(bsp)))
+        with patch.object(a,'prepare',return_value=art),patch.object(a,'NAMES',('drift',)),patch.object(a,'drift_inputs',return_value={}):
+            with self.assertRaises(FileNotFoundError):a.stage_worlds(dest,'driftline')
+            src.write_bytes(bsp)
+            a.sign_world(src,art,{})
+            a.stage_worlds(dest,'driftline')
+            self.assertEqual(out.read_bytes(),bsp)
+            src.write_bytes(bsp[:-1]+b'y')
+            with self.assertRaisesRegex(ValueError,'stale'):a.stage_worlds(dest,'driftline')
+            self.assertEqual(out.read_bytes(),bsp)
     def test_source_geometry_changes_invalidate_both_world_receipts(self):
         with tempfile.TemporaryDirectory() as work, patch.object(a,'ROOT',Path(work)/'repo'):
             inputs={'cold':a.cold_inputs(None)}

@@ -1,8 +1,8 @@
-"""Publish only the verified assets of the common industrial surface library."""
-import argparse,hashlib,json,shutil
+"""Validate historical assets offline. Only verified ts_andromeda can be staged."""
+import argparse,hashlib,json
 from pathlib import Path
 SOURCE=Path(__file__).resolve().parents[2]/'resources/industrial-surfaces'
-def stage(dest,source=SOURCE):
+def validate(source=SOURCE):
     manifest=json.loads((source/'materials.json').read_text())
     credit=json.loads((source/'provenance.json').read_text())
     names={x for x in manifest.values() if isinstance(x,str)}
@@ -11,11 +11,11 @@ def stage(dest,source=SOURCE):
     for k in names:
         if Path(k).name!=k or Path(k).suffix not in ('.jpg','.png'):raise ValueError(k)
         if hashlib.sha256((source/k).read_bytes()).hexdigest()!=credit['outputs'][k]['sha256']:raise ValueError('material checksum: '+k)
-    if dest is None:return
-    allow=names|{'materials.json','provenance.json'}
-    dest.mkdir(parents=True,exist_ok=True)
-    for k in allow:shutil.copy2(source/k,dest/k)
-    for p in dest.iterdir():
-        if p.name not in allow and p.is_file():p.unlink()
+
 if __name__=='__main__':
-    args=argparse.ArgumentParser();args.add_argument('--dest',type=Path);opt=args.parse_args();stage(opt.dest)
+    args=argparse.ArgumentParser();args.add_argument('--dest',type=Path);opt=args.parse_args()
+    if opt.dest is None:
+        validate()
+    else:
+        from industrial_profile import stage_materials
+        stage_materials(opt.dest)

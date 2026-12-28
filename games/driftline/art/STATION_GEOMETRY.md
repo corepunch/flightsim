@@ -49,7 +49,7 @@ version as the clean compiler and run the actual corner verification below.
 
 ## Rebuild and verify
 
-1. Read the common kit provenance. Run `python3 tools/art/test_industrial_surfaces.py`. Never use the private art pack for a clean install.
+1. Run `python3 -B tools/art/industrial_profile.py` to verify the local `ts_andromeda` pack before cooking.
 2. Run `python3 games/driftline/art/build_interiors.py --q3map2 /path/to/q3map2`. This cooks BSP, VIS and four-bounce RGB lighting. The legacy `--skip-compile` creates no BSP and does not qualify as a gameplay check.
 3. Run `python3 games/driftline/tests/test_static_prop_bsp.py` to check every compiled original triangle/corner UV and normal, actual color range, PVS membership and no additional collision. Run `test_static_prop_shadows.py --before /path/to/old/cooked/maps` to compare real shadow luxels and exact physical collision. Run `python3 games/driftline/tests/test_surface_charts.py`, followed by `OPENBLAS_NUM_THREADS=1 python3 games/driftline/tests/check_compiled_stations.py`. The latter reads all six final BSPs, tests actual convex collision brushes, precomputed visibility and RGB lumps, clearance of portal and jambs, the native player hull/step, all terminal/use bounds (stricter than the real 3.2 m interaction radius), support on the central bridge above real void, and the uphill doorway.
 4. For interactive acceptance, capture genuine game views from both sides of the main bridge, on a dark-to-lit passage, at the uphill endpoint, and looking into an outpost from the approach. Python BSP visualizations are diagnostic previews, **not** native screenshots.
@@ -64,7 +64,8 @@ the [Cold Return cook](../../signal-breach/README.md).
 ```sh
 python3 games/driftline/art/station_props.py --update-baked ServiceSill ServiceLouvres
 python3 games/driftline/art/build_interiors.py --world drift --q3map2 /path/to/q3map2
-python3 tools/bsp/patch_grids.py games/driftline/maps/drift.bsp -o games/driftline/maps/drift.q3grid
+maps="$(python3 -B tools/art/industrial_profile.py)/../cooked/driftline/maps"
+python3 tools/bsp/patch_grids.py "$maps/drift.bsp" -o "$maps/drift.q3grid"
 python3 games/driftline/tests/test_station_prop_support.py
 python3 games/driftline/tests/check_compiled_stations.py drift
 ```
@@ -88,7 +89,8 @@ other station texture or contact atlas:
 ```sh
 python3 games/driftline/art/station_props.py --update-baked ExchangeCirculator ExchangeReceiver ExchangePumpHeader ExchangeReceiverHeader
 python3 games/driftline/art/build_interiors.py --world drift --q3map2 /path/to/q3map2
-python3 tools/bsp/patch_grids.py games/driftline/maps/drift.bsp -o games/driftline/maps/drift.q3grid
+maps="$(python3 -B tools/art/industrial_profile.py)/../cooked/driftline/maps"
+python3 tools/bsp/patch_grids.py "$maps/drift.bsp" -o "$maps/drift.q3grid"
 python3 games/driftline/tests/check_compiled_stations.py drift
 python3 games/driftline/tests/test_static_prop_bsp.py
 python3 games/driftline/tests/test_station_prop_support.py
@@ -100,27 +102,26 @@ The authored playerclip and internal solid base/pipe-core collision are independ
 actual BSP brushes and real floor support. The gallery witness additionally
 walks the actual exchange loop, photographs five matched stock/candidate
 views with the native DRenderer/SceneKit camera, then returns to the real
-market terminal and buys food. Review PNG outputs and camera/source receipts
-are retained as Actions artifacts rather than committed to the repository.
+market terminal and buys food. Keep review PNGs and receipts local.
 
-## Local Andromeda WIP, never for distribution
+## Local Andromeda development
 
-**Working art profile:** use `andromeda-wip` during private development; a new clone / App Store build still defaults to the completely independent CC0 artwork. Use the owner's already-authorized **original** folder or mount a private Drive cache. There is no network fetch or credential in the build. With a checkout-local pack, only an entirely untracked, ignored `resources/ts_andromeda` is accepted. Do not copy unlicensed images, derivative normals, lightmaps or WIP screenshots to Git/GitHub/CI.
+Use only the verified `ts_andromeda` originals. The [shared profile guide](../../../tools/art/INDUSTRIAL_PROFILES.md)
+describes source discovery, the external cache and the matching Tactical bake.
+Stop if the original pack or a matching bake is missing. Keep sources, derived
+textures, lightmaps, private BSPs and screenshots out of Git and CI artifacts.
 
 ```sh
-export FLIGHT_SURFACE_PROFILE=andromeda-wip FLIGHT_PRIVATE_DEVELOPMENT=1
-export FLIGHT_PRIVATE_ASSET_CACHE="$HOME/Library/Caches/CorePunch/FlightSimPrivate"
-# Alternative to filling "$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/ts_andromeda":
-export FLIGHT_ANDROMEDA_SOURCE="$PWD/resources/ts_andromeda"
-python3 tools/art/industrial_profile.py  # validates all 252 original hashes, and emits one shared registry
+python3 -B tools/art/industrial_profile.py
 python3 games/driftline/art/build_interiors.py --q3map2 /path/to/q3map2
-# Optional short iteration: --world ship. An app still needs all six certified BSPs.
-python3 games/driftline/art/verify_interiors.py  # offline diagnostics in the PRIVATE cache
+python3 games/driftline/art/verify_interiors.py
 ```
 
-All diffuse, masks, two derived magenta maps, source-license texts, previews, map sources, per-world cook receipts and private BSPs stay in the external cache. The released prop atlas and game-owned signs are shared without relicensing. The materials database uses the same filenames, shader roles, lamp masks, trim sampling and mission sidecars in both profiles. Private map staging refuses stale geometry or a mixed/partial bake. Never ship this profile: disable both variables for shipping / Release; normal staging restores and verifies exact public BSPs even when an existing application bundle was previously staged with private maps.
-
-Signal Breach can use the same local registry: pass the printed directory to `cook_cold_return_bsp.py --surfaces`, with `--work "$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/q3/cold-return" --out "$FLIGHT_PRIVATE_ASSET_CACHE/andromeda-wip/cooked/signal-breach/environment/cold-return"`, then run `python3 tools/art/industrial_profile.py --seal-cold`. Public signage and the original gameplay sidecar remain untouched in both profiles. Private development is not approval for commercial distribution.
+Use `--world ship` for a single-world iteration. A complete application needs
+all six matching private bakes. The station comparison scripts check each
+revision's geometry and materials before rendering. If the geometry changed,
+point `FLIGHT_BEFORE_PRIVATE_ASSET_CACHE` at the cache containing the base
+revision's bake. Both views use the same verified surface pack.
 
 ## Playing the interiors
 
@@ -155,8 +156,8 @@ room navigation only. Terminal and HUD typography are unchanged. Mounts are
 explicit station-local wall centres, outward cardinal directions and ink
 heights in metres. Wayfinders are diffuse paint, not lamps, signs or solid
 props. The renderer clips glyph masks to the existing wall triangles, sharing
-their baked lightmap UVs and visibility. Thus both clean and private-material
-worlds use their own actual irradiance, without any extra BSP brushes.
+their baked lightmap UVs and visibility. The lettering uses the irradiance of the matching
+Andromeda bake without any extra BSP brushes.
 Run `python3 games/driftline/tests/check_wall_ink.py` to validate all mounts.
 
 Review real gameplay with the same camera and HUD at the same pose for each
@@ -166,9 +167,9 @@ shadows. A useful reference is tall, recessed industrial portals with a warm
 perimeter, so the destination stays identifiable when floor panels are dark.
 Checks should include an unlit-lamp bake on identical geometry if changing
 emission: a bright bitmap alone says nothing about light on adjacent surfaces.
-Release defaults to the provenance-verified CC0 pack. Explicit development-only
-Andromeda uses the external private cache and separate authored-map receipts;
-see tools/art/INDUSTRIAL_PROFILES.md. Never stage its maps or textures in Git.
+Local reviews and captures use the verified Andromeda profile and separate
+authored-map receipts. See the [industrial profile guide](../../../tools/art/INDUSTRIAL_PROFILES.md). Keep its maps and
+textures out of Git and preserve the existing release restrictions.
 
 Cinder's actual three furnace vessels are separate original Scener pressure
 shells, not wall-textured octagonal BSP cylinders. The exact fifteen original
@@ -272,8 +273,8 @@ collision. Wall lettering uses the two existing stencils on the opaque
 bulkhead, with no new label atlas or extruded sign.
 
 **Material boundary.** The nine observation roles reuse existing color and
-emission images and UV samplers in the shipping CC0 kit. The optional local
-working profile can substitute three wall/soffit materials without changing
+emission images and UV samplers in the verified Andromeda profile. The profile
+supplies the wall/soffit materials without changing
 navigation or the tactical game's Cold Return registry. Never pair a different
 lighting bake with the same level screenshot: exterior equipment uses the
 actual baked vertex colors and interior panels use the actual BSP lightmaps.
@@ -284,8 +285,8 @@ actual baked vertex colors and interior panels use the actual BSP lightmaps.
 writes ordinary private game frames plus clearly named `environment-*.png`
 frames at those same ticks. For the latter, only the rendered character nodes
 and HUD are excluded; geometry, lighting, sky, camera and the simulation stay
-unchanged. Use the clean profile for public screenshots and verify the BSP,
-material registry and sidecar hashes before publishing them.
+unchanged. Keep private captures out of public distribution and verify the BSP,
+material registry and sidecar hashes for local reviews.
 
 For a native review without a licensed wardrobe, run
 `games/driftline/tests/review_departure_gallery.sh <base-commit> <output-dir>`

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Make release-sized station material tiles from two CC0 ambientCG 1K JPG packages
-and the already-credited Poly Haven scans in Buildings. No private art is used.
-The panel layouts, light fixtures, alpha grilles, painted and milled regions are
-original to FlightSim. Run with --sources a directory containing the two zips.
+"""Historical generator for the archived station tiles and their source credits.
+
+Use industrial_profile.py for Tactical and Driftline surfaces.
 """
 import argparse, io, json, hashlib, zipfile, sys
 from pathlib import Path

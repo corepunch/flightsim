@@ -19,6 +19,10 @@ endif
 .PHONY: witness
 witness: $(camdir)/MacOS/$(DRIFT_WITNESS)Witness $(WITNESS_MODEL_BAKER)
 	@python3 games/driftline/tests/stage_witness.py "$(camdir)/Resources" --baker "$(WITNESS_MODEL_BAKER)" --cache "$(WITNESS_MODEL_CACHE)"
+ifdef WITNESS_INDUSTRIAL
+	@python3 -B tools/art/industrial_profile.py --dest "$(camdir)/Resources/industrial-surfaces"
+	@python3 -B tools/art/industrial_profile.py --dest "$(camdir)/Resources/games/driftline" --game driftline
+endif
 	@$< $(WITNESS_ARGS)
 $(camdir)/MacOS/$(DRIFT_WITNESS)Witness: $(witness_source) $(witness_headers) $(witnesses) $(ENGINE_PCH)
 	@mkdir -p $(@D) $(camdir)/Resources

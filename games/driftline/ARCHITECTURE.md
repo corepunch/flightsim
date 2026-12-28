@@ -209,11 +209,10 @@ and the shared engine/boost loops. Original Driftline clips live in
 
 ## Art
 
-The common bundle phase stages one checksum-verified industrial surface kit
-for Driftline and Signal Breach only; both load `industrial-surfaces/materials.json`.
-CC0 photographic substrates and original lamp masks are documented in the
-shared provenance manifest. Logical map-role strings are stable identifiers,
-not filenames or references to a third-party pack.
+Driftline and Signal Breach share one verified `ts_andromeda` surface pack.
+The bundle phase stages `industrial-surfaces/materials.json` from the private
+cache. Authoring, builds and captures require that pack and matching bakes.
+The shader roles remain stable identifiers. Missing inputs stop staging.
 
 ## Build
 
@@ -222,7 +221,7 @@ make macos GAME=driftline
 make run-driftline
 ```
 
-Local working profile: see `art/STATION_GEOMETRY.md` for Andromeda noncommercial/private authoring; a normal clone, CI, or App Store build uses the independent CC0 kit. Do not commit any private originals, baked derivatives or private captures.
+See [station geometry](art/STATION_GEOMETRY.md) for private authoring and build details. Keep originals, bakes and captures out of Git.
 
 
 ### Conversations with station crews
