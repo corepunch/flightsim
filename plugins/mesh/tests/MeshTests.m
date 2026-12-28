@@ -21,6 +21,35 @@ static void CheckWheelProfile(void) {
     assert(element.primitiveCount == 1 && element.bytesPerIndex == 2);
 }
 
+static void CheckInterleavedSources(void) {
+    // Includes non-unit and negative values. A layout change must be lossless.
+    const float p[]={1,2,-3, 4,-5,6}, n[]={0,1,0, -1,0,0};
+    const float uv[]={-1.25f,3, .5f,.25f}, c[]={1,.5f,-1,7, 0,1,2,3};
+    NSArray<SCNGeometrySource *> *planes=@[
+        MeshFloatSource([NSData dataWithBytes:p length:sizeof(p)],SCNGeometrySourceSemanticVertex,3,0,12),
+        MeshFloatSource([NSData dataWithBytes:n length:sizeof(n)],SCNGeometrySourceSemanticNormal,3,0,12),
+        MeshFloatSource([NSData dataWithBytes:uv length:sizeof(uv)],SCNGeometrySourceSemanticTexcoord,2,0,8),
+        MeshFloatSource([NSData dataWithBytes:c length:sizeof(c)],SCNGeometrySourceSemanticColor,4,0,16)];
+    NSArray<SCNGeometrySource *> *packed=MeshInterleaveFloatSources(planes);
+    assert(packed.count==planes.count && packed!=planes);
+    NSData *stream=packed.firstObject.data;
+    assert(stream.length==96);
+    NSInteger offset=0;
+    for (NSUInteger i=0;i<planes.count;i++) {
+        SCNGeometrySource *src=planes[i], *dst=packed[i];
+        assert(dst.data==stream && dst.dataOffset==offset && dst.dataStride==48 && dst.vectorCount==2);
+        assert([dst.semantic isEqual:src.semantic] && dst.componentsPerVector==src.componentsPerVector);
+        for (NSInteger row=0;row<2;row++)
+            assert(!memcmp((const uint8_t *)stream.bytes+offset+row*48,
+                           (const uint8_t *)src.data.bytes+row*src.dataStride,src.dataStride));
+        offset+=src.dataStride;
+    }
+    assert(MeshInterleaveFloatSources(packed)==packed);
+    NSArray *mismatched=@[planes[0], MeshFloatSource([NSData dataWithBytes:n length:12],
+                                                     SCNGeometrySourceSemanticNormal,3,0,12)];
+    assert(MeshInterleaveFloatSources(mismatched)==mismatched);
+}
+
 static void CheckIndexPacking(void) {
     const uint32_t indices[]={0,65535,1};
     NSData *wide=[NSData dataWithBytes:indices length:sizeof indices];
@@ -95,6 +124,7 @@ static void CheckIndexOwnership(void) {
 int main(void) {
     @autoreleasepool {
         CheckWheelProfile();
+        CheckInterleavedSources();
         CheckIndexPacking();
         CheckIndexOwnership();
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
