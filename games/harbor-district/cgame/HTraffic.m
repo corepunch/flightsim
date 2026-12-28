@@ -170,15 +170,16 @@ static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
     simd_float2 delta=lead.position-follower.position;
     if(simd_dot(delta,v)<=lead.model.halfSize.y+follower.model.halfSize.y+.15f)return NO;
     simd_float2 rear=follower.position-v*follower.model.rearOffset;
-    HPatrol *public=[follower.patrol copy],*private=[lead.patrol copy];
+    HPatrol *public=follower.patrol,*private=lead.patrol;
+    NSInteger leadCursor=private.next,followCursor=public.next;
     simd_float2 leadRear=lead.position-u*lead.model.rearOffset;
     // Do not sample beyond the signed original-source handback of a finite leg.
     float remaining=[private remainingFrom:leadRear maximum:6];
     simd_float2 witness[]={lead.position-u*lead.model.halfSize.y,lead.position+u*lead.model.halfSize.y,
-        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining))]};
+        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining)) cursor:&leadCursor]};
     for(unsigned i=0;i<sizeof(witness)/sizeof(witness[0]);i++){
         float forward=simd_dot(witness[i]-rear,v);
-        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward],witness[i])>.4f)return NO;
+        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward cursor:&followCursor],witness[i])>.4f)return NO;
     }
     return YES;
 }
@@ -211,12 +212,14 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
     float radius=hypotf(h.x,h.y+offset),maxCurve=tanf(lock)/wheel;
     float length=simd_length(delta)+h.y+other.halfSize.y+offset+1.f;
     if(!isfinite(length)||length>21.f)return 0;
-    HPatrol *preview=[bus.patrol copy];float yaw=bus.yaw,last=first;
+    HPatrol *preview=bus.patrol;
+    NSInteger cursor=preview.next;
+    float yaw=bus.yaw,last=first;
     // The real 3m look-ahead controller, not an imaginary straight chord.
     // A footprint point travels at most ds + radius*abs(angle). Deduct half
     // that bound from endpoint gaps to include the middle of every interval.
     for(float s=0;s<length;s+=ds) {
-        simd_float2 right={-nose.y,nose.x},aim=[preview lookAheadFrom:rear metres:3]-rear;
+        simd_float2 right={-nose.y,nose.x},aim=[preview lookAheadFrom:rear metres:3 cursor:&cursor]-rear;
         float curve=HClamp(2*simd_dot(aim,right)/fmaxf(.01f,simd_length_squared(aim)),-maxCurve,maxCurve);
         float angle=curve*ds;rear+=HForward(yaw+.5f*angle)*ds;yaw+=angle;nose=HForward(yaw);
         float gap=HCarHullGap(rear+nose*offset,nose,h,other.position,v,other.halfSize);
@@ -263,22 +266,34 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
     return [self approachLimits:cars signals:signals gradeCity:nil];
 }
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(id<HCity>)city {
-    __attribute__((objc_precise_lifetime)) NSMutableData *laneStorage = [NSMutableData dataWithLength:cars.count * sizeof(HTrafficLane)];
-    HTrafficLane *lanes = laneStorage.mutableBytes;
+    return [self approachLimits:cars signals:signals gradeCity:city laneStorage:[NSMutableData data]];
+}
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals
+                                                gradeCity:(id<HCity>)city laneStorage:(NSMutableData *)storage {
+    // One world owns this scratch space. Only moving lanes need samples.
+    NSUInteger capacity=storage.length/sizeof(HTrafficLane);
+    HTrafficLane *lanes=storage.mutableBytes;
     NSUInteger laneCount = 0;
     for (NSUInteger i = 0; i < cars.count; ++i) {
         HCar *car = cars[i];
         if (!car.patrol.flow || car.patrol.dwellUntil>0) continue;
-        HPatrol *path = [car.patrol copy];
+        HPatrol *path=car.patrol;
+        NSInteger cursor=path.next;
+        if(laneCount==capacity) {
+            capacity=MIN(cars.count,MAX((NSUInteger)8,capacity*2));
+            storage.length=capacity*sizeof(HTrafficLane);
+            lanes=storage.mutableBytes;
+        }
         NSNumber *signal = signals[car.identifier];
         float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
         HTrafficLane *lane = &lanes[laneCount++];
+        lane->levelsReady=NO;
         lane->carIndex = i;
         lane->points[0] = car.position;
         lane->graded=city && (car.patrol.heights || car.travelHeight);
         lane->count = 1;
         for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i)
-            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep];
+            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep cursor:&cursor];
     }
     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
     for (NSUInteger i = 0; i < laneCount; ++i) {

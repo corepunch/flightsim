@@ -88,6 +88,8 @@ NSURL *HDataDirectory(void);
 - (void)advance;
 - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake;
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres;
+// Preview several samples with a caller-owned waypoint, leaving the live patrol untouched.
+- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger * _Nullable)cursor;
 @end
 
 @interface HCarModel : NSObject
@@ -484,6 +486,8 @@ BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, si
 - (nullable NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(nullable id<HCity>)city;
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals
+                                                gradeCity:(nullable id<HCity>)city laneStorage:(NSMutableData *)storage;
 - (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
                        approach:(nullable NSNumber *)approach;
 @end

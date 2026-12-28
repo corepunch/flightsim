@@ -149,18 +149,24 @@ static uint32_t HCivilianSeed(NSString *identity) {
     return sqrtf(limit);
 }
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres {
+    return [self lookAheadFrom:point metres:metres cursor:NULL];
+}
+- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger *)cursor {
+    NSInteger next=cursor ? *cursor : _next;
     NSInteger count = _route.count;
     simd_float2 origin = point;
     for (NSInteger n = 0; n < count; n++) {
-        simd_float2 start = HRoutePointAt(_route,(_next+count-1)%count), segment = HRoutePointAt(_route,_next)-start;
+        simd_float2 start = HRoutePointAt(_route,(next+count-1)%count), segment = HRoutePointAt(_route,next)-start;
         float span = simd_length_squared(segment), projection = simd_dot(point-start,segment);
-        if (projection < span || self.lastLeg) {
+        if (projection < span || (_flow && !_circuit && next==count-1)) {
             origin = start + segment*fmaxf(0,projection/span);
             break;
         }
-        [self advance];
+        if (cursor) next=[self after:next];
+        else { [self advance]; next=_next; }
     }
-    NSInteger i = _next;
+    if (cursor) *cursor=next;
+    NSInteger i = next;
     for (NSInteger n = 0; n < count; n++) {
         simd_float2 end = HRoutePointAt(_route,i), delta = end-origin;
         float span = simd_length(delta);

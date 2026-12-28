@@ -202,7 +202,10 @@ steering angle. Traffic brakes on approach to bends and leaves space ahead
 for the player and other cars. Before each physics step, [HWorld](cgame/HWorld.m)
 records the fleet’s footprints and both current and predicted pedestrian
 positions in reusable buffers, indexed in 32 m cells. Every driver reads the
-same snapshot during that step. [TrafficTests](tests/TrafficTests.m) checks
+same snapshot during that step. Lane prediction reuses a world-owned buffer
+for moving cars. Each preview advances a local waypoint cursor without
+moving the live patrol or copying its route state.
+[TrafficTests](tests/TrafficTests.m) checks
 complete laps, stopping clearance and acceleration after a stop.
 
 The city cook keeps regional through routes separate from real curb-to-curb
