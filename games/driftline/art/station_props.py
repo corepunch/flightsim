@@ -5,6 +5,7 @@ from math import sin,cos,tau,pi
 from pathlib import Path
 import json
 import subprocess,tempfile,os,hashlib
+from station_service_bay import sill, louvres
 from station_prop_mesh import Mesh,make_labels,make_screens,make_foundry_screen,make_details,make_body_charts,make_galley_charts,make_mess_charts,make_clinic_charts,make_shadows,make_tiles,model_catalog
 
 I='PropIron';S='PropSteel';T='PropTeal';W='PropIvory';O='PropOchre';R='PropRed';B='PropRubber';H='PropHazard';V='PropVent';G='PropGlass';E='PropScreen';A='PropOrange';BL='PropBlue';GN='PropGreen';SI='PropSilver'
@@ -339,9 +340,10 @@ def exchange_receiver_header(m):exchange_header(m,6.34,4.85,(-4.4,4.4))
 
 # These fixed, noninteractive fixtures are compiled into BSP vertex-lit
 # surfaces only. A partial procedural update must not touch the runtime atlas.
-PROCEDURAL_BAKED_ONLY={'ExchangeCirculator','ExchangeReceiver','ExchangePumpHeader','ExchangeReceiverHeader'}
+PROCEDURAL_BAKED_ONLY={'ServiceSill','ServiceLouvres','ExchangeCirculator','ExchangeReceiver','ExchangePumpHeader','ExchangeReceiverHeader'}
 
 MODELS={
+ 'ServiceSill':sill,'ServiceLouvres':louvres,
  'Crate':crate,'FreightCase':freight_case,'MedSupply':med_supply,'CryoCanister':None,
  'Console':console,'MedConsole':med_console,'BridgeConsole':None,'Helm':helm,
  'TradeTerminal':trade,'ContractTerminal':contracts,'Airlock':airlock,'ScannerArch':scanner,
@@ -358,7 +360,7 @@ MODELS={
  'ExchangeCirculator':exchange_circulator,'ExchangeReceiver':exchange_receiver,
  'ExchangePumpHeader':exchange_pump_header,'ExchangeReceiverHeader':exchange_receiver_header,
 }
-WALL_MODELS={'ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall','FurnaceServicePanel'}
+WALL_MODELS={'ServiceLouvres','ValvePanel','ServiceJunction','Extinguisher','WallToolBoard','MessNotice','ClinicalHeadwall','FurnaceServicePanel'}
 # Exact original playerclip envelopes in all six stations. Small explicit
 # authorial dimensions keep rotated corners/jamb trim inside actual walking
 # hulls without moving collision, placements, door width, or cargo slots.

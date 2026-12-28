@@ -54,6 +54,21 @@ version as the clean compiler and run the actual corner verification below.
 3. Run `python3 games/driftline/tests/test_static_prop_bsp.py` to check every compiled original triangle/corner UV and normal, actual color range, PVS membership and no additional collision. Run `test_static_prop_shadows.py --before /path/to/old/cooked/maps` to compare real shadow luxels and exact physical collision. Run `python3 games/driftline/tests/test_surface_charts.py`, followed by `OPENBLAS_NUM_THREADS=1 python3 games/driftline/tests/check_compiled_stations.py`. The latter reads all six final BSPs, tests actual convex collision brushes, precomputed visibility and RGB lumps, clearance of portal and jambs, the native player hull/step, all terminal/use bounds (stricter than the real 3.2 m interaction radius), support on the central bridge above real void, and the uphill doorway.
 4. For interactive acceptance, capture genuine game views from both sides of the main bridge, on a dark-to-lit passage, at the uphill endpoint, and looking into an outpost from the approach. Python BSP visualizations are diagnostic previews, **not** native screenshots.
 
+### Airlock services
+
+The airlock has four three-metre bays between the corner posts and side
+doors. Each rack uses one floor clip. The louvres and upper pipes mount on
+the existing wall above it. Changes to the shared lower bank also require
+the [Cold Return cook](../../signal-breach/README.md).
+
+```sh
+python3 games/driftline/art/station_props.py --update-baked ServiceSill ServiceLouvres
+python3 games/driftline/art/build_interiors.py --world drift --q3map2 /path/to/q3map2
+python3 tools/bsp/patch_grids.py games/driftline/maps/drift.bsp -o games/driftline/maps/drift.q3grid
+python3 games/driftline/tests/test_station_prop_support.py
+python3 games/driftline/tests/check_compiled_stations.py drift
+```
+
 ### Drift exchange service gallery
 
 The existing exchange's two 4.5 m landings and 4 m-wide suspended bridge

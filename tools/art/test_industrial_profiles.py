@@ -126,7 +126,10 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(before['drift'],stale(inputs['drift']))
             module.write_bytes(b'v2')
             self.assertNotEqual(before['drift'],stale(inputs['drift']))
+            baked={k:stale(v) for k,v in inputs.items()}
+            (a.ROOT/'tools/art/service_bay.py').write_bytes(b'v2')
             for name,table in inputs.items():
+                self.assertNotEqual(baked[name],stale(table),name)
                 self.assertIn(a.ROOT/'tools/bsp/compile_world.py',table.values(),name)
     def test_static_prop_source_and_texture_invalidates_drift_not_cold(self):
         with tempfile.TemporaryDirectory() as work, patch.object(a,'ROOT',Path(work)/'repo'):

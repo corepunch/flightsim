@@ -2042,6 +2042,63 @@
       "triangles": 142,
       "wallMount": true
     },
+    "ServiceLouvres": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.5,
+          0.0,
+          0.0
+        ],
+        [
+          1.5,
+          2.72,
+          0.36585513309150725
+        ]
+      ],
+      "materials": [
+        "Light",
+        "PropDetail",
+        "PropIron",
+        "PropOchre",
+        "PropRed",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel"
+      ],
+      "triangles": 1158,
+      "wallMount": true
+    },
+    "ServiceSill": {
+      "aoRange": [
+        0,
+        255
+      ],
+      "bounds": [
+        [
+          -1.5,
+          0.0,
+          -0.24
+        ],
+        [
+          1.5,
+          0.9,
+          0.24000000000000005
+        ]
+      ],
+      "materials": [
+        "PropIron",
+        "PropRed",
+        "PropRubber",
+        "PropSilver",
+        "PropSteel"
+      ],
+      "triangles": 1156,
+      "wallMount": false
+    },
     "Stanchion": {
       "aoRange": [
         0,

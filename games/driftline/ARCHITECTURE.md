@@ -16,7 +16,11 @@ interior: ramp, cargo hold, corridor and helm. The helm launches into
 `ShipMove` flight. Slow flight inside the hangar lands back at the helm;
 the ramp disembarks beside the parked ship. The hangar rear airlock leads
 through a corridor to the trading concourse, cargo bay and raised observation
-deck. Other stations use their own dock interiors after a slow approach.
+deck. Four [service bays](art/station_service_bay.py) line the solid spans
+on either side of the junction. Their [lower pipes](../../tools/art/service_bay.py)
+also appear in Signal Breach. The [station cook](art/STATION_GEOMETRY.md#airlock-services)
+bakes the fixtures, lights and collision into Drift Station.
+Other stations use their own dock interiors after a slow approach.
 T cycles the five stations, asteroid belt and wreck in flight. Docking corridors with
 glowing beacons lead into each hangar or outpost gate.
 

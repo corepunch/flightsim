@@ -171,6 +171,7 @@ def drift_inputs(name,maps):
     # terminals/sidecars untouched. New station programs are picked up by name.
     inputs.update({p.name:p for p in sorted(base.glob('station_*.py'))})
     inputs['modelInterchange']=ROOT/'tools/bsp/static_model_obj.py'
+    inputs['serviceBay']=ROOT/'tools/art/service_bay.py'
     # Actual vertex-lit model corners and albedo affect the Q3 shadow and
     # irradiance bake. Bind these original source inputs as well as brushes.
     # Shared industrial albedo hashes are already part of stamp_world(art).
@@ -289,6 +290,7 @@ def campaign_inputs(key):
 def cold_inputs(src):
     base=ROOT/'games/signal-breach/tools'
     files=[*base.glob('cold_return*.py'),base/'cold-return.json',base/'cook_cold_return_bsp.py',
+           ROOT/'tools/art/service_bay.py',
            ROOT/'tools/bsp/compile_q3_world.py',ROOT/'tools/bsp/compile_world.py']
     return {str(p.relative_to(ROOT)):p for p in files}
 if __name__=='__main__':

@@ -488,6 +488,26 @@ def expand(plan):
     # Turn landings exist only in folded world space. Add their equipment
     # after folding, with the same visual, lighting and collision contract.
     art,solid=level["art"],level["solids"]
+    if plan.get("wallEquipment"):
+        from cold_return_props import placed_faces
+
+        for mount in plan["wallEquipment"]:
+            prop={"model":mount["model"],"origin":mount["origin"],
+                  "turns":mount["quarterTurns"],"solid":len(solid)}
+            geometry=list(placed_faces(level,prop))
+            axes=list(zip(*(point for _,face,_,_ in geometry for point in face)))
+            x,_,z=map(min,axes)
+            X,Y,Z=map(max,axes)
+            level["props"].append(prop)
+            # The low wall-mounted pipes get real collision. Their shallow
+            # footprint sits inside the clearance margin of the tactical board.
+            collision([x,0,z,X,Y,Z],corners=False)
+            ox,oy,oz=prop["origin"]
+            dx,dz=((0,1),(1,0),(0,-1),(-1,0))[prop["turns"]]
+            level["emitters"].append({"material":mats["coolLamp"],
+                                     "at":[ox-1.10*dz+1.05*dx,oy+1.30,oz+1.10*dx+1.05*dz],
+                                     "normal":[.75*dz-dx,-.85,-.75*dx-dz],
+                                     "watts":34,"range":3.8,"cone":.82})
     turn_spans=level["deck"][-len(plan["switchbacks"]):]
     for island in plan.get("turnIslands",()):
         index=island["turn"]

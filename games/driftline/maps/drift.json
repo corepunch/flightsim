@@ -589,6 +589,90 @@
       ]
     },
     {
+      "mesh": "ServiceSill",
+      "pos": [
+        -3.555,
+        0,
+        50.6
+      ],
+      "yaw": 1.5707963267948966,
+      "baked": true
+    },
+    {
+      "mesh": "ServiceLouvres",
+      "pos": [
+        -3.795,
+        0.93,
+        50.6
+      ],
+      "yaw": 1.5707963267948966,
+      "mount": "airlock-side-wall",
+      "baked": true
+    },
+    {
+      "mesh": "ServiceSill",
+      "pos": [
+        -3.555,
+        0,
+        57.4
+      ],
+      "yaw": 1.5707963267948966,
+      "baked": true
+    },
+    {
+      "mesh": "ServiceLouvres",
+      "pos": [
+        -3.795,
+        0.93,
+        57.4
+      ],
+      "yaw": 1.5707963267948966,
+      "mount": "airlock-side-wall",
+      "baked": true
+    },
+    {
+      "mesh": "ServiceSill",
+      "pos": [
+        3.555,
+        0,
+        50.6
+      ],
+      "yaw": -1.5707963267948966,
+      "baked": true
+    },
+    {
+      "mesh": "ServiceLouvres",
+      "pos": [
+        3.795,
+        0.93,
+        50.6
+      ],
+      "yaw": -1.5707963267948966,
+      "mount": "airlock-side-wall",
+      "baked": true
+    },
+    {
+      "mesh": "ServiceSill",
+      "pos": [
+        3.555,
+        0,
+        57.4
+      ],
+      "yaw": -1.5707963267948966,
+      "baked": true
+    },
+    {
+      "mesh": "ServiceLouvres",
+      "pos": [
+        3.795,
+        0.93,
+        57.4
+      ],
+      "yaw": -1.5707963267948966,
+      "mount": "airlock-side-wall",
+      "baked": true
+    },
+    {
       "mesh": "GalleyUrn",
       "pos": [
         28.649283,

@@ -595,6 +595,8 @@ def build_drift():
     dress_receiving(w)
     lighting.doorway(w,0,60.0,0.,3.2,3.6)
     bulkhead(w,0,58.4,2.8,3.5)
+    from station_service_bay import mount_services
+    mount_services(w)
     from station_dressing import dress_props
     dress_props(w)
     dress_departure_furniture(w)
