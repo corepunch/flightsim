@@ -1,0 +1,83 @@
+name: Harbor full view and signal index comparison
+on:
+  push:
+    branches: [qa/harbor-signal-indices-261]
+permissions:
+  contents: read
+jobs:
+  native-startup:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Prepare pinned city tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harbor-bootstrap"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/python" -m pip install uv
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" venv --python 3.12 "$RUNNER_TEMP/harbor-python"
+          "$RUNNER_TEMP/harbor-bootstrap/bin/uv" pip install --python "$RUNNER_TEMP/harbor-python/bin/python" -r plugins/city/tools/city/requirements.txt
+          echo "$RUNNER_TEMP/harbor-bootstrap/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/harbor-python/bin" >> "$GITHUB_PATH"
+      - name: Select Xcode and install Metal toolchain
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --find metal
+      - name: Prepare the full district and release HUD
+        run: |
+          set -euo pipefail
+          make terrain-assets GAME=harbor-district
+          mkdir -p build/QA/shaders build/QA/games/harbor-district/data/people
+          xcrun --sdk macosx metal -std=metal3.0 -c sources/app/TriangleHUD.metal -o build/TriangleHUD.air
+          xcrun --sdk macosx metallib build/TriangleHUD.air -o build/QA/shaders/TriangleHUD.metallib
+          zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
+          cp -R games/harbor-district/data/people/stock-tracks build/QA/games/harbor-district/data/people/
+      - name: Measure six cold starts at full view with no exclusions
+        run: |
+          set -euo pipefail
+          unset HARBOR_EMPTY_MODELS HARBOR_OMIT CITY_VIEW_METRES CITY_COMPILED_SIGNALS CITY_DIRECTIONAL_STREAM
+          for pair in 1 2 3; do
+            order="0 1"
+            if [[ "$pair" == 2 ]]; then order="1 0"; fi
+            for pooled in $order; do
+              log="$RUNNER_TEMP/$pair-$pooled"
+              CITY_POOL_SIGNAL_INDICES=$pooled make -j 4 -f games/harbor-district/tests/Checks.mk \
+                empty_models=1 display_resources="$PWD/build/QA" first-display-memory | tee "$log.txt"
+              cp build/HarborChecks/DisplayStartup/resident-stages.plist "$log.plist"
+            done
+          done
+          python3 - <<'PY'
+          import os, pathlib, plistlib, re, statistics
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          for mode in [0,1]:
+              rows = []
+              for i in [1,2,3]:
+                  log = root / f'{i}-{mode}.txt'
+                  d = plistlib.loads(log.with_suffix('.plist').read_bytes())
+                  assert d['cityView'] == dict(metres=525,shadowWidth=1536,shadowHeight=1536,shadowMetres=84,castsShadow=True), d['cityView']
+                  assert d['scenario'] == dict(width=1280,height=768,cars=330,npcs=121), d['scenario']
+                  assert d['presentation']=='triangles'
+                  banks = re.search(r'Signal index heap: (\d+) of (\d+) banks',log.read_text())
+                  if mode: assert banks and banks[1]==banks[2] and int(banks[1])>0
+                  else: assert not banks
+                  rows.append(d)
+              for stage in ['00-ready-before-draw','01-first-completed-frame','02-twelfth-completed-frame']:
+                  for key in ['physicalBytes','mallocLiveBytes','deviceAllocatedBytes']:
+                      samples = [r[stage][key] for r in rows]
+                      print(mode,stage,key,samples,statistics.median(samples))
+          PY
+      - name: Verify native signal phases, picking and UVs
+        if: always() && hashFiles('build/QA/shaders/TriangleHUD.metallib') != ''
+        run: |
+          make -j 4 -f games/harbor-district/tests/Checks.mk root=build/SignalCheck review=SignalSurfaceReview build/SignalCheck/Reviews/SignalSurfaceReview/review
+          build/SignalCheck/Reviews/SignalSurfaceReview/review
