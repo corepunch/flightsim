@@ -105,6 +105,28 @@ static void ExactTrim(SCNGeometry *a,SCNGeometry *b,uint32_t paint) {
     CGColorRelease(expected);
     HCheck(![a.firstMaterial.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]);
 }
+static void CheckPanelSigns(HVehicleArt *art) {
+    // All supported service liveries, both LODs, both paint families. A
+    // disabled sign must also stay off the police car's two-tone trim.
+    for (NSInteger livery=0;livery<16;++livery) @autoreleasepool {
+        HVehicleMounted *signedCar=[art mountOn:SCNNode.node finish:(HVehicleFinish){0,0,livery,3}];
+        HVehicleMounted *plain=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x407786,0,-1,signedCar.finish.wear}];
+        for (int far=0;far<=1;++far) {
+            SCNGeometry *body=Surface(far?signedCar.far:signedCar.near,@"Vehicle:body");
+            SCNMaterial *marked=body.materials.lastObject;
+            SCNMaterial *clean=Surface(far?plain.far:plain.near,@"Vehicle:body").firstMaterial;
+            HCheck([marked.shaderModifiers isEqual:clean.shaderModifiers]);
+            HCheck([[marked valueForKey:@"signRect"] SCNVector3Value].z>0);
+            HCheck([[clean valueForKey:@"signRect"] SCNVector3Value].z==0);
+            HCheck([marked valueForKey:@"companySign"]!=[clean valueForKey:@"companySign"]);
+            if (livery==4) {
+                HCheck(body.materials.count==2);
+                HCheck([[body.firstMaterial valueForKey:@"signRect"] SCNVector3Value].z==0);
+            }
+        }
+    }
+}
+
 static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArray *__strong *sharedFaces) {
     HVehicleArt *art=[library required:model];SCNNode *root=SCNNode.node,*other=SCNNode.node;
     const HVehicleFinish finish={0x407786,3,-1,2};
@@ -162,6 +184,7 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
     ExactMaterialSharing(repaintNear,repaintFar);
     HCheck(repaintNear.firstMaterial!=intact&&Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
     if(trimNear&&[model.identifier isEqual:HCarModel.sedan.identifier]){
+        CheckPanelSigns(art);
         // Finish cache intentionally evicts at 32 entries. The bounded wear
         // owner follows the model, not an arbitrary paint rotation.
         for(unsigned i=0;i<34;i++)@autoreleasepool{

@@ -826,6 +826,8 @@ For supported float layouts, each wheel or body part shares one immutable
 vertex stream across attributes. Damage reads positions and normals by
 offset and stride. [VehicleFinishReview](tests/VehicleFinishReview.m)
 checks intact and deformed vectors against the original vehicle packs.
+Panels with side graphics use one shader for signed and plain paint at
+each wear setting. A zero sign width skips the logo on plain panels.
 [ActorSharingReview](tests/ActorSharingReview.m) checks reuse across models,
 paint changes and independent skeletons for every civilian appearance.
 
