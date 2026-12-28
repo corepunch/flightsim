@@ -616,6 +616,8 @@ enum {
 - (void)triangle:(NSInteger)slot;
 - (void)triangle:(NSInteger)slot a:(uint32_t)a b:(uint32_t)b c:(uint32_t)c;
 - (void)quad:(NSInteger)slot;
+/// Finish vertex edits first. Rewrites indices in place and invalidates prior vertex IDs.
+- (void)mergeMatchingVertices;
 - (nullable LCMesh *)mesh;
 @end
 
