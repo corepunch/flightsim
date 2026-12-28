@@ -275,6 +275,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     [_overlay updateFrame:frame message:_transitionNotice?:(_game.toast.length ? L10n(_game.toast) : nil) prompt:prompt];
 }
 
+static const CGSize PhotoSize = {960, 540};
+
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
     NSAssert((_renderer||_interior)&&(_overlay||HReviewSkip(HReviewHUD)),@"Simulation-only sessions tick their world, not a display frame");
     const float step = 1.0f / 60;
@@ -342,7 +344,10 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         [self publishInteriorCameraInViewport:viewport dt:elapsed];_transitionNotice=nil;
         [self updateHUD:viewport aspect:aspect];return;
     }
-    [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
+    // The saved photo and the screen share a vertical field of view.
+    CGSize sceneViewport = viewport;
+    if (capture) sceneViewport.width = fmax(viewport.width, viewport.height * PhotoSize.width / PhotoSize.height);
+    [_renderer publishWorld:_game dt:elapsed viewport:sceneViewport cameraPose:NULL];
     HCar *car=_game.currentCar;
     float pedal=car&&(fabsf(car.speed)<.5f||car.speed<0)?fmaxf(input.gas,input.brake):input.gas;
     if(_soundEnabled)[_sound updateWorld:_game listener:_camera.simdWorldPosition yaw:_game.cameraYaw
@@ -376,7 +381,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.scene = _scene;
     renderer.pointOfView = _camera;
-    id image = [renderer snapshotAtTime:_game.elapsed withSize:CGSizeMake(960, 540)
+    id image = [renderer snapshotAtTime:_game.elapsed withSize:PhotoSize
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
     if (evidence && image) [_overlay setEvidenceImage:image];
 #if TARGET_OS_OSX
