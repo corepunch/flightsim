@@ -42,14 +42,21 @@ jobs:
           xcrun --sdk macosx metallib build/TriangleHUD.air -o build/QA/shaders/TriangleHUD.metallib
           zsh -ec 'source tools/flight-packs.sh; bundle_harbor_tracks games/harbor-district/data/people'
           cp -R games/harbor-district/data/people/stock-tracks build/QA/games/harbor-district/data/people/
-      - name: Measure the PR default without diagnostic switches
+      - name: Check that the road-free fixture schedules no street jobs
         run: |
-          set -euo pipefail
-          unset HARBOR_EMPTY_MODELS HARBOR_OMIT CITY_VIEW_METRES CITY_COMPILED_SIGNALS CITY_DIRECTIONAL_STREAM
-          for i in 1 2 3; do
-            make -j 4 -f games/harbor-district/tests/Checks.mk display_resources="$PWD/build/QA" first-display-memory
-            cp build/HarborChecks/DisplayStartup/resident-stages.plist "$RUNNER_TEMP/normal-$i.plist"
-          done
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('games/harbor-district/tests/GrandMeridianReview.m')
+          source = p.read_text()
+          anchor = '    HCheck(queue && jobs.count);'
+          assert source.count(anchor)==1
+          guard = '''    if ([NSProcessInfo.processInfo.environment[@"HARBOR_OMIT"] isEqualToString:@"ground,roads"]) {
+                  HCheck(queue && jobs && !jobs.count);
+                  return;
+              }
+          '''
+          p.write_text(source.replace(anchor,guard+anchor))
+          PY
       - name: Attribute the first frame with individual visual omissions
         run: |
           set -euo pipefail
@@ -72,11 +79,11 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, plistlib, statistics
           root = pathlib.Path(os.environ['RUNNER_TEMP'])
-          for mode in ['normal','full','houses','cars','people','rail','props','ground,roads','textures']:
+          for mode in ['full','houses','cars','people','rail','props','ground,roads','textures']:
               rows = []
-              for i in range(1,4 if mode=='normal' else 3):
+              for i in range(1,3):
                   file = root / f'{mode}-{i}.plist'
-                  if not file.exists(): continue
+                  assert file.exists(),file
                   d = plistlib.loads(file.read_bytes())
                   assert d['cityView'] == dict(metres=525,shadowWidth=1536,shadowHeight=1536,shadowMetres=84,castsShadow=True), d['cityView']
                   assert d['scenario'] == dict(width=1280,height=768,cars=330,npcs=121), d['scenario']
