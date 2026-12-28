@@ -67,12 +67,14 @@ static NSString *const SignUniformsShader =
 ;
 
 static NSString *const SignShader =
+@"if (signRect.z > 0.0) {\n"
 @"    float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;\n"
 @"    constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);\n"
 @"    float4 ink = companySign.sample(signSampler,signUV);\n"
 @"    if (abs(panelPoint.x)>0.68) {\n"
 @"        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a*printOpacity);\n"
 @"    }\n"
+@"}\n"
 ;
 
 static NSString *const PaintShader =
@@ -1141,10 +1143,14 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
 - (void)applyFinish:(HVehicleFinish)finish material:(SCNMaterial *)material trimOnly:(BOOL)trimOnly {
     NSMutableString *uniforms = [NSMutableString string], *graphics = [NSMutableString string];
-    if (!trimOnly && finish.livery >= 0 && _hasSide) {
-        simd_float3 rect = _side;
+    if (_hasSide) {
+        // Keep one paint program for plain and signed panels. Zero width
+        // skips the projection and texture sample, including two-tone trim.
+        // Reuse an already bound map for the inactive texture slot.
+        BOOL signedPanel = !trimOnly && finish.livery >= 0;
+        simd_float3 rect = signedPanel ? _side : (simd_float3){0,0,0};
         if (finish.livery == 4) rect.z = fminf(rect.z,.42);
-        [material setValue:_signs[finish.livery] forKey:@"companySign"];
+        [material setValue:(signedPanel ? _signs[finish.livery] : _detail) forKey:@"companySign"];
         [material setValue:[NSValue valueWithSCNVector3:S(rect)] forKey:@"signRect"];
         [uniforms appendString:SignUniformsShader];
         [graphics appendString:SignShader];
