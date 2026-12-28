@@ -1,5 +1,8 @@
 #import "MeshPickableAttributes.h"
 #import <objc/runtime.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 static char MeshAttributeOwnerKey;
 id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source){
     if(![source.semantic isEqual:SCNGeometrySourceSemanticNormal] && ![source.semantic isEqual:SCNGeometrySourceSemanticColor])return nil;
@@ -30,6 +33,52 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
     // SceneKit may vend fresh SCNGeometrySource wrappers on enumeration.
     // The owning geometry is stable; both LODs point to the same Metal bytes.
     if(geometry)objc_setAssociatedObject(geometry,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return geometry;
+}
+
+SCNGeometry *MeshTerrainGeometry(NSData *vertices, NSData *colors,
+                                 NSArray<SCNGeometryElement *> *elements, id<MTLDevice> device) {
+    const NSUInteger stride = 8*sizeof(float);
+    NSUInteger count = vertices.length / stride;
+    if (!device || !count || vertices.length%stride || colors.length!=count*4*sizeof(float) || !elements.count)
+        return nil;
+
+    id<MTLBuffer> shading = [device newBufferWithLength:count*sizeof(MeshTerrainShading)
+                                               options:MTLResourceStorageModeShared];
+    MeshTerrainShading *gpu = shading.contents;
+    if (!gpu) return nil;
+    MeshPickableVertex *cpu = malloc(count*sizeof(*cpu));
+    if (!cpu) return nil;
+    const float *v=vertices.bytes, *c=colors.bytes;
+    for (NSUInteger i=0; i<count; ++i, v+=8, c+=4) {
+        memcpy(cpu[i].xyz,v,sizeof(cpu[i].xyz));
+        memcpy(cpu[i].uv,v+6,sizeof(cpu[i].uv));
+        for (int j=0; j<3; ++j) {
+            float n = v[3+j];
+            if (!isfinite(n) || fabsf(n)>1.000001f) { free(cpu); return nil; }
+            gpu[i].normal[j] = (int8_t)lrintf(n*127.f);
+        }
+        gpu[i].reserved = 0;
+        for (int j=0; j<4; ++j) {
+            if (!isfinite(c[j]) || fabsf(c[j])>65504.f) { free(cpu); return nil; }
+            gpu[i].channels[j] = (__fp16)c[j];
+        }
+    }
+
+    NSData *surface = [[NSData alloc] initWithBytesNoCopy:cpu length:count*sizeof(*cpu) freeWhenDone:YES];
+    SCNGeometrySource *pos = [SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticVertex
+        vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
+        dataOffset:0 dataStride:sizeof(*cpu)];
+    SCNGeometrySource *uv = [SCNGeometrySource geometrySourceWithData:surface semantic:SCNGeometrySourceSemanticTexcoord
+        vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:sizeof(float)
+        dataOffset:offsetof(MeshPickableVertex,uv) dataStride:sizeof(*cpu)];
+    SCNGeometrySource *normal = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatChar3Normalized
+        semantic:SCNGeometrySourceSemanticNormal vertexCount:count dataOffset:0 dataStride:sizeof(*gpu)];
+    SCNGeometrySource *color = [SCNGeometrySource geometrySourceWithBuffer:shading vertexFormat:MTLVertexFormatHalf4
+        semantic:SCNGeometrySourceSemanticColor vertexCount:count dataOffset:offsetof(MeshTerrainShading,channels) dataStride:sizeof(*gpu)];
+    if (!pos || !uv || !normal || !color) return nil;
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:@[pos,normal,uv,color] elements:elements];
+    if (geometry) objc_setAssociatedObject(geometry,&MeshAttributeOwnerKey,shading,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return geometry;
 }
 

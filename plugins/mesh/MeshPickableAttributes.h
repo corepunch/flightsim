@@ -23,6 +23,17 @@ SCNGeometry *MeshPickableGeometryRange(NSData *surface,NSUInteger surfaceFirst,i
 const void *MeshAttributeBytes(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger *length);
 id<MTLBuffer> MeshAttributeBuffer(SCNGeometry *geometry,SCNGeometrySource *source);
 
+// Extended terrain channels carry lighting, lane IDs, widths and walkway
+// coordinates. Keep their signed range, including values outside [0,1].
+typedef struct { int8_t normal[3]; uint8_t reserved; __fp16 channels[4]; } MeshTerrainShading;
+_Static_assert(sizeof(MeshTerrainShading)==12,"Terrain shading vertex ABI");
+
+// Newly generated position/normal/UV float records and a separate float4
+// stream. Returns nil for unsupported data, devices or failed allocations.
+// Retains exact CPU-readable position and UV values for native picking.
+SCNGeometry *MeshTerrainGeometry(NSData *vertices, NSData *colors,
+                                 NSArray<SCNGeometryElement *> *elements, id<MTLDevice> device);
+
 // Pool freshly built, immutable, local-space triangle indices with the
 // default primitive range. Only call before attaching unmodified geometries
 // without authored LODs, animation, custom bounds or material replacement.
