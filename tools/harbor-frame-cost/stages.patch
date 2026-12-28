@@ -1,0 +1,78 @@
+diff --git a/games/harbor-district/tests/GrandMeridianReview.m b/games/harbor-district/tests/GrandMeridianReview.m
+index f0e8ab2..5df6bf8 100644
+--- a/games/harbor-district/tests/GrandMeridianReview.m
++++ b/games/harbor-district/tests/GrandMeridianReview.m
+@@ -214,6 +214,22 @@ static void RecordStreetPrefetch(ReviewedWorldScene *world) {
+     NSOperationQueue *queue = [(id)world.renderer valueForKey:@"streetQueue"];
+     NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
+     HCheck(queue && jobs.count);
++    NSDictionary *base=[(id)world.renderer valueForKey:@"loaded"];
++    NSDictionary *detail=[(id)world.renderer valueForKey:@"close"];
++    NSDictionary *housing=[(id)world.renderer valueForKey:@"housing"];
++    HCheck(base.count && detail.count && housing);
++    NSUInteger plans=0,raw=0,attached=0,parts=0;
++    for (id cell in housing.allValues) {
++        plans+=[(NSArray *)[cell valueForKey:@"plans"] count];
++        if ([cell valueForKey:@"qaRaw"]) ++raw;
++        SCNNode *node=[cell valueForKey:@"node"];
++        if (node.parentNode) ++attached;
++        parts+=node.childNodes.count;
++    }
++    ResidentStages[@"window"]=@{@"base":@(base.count),@"detail":@(detail.count),
++        @"houses":@(plans),@"jobs":@(jobs.count),@"eyeX":@(world.lastEye.x),
++        @"eyeY":@(world.lastEye.y),@"eyeZ":@(world.lastEye.z),@"raw":@(raw),@"parts":@(parts),
++        @"housingCells":@(housing.count),@"attached":@(attached)};
+     [queue waitUntilAllOperationsAreFinished];
+     NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
+     NSUInteger storedAttributeBytes = 0, storedIndexBytes = 0;
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 0ff186b..eb3b55c 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -169,6 +169,7 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+ @end
+ 
+ @interface LCHousingCell : NSObject
++@property(nonatomic,strong) LCBuildingOutput *qaRaw;
+ @property(nonatomic) NSInteger key;
+ @property(nonatomic,strong) SCNNode *node;
+ @property(nonatomic,strong) LCBuildingStreams *streams;
+@@ -194,6 +195,8 @@ static void TransitPrint(LCMeshBatch *batch,LCFixture *f) {
+     _requested = levels;
+ }
+ - (void)install:(LCBuildingOutput *)geometry palette:(NSArray<SCNMaterial *> *)palette {
++    // Retain the final CPU output for this cell without installing any SceneKit groups.
++    if (HReviewExperiment("HD_RAW")) { self.qaRaw=geometry; return; }
+     for (SCNNode *child in _node.childNodes) [child removeFromParentNode];
+     if (_streams) [_streams install:geometry root:_node palette:palette];
+     else {
+@@ -490,7 +493,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)loadHousing:(NSNumber *)key parent:(SCNNode *)parent eye:(simd_float3)eye {
+-    if (_skipHouses) return;
++    if (_skipHouses || HReviewExperiment("HD_NO_HOUSING")) return;
+     NSError *error;
+     NSArray *plans = [_city.architecture residentPlansForKey:key.integerValue error:&error];
+     NSAssert(!error,@"Invalid building plans for cell %@: %@",key,error);
+@@ -510,8 +513,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     cell.node.name = @"CityMap:buildings";
+     LCBuildingDamage *damage = [_city damageForKey:key.integerValue];
+     if (damage) _damage[key] = [damage copy];
+-    [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
+-    [parent addChildNode:cell.node];
++    if (HReviewExperiment("HD_PLANS")) cell.levels=cell.requested;
++    else [cell install:LCBuildingGenerate(plans,cell.levels,damage,_garages) palette:_buildingPalette];
++    // Keep ownership, materials, uploads and LOD processing, omit only attachment.
++    if (!HReviewExperiment("HD_DETACHED")) [parent addChildNode:cell.node];
+     _housing[key] = cell;
+     _hasLastEye = NO;
+ }
+@@ -544,6 +549,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ }
+ 
+ - (void)updateHousing:(simd_float3)eye {
++    if (HReviewExperiment("HD_PLANS")) return;
+     if (!_hasLastEye || simd_distance_squared(_lastEye,eye)>=16) {
+         _lastEye = eye;
+         _hasLastEye = YES;
