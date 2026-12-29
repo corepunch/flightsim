@@ -24,11 +24,7 @@ def tailor(mesh):
     sole = (u >= 368) & (v >= 480)
     u[sole] = np.interp(u[sole], [392, 440, 488], [409, 424, 472])
     v[sole] = 452
-    # The opaque sleeves cover the upper-arm skin past the deltoid.
-    # Remove that interior surface so it cannot poke through on a swing.
-    covered = (u >= 216) & (u < 368) & (v > 336) & (abs(x) > .10) & (y > 1.397)
-    tri = np.asarray(triangles)
-    outfit = Outfit(p, uv, tri[~covered[tri].all(1)], bones, weights)
+    outfit = Outfit(p, uv, triangles, bones, weights)
     add, strip = outfit.vertex, outfit.strip
 
     def rings(count, rows, sample, joint):

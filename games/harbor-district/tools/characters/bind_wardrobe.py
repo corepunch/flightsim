@@ -83,6 +83,65 @@ def skin_weights(ids, weights):
     return [ids[i] for i in strongest]+[0], [weights[i]/total for i in strongest]+[0.]
 
 
+def sleeve_section(points, triangles, dominant, side, shoulder, elbow):
+    """Measure the cross section halfway along the upper-arm bone in metres."""
+    axis = elbow-shoulder
+    axis /= np.linalg.norm(axis)
+    out = np.array([-axis[1],axis[0],0.])
+    if side=='R_':
+        out = -out
+    arm = np.isin(dominant,[side+'UpperArm',side+'ForeArm'])
+    faces = triangles[arm[triangles].all(1)]
+    a,b = faces.ravel(),np.roll(faces,1,1).ravel()
+    depth = (points-(shoulder+elbow)/2) @ axis
+    across = (points-shoulder) @ out
+    cut = (depth[a]<=0)&(depth[b]>0)
+    a,b = a[cut],b[cut]
+    t = depth[a]/(depth[a]-depth[b])
+    section = across[a]+t*(across[b]-across[a])
+    return section.min(),section.max()
+
+
+def fit_sleeves(points, triangles, bones, weights, joints):
+    """Keep the arm inside a slim sleeve when a torso profile narrows."""
+    bones, weights = np.asarray(bones), np.asarray(weights)
+    dominant = bones[np.arange(len(points)),weights.argmax(1)]
+    for side,sign in [('L_',1),('R_',-1)]:
+        shoulder,elbow,wrist = [joints[side+part] for part in ('UpperArm','ForeArm','Hand')]
+        inner,outer = sleeve_section(points,triangles,dominant,side,shoulder,elbow)
+        # Recenter a sleeve if its outer quarter contains the arm axis or
+        # the axis lies outside. Leave roomier coats and their drape intact.
+        if outer >= (outer-inner)/4:
+            continue
+        inset = -(inner+outer)/2
+        radius = (outer-inner)/2
+        arm = np.isin(bones,[side+'UpperArm',side+'ForeArm'])
+        influence = (arm*weights).sum(1)
+        # Carry the cap up to the shoulder and blend into the collar.
+        # Taper to zero before the wrist to retain the original grip.
+        x,y,_ = points.T
+        def ease(t):
+            t = np.clip(t,0.,1.)
+            return t*t*(3-2*t)
+        cap = ease(1-abs(y-shoulder[1])/(2*radius))*ease(1+(sign*x-abs(shoulder[0]))/(2*radius))
+        blend = np.maximum(influence,cap)*ease((y-wrist[1])/(elbow[1]-wrist[1]))
+        points[:,0] += sign*inset*blend
+        points[:,1] += min(inset/2,radius/3)*cap
+
+
+def trim_shoulders(mesh):
+    """Remove skin under opaque sleeve caps, retaining the exposed neckline."""
+    points,normals,tri,uv,bones,weights=mesh
+    # The upper torso is a separate skin panel in the atlas. Its outer
+    # faces can cut through a shirt as the clavicle and arm counter-rotate.
+    u,v=(np.asarray(uv)*[512,-512]+[0,512]).T
+    body=(u>=216)&(u<368)&(v>336)&(points[:,1]>1.38)
+    cap=body[tri].all(1)&(abs(points[tri,0]).max(1)>.14)
+    keep,indices=np.unique(tri[~cap].ravel(),return_inverse=True)
+    return (points[keep],normals[keep],indices.reshape(-1,3),np.asarray(uv)[keep],
+            [bones[i] for i in keep],[weights[i] for i in keep])
+
+
 def make(model, number, rig, size, work, *, appearance=None, joined_shoes=True, merged_hands=True):
     from character_lineup import CAST as lineup, TONES
     from garment_glb import indexed
@@ -140,8 +199,9 @@ def make(model, number, rig, size, work, *, appearance=None, joined_shoes=True, 
     groups = {}
     group = np.array([groups.setdefault(key,len(groups)) for key in normal_groups])
     tri = np.asarray(triangles)
+    fit_sleeves(points,tri,bones,blends,rig.points)
     a,b,c = points[tri].transpose(1,0,2)
     normals = np.zeros((len(groups),3))
     np.add.at(normals,group[tri],np.cross(b-a,c-a)[:,None,:])
     normals /= np.linalg.norm(normals,axis=1,keepdims=True)
-    return points,normals[group],tri,uvs,bones,blends
+    return trim_shoulders((points,normals[group],tri,uvs,bones,blends))

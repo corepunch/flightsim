@@ -15,7 +15,7 @@ from PIL import Image
 
 GAME = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/'tools/characters'))
-from bind_wardrobe import CAST, add_mesh_options
+from bind_wardrobe import CAST, add_mesh_options, sleeve_section
 from wardrobe_rig import Rig
 import arm_clearance
 from cast_design import manifest as cast_manifest
@@ -46,9 +46,9 @@ def check_mesh(key,scene,texture,names,*,joined_shoes=True,merged_hands=True):
     np.testing.assert_allclose(np.linalg.norm(normals,axis=1),1,atol=1e-5)
     counts = numbers(field(scene,'faceVertexCounts'))
     faces = numbers(field(scene,'faceVertexIndices')).astype(int).reshape(len(counts),3)
-    triangles={'player':3428,'street':3092,'local':3428,'woman':3092,'hoodie':3380,
-               'cruz':3128,'drew':3380,'hank':3380,'vera':3584,'rico':3092,'mara':3188,'ruth':3380,
-               'otis':3778,'inez':3660}
+    triangles={'player':3414,'street':3078,'local':3414,'woman':3078,'hoodie':3366,
+               'cruz':3114,'drew':3366,'hank':3366,'vera':3570,'rico':3078,'mara':3174,'ruth':3366,
+               'otis':3764,'inez':3648}
     expected=triangles[key]
     if not merged_hands: expected+=316
     if not joined_shoes and key not in ('cruz','mara'): expected+=244
@@ -149,6 +149,13 @@ def main():
     meshes = {key:model[:3] for key,model in models.items()}
     assert len(signatures)==1 and len(textures)==len(CAST)
     bind = numbers(signature[1]).reshape(-1,4,4).transpose(0,2,1)
+    # Check each actual exported sleeve against its own arm axis.
+    for model,(p,j,w,faces) in models.items():
+        dominant=np.array(names)[j[np.arange(len(p)),w.argmax(1)]]
+        for side in ('L_','R_'):
+            shoulder,elbow=(bind[names.index(side+n),:3,3] for n in ('UpperArm','ForeArm'))
+            inner,outer=sleeve_section(p,faces,dominant,side,shoulder,elbow)
+            assert outer >= (outer-inner)/4, (model,side,'recessed upper arm',inner,outer)
     if args.basemesh:
         rig = Rig(args.basemesh)
         assert paths==rig.paths

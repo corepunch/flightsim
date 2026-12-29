@@ -49,7 +49,7 @@ Inez uses the `woman` tee and trouser mesh. Its neutral Blender turnaround
 and UV layout guided the ImageGen concept and [painted atlas](tools/characters/inez.jpg).
 Her [fitting recipe](tools/characters/inez.py) shapes the face and fits the
 ponytail, earrings, neckerchief and radio to the head, neck and pelvis.
-The Blender scene and game use the same 38 joints. The 3,660 triangles
+The Blender scene and game use the same 38 joints. The 3,648 triangles
 include all accessories in a single mesh and material.
 
 The female silhouettes use a continuous pelvis/waist/chest/neck/jaw
@@ -59,8 +59,10 @@ closed knot. The male casual cast also varies body girth and muscularity
 using existing authored fit profiles. The three story-critical frames are
 kept unchanged. All fourteen costumes share a bind pose. The exporter
 keeps up to three normalized influences per vertex across UV seams.
-The fourth USD slot is zero padding. All texture seams are padded in the final
-single atlas; normals smooth over UV-split vertices.
+The fourth USD slot is zero padding. The cooker measures each sleeve
+at the middle of the upper arm. It recenters recessed sleeves, tapers the
+adjustment toward the wrist and removes hidden skin under the shoulder
+caps. The atlas has padded seams and normals smooth over UV splits.
 
 New female head and garment paintings are original ImageGen diffuse artwork
 prepared directly in the existing UV layout, not projected portraits. The
@@ -76,7 +78,7 @@ The runtime has one `Body` mesh and one sRGB `Body.jpg` per USDZ. The
 player is 1024²; civilians are 512². Long trouser cuffs join the shoes, and
 baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
-All near meshes are 3,092–3,778 triangles (player 3,428). No extra runtime
+All near meshes are 3,078–3,764 triangles (player 3,414). No extra runtime
 material or extra texture allocation was added for hair. The fourteen models
 and 27 cooked clips total about 5.2 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
