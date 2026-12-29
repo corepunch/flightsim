@@ -9,8 +9,9 @@
 @property(nonatomic, readonly) SCNNode *node;
 @property(nonatomic, readonly) id<WorldCollisionV1> collision;
 @property(nonatomic, readonly) id<WorldCollisionV1> staticCollision; // Compiled solid only, e.g. for bake verification.
-- (void)updateEffectLight:(BreachEffectLight)light
-                     camera:(simd_float3)camera orientation:(simd_quatf)orientation;
+- (void)updateEffectLight:(BreachEffectLight)light;
+@property(nonatomic, readonly) id<WorldMetalSurfaceRenderer> staticWorld;
+@property(nonatomic, readonly) id<MTLDevice> metalDevice;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *escortArmor;
 @property(nonatomic, readonly, copy) NSArray<NSString *> *objectiveLabels;
 @property(nonatomic, readonly, copy) NSString *levelIdentifier;
@@ -19,6 +20,8 @@
 + (NSString *)defaultLevelIdentifier;
 + (NSArray<NSDictionary *> *)availableLevels;
 - (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
+- (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map
+                                storage:(BreachBoardStorage *)storage device:(id<MTLDevice>)device;
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage;
 @property(nonatomic,readonly) BreachWorldEvents *worldEvents;
 - (void)syncMovers;

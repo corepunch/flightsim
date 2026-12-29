@@ -128,18 +128,14 @@ int main(int argc, const char **argv) {
                 REQUIRE(!move.hit && !move.startSolid,@"BSP would obstruct an open board edge");edges++;
             }
         }
-        __block int charts=0,missing=0;NSMutableSet *materials=[NSMutableSet set];
-        [depot.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-            SCNMaterial *m=n.geometry.firstMaterial;
-            if (![m.name hasPrefix:@"cold/"])return;
-            ++charts;[materials addObject:m];
-            if (!m.diffuse.contents || !m.multiply.contents || m.multiply.mappingChannel!=1 ||
-                [n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count<2)++missing;
-        }];
-        REQUIRE(charts>0 && (baseline || (charts<1300 && materials.count<120)) && !missing && edges>900,@"invalid runtime lightmap or incomplete movement test");
-        // A verified, isolated scene: keep the actual BSP in its original nodes
-        // (visibility updates refer to those nodes) and remove only tactical fog;
-        // it must not conceal the unvisited reactor in an environment review.
+        NSDictionary *stats=depot.staticWorld.metalGeometryStats;
+        int charts=[stats[@"draws"] intValue];
+        NSUInteger materials=[stats[@"materials"] unsignedIntegerValue];
+        REQUIRE(charts>0 && materials>0 && (baseline || (charts<1300 && materials<120)) &&
+                [stats[@"lightmapPages"] unsignedIntegerValue] && [stats[@"encodedFrames"] unsignedIntegerValue] &&
+                [stats[@"lastDraws"] unsignedIntegerValue] && edges>900,@"invalid Metal deck or incomplete movement test");
+        // Clear sight only for the isolated environment cameras.
+        [depot.staticWorld setVisibilityTexture:nil bounds:(simd_float4){0}];
         [depot.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
             for (SCNMaterial *m in n.geometry.materials) {
                 NSMutableDictionary *mods=[m.shaderModifiers mutableCopy];
@@ -156,12 +152,12 @@ int main(int argc, const char **argv) {
         REQUIRE(BloomProof(r,size,dir,@"bridge",NO),@"actual reactor bloom A/B failed");
         REQUIRE(BenchRender(r,size,@"reactor"),@"native frame timing failed");
         BreachEffectLight pulse={.position=(simd_float3){30,1.3,-13},.color=(simd_float3){.5,.9,1},.radius=8,.energy=2};
-        [depot updateEffectLight:pulse camera:camera.simdPosition orientation:camera.simdOrientation];
+        [depot updateEffectLight:pulse];
         NSData *lit=Snapshot(r,size,[dir URLByAppendingPathComponent:@"cold-return-flash.png"]);
         REQUIRE(lit && ![dark isEqual:lit],@"shot light did not change the rendered deck");
         REQUIRE(CompareOtherWorlds(r,size,dir),@"Driftline cross-world fixture failed");
         printf("PASS mode=%s GPU=%s physicalFloor=%d openSweeps=%d lightmappedBatches=%d sharedMaterials=%lu checkpoints=%lu units=%lu\n",
-            NSStringFromClass(modeClass).UTF8String,device.name.UTF8String,floor,edges,charts,(unsigned long)materials.count,
+            NSStringFromClass(modeClass).UTF8String,device.name.UTF8String,floor,edges,charts,(unsigned long)materials,
             (unsigned long)[g[@"destinations"] count],(unsigned long)[g[@"units"] count]);
         return 0;
     }

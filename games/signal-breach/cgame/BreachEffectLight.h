@@ -14,10 +14,6 @@ NS_INLINE simd_float3 BreachLightRGB(uint32_t color) {
     return (simd_float3){powf(rgb.x,2.2f),powf(rgb.y,2.2f),powf(rgb.z,2.2f)};
 }
 
-NSString *BreachBakedSurfaceShader(BOOL grille, float lightmapRange);
-extern NSString *const BreachEffectLightPositionKey;
-extern NSString *const BreachEffectLightColorKey;
-
 // MARK: - Impact particles
 
 @interface BreachImpact : SCNNode

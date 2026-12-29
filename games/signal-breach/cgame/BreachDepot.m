@@ -240,21 +240,6 @@ static BOOL DepotNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
     return YES;
 }
 
-static void DepotEnableEffects(SCNMaterial *material, BOOL grille, float range, NSArray *paint, NSMutableArray *activeMaterials) {
-    material.lightingModelName=SCNLightingModelConstant;
-    NSString *surface=BreachBakedSurfaceShader(grille,range);
-    if (paint.count==2) {
-        simd_float3 tint=BreachLightRGB([paint[0] unsignedIntValue]);
-        surface=[surface stringByAppendingFormat:@"\n_surface.diffuse.rgb *= float3(%.6f,%.6f,%.6f);",tint.x,tint.y,tint.z];
-        if ([paint[1] boolValue]) surface=[surface stringByAppendingFormat:@"\n_surface.emission.rgb += float3(%.6f,%.6f,%.6f);",tint.x*.8,tint.y*.8,tint.z*.8];
-    }
-    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:surface};
-    NSValue *off=[NSValue valueWithSCNVector4:SCNVector4Make(0,0,0,0)];
-    [material setValue:off forKey:BreachEffectLightPositionKey];
-    [material setValue:off forKey:BreachEffectLightColorKey];
-    [activeMaterials addObject:material];
-}
-
 static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString *directory) {
     NSArray *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
     if (spots.count>48 || signs.count>BreachTacticsMaxDestinations) return NO;
@@ -320,9 +305,9 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
 @implementation BreachDepot {
     NSArray<SCNNode *> *_beacons;
     WorldPipeEffects *_pipeEffects;
-    NSArray<SCNMaterial *> *_bspEffectMaterials;
+    id<MTLDevice> _metalDevice;
     BOOL _effectActive;
-    id<WorldRenderer> _levelRenderer;
+    id<WorldMetalSurfaceRenderer> _levelRenderer;
     id<WorldAssetV1> _levelAsset;
     NSArray<SCNNode *> *_moverNodes;
 }
@@ -337,8 +322,12 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
     return [self initWithLevelIdentifier:@"cold-return" map:map storage:storage];
 }
 - (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage {
+    return [self initWithLevelIdentifier:identifier map:map storage:storage device:MTLCreateSystemDefaultDevice()];
+}
+- (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map
+                                storage:(BreachBoardStorage *)storage device:(id<MTLDevice>)device {
     NSDictionary *descriptor=DepotLevelDescriptor(identifier);
-    if (!descriptor || !DepotLevelReady(identifier) || !(self=[super init])) return nil;
+    if (!descriptor || !DepotLevelReady(identifier) || !device || !(self=[super init])) return nil;
     NSString *directory=DepotLevelDirectory(identifier);
     NSDictionary *plan=DepotJSON(directory,@"battlefield");
     if (![plan[@"schema"] isEqual:@3] || ![plan[@"unitsPerMeter"] isEqual:@32] ||
@@ -391,14 +380,20 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
             if (!DepotAssetMatchesSHA256(diffuse,pins[role])) return nil;
             [verified addObject:role];
         }
-        SCNMaterial *m=[SCNMaterial material];
-        m.diffuse.contents=diffuse;
+        WorldSurfaceRecipe *surface=[WorldSurfaceRecipe new];
+        surface.diffuse=diffuse;
         NSArray *sampler=bindings[@"samplers"][role];
         if (![sampler isKindOfClass:NSArray.class] || sampler.count!=2 ||
             ![@[@"repeat",@"clamp"] containsObject:sampler[0]] || ![@[@"repeat",@"clamp"] containsObject:sampler[1]]) return nil;
-        m.diffuse.wrapS=[sampler[0] isEqual:@"repeat"] ? SCNWrapModeRepeat : SCNWrapModeClamp;
-        m.diffuse.wrapT=[sampler[1] isEqual:@"repeat"] ? SCNWrapModeRepeat : SCNWrapModeClamp;
-        m.diffuse.mipFilter=SCNFilterModeLinear;m.diffuse.maxAnisotropy=4;
+        surface.repeatU=[sampler[0] isEqual:@"repeat"];
+        surface.repeatV=[sampler[1] isEqual:@"repeat"];
+        if ([role isEqual:@"industrial/service-panels"]) surface.alphaThreshold=.5f;
+        NSArray *paint=plan[@"propPaint"][key];
+        if (paint.count==2 && [paint[0] isKindOfClass:NSNumber.class] && [paint[1] isKindOfClass:NSNumber.class]) {
+            simd_float3 tint=BreachLightRGB([paint[0] unsignedIntValue]);
+            surface.tint=tint;
+            if ([paint[1] boolValue]) surface.glow=tint*.8f;
+        }
         NSString *emission=[role stringByAppendingString:@"-emit"];
         if (bindings[emission]) {
             NSURL *image=DepotImage(bindings,emission,materialDirectory);if (!image) return nil;
@@ -406,11 +401,11 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
                 if (!DepotAssetMatchesSHA256(image,pins[emission])) return nil;
                 [verified addObject:emission];
             }
-            m.emission.contents=image;m.emission.mipFilter=SCNFilterModeLinear;
-            m.emission.intensity=[role hasPrefix:@"andromeda-lamp/guide-"] ? 3.5 : 2.1;
-            m.diffuse.wrapS=m.diffuse.wrapT=m.emission.wrapS=m.emission.wrapT=SCNWrapModeClamp;
+            surface.emission=image;
+            surface.emissionScale=[role hasPrefix:@"andromeda-lamp/guide-"] ? 3.5f : 2.1f;
+            surface.repeatU=surface.repeatV=NO;
         }
-        m.name=key;palette[[@"textures/" stringByAppendingString:key]]=m;
+        palette[[@"textures/" stringByAppendingString:key]]=surface;
     }
     if (pins && ![verified isEqual:[NSSet setWithArray:pins.allKeys]]) return nil;
     NSError *error=nil;
@@ -422,11 +417,14 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
     }
     if (!loader || !url) {NSLog(@"Signal Breach: missing selected BSP or loader: %@",error); return nil;}
     _levelAsset=[loader loadWorldAtURL:url unitsPerMeter:32.f error:&error];
+    _metalDevice=device;
+    if (!_levelAsset || ![_levelAsset respondsToSelector:@selector(metalRendererWithDevice:surfaces:error:)]) {
+        NSLog(@"Signal Breach: selected world provider has no Metal surface renderer: %@",error);return nil;
+    }
     __block BOOL unknown=NO;
-    _levelRenderer=[_levelAsset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
-        SCNMaterial *m=palette[name]; if (!m) unknown=YES;
-        // Q3 load uses normalized authored UVs, not image pixel dimensions.
-        if (size) *size=CGSizeMake(256,256); return m;
+    _levelRenderer=[_levelAsset metalRendererWithDevice:_metalDevice surfaces:^WorldSurfaceRecipe *(NSString *name) {
+        WorldSurfaceRecipe *surface=palette[name]; if (!surface) unknown=YES;
+        return surface;
     } error:&error];
     if (!_levelAsset.collision || !_levelRenderer.node || unknown) {
         NSLog(@"Signal Breach: invalid selected world or material: %@",error);return nil;
@@ -463,8 +461,7 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
         }
         _moverNodes=nodes.copy;[self syncMovers];
     }
-    // Configure the actual static world bindings once; the provider owns
-    // shader/lightmap sharing across spatial batches for every map.
+    // Validate the authored equipment and keep its nodes on the dynamic path.
     NSArray *equipment=JSONArray(plan,@"wallEquipment");
     if (equipment.count>WorldPipeMountLimit) return nil;
     WorldPipeMount mounts[WorldPipeMountLimit];
@@ -480,13 +477,7 @@ static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,G
         _pipeEffects=[[WorldPipeEffects alloc] initWithMounts:mounts count:equipment.count louvres:NO];
         [_node addChildNode:_pipeEffects.node];
     }
-    NSMutableArray *materialsWithEffects=[NSMutableArray array];
-    WorldEnumerateStaticMaterials(_levelRenderer,^(NSString *sourceName, SCNMaterial *m) {
-        if (!m.multiply.contents) return;
-        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
-    });
-    if (!materialsWithEffects.count || !DepotBuildLightsAndSigns(_node,plan,directory)) return nil;
-    _bspEffectMaterials=[materialsWithEffects copy];
+    if (!DepotBuildLightsAndSigns(_node,plan,directory)) return nil;
     SCNMaterial *beaconMaterial=DepotMaterial(0x73c5ac,0x64b5a2);
     _node.name=[identifier isEqual:@"cold-return"] ? @"Cold Return / Service deck" : _levelTitle;
     NSArray *gates=JSONArray(plan[@"route"],@"gates");
@@ -546,23 +537,19 @@ static BOOL Millimeters(simd_float3 p,WTPoint *out) {
         [_levelRenderer updateForCamera:camera viewport:viewport time:time];
 }
 
-- (void)updateEffectLight:(BreachEffectLight)light
-                    camera:(simd_float3)camera orientation:(simd_quatf)orientation {
+- (id<WorldMetalSurfaceRenderer>)staticWorld { return _levelRenderer; }
+
+- (void)updateEffectLight:(BreachEffectLight)light {
     BOOL active=light.energy>0;
     if (!active && !_effectActive) return;
     _effectActive=active;
-    SCNVector4 pos=SCNVector4Make(0,0,0,0), color=pos;
+    simd_float4 position={0,0,0,0}, color={0,0,0,0};
     if (active) {
-        const simd_float3 eye=simd_act(simd_inverse(orientation),light.position-camera);
         const simd_float3 rgb=light.color*light.energy;
-        pos=SCNVector4Make(eye.x,eye.y,eye.z,light.radius);
-        color=SCNVector4Make(rgb.x,rgb.y,rgb.z,0);
+        position=(simd_float4){light.position.x,light.position.y,light.position.z,light.radius};
+        color=(simd_float4){rgb.x,rgb.y,rgb.z,0};
     }
-    NSValue *position=[NSValue valueWithSCNVector4:pos], *intensity=[NSValue valueWithSCNVector4:color];
-    for (SCNMaterial *m in _bspEffectMaterials) {
-        [m setValue:position forKey:BreachEffectLightPositionKey];
-        [m setValue:intensity forKey:BreachEffectLightColorKey];
-    }
+    [_levelRenderer setEffectPosition:position color:color];
 }
 
 - (void)updateSector:(int)sector {

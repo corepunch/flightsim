@@ -76,7 +76,9 @@ Return plan](tools/cold-return.json), not the retired Relay deck. In the editabl
 are invisible brushes, and fitted detail with explicit per-corner UVs is compiled
 into the static world model. Q3 coordinates are 32 map units per metre:
 `(x,-z,y)*32`. The app requests version 1 of `WorldLoaderV1`, renders the IBSP
-v46 surfaces with PVS, and traces misses against `WorldCollisionV1`.
+v46 surfaces with the shared Metal BSP renderer and PVS, and traces misses
+against `WorldCollisionV1`. The depot passes its sight texture and transient
+light to the BSP shader. Characters and moving props share its depth buffer.
 q3map2's BSP, VIS and LIGHT passes generate real cluster visibility and embedded
 RGB lightmaps with eight diffuse bounces. Diffuse UV0 is independent of baked UV1.
 Cold Return checks the lids of its overhead transformers against the ceiling
@@ -158,8 +160,11 @@ headless deck, lighting, staging and installer checks.
 
 `tests/test_cold_return_bsp.py` opens the actual IBSP and compares the embedded
 collision, materials, UVs and lightmap pages with the shipped grid. The native
-review also exercises the provider, loads the real tactical mode and captures
-gameplay in SceneKit/Metal. See the [build instructions](README.md#build-and-play).
+review loads the real tactical mode and checks Metal draws, actor shadows,
+fog and shot lighting. For a quick campaign check, pass `--bsp-only` after
+`--mission <level>` to `CampaignCheck`. It selects the mission through the
+HUD and verifies the first rendered frame without exporting images. See
+the [build instructions](README.md#build-and-play).
 
 ## Tactical orders
 

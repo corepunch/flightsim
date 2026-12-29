@@ -20,20 +20,23 @@ static NSString *const FogShader =
 
 @implementation BreachDepotFog {
     id<MTLDevice> _device;
+    __weak id<WorldMetalSurfaceRenderer> _world;
+    simd_float4 _bounds;
     NSSet<SCNMaterial *> *_surfaces;
 }
 
 - (instancetype)initWithDepot:(BreachDepot *)depot map:(const BreachTacticsMap *)map {
     if (!(self=[super init])) return nil;
-    _device=MTLCreateSystemDefaultDevice();
+    _world=depot.staticWorld;
+    _device=depot.metalDevice;
     NSMutableSet *materials=[NSMutableSet set];
     [depot.node enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
         if (node.geometry) [materials addObjectsFromArray:node.geometry.materials];
     }];
     _surfaces=[materials copy];
     const float step=BreachTacticsCellMeters;
-    NSValue *bounds=[NSValue valueWithSCNVector4:SCNVector4Make(map->originX-step*.5f,map->originZ-step*.5f,
-                                                                1/(map->width*step),1/(map->height*step))];
+    _bounds=(simd_float4){map->originX-step*.5f,map->originZ-step*.5f,1/(map->width*step),1/(map->height*step)};
+    NSValue *bounds=[NSValue valueWithSCNVector4:SCNVector4Make(_bounds.x,_bounds.y,_bounds.z,_bounds.w)];
     for (SCNMaterial *surface in _surfaces) {
         NSMutableDictionary *shaders=[surface.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
         shaders[SCNShaderModifierEntryPointFragment]=FogShader;
@@ -52,7 +55,9 @@ static NSString *const FogShader =
                                                                                 width:width height:height mipmapped:NO];
     desc.usage=MTLTextureUsageShaderRead;
     id<MTLTexture> texture=[_device newTextureWithDescriptor:desc];
+    if (!texture) return;
     [texture replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:mask.bytes bytesPerRow:width];
+    [_world setVisibilityTexture:texture bounds:_bounds];
     SCNMaterialProperty *property=[SCNMaterialProperty materialPropertyWithContents:texture];
     for (SCNMaterial *surface in _surfaces) [surface setValue:property forKey:@"squadFog"];
 }

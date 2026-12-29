@@ -43,7 +43,7 @@ class AndromedaWIP(unittest.TestCase):
         for marker in ("--breach-study","ColdReturnDevelopment","Private/Andromeda","ts_andromeda",
                        "NSApplicationSupportDirectory","appStoreReceiptURL","mobileprovision"):
             self.assertNotIn(marker,source)
-        self.assertIn("discard_fragment()",(GAME/"cgame/BreachEffectLight.m").read_text())
+        self.assertIn("discard_fragment()",(ROOT/"plugins/bsp/shaders/BSP.metal").read_text())
         bundler=(ROOT/"tools/bundle-resources.sh").read_text()
         helper=(ROOT/"tools/flight-packs.sh").read_text()
         self.assertIn("source tools/flight-packs.sh",bundler)
@@ -96,8 +96,10 @@ class AndromedaWIP(unittest.TestCase):
         self.assertEqual(len(set(kit.DECKS.values())),len(kit.DECKS))
         self.assertTrue(set(kit.DECKS.values()).isdisjoint(kit.BASE.values()))
         self.assertIn('bindings[emission]',source)
-        self.assertIn("multiply.mappingChannel=1;",(ROOT/"plugins/bsp/render/BSPGeometry.m").read_text())
-        self.assertIn('material.lightingModelName=SCNLightingModelConstant;',source)
+        shader=(ROOT/"plugins/bsp/shaders/BSP.metal").read_text()
+        self.assertIn("lightmapTexture.sample(surfaceSampler, in.atlasUV)",shader)
+        self.assertIn("baseTexture.sample(baseSampler, in.diffuseUV)",shader)
+        self.assertIn("surface.emission=image;",source)
         self.assertEqual(kit.WALL_LAMPS, {
             "andromeda-lamp/blue":("u_lamp3_blue","u_lamp3_blue_blend"),
             "andromeda-lamp/amber":("u_lamp3_or","u_lamp3_or_blend"),
@@ -141,7 +143,13 @@ class AndromedaWIP(unittest.TestCase):
             self.assertGreater(baked["bounceMean"],0)
             with Image.open(output/baked["atlas"]) as lightmap:
                 self.assertEqual(lightmap.size,tuple(baked["size"]))
-            self.assertEqual({e["material"] for e in level["emitters"]},set(kit.WALL_LAMPS))
+            # The authored deck includes machine strips as well as wall lamps.
+            expected={e["material"] for e in kit.cold_return.load()["emitters"]}
+            self.assertLessEqual(set(kit.WALL_LAMPS),expected)
+            self.assertEqual({e["material"] for e in level["emitters"]},expected)
+            for role in expected:
+                self.assertIn(role,manifest)
+                self.assertIn(role+"-emit",manifest)
             self.assertGreater(len(level["emitters"]),len(level["liveOnly"]))  # most machinery is bake-only
             self.assertLessEqual(len(level["spots"]),48)
             self.assertEqual(count,len(set(kit.files().values())|set(kit.CELLS)))
