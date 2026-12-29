@@ -55,7 +55,9 @@ int main(int argc,const char *argv[]) {
         SCNNode *view=SCNNode.node;view.camera=SCNCamera.camera;view.camera.usesOrthographicProjection=YES;
         [scene.rootNode addChildNode:view];
         SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=view;renderer.playing=YES;
-        NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
+        HMotionSet *motions=[HMotionSet load:[HDataDirectory() URLByAppendingPathComponent:@"people"] error:NULL];
+        HCheck(motions.female);
+        NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:motions.civilianCast];
         float minDrop=INFINITY;NSUInteger frames=0;double time=0;
         for (NSString *key in cast) @autoreleasepool {
             HSkinnedPerson *actor=[HSkinnedPerson make:key];HCheck(actor && Bone(actor.skeleton,@"L_Hand") && Bone(actor.skeleton,@"R_Foot"));
@@ -88,7 +90,7 @@ int main(int argc,const char *argv[]) {
             float height=HAppearanceHeight(key);
             view.camera.orthographicScale=1.05;Look(view,(simd_float3){-.8,.92,-3},(simd_float3){0,.95,0});
             SaveFrame(renderer,output,[key stringByAppendingString:@"-body"],CGSizeMake(370,510),&time);
-            BOOL woman=[@[@"woman",@"vera",@"mara",@"ruth"] containsObject:key];
+            BOOL woman=[motions motionForAppearance:key]==motions.female;
             if(woman||[key isEqualToString:@"player"]) {
                 const simd_float3 offsets[]={{0,0,-1.2},{-.85,0,-.85},{-1.2,0,0}};
                 const char *names[]={"front","three-quarter","profile"};

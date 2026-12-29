@@ -1,7 +1,8 @@
 # Approved local animation inputs
 
-The seven animation-only source exports were previously downloaded for this
-project by its owner. The precise catalogue names, original revision and
+The owner supplied seven animation-only exports. Harbor uses six. Both
+motion families share Walking (`walk-male`). Unarmed Walk Forward
+(`walk`) remains in the source catalogue for provenance only. The precise catalogue names, original revision and
 SHA-256 hashes are recorded in [sources.json](sources.json). The original
 travel metadata is retained in [motions.json](motions.json) for the source
 stride counts. The cooker measures final footfall speeds after the offline
@@ -24,7 +25,7 @@ local clone, for example:
 cd games/harbor-district/tools/characters/mixamo
 mkdir -p cache
 for file in mixamo-idle-male.usdz mixamo-walk-male.usdz mixamo-run-male.usdz \
-            mixamo-idle-female.usdz mixamo-walk.usdz mixamo-run-female.usdz mixamo-jump.usdz; do
+            mixamo-idle-female.usdz mixamo-run-female.usdz mixamo-jump.usdz; do
   git show 6f8c6a0fc730ad67c0a6f2c45b56875485bfb390:games/harbor-district/data/people/$file > cache/$file
 done
 ```

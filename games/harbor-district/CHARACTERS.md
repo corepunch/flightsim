@@ -49,8 +49,9 @@ fit field on the actual original mesh vertices, not a rescaled male texture.
 Hair is actual low-poly mesh: rounded crop, closed bob shell or compact
 closed knot. The male casual cast also varies body girth and muscularity
 using existing authored fit profiles. The three story-critical frames are
-kept unchanged. All thirteen costumes retain the same skinning bind and UV
-continuity after deformation. All texture seams are padded in the final
+kept unchanged. All thirteen costumes share a bind pose. The exporter
+keeps up to three normalized influences per vertex across UV seams.
+The fourth USD slot is zero padding. All texture seams are padded in the final
 single atlas; normals smooth over UV-split vertices.
 
 New female head and garment paintings are original ImageGen diffuse artwork
@@ -69,24 +70,30 @@ baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,092–3,778 triangles (player 3,428). No extra runtime
 material or extra texture allocation was added for hair. The thirteen models
-and 28 cooked clips total about 5.0 MB, including all animations and
+and 27 cooked clips total about 5.0 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
 ## Motion provenance and timing
 
-Seven previously approved Adobe Mixamo takes are converted offline by
-[mixamo_motion.py](tools/characters/mixamo_motion.py), keeping the original
-sampled segment directions and correcting only the bind axes and sole height
-for our shared rig. The source catalogue and local-cache hash/recovery
+[mixamo_motion.py](tools/characters/mixamo_motion.py) converts six approved
+Adobe Mixamo takes offline onto the shared rig. It transfers segment
+directions, fits the walk to the wardrobe and aligns the soles to the ground.
+The source catalogue and local-cache hash/recovery
 instructions are [here](tools/characters/mixamo/README.md). Adobe permits
 royalty-free motion use in video games; these are not CC0 source files. The
 current cook never loads San Andreas motion caches. The old male `run-civi`
 track and SA cache reader are superseded and removed from the current tree.
 
-Male idle/walk/run use Catwalk Idle 01, Walking and Standard Run. Female
-idle/walk/run use the previously chosen Female Idle, Unarmed Walk Forward
-(neutral catalogue title, selected as the female walk), and female Jogging.
+All actors share Walking. The former Unarmed Walk Forward take spread the
+ankles beyond the hip joints. [arm_clearance.py](tools/characters/arm_clearance.py)
+measures the forearm and hand against every clothed torso at each step.
+The cooker smooths the smallest feasible elbow angles across the loop
+and bakes two upper-arm tracks. The source leg motion and stride timing
+stay intact. There are no per-actor pose offsets or runtime limb solves for walking.
+The male family uses Catwalk Idle 01 and Standard Run. The female
+family uses Female Idle and Jogging.
+
 The approved Unarmed Jump remains a 30 Hz one-shot on the player; physics
 provides the gameplay ballistic rise. The punch is an original authored
 procedural action. The seated and whole entry/exit poses are independently
@@ -104,9 +111,9 @@ duplicate reversed animation assets are shipped.
 
 The motion catalogue stores measured flat-stance toe speeds and phase
 on the converted skeleton, not the original source-character stride length.
-At reference rig scale: male walk ~1.07m/s/run ~4.42m/s; female walk ~1.00m/s/
-jog ~1.98m/s. The female jog has three sampled strides. `HMotionSet` selects
-the appropriate family from each appearance; HPeople independently clocks
+At reference rig scale everyone walks at ~1.07 m/s. The male run covers
+~4.42 m/s and the female jog ~1.98 m/s. The jog has three strides.
+`HMotionSet` selects each appearance’s family. HPeople independently clocks
 and phase-matches the selected walk/run streams. Per-character idles and
 locomotion phases are staggered, and no bind A/T-pose is presented between
 animations.
@@ -142,8 +149,8 @@ twelve original character meshes and eight locomotion and punch clips.
 The actual fitted CPU skin proof found nominal dynamic roof margin
 17–156 mm across eleven cars and maximum driver knuckle/rim discrepancy
 33 mm. The small cast table is a result of these checks (111 safe
-civilian driver/model combinations, including seven for Otis). Minor fixed limb/sill contacts around Marlin/Coral and the Muelle
-high threshold remain visual review items; the source proof does not claim collision-free cloth/hand physics.
+civilian driver/model combinations, including seven for Otis).
+Minor fixed limb/sill contacts around Marlin/Coral and the Muelle high threshold remain visual review items; the source proof does not claim collision-free cloth/hand physics.
 
 ## Cook and test
 
@@ -173,7 +180,7 @@ cooker removes obsolete exit assets, and the independently calculated
 fit catalogue must match every current vehicle before the game loads.
 
 The package test checks exact rig signatures, atlas counts, finite geometry,
-triangles, seam weights, source conversion, separate motion families,
+triangles, seam weights, source conversion, walk stance and arm clearance,
 planted soles, measured seat/door contact, exact mirrored final poses, and the actual cast/roof/rim fit catalogue. The native
 review renders actual runtime SceneKit models: `check-people-render.sh
 <output-directory> --cast`, or use the isolated review entry point. Keep

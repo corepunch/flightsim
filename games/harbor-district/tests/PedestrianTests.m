@@ -549,7 +549,7 @@ static void CheckCharacterPlayback(void) {
     person.speed = 1.2;
     [actor apply:person driverTake:nil progress:0 dt:.07];
     SCNAnimationPlayer *walk = Motion(actor, @"walk");
-    HCheck(fabs(walk.animation.duration-41.0/30)<.001);
+    HCheck(fabs(walk.animation.duration-37.0/30)<.001);
     double walkOffset = walk.animation.timeOffset;
     HCheck(fabs(walk.blendFactor - .5) < .001);
     HSkinnedPerson *other = [HSkinnedPerson make:@"woman"];
@@ -575,13 +575,27 @@ static void CheckCharacterPlayback(void) {
     [other apply:walker driverTake:nil progress:0 dt:.2];
     HCheck(Motion(other, @"punch").blendFactor == 1);
 
-    // Every female and male NPC has its own correct family. The original
-    // seated clip is a shared bind-pose track, with no blend during the
-    // externally reoriented seat-to-door exit frame transition.
+    // At the same initial phase and speed relative to height, every NPC
+    // samples the shared walk at the same time. Idle and run vary by family.
+    HMotionSet *motions=[HMotionSet load:[HDataDirectory() URLByAppendingPathComponent:@"people"] error:NULL];
+    HCheck(motions.female);
+    double sharedOffset = NAN;
     for (NSString *look in HCivilianCast()) {
         HSkinnedPerson *model=[HSkinnedPerson make:look];HCheck(model);
-        BOOL female=[@[@"woman",@"vera",@"mara",@"ruth"] containsObject:look];
+        BOOL female=[motions motionForAppearance:look]==motions.female;
         HCheck(fabs(Motion(model,@"idle").animation.duration-(female?300.:133.)/30)<.001);
+        HPerson *samePhase = Person(@"shared-walk", (simd_float2){0,0}, 0, look);
+        samePhase.speed = 1.2f * HAppearanceHeight(look) / 1.79f;
+        [model apply:samePhase driverTake:nil progress:0 dt:.07];
+        SCNAnimation *sharedWalk = Motion(model,@"walk").animation;
+        HCheck(fabs(sharedWalk.duration-37.0/30)<.001);
+        if (isnan(sharedOffset)) sharedOffset = sharedWalk.timeOffset;
+        HCheck(fabs(sharedWalk.timeOffset-sharedOffset)<.001);
+        samePhase.speed = 4;
+        [model apply:samePhase driverTake:nil progress:0 dt:.07];
+        HCheck(fabs(Motion(model,@"run").animation.duration-(female?77.:22.)/30)<.001);
+
+        // The shared seat track cuts to the externally reoriented door pose.
         [model apply:nil driverTake:@"seat-driver" progress:1 dt:.2];
         HCheck(Motion(model,@"seat-driver").blendFactor==1);
         [model apply:nil driverTake:HCarExitTake(HCarSideLeft) progress:.25 dt:0];

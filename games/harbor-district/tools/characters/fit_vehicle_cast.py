@@ -20,13 +20,20 @@ def field(scene,name):
     return scene.split(' '+name+' = ',1)[1].splitlines()[0]
 
 
-def mesh(path,rig):
+def wardrobe_directory(out):
+    # Motion-only cooks in a scratch directory use the shipped skins.
+    return out if (out/"player.usdz").exists() else Path(__file__).resolve().parents[2]/"data/people"
+
+
+def mesh(path,rig,*,triangles=False):
     text=subprocess.check_output(["usdcat",str(path)],text=True)
     p=numbers(field(text,"points")).reshape(-1,3)
     j=numbers(field(text,"primvars:skel:jointIndices")).astype(int).reshape(-1,4)
     w=numbers(field(text,"primvars:skel:jointWeights")).reshape(-1,4)
     b=numbers(field(text,"bindTransforms")).reshape(-1,4,4).transpose(0,2,1)
     np.testing.assert_allclose(b,rig.bind,atol=1e-6)
+    if triangles:
+        return p,j,w,numbers(field(text,"faceVertexIndices")).astype(int).reshape(-1,3)
     return p,j,w
 
 
@@ -146,9 +153,7 @@ def measurements(rig,cabins,actors,cast):
 
 def write_catalog(rig,cabins,out):
     out=Path(out)
-    # A motion-only recook in a scratch directory can use the canonical
-    # shipped models. Never substitute synthetic or source-game geometry.
-    source=out if (out/"player.usdz").exists() else Path(__file__).resolve().parents[2]/"data/people"
+    source=wardrobe_directory(out)
     cast=json.loads((out/"motions.json").read_text())["cast"] if (out/"motions.json").exists() else cast_manifest()
     actors={row["key"]:mesh(source/(row["key"]+".usdz"),rig) for row in cast}
     checks=measurements(rig,cabins,actors,cast)

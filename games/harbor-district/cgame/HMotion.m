@@ -42,14 +42,14 @@ static NSNumber *HMotionNumber(id value) {
 @implementation HMotionSet {
     NSDictionary<NSString *,NSDictionary *> *_cast;
 }
-- (instancetype)initFamily:(NSDictionary *)data female:(BOOL)female {
+- (instancetype)initFamily:(NSDictionary *)data female:(BOOL)female walk:(HMovement *)walk {
     NSString *suffix=female ? @"-female" : @"";
     NSString *idle=[@"idle" stringByAppendingString:suffix];
-    if (![idle isEqualToString:HMotionString(data[@"idle"])]) return nil;
+    if (![idle isEqualToString:HMotionString(data[@"idle"])] || (female && data[@"walk"])) return nil;
     if ((self=[super init])) {
         _idle=idle;
         _jump=@"jump";
-        _walk=[[HMovement alloc] initWithJSON:data[@"walk"] take:[@"walk" stringByAppendingString:suffix]];
+        _walk=walk;
         _run=[[HMovement alloc] initWithJSON:data[@"run"] take:[@"run" stringByAppendingString:suffix]];
         if (!_walk || !_run) return nil;
         _civilianCast=@[];
@@ -60,8 +60,9 @@ static NSNumber *HMotionNumber(id value) {
 - (instancetype)initWithJSON:(id)json {
     NSDictionary *data=HMotionDictionary(json);
     if (![@"jump" isEqualToString:HMotionString(data[@"jump"])]) return nil;
-    if ((self=[self initFamily:data female:NO])) {
-        _female=[[HMotionSet alloc] initFamily:HMotionDictionary(data[@"female"]) female:YES];
+    HMovement *walk=[[HMovement alloc] initWithJSON:data[@"walk"] take:@"walk"];
+    if ((self=[self initFamily:data female:NO walk:walk])) {
+        _female=[[HMotionSet alloc] initFamily:HMotionDictionary(data[@"female"]) female:YES walk:walk];
         if (!_female || ![data[@"cast"] isKindOfClass:NSArray.class]) return nil;
         NSMutableDictionary *cast=[NSMutableDictionary dictionary];
         NSMutableArray *civilians=[NSMutableArray array];

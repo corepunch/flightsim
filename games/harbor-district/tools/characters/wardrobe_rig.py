@@ -46,6 +46,7 @@ class Rig:
             for field in (p,n,uv,w):
                 assert np.isfinite(field).all()
             assert np.min(w) >= 0 and np.min(uv) >= 0 and np.max(uv) <= 1
+            assert np.all(np.count_nonzero(w,axis=1)<=3)
             np.testing.assert_allclose(w.sum(axis=1),1,atol=1e-5,rtol=0)
             ints = lambda a: array(a,lambda v:str(int(v)))
             lines += [f'''    def Mesh "Body" (prepend apiSchemas = ["SkelBindingAPI", "MaterialBindingAPI"]) {{

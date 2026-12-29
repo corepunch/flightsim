@@ -9,12 +9,13 @@ import subprocess
 import numpy as np
 
 from wardrobe_actions import aim
+from arm_clearance import fit_walk
 
 SOURCE = Path(__file__).with_name('mixamo')
 TAKES = {'idle':'idle-male','walk':'walk-male','run':'run-male','jump':'jump',
-         'idle-female':'idle-female','walk-female':'walk','run-female':'run-female'}
+         'idle-female':'idle-female','run-female':'run-female'}
 MOVEMENT={'walk':('male','walk'),'run':('male','run'),
-          'walk-female':('female','walk'),'run-female':('female','run')}
+          'run-female':('female','run')}
 
 
 def read_take(slot):
@@ -52,22 +53,12 @@ def read_take(slot):
     return dict(zip(names,bind[:,:3,3])),dict(zip(names,rotations.swapaxes(0,1))),offset
 
 
-def align_soles(rig, world, offset, slot):
+def align_soles(rig, world, positions, offset, slot):
     """Match the wardrobe outsole to the floor without editing any joint rotation."""
     from garments import basemesh
     from shoes import sneaker
     from garment_rig import weights
     model = basemesh()
-    # Forward kinematics on the new limb lengths. The reference skeleton
-    # has different ankle heights, toe pivots and heel depth.
-    positions = {}
-    for i,name in enumerate(rig.names):
-        p = rig.points[name]
-        if not i:
-            positions[name] = offset+p
-        else:
-            parent = rig.names[rig.parents[i]]
-            positions[name] = positions[parent]+world[parent]@(p-rig.points[parent])
     sole = {}
     for side in (-1,1):
         heights=[]
@@ -89,10 +80,10 @@ def align_soles(rig, world, offset, slot):
     offset[:,1] -= floor
     for name in positions:
         positions[name][:,1]-=floor
-    return positions,{side:h-floor for side,h in sole.items()}
+    return {side:h-floor for side,h in sole.items()}
 
 
-def transfer(rig,slot,*,details=False):
+def retarget(rig,slot):
     """Keep the original global segment directions through the T to A pose change."""
     bind, source, offset = read_take(slot)
     points = rig.points
@@ -120,7 +111,26 @@ def transfer(rig,slot,*,details=False):
             local[:,i] = parent.transpose(0,2,1) @ world[name]
         else:
             world[name] = parent
-    positions,soles=align_soles(rig,world,offset,slot)
+    # Forward kinematics on the new limb lengths. The reference skeleton
+    # has different ankle heights, toe pivots and heel depth.
+    positions = {}
+    for i,name in enumerate(rig.names):
+        p = rig.points[name]
+        if not i:
+            positions[name] = offset+p
+        else:
+            parent = rig.names[rig.parents[i]]
+            positions[name] = positions[parent]+world[parent]@(p-rig.points[parent])
+    return local,world,positions,offset
+
+
+def transfer(rig,slot,*,details=False,wardrobe=None):
+    local,world,positions,offset=retarget(rig,slot)
+    if slot=='walk':
+        if wardrobe is None:
+            raise ValueError('Walk fitting requires the cooked wardrobe')
+        fit_walk(rig,local,world,positions,wardrobe)
+    soles=align_soles(rig,world,positions,offset,slot)
     if slot!='jump':
         local[-1],offset[-1] = local[0],offset[0]
     result=rig.clip(local,offset)

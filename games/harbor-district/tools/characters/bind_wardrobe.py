@@ -74,6 +74,15 @@ def atlas(parts, maps, upper, lower, tone, size, work, woman=None):
     return charts
 
 
+def skin_weights(ids, weights):
+    """Keep the strongest three influences and zero-fill the USD fourth slot."""
+    if not all(weights):
+        return ids, weights
+    strongest = sorted(range(4), key=weights.__getitem__, reverse=True)[:3]
+    total = sum(weights[i] for i in strongest)
+    return [ids[i] for i in strongest]+[0], [weights[i]/total for i in strongest]+[0.]
+
+
 def make(model, number, rig, size, work, *, appearance=None, joined_shoes=True, merged_hands=True):
     from character_lineup import CAST as lineup, TONES
     from garment_glb import indexed
@@ -119,6 +128,7 @@ def make(model, number, rig, size, work, *, appearance=None, joined_shoes=True, 
                     normal_groups.append((name,v))
                     uvs.append((uv[0],1-uv[1]))
                     ids,w = ((names.index('Head'),0,0,0),(1.,0.,0.,0.)) if is_hair else vertex_weights(faces,point,name)
+                    ids,w = skin_weights(ids,w)
                     bones.append([names[j] if amount else None for j,amount in zip(ids,w)])
                     blends.append(w)
                 indices.append(corners[key])
