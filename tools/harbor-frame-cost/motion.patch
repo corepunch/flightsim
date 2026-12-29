@@ -1,0 +1,100 @@
+diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
+index 9ef2e5a..8cda46f 100644
+--- a/games/harbor-district/cgame/HVehicleArt.m
++++ b/games/harbor-district/cgame/HVehicleArt.m
+@@ -120,15 +120,17 @@ static NSString *const WearUniformsShader =
+ static NSString *const WearShader =
+ @"    constexpr sampler roadSampler(filter::linear,mip_filter::linear,address::repeat);\n"
+ @"    float age = roadProfile.w;\n"
++@"    float lip=0.0, side=0.0, low=0.0, edge=0.0, grit=0.0, pits=0.0;\n"
++@"    if (age > 0.0) {\n"
+ @"    float r = roadProfile.z;\n"
+ @"    float2 offsets = abs(panelPoint.z-roadProfile.xy);\n"
+ @"    float nearest = min(offsets.x,offsets.y);\n"
+ @"    float sill = panelPoint.y-sillHeight;\n"
+-@"    float lip = length(float2(nearest,max(0.0,panelPoint.y-r)))-1.13235*r;\n"
+-@"    float side = smoothstep(0.65,0.82,abs(panelPoint.x));\n"
++@"    lip = length(float2(nearest,max(0.0,panelPoint.y-r)))-1.13235*r;\n"
++@"    side = smoothstep(0.65,0.82,abs(panelPoint.x));\n"
+ @"    float arch = side*(1.0-smoothstep(0.0,0.11,abs(lip)));\n"
+-@"    float low = 1.0-smoothstep(0.0,0.55,sill);\n"
+-@"    float edge = max(arch,1.0-smoothstep(0.0,0.10,sill));\n"
++@"    low = 1.0-smoothstep(0.0,0.55,sill);\n"
++@"    edge = max(arch,1.0-smoothstep(0.0,0.10,sill));\n"
+ @"    float2 uv = float2(panelPoint.z + 0.63*panelPoint.x,panelPoint.y);\n"
+ @"    // Cross the grain at different angles so the mineral streaks\n"
+ @"    // cannot line up into stripes on long, flat doors.\n"
+@@ -136,12 +138,14 @@ static NSString *const WearShader =
+ @"    float2 fineUV = float2(0.6*uv.x+0.8*uv.y,0.6*uv.y-0.8*uv.x);\n"
+ @"    float broad = roadGrain.sample(roadSampler,coarseUV*1.35).g;\n"
+ @"    float fine = roadGrain.sample(roadSampler,fineUV*3.1).g;\n"
+-@"    float grit = saturate(0.5+3.0*(broad-fine)/max(0.08,broad+fine));\n"
++@"    grit = saturate(0.5+3.0*(broad-fine)/max(0.08,broad+fine));\n"
+ @"    float flakes = roadGrain.sample(roadSampler,uv*float2(6.7,5.3)).g;\n"
+-@"    float pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));\n"
++@"    pits = saturate(0.5+2.2*(fine-flakes)/max(0.08,fine+flakes));\n"
+ @"    float chips = smoothstep(0.56,0.80,0.6*pits+0.4*grit);\n"
+ @"    printOpacity = 1.0-smoothstep(0.15,1.0,age)*(0.28+0.72*chips);\n"
++@"    }\n"
+ @"    %@\n"
++@"    if (age > 0.0) {\n"
+ @"    float spray = side*(1.0-smoothstep(0.0,0.34,abs(lip)));\n"
+ @"    float dirt = 0.30*age*saturate(0.64*low+0.38*spray+0.24*edge)*(0.18+0.78*grit);\n"
+ @"    float3 dust = mix(float3(0.075,0.052,0.033),float3(0.37,0.29,0.19),grit);\n"
+@@ -152,6 +156,7 @@ static NSString *const WearShader =
+ @"    float polish = (1.0-0.32*age)*(1.0-saturate(dirt+corrosion));\n"
+ @"    _surface.specular.rgb *= polish;\n"
+ @"    _surface.reflective.rgb *= polish;\n"
++@"    }\n"
+ ;
+ 
+ static NSString *const PaintArgumentsShader =
+@@ -1172,15 +1177,15 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+         [uniforms appendString:LampUniformsShader];
+         [graphics appendString:LampShader];
+     }
+-    NSString *layers = graphics;
+-    if (!trimOnly && finish.wear) {
+-        if (!_road) [NSException raise:NSInternalInconsistencyException format:@"Missing vehicle weathering texture concrete_wall_006.jpg"];
+-        [material setValue:@(_sill) forKey:@"sillHeight"];
+-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_axles.x,_axles.y,_radius,finish.wear/3.f)] forKey:@"roadProfile"];
+-        [material setValue:_road forKey:@"roadGrain"];
+-        [uniforms appendString:WearUniformsShader];
+-        layers = [NSString stringWithFormat:WearShader,graphics];
+-    }
++    // The paint shader is shared by clean and weathered finishes. A zero
++    // age skips all grain samples and leaves dust, polish and signs untouched.
++    float age = trimOnly ? 0.f : finish.wear/3.f;
++    if (age && !_road) [NSException raise:NSInternalInconsistencyException format:@"Missing vehicle weathering texture concrete_wall_006.jpg"];
++    [material setValue:@(_sill) forKey:@"sillHeight"];
++    [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_axles.x,_axles.y,_radius,age)] forKey:@"roadProfile"];
++    [material setValue:age ? _road : _detail forKey:@"roadGrain"];
++    [uniforms appendString:WearUniformsShader];
++    NSString *layers = [NSString stringWithFormat:WearShader,graphics];
+     NSMutableDictionary *shaders = [material.shaderModifiers mutableCopy];
+     shaders[SCNShaderModifierEntryPointSurface] = [shaders[SCNShaderModifierEntryPointSurface]
+         stringByReplacingOccurrencesOfString:@"#pragma body\nfloat vehicleShade = 1.0;\n" withString:[NSString stringWithFormat:PaintArgumentsShader,uniforms,layers]];
+diff --git a/games/harbor-district/tests/VehicleFinishReview.m b/games/harbor-district/tests/VehicleFinishReview.m
+index eadb254..829ba58 100644
+--- a/games/harbor-district/tests/VehicleFinishReview.m
++++ b/games/harbor-district/tests/VehicleFinishReview.m
+@@ -157,6 +157,10 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
+             ExactMaterialSharing(near,far);ExactTrim(near,Surface(b.near,@"Vehicle:molding"),colors[wear]);
+             ExactTrim(far,Surface(b.far,@"Vehicle:molding"),colors[wear]);
+             HCheck((near==trimNear)==(wear==2));
++            SCNMaterial *paint=Surface(a.near,@"Vehicle:body").firstMaterial;
++            HCheck([paint.shaderModifiers isEqual:intact.shaderModifiers]);
++            HCheck(fabs([[paint valueForKey:@"roadProfile"] SCNVector4Value].w-wear/3.f)<1e-6);
++            HCheck(([paint valueForKey:@"roadGrain"]==[paint valueForKey:@"panelDetail"])==(wear==0));
+         }
+         [art setLampPower:NO on:first];
+         ExactTrim(trimNear,Surface(first.near,@"Vehicle:molding"),0x545557);
+@@ -168,6 +172,8 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
+         SCNGeometry *policeNear=Surface(patrol.near,@"Vehicle:body"),*policeFar=Surface(patrol.far,@"Vehicle:body");
+         HCheck(policeNear.materials.count==2&&policeNear.firstMaterial!=intact);
+         ExactMaterialSharing(policeNear,policeFar);
++        for (SCNMaterial *paint in policeNear.materials)
++            HCheck([[paint valueForKey:@"roadProfile"] SCNVector4Value].w==0);
+     }
+     [art setDamage:3u<<HDamageNose model:model on:first departing:nil];
+     HCheck(Surface(first.near,@"Vehicle:body").firstMaterial!=intact&&Surface(first.far,@"Vehicle:body").firstMaterial!=intact);
