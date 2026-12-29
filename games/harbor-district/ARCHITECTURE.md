@@ -380,9 +380,13 @@ sewer and storm-drain rectangles after actual road markings and curb cuts are
 known. The same near-detail `LCRoadStamp` clipper fits them to the surface
 triangles; neither terrain nor collision is replaced.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
-each curb. [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
-along the street. The profile fixes the sidewalk width.
+each curb. `LCTerrainWalkVertex` keeps the distance along the street in a
+32-bit UV component. [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
+uses the local width fraction in the alpha channel to fit the sidewalk photo.
+[StreetMesh](../../plugins/city/render/StreetMesh.m) packs each terrain or traffic
+control mesh into a Metal heap. Each vertex uses 32 bytes. Each material
+gets an index buffer with 16-bit indices up to 65,536 vertices per mesh
+and 32-bit indices above that.
 [path_sidewalks](../../plugins/city/tools/city/streets/pavement.py) adds
 aprons and links along cross-block paths. `furnish_paths`
 places trees on open ground and adds paved pads for benches and lamps.
@@ -642,8 +646,9 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.
 The flight post-processing setting `r_post` has no effect on Harbor gameplay
 or photos. Run [check-camera-render.sh](../../plugins/city/tests/check-camera-render.sh) to
-verify that the camera has no post-processing technique and check streaming
-and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
+check both index widths and material assignment on Metal in
+[StreetMeshReview](../../plugins/city/tests/StreetMeshReview.m), then check the camera,
+station clearances, streaming and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only

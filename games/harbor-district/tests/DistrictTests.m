@@ -41,8 +41,8 @@ static void CheckAxes(void) {
             const simd_float4 *colors = mesh.colors.bytes;
             const float *vertices = mesh.vertices.bytes;
             for (int i = 0; i < 3; ++i) {
-                HCheck(fabsf(colors[i].w-LCRoadAxisWalk(line,edge).x)<.001f);
-                HCheck(fabsf(vertices[i*8+6]-i*.5f)<.001f && fabsf(vertices[i*8+7]-width*i*.5f)<.001f);
+                HCheck(fabsf(vertices[i*8+6]-LCRoadAxisWalk(line,edge).x)<.001f);
+                HCheck(fabsf(colors[i].w-i*.5f)<.001f && fabsf(vertices[i*8+7]-width*i*.5f)<.001f);
             }
         }
     }
@@ -389,7 +389,6 @@ static void CheckGround(LCCityMap *map) {
         simd_int2 cell = [map cell:samples[i]];
         LCMesh *ground = Ground(map,LCSurveyGridKey(map.grid,cell.x,cell.y));
         const float *v = ground.vertices.bytes;
-        const simd_float4 *colors = ground.colors.bytes;
         double area = 0;
         for (LCMeshGroup *group in ground.groups) {
             [materials addIndex:group.slot];
@@ -400,7 +399,7 @@ static void CheckGround(LCCityMap *map) {
                 for (NSUInteger i = 0; i < n; ++i) {
                     uint32_t a = ix[i], b = ix[i%3==2 ? i-2 : i+1];
                     float distance = simd_distance(Vertex(v,a).xz,Vertex(v,b).xz);
-                    HCheck(fabsf(colors[a].w-colors[b].w)<=distance+.001f);
+                    HCheck(fabsf(v[8*a+6]-v[8*b+6])<=distance+.001f);
                 }
             }
             for (NSUInteger i = 0; i < n; i+=3) {

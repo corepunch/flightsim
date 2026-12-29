@@ -16,7 +16,8 @@ static NSString *const WalkGeometry =
     @"#pragma body\n"
     @"out.lawnDepth = _geometry.color.g;\n"
     @"out.vergeDepth = _geometry.color.b;\n"
-    @"out.course = _geometry.color.a;\n"
+    @"out.course = _geometry.texcoords[0].x;\n"
+    @"_geometry.texcoords[0].x = _geometry.color.a;\n"
     @"_geometry.color = float4(_geometry.color.rrr,1.0);\n";
 static NSString *const RoadArguments =
     @"#pragma arguments\n"

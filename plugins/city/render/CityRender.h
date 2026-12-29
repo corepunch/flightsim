@@ -69,7 +69,8 @@ typedef float (^LCPanelShade)(simd_float3 point,simd_float3 normal);
 @end
 
 #import "../../../sources/world/World.h"
-@class LCMeshBatch, LCGarage;
+@class LCMesh, LCMeshBatch, LCGarage;
+SCNNode *LCStreetMeshNode(LCMesh *mesh, NSArray<SCNMaterial *> *palette, id<MTLDevice> device);
 
 static inline simd_float3 LCAtHeight(simd_float2 p,float y) { return (simd_float3){p.x,y,p.y}; }
 static inline simd_float2 LCJSONRenderPoint(NSArray *p) { return (simd_float2){[p[0] floatValue],[p[1] floatValue]}; }

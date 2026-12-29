@@ -384,7 +384,8 @@ float LCRoadAxisStation(LCRoadAxis axis, simd_float2 p) {
 }
 void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 p, simd_float3 normal, simd_float2 uv,
                          float light, float lawn, float verge, float width) {
-    [batch vertex:p normal:normal uv:(simd_float2){uv.y/width,uv.y} color:(simd_float4){light,lawn,verge,uv.x}];
+    // The course can span kilometres. Keep it in the full precision UV stream.
+    [batch vertex:p normal:normal uv:uv color:(simd_float4){light,lawn,verge,uv.y/width}];
 }
 static float AxisDistance(RoadAxis axis, simd_float2 p) {
     simd_float2 d = p-axis.start;
@@ -762,7 +763,6 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     TerrainVertexIndex *walkVertices = [NSMutableDictionary dictionary];
     TerrainVertexIndex *trailVertices = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSData *, NSNumber *> *nearest = [NSMutableDictionary dictionary];
-    NSMutableIndexSet *junctions = [NSMutableIndexSet indexSet];
     for (NSUInteger i = 0; i < faceCount; ++i) {
         LCCityTriangle face = faces[i].triangle;
         uint8_t slot = faces[i].slot;
@@ -799,7 +799,8 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
                 if (axis[0]<0 || axis[1]<0 || axis[2]<0 ||
                     !AxisContinues(axes[axis[0]],axes[axis[1]],center) ||
                     !AxisContinues(axes[axis[0]],axes[axis[2]],center)) {
-                    for (int j = 0; j < 3; ++j) [junctions addIndex:indices[j]];
+                    // A shared vertex must fade on both sides of the junction.
+                    for (int j = 0; j < 3; ++j) [batch setAlpha:0 atVertex:indices[j]];
                 }
             }
         } else if (LCFootwaySlot(slot) || slot==LCMeshVerge) {
@@ -810,13 +811,7 @@ static void DrawCoastEdges(LCTerrainPlan *plan,LCGroundPatch *tile,LCMeshBatch *
     }
     DrawTerrainCurbs(self,tile,walks,banks,batch);
     DrawCoastEdges(self,tile,batch);
-    LCMesh *mesh = [batch mesh];
-    if (!mesh || !junctions.count) return mesh;
-    // The same index may belong to a continuous strip and the adjoining junction.
-    NSMutableData *colors = [mesh.colors mutableCopy];
-    simd_float4 *values = colors.mutableBytes;
-    [junctions enumerateIndexesUsingBlock:^(NSUInteger index, __unused BOOL *stop) { values[index].w = 0; }];
-    return [[LCMesh alloc] initWithVertices:mesh.vertices colors:colors groups:mesh.groups];
+    return [batch mesh];
 }
 @end
 

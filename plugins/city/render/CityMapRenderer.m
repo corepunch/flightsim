@@ -279,6 +279,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 
 @implementation LCCityScenery {
     LCCityMap *_city;
+    id<MTLDevice> _device;
     NSDictionary *_industrialHorizon,*_woodlandHorizon;
     NSArray<LCGarage *> *_garages;
     NSArray<SCNMaterial *> *_streetPalette,*_buildingPalette;
@@ -309,6 +310,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 - (instancetype)initWithCity:(LCCityMap *)city landCover:(id)landCover garages:(NSArray<LCGarage *> *)garages {
     if (!(self = [super init])) return nil;
     _city = city;
+    _device = MTLCreateSystemDefaultDevice();
     NSDictionary *layout=LCReadCityJSON(city.directory,@"layout.json",nil);
     _industrialHorizon=LCIndustrialHorizonRecipe(layout[@"industrialHorizon"],city.low,city.high);
     _woodlandHorizon=LCWoodlandHorizonRecipe(layout[@"woodlandHorizon"],city.low,city.high);
@@ -688,7 +690,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             if (!terrain) {
                 LCMesh *base = [self takeStreet:key detail:NO];
                 NSAssert(base,@"Missing ground geometry for cell %@",box);
-                terrain = LCSceneMeshNode(base,_streetPalette);
+                terrain = LCStreetMeshNode(base,_streetPalette,_device);
                 terrain.name = @"CityMap:terrain";
                 if (x==0 || z==0 || x+1==grid.columns || z+1==grid.rows) {
                     LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
@@ -744,7 +746,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             if (!_close[box]) {
                 SCNNode *node = [SCNNode node];
                 LCMesh *controls = [self takeStreet:key detail:YES];
-                if (controls) [node addChildNode:LCSceneMeshNode(controls,_streetPalette)];
+                if (controls) [node addChildNode:LCStreetMeshNode(controls,_streetPalette,_device)];
                 [self fixtures:key parent:node];
                 node.name = @"CityMap:fixtures";
                 [terrain addChildNode:node];
