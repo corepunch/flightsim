@@ -75,9 +75,24 @@ static SCNMaterialProperty *CanopyVolume(LCCityMap *city) {
     return [SCNMaterialProperty materialPropertyWithContents:texture];
 }
 
+// The canopy transform is identical for the entire palette. A numeric
+// modifier argument costs a separate Metal buffer per material, whereas
+// all of these materials can bind the same immutable texture.
+static SCNMaterialProperty *CanopyRegion(id<MTLDevice> device,simd_float2 low,simd_float2 span) {
+    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
+        width:1 height:1 mipmapped:NO];
+    descriptor.usage=MTLTextureUsageShaderRead;
+    id<MTLTexture> texture=[device newTextureWithDescriptor:descriptor];
+    if (!texture) return nil;
+    simd_float4 bounds=simd_make_float4(low,span);
+    [texture replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:&bounds bytesPerRow:sizeof(bounds)];
+    return [SCNMaterialProperty materialPropertyWithContents:texture];
+}
+
 NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials,LCCityMap *city) {
     simd_float2 low=city.low, span=city.high-low;
-    __block SCNMaterialProperty *volume=nil;
+    __block SCNMaterialProperty *volume=nil,*region=nil;
+    __block NSString *lighting=TreeLighting;
     __block BOOL attempted=NO;
     NSValue *bounds = [NSValue valueWithSCNVector4:SCNVector4Make(low.x,low.y,span.x,span.y)];
     // Preserve identity sharing from the source palette. Never merge distinct
@@ -89,7 +104,11 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
         if ([source.lightingModelName isEqual:SCNLightingModelConstant]) return source;
         if (!attempted) {
             attempted=YES;
-            @autoreleasepool { volume=CanopyVolume(city); }
+            @autoreleasepool {
+                volume=CanopyVolume(city);
+                if (volume) region=CanopyRegion([(id<MTLTexture>)volume.contents device],low,span);
+                if (region) lighting=[@"\nfloat4 treeShadeBounds = canopyRegion.read(uint2(0));\n" stringByAppendingString:TreeLighting];
+            }
         }
         if (!volume) return source;
         SCNMaterial *material=[litBySource objectForKey:source];
@@ -97,10 +116,12 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
         material = [source copy];
         NSMutableDictionary *modifiers = [material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
         modifiers[SCNShaderModifierEntryPointSurface] = LCShaderExtension(modifiers[SCNShaderModifierEntryPointSurface],
-            @"#pragma arguments",@"texture3d<float> treeShade;\nfloat4 treeShadeBounds;",TreeLighting);
+            @"#pragma arguments",region ? @"texture3d<float> treeShade;\ntexture2d<float> canopyRegion;" :
+                @"texture3d<float> treeShade;\nfloat4 treeShadeBounds;",lighting);
         material.shaderModifiers = modifiers;
         [material setValue:volume forKey:@"treeShade"];
-        [material setValue:bounds forKey:@"treeShadeBounds"];
+        if (region) [material setValue:region forKey:@"canopyRegion"];
+        else [material setValue:bounds forKey:@"treeShadeBounds"];
         [litBySource setObject:material forKey:source];
         return material;
     }];
