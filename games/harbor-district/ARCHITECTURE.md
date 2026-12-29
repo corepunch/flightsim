@@ -810,6 +810,10 @@ and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
 [Static Smena](../../plugins/city/tests/static/README.md) compares offscreen Metal and
 SceneKit submission, memory and pixels on a shared city snapshot.
+[Streamed Smena](../../plugins/city/tests/route/README.md) compares the live
+Harbor SceneKit renderer and a Metal prototype with the same production
+stream, city materials and daylight. It measures the round trip, compares six
+views and reports differences in dynamic shadows. Both use the CPU scene graph.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
 by world simulation seconds. The game's `data/environment/time-of-day.json`
