@@ -729,10 +729,10 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
     [upper mergeMatchingVertices];
     [street mergeMatchingVertices];
     [balconies mergeMatchingVertices];
-    output.shell = shell.mesh;
-    output.upper = upper.mesh;
-    output.street = street.mesh;
-    output.balconies = balconies.mesh;
+    output.shell = [shell finishMesh];
+    output.upper = [upper finishMesh];
+    output.street = [street finishMesh];
+    output.balconies = [balconies finishMesh];
     return output;
 }
 

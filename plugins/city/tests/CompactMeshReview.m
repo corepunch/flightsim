@@ -273,6 +273,40 @@ static void CheckColorSnapshot(void) {
     }
 }
 
+static void CheckConsumingFinish(void) {
+    LCMesh *finished=nil,*snapshot=nil;
+    @autoreleasepool {
+        LCMeshBatch *batch=[LCMeshBatch new];
+        for(int i=0;i<6;i++)
+            [batch vertex:(simd_float3){i,0,0} normal:(simd_float3){0,1,0}
+                       uv:(simd_float2){i,0} color:(simd_float4){.2f,2,.4f,1}];
+        [batch triangle:7 a:0 b:1 c:2];
+        [batch triangle:2 a:3 b:4 c:5];
+        snapshot=batch.mesh;
+        finished=[batch finishMesh];
+        CHECK(finished && batch.vertexCount==0 && batch.mesh==nil);
+        CHECK(finished.groups.count==2 && finished.groups[0].slot==2 && finished.groups[1].slot==7);
+        CHECK([finished.vertices isEqual:snapshot.vertices] && [finished.colors isEqual:snapshot.colors]);
+        CHECK([finished.groups[0].indices isEqual:snapshot.groups[0].indices] &&
+              [finished.groups[1].indices isEqual:snapshot.groups[1].indices]);
+
+        // finishMesh resets the batch; subsequent writes must not alter either
+        // the consumed immutable mesh or a prior explicit snapshot.
+        [batch vertex:(simd_float3){99,0,0} normal:(simd_float3){0,1,0}
+                   uv:(simd_float2){0,0} color:(simd_float4){9,9,9,0}];
+        CHECK(batch.vertexCount==1 && finished.vertices.length==6*LCMeshStride);
+        CHECK([finished.vertices isEqual:snapshot.vertices]);
+        CHECK(((const simd_float4 *)finished.colors.bytes)[0].x==.2f);
+    }
+    CHECK(finished.vertices.length==6*LCMeshStride && finished.groups.count==2);
+    CHECK(((const float *)finished.vertices.bytes)[0]==0 &&
+          ((const simd_float4 *)finished.colors.bytes)[0].x==.2f &&
+          ((const uint32_t *)finished.groups[0].indices.bytes)[0]==3);
+    LCMeshBatch *empty=[LCMeshBatch new];
+    CHECK(empty.finishMesh==nil && empty.vertexCount==0);
+    printf("PASS consuming mesh finish ownership, ordering, snapshot and reuse.\n");
+}
+
 // Exercise wide and invalid indices without an artificially large city building.
 static void WideBoundary(void){@autoreleasepool{
     const NSUInteger count=65537;NSMutableData *v=[NSMutableData dataWithLength:count*LCMeshStride],*c=[NSMutableData dataWithLength:count*16];
@@ -295,5 +329,5 @@ static void WideBoundary(void){@autoreleasepool{
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
 }}
 int main(int argc,const char *argv[]){@autoreleasepool{
-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckBuildingCorners();CheckReferencedVertexCompaction();CheckColorSnapshot();WideBoundary();}return 0;
+    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckBuildingCorners();CheckReferencedVertexCompaction();CheckColorSnapshot();CheckConsumingFinish();WideBoundary();}return 0;
 }}
