@@ -808,6 +808,8 @@ or photos. Run [check-camera-render.sh](../../plugins/city/tests/check-camera-re
 verify that the camera has no post-processing technique and check streaming
 and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
+[Static Smena](../../plugins/city/tests/static/README.md) compares offscreen Metal and
+SceneKit submission, memory and pixels on a shared city snapshot.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
 by world simulation seconds. The game's `data/environment/time-of-day.json`
