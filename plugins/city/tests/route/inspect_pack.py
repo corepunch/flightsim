@@ -554,8 +554,10 @@ def validate_native_materials(manifest, table_path, library_path):
                 f"material {index}: uniforms differ from source or intern order")
 
         cull = 0 if recipe.get("doubleSided", False) else (1 if recipe.get("cullFront", False) else 2)
-        expected_flags = (cull | (4 if expected_blend else 0) |
-                           (8 if recipe.get("alphaTest", False) else 0) |
+        all_stages = "\n".join(stages.values())
+        expected_flags = (cull | (32 if "_geometry.position" in stages.get("geometry", "") else 0) |
+                          (64 if "discard_fragment" in all_stages else 0) | (4 if expected_blend else 0) |
+                          (8 if recipe.get("alphaTest", False) else 0) |
                           (16 if recipe.get("writesDepth", False) else 0))
         require(flags == expected_flags, f"material {index}: material flags differ from source semantics")
         shader_cutout = pipeline[2] != 0xFFFF

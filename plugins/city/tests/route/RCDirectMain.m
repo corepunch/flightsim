@@ -108,15 +108,16 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
         BOOL residency = argc == 4 && !strcmp(argv[3], "--residency");
         BOOL inventory = argc == 4 && !strcmp(argv[3], "--inventory");
         BOOL textures = argc == 4 && !strcmp(argv[3], "--textures");
-        RCRequire(argc == 3 || capture || residency || inventory || textures || memory,
-                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures | --memory [--observe]]");
+        BOOL profile = argc == 4 && !strcmp(argv[3], "--profile");
+        RCRequire(argc == 3 || capture || residency || inventory || textures || memory || profile,
+                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures | --profile | --memory [--observe]]");
         NSString *output = @(argv[2]);
         NSError *error = nil;
         RCRequire([NSFileManager.defaultManager createDirectoryAtPath:output
             withIntermediateDirectories:YES attributes:nil error:&error],
             error.localizedDescription ?: @"Cannot create output directory");
         if (inventory) RCInventory(-2, (RCPStats){0}, device);
-        NSString *pack = @"build/CityRoute/Pack";
+        NSString *pack = NSProcessInfo.processInfo.environment[@"CITY_ROUTE_PACK"] ?: @"build/CityRoute/Pack";
         RCDirect *renderer;
         @autoreleasepool {
             renderer = [[RCDirect alloc] initWithDevice:device queue:queue directory:pack map:@(argv[1])];
@@ -132,8 +133,8 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
         id<MTLTexture> color = [device newTextureWithDescriptor:descriptor];
         RCRequire(color != nil, @"Cannot allocate color target");
         descriptor.pixelFormat = MTLPixelFormatDepth32Float;
-        // The depth attachment is only tested inside the color pass and
-        // discarded at its end. Tile GPUs need no memory backing for it.
+        // Each pass clears and discards depth independently. Tile GPUs
+        // need no persistent backing between visibility and color.
         descriptor.storageMode = [device supportsFamily:MTLGPUFamilyApple1] ?
             MTLStorageModeMemoryless : MTLStorageModePrivate;
         descriptor.usage = MTLTextureUsageRenderTarget;
@@ -153,11 +154,13 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
         enum { Warmup = 12 };
         int laps = residency ? 3 : 1;
         double firstMS = 0, cpu[SCIRouteFrames], submit[SCIRouteFrames];
-        double gpu[SCIRouteFrames], wall[SCIRouteFrames];
+        double gpu[SCIRouteFrames], wall[SCIRouteFrames], update[SCIRouteFrames], probe[SCIRouteFrames];
+        BOOL pixels=textures && [NSProcessInfo.processInfo.environment[@"CITY_ROUTE_PIXELS"] isEqual:@"1"];
         uint64_t first = 0, warm = 0, finish = 0, peak = 0;
         uint64_t firstGPU = 0, warmGPU = 0, finishGPU = 0;
         int shot = 0;
-        NSMutableArray *audit=textures ? [NSMutableArray array] : nil;
+        if (profile) [renderer enableProfile];
+        NSMutableArray *audit=(textures || profile) ? [NSMutableArray array] : nil;
         NSMutableData *readback=textures ? [NSMutableData dataWithLength:SCWidth*SCHeight*4] : nil;
 
         for (int iteration = 0; iteration < Warmup + SCIRouteFrames * laps; iteration++) {
@@ -179,7 +182,9 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
                 if (frame) {
                     cpu[frame - 1] = committed - start;
                     submit[frame - 1] = committed - ready;
-                    gpu[frame - 1] = (command.GPUEndTime - command.GPUStartTime) * 1000;
+                    update[frame - 1] = ready - start;
+                    probe[frame - 1] = renderer.visibilityGPUTime;
+                    gpu[frame - 1] = (command.GPUEndTime - command.GPUStartTime) * 1000 + probe[frame - 1];
                     wall[frame - 1] = end - start;
                 }
 
@@ -195,10 +200,25 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
                     if (inventory) RCInventory(iteration == Warmup - 1 ? -1 : frame, stats, device);
                 }
 
+                if (profile && (iteration==0 || frame)) {
+                    NSMutableDictionary *row=[[renderer generationProfile] mutableCopy];
+                    row[@"frame"]=@(frame);
+                    row[@"frame_ms"]=@(end-start);
+                    row[@"update_ms"]=@(ready-start);
+                    row[@"submit_ms"]=@(committed-ready);
+                    row[@"gpu_ms"]=@((command.GPUEndTime-command.GPUStartTime)*1000+renderer.visibilityGPUTime);
+                    [audit addObject:row];
+                }
                 if (textures && (iteration==0 || frame)) {
                     NSMutableDictionary *row=[[renderer textureAudit] mutableCopy];
                     row[@"frame"]=@(frame);
+                    row[@"visibility"]=[renderer visibilityAudit];
                     row[@"sha256"]=RCFrameDigest(color,readback);
+                    if (pixels) {
+                        NSString *name=[NSString stringWithFormat:@"native-%d.bgra",frame];
+                        RCRequire([readback writeToFile:[output stringByAppendingPathComponent:name] atomically:NO],
+                                  @"Cannot save frame audit");
+                    }
                     [audit addObject:row];
                 }
                 if (capture && shot < SCIShotCount && frame == SCIShots[shot])
@@ -218,25 +238,37 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
             peak = MAX(peak, footprint);
             if (memory) RCMemory(iteration,frame,device,renderer,color,depth,observe);
         }
-        if (textures) {
-            NSString *file=[output stringByAppendingPathComponent:@"texture-frames.json"];
+        if (textures || profile) {
+            NSString *file=[output stringByAppendingPathComponent:profile ? @"profile.json" : @"texture-frames.json"];
             NSData *data=[NSJSONSerialization dataWithJSONObject:audit options:NSJSONWritingSortedKeys error:&error];
             RCRequire([data writeToFile:file options:NSDataWritingAtomic error:&error],
-                      error.localizedDescription ?: @"Cannot write texture audit");
+                      error.localizedDescription ?: @"Cannot write route audit");
             return 0;
         }
         if (residency || memory) return 0;
         RCRequire(!capture || shot == SCIShotCount, @"Not all route views were captured");
-        double sorted[SCIRouteFrames];
+        int worst=0;
+        for (int i=1;i<SCIRouteFrames;i++) if (wall[i]>wall[worst]) worst=i;
+        double worstUpdate=update[worst];
+        double turn[SCITurnFrames],sorted[SCIRouteFrames];
+        memcpy(turn,wall,sizeof(turn));
+        qsort(turn,SCITurnFrames,sizeof(double),RCCompare);
+        unsigned late=0;
+        for (int i=0;i<SCITurnFrames;i++) late+=turn[i]>1000./60;
         memcpy(sorted, wall, sizeof(wall));
         qsort(sorted, SCIRouteFrames, sizeof(double), RCCompare);
         printf("{\"backend\":\"native\",\"device\":\"%s\","
                "\"first_bytes\":%llu,\"warm_bytes\":%llu,\"finish_bytes\":%llu,\"peak_bytes\":%llu,"
                "\"first_gpu_bytes\":%llu,\"gpu_bytes\":%llu,\"finish_gpu_bytes\":%llu,"
                "\"first_ms\":%.3f,\"cpu_ms\":%.3f,\"submit_ms\":%.3f,\"gpu_ms\":%.3f,"
+               "\"probe_gpu_ms\":%.3f,\"update_ms\":%.3f,\"worst_frame\":%d,\"worst_update_ms\":%.3f,"
+               "\"turn_ms\":%.3f,\"turn_p95_ms\":%.3f,\"turn_max_ms\":%.3f,\"turn_late\":%u,"
                "\"frame_ms\":%.3f,\"p95_ms\":%.3f,\"max_ms\":%.3f}\n",
                device.name.UTF8String, first, warm, finish, peak, firstGPU, warmGPU, finishGPU,
-               firstMS, RCMedian(cpu), RCMedian(submit), RCMedian(gpu), RCMedian(wall),
+               firstMS, RCMedian(cpu), RCMedian(submit), RCMedian(gpu),
+               RCMedian(probe), RCMedian(update), worst+1, worstUpdate,
+               (turn[(SCITurnFrames-1)/2]+turn[SCITurnFrames/2])*.5,
+               turn[(int)ceil(SCITurnFrames*.95)-1], turn[SCITurnFrames-1], late, RCMedian(wall),
                sorted[(int)ceil(SCIRouteFrames * .95) - 1], sorted[SCIRouteFrames - 1]);
         return 0;
     }

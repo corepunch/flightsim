@@ -12,13 +12,13 @@
 #import "../static/StaticCity.h"
 
 // MARK: - Production camera comparison
-enum { SCIRouteFrames=120, SCIShotCount=6 };
+enum { SCIRouteFrames=120, SCITurnFrames=40, SCIShotCount=6 };
 static const int SCIShots[SCIShotCount]={0,10,20,30,70,100};
 typedef struct { simd_float3 eye,target; } SCPose;
 static inline SCPose SCIView(int frame) {
     // Turn at the central avenue, cross the next cell and return to origin.
-    float yaw=frame<40 ? frame*(float)M_PI/20.f : 0;
-    float travel=frame<=40 ? 0 : (40-abs(frame-80))*3.f;
+    float yaw=frame<SCITurnFrames ? frame*(float)M_PI/20.f : 0;
+    float travel=frame<=SCITurnFrames ? 0 : (40-abs(frame-80))*3.f;
     simd_float3 eye={-120,2,65-travel};
     return (SCPose){eye,eye+(simd_float3){-65*sinf(yaw),3,-65*cosf(yaw)}};
 }
@@ -95,10 +95,16 @@ _Static_assert(sizeof(RCPMeshHeader)==52 && offsetof(RCPMeshHeader,stride)==50,"
 
 #ifdef RC_DIRECT
 // MARK: - Independent Metal runtime
+// Populated only by --profile. Timestamps on concurrent workers overlap.
+typedef struct {
+    uint64_t start,decoded,built,packed,done;
+    uint32_t item,cell;
+    uint8_t layer,level;
+} RCJobTiming;
 @interface RCPlanGeometry : NSObject
 - (instancetype)initWithDirectory:(NSString *)directory map:(NSString *)map world:(const RCPWorld *)world;
 - (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
-        allocate:(void *(^)(NSUInteger size))allocate;
+          timing:(RCJobTiming *)timing allocate:(void *(^)(NSUInteger size))allocate;
 @end
 uint8_t RCPlanLevel(uint8_t previous,float distance);
 typedef struct {
@@ -114,6 +120,10 @@ typedef struct {
 - (void)render:(id<MTLCommandBuffer>)command pass:(MTLRenderPassDescriptor *)pass;
 - (RCPStats)stats;
 - (RCPStats)memoryStats;
+- (void)enableProfile;
+- (NSDictionary *)generationProfile;
+- (double)visibilityGPUTime;
+- (NSDictionary *)visibilityAudit;
 - (NSDictionary *)textureAudit;
 @end
 #endif
@@ -141,7 +151,7 @@ _Static_assert(sizeof(RCPFunctions)==6,"Unexpected shader index layout");
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error City pack requires a little-endian host
 #endif
-enum { RCPMaterialMagic=0x314d4352, RCPCullMask=3, RCPBlend=4, RCPCutout=8, RCPWritesDepth=16 };
+enum { RCPMaterialMagic=0x314d4352, RCPCullMask=3, RCPBlend=4, RCPCutout=8, RCPWritesDepth=16, RCPDisplaced=32, RCPDiscard=64 };
 typedef struct {
     uint32_t magic;
     uint16_t textures,programs,samplers,materials,maps,uniforms;
@@ -174,6 +184,9 @@ typedef struct {
 @property(nonatomic,readonly) NSUInteger uniformStride;
 - (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory;
 - (RCPMaterial)material:(uint32_t)materialID;
+- (BOOL)hasDisplacement;
+- (void)beginFrameProfile;
+- (double)uploadMS;
 - (simd_float2)uvPerTexel:(uint32_t)materialID;
 - (void)request:(uint32_t)materialID texelPixels:(float)pixels;
 - (RCBindings)bindings:(uint32_t)materialID shadow:(BOOL)shadow;

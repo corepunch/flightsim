@@ -60,6 +60,71 @@ Use `texture_run=/path/to/run` to save a reference. On a subsequent
 `textures` run pass `baseline=/path/to/run` with a separate output directory.
 Any differing frame fails the check. The timed runs do no image readback.
 
+## Building visibility
+
+The native renderer defaults to `CITY_OCCLUSION=stream`. Select `off` for
+the original control or `buildings` for draw culling alone. Both culling
+modes rasterize solid parts of nearby houses into a fresh reverse-Z buffer
+each frame. An inflated world-space box preserves the depth slope across
+a terrain or road cell. Other items use a padded screen rectangle at
+their nearest possible depth. Near-plane intersections remain visible.
+A zero sample count suppresses only that object's color submissions.
+Shadow selection stays independent of the camera occlusion test.
+Texture demand still tracks hidden surfaces to preserve mip history.
+
+The default `stream` mode also defers missing procedural meshes that
+only the camera could need. Blockers and shadow casters are built first.
+A surviving mesh is ready in the same frame. Already resident meshes
+follow the original retirement rules. Any vertex displacement in the pack
+disables deferral. In this mode the submission time includes deferred
+generation. Skipping a hidden instance can lower a shared map's base
+resolution. The audit requires identical color output and submissions
+between `buildings` and `stream` and lists the changed mip binding count.
+
+```sh
+rc=plugins/city/tests/route
+out=build/CityRoute
+map=games/harbor-district/data/maps/smena
+make -j3 -f "$rc/Makefile" pack "$out/native"
+export HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525
+for mode in off buildings
+do
+  CITY_OCCLUSION=$mode "$out/native" "$map" "$out/$mode"
+  CITY_OCCLUSION=$mode CITY_ROUTE_PIXELS=1 "$out/native" "$map" "$out/$mode" --textures
+done
+CITY_OCCLUSION=stream "$out/native" "$map" "$out/stream"
+CITY_OCCLUSION=stream "$out/native" "$map" "$out/stream" --textures
+python3 "$rc/visibility.py" "$out/off" "$out/buildings" --stream "$out/stream"
+```
+
+The first invocation times frames. GPU time includes both command buffers.
+CPU submission includes any wait for the visibility result. The second
+invocation writes up to 454 MiB of local BGRA diagnostics per mode.
+[visibility.py](visibility.py) checks matching input geometry, shadow draws
+and visible texture levels, reports every digest change, and applies the
+existing 8/255 image tolerance. The separate texture regression check still
+requires exact matches. Draw totals include the sky, shadows, building
+depth and candidate tests. They measure submissions. For `stream`, draw
+and triangle counters cover resident meshes only. Obtain the full count
+of skipped work from the paired `off` and `buildings` audits.
+
+### Camera turn profile
+
+Run `"$out/native" "$map" "$out/Turn" --profile` with the fixed settings
+above. `Turn/profile.json` contains launch and 120 moving frames.
+`generation_ms` is elapsed time across both synchronous work batches.
+`wait_ms` covers the wait for visibility and `upload_ms` covers texture
+allocation, file reads and copies. CPU and GPU intervals can overlap.
+Individual jobs give the cell, item, layer, LOD and four elapsed times
+in microseconds. The layers are building (3), ground (4) and road
+detail (5). For terrain the build interval includes tile decoding.
+Parallel worker times must be reported separately from frame latency.
+
+Use ordinary runs without flags for timings. The first 40 measured frames
+rotate the camera through 360°. `turn_ms`, `turn_p95_ms`, `turn_max_ms`
+and `turn_late` describe the median, 95th percentile, maximum and count
+of frames above 1/60 s in this segment. Profile collection is opt-in.
+
 ## How geometry reaches Metal
 
 1. [RCCookWorld](RCCookWorld.m) visits all 400 cells independently of the
@@ -122,6 +187,12 @@ geometry modifiers keep their full chains. One level of filtering slack
 protects transitions. Zooming in promotes immediately. Coarser requests
 and unused maps get a three-frame grace period. Small pipeline and uniform
 objects survive a texture eviction.
+
+The renderer reads only requested mip tails from `textures.bin` with
+positional reads. A single 128 KiB scratch window spans adjacent levels
+and splits large images on complete rows of format blocks. Each synchronous
+Metal upload consumes its bytes before the next refill. The scratch window
+belongs to the renderer and is released at teardown.
 
 ### Vertex accounting
 

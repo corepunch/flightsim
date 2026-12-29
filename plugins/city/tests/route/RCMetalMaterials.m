@@ -1,4 +1,7 @@
 #import "Route.h"
+#include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
 
 #ifdef RC_DIRECT
 // MARK: - Fixed-width bindings
@@ -21,9 +24,13 @@ typedef struct {
     uint8_t base,coarserFrames,bound,history;
 } RCMipDemand;
 
+enum { UploadWindow=128*1024 };
 @implementation RCMetalMaterials {
     id<MTLDevice> _device;
-    NSData *_table,*_blob;
+    NSData *_table;
+    NSFileHandle *_source;
+    uint64_t _length;
+    uint8_t *_scratch;
     RCPMaterialHeader _count;
     const RCPTexture *_records;
     const RCPPipeline *_programs;
@@ -36,6 +43,8 @@ typedef struct {
     id<MTLTexture> __strong *_textures;
     uint8_t *_life;
     uint64_t _uploadedBytes,_uploadCount;
+    BOOL _profiling;
+    uint64_t _uploadNS;
 }
 
 - (void)dealloc {
@@ -43,7 +52,7 @@ typedef struct {
     if (_pipelines) for (unsigned i=0;i<_count.programs;i++) _pipelines[i]=nil;
     if (_samplers) for (unsigned i=0;i<_count.samplers;i++) _samplers[i]=nil;
     free(_textures); free(_pipelines); free(_samplers);
-    free(_demand); free(_life);
+    free(_demand); free(_life); free(_scratch);
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory {
@@ -53,9 +62,14 @@ typedef struct {
     NSURL *url=[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"City.metallib"]];
     _library=[device newLibraryWithURL:url error:&error];
     MaterialCheck(_library!=nil,error.localizedDescription ?: @"Missing city shader library");
-    _blob=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"textures.bin"]
-                                options:NSDataReadingMappedAlways error:&error];
-    MaterialCheck(_blob!=nil,error.localizedDescription ?: @"Missing city textures");
+    _source=[NSFileHandle fileHandleForReadingFromURL:
+        [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"textures.bin"]] error:&error];
+    struct stat status;
+    MaterialCheck(_source && !fstat(_source.fileDescriptor,&status) && status.st_size>0,
+                  error.localizedDescription ?: @"Missing city textures");
+    _length=(uint64_t)status.st_size;
+    _scratch=malloc(UploadWindow);
+    MaterialCheck(_scratch!=NULL,@"Cannot allocate texture staging window");
     @autoreleasepool {
         NSData *data=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"materials.bin"]
                                            options:NSDataReadingMappedAlways error:&error];
@@ -105,10 +119,14 @@ typedef struct {
 }
 
 // MARK: - Immutable resources
+- (void)beginFrameProfile { _profiling=YES; _uploadNS=0; }
+- (double)uploadMS { return _uploadNS*1e-6; }
+
 - (id<MTLTexture>)upload:(uint16_t)index base:(NSUInteger)base {
+    uint64_t started=_profiling ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
     RCPTexture r=_records[index];
     MaterialCheck(r.width && r.height && r.depth && r.block && r.bytes && base<r.mips && r.mips<=16 &&
-                  (uint64_t)r.offset+r.length<=_blob.length,@"Invalid texture range");
+                  (uint64_t)r.offset+r.length<=_length,@"Invalid texture range");
     MTLTextureDescriptor *d=[MTLTextureDescriptor new];
     d.textureType=r.type;
     d.pixelFormat=r.format;
@@ -121,7 +139,8 @@ typedef struct {
     d.storageMode=MTLStorageModeShared;
     id<MTLTexture> texture=[_device newTextureWithDescriptor:d];
     MaterialCheck(texture!=nil,@"Cannot allocate city texture");
-    const uint8_t *source=(const uint8_t *)_blob.bytes+r.offset;
+    NSUInteger start=0,end=0;
+    int fd=_source.fileDescriptor;
     NSUInteger slices=r.type==MTLTextureTypeCube ? 6 : r.arrayLength;
     NSUInteger offset=0;
     for (unsigned level=0;level<r.mips;level++) {
@@ -131,8 +150,29 @@ typedef struct {
         for (NSUInteger slice=0;slice<slices;slice++) {
             MaterialCheck(offset+image*z<=r.length,@"Truncated texture payload");
             if (level>=base) {
-                [texture replaceRegion:MTLRegionMake3D(0,0,0,w,h,z) mipmapLevel:level-base slice:slice
-                             withBytes:source+offset bytesPerRow:row bytesPerImage:image];
+                // Read consecutive rows of the requested mip tail in bounded runs.
+                // A window can cover many small levels. replaceRegion consumes the
+                // bytes synchronously before the window is refilled.
+                MaterialCheck(row<=UploadWindow,@"Texture row exceeds upload window");
+                NSUInteger rows=image/row;
+                for (NSUInteger plane=0;plane<z;plane++) for (NSUInteger y=0;y<rows;) {
+                    NSUInteger pos=offset+plane*image+y*row;
+                    if (pos>=end || end-pos<row) {
+                        start=pos;
+                        end=MIN(start+UploadWindow,(NSUInteger)r.length);
+                        for (NSUInteger at=start;at<end;) {
+                            ssize_t got=pread(fd,_scratch+(at-start),end-at,(off_t)r.offset+at);
+                            if (got<0 && errno==EINTR) continue;
+                            MaterialCheck(got>0,@"Cannot read city texture");
+                            at+=(NSUInteger)got;
+                        }
+                    }
+                    NSUInteger n=MIN((end-pos)/row,rows-y);
+                    MTLRegion region=MTLRegionMake3D(0,y*r.block,plane,w,MIN(n*r.block,h-y*r.block),1);
+                    [texture replaceRegion:region mipmapLevel:level-base slice:slice
+                                 withBytes:_scratch+(pos-start) bytesPerRow:row bytesPerImage:n*row];
+                    y+=n;
+                }
                 _uploadedBytes+=image*z;
             }
             offset+=image*z;
@@ -140,6 +180,7 @@ typedef struct {
     }
     MaterialCheck(offset==r.length,@"Incorrect texture payload length");
     _uploadCount++;
+    if (_profiling) _uploadNS+=clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started;
     return texture;
 }
 
@@ -197,6 +238,12 @@ typedef struct {
 // MARK: - Per-frame demand
 - (RCPMaterial)material:(uint32_t)materialID {
     return _materials[materialID]; // All part IDs are checked by BindLayout before submission.
+}
+
+- (BOOL)hasDisplacement {
+    for (NSUInteger i=0;i<_count.materials;i++)
+        if (_materials[i].flags&RCPDisplaced) return YES;
+    return NO;
 }
 
 - (simd_float2)uvPerTexel:(uint32_t)materialID {
