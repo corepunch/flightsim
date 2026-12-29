@@ -24,6 +24,7 @@ command-line tools, Python 3 and Pillow. Build the map assets if needed.
 make terrain-assets GAME=harbor-district
 make -j3 -f plugins/city/tests/route/Makefile inspect vertex-tests
 make -j3 -f plugins/city/tests/route/Makefile memory
+make -j3 -f plugins/city/tests/route/Makefile queue
 make -j3 -f plugins/city/tests/route/Makefile inventory
 make -j3 -f plugins/city/tests/route/Makefile residency
 make -j3 -f plugins/city/tests/route/Makefile textures
@@ -238,6 +239,53 @@ encoding and a synchronous GPU wait. CPU time runs through commit.
 GPU time uses command buffer timestamps. First-frame time starts before
 device creation. File and shader caches were warm. The one-time offline
 export and a cold shader compilation are outside these numbers.
+
+### Queue lifetime, triangles and draw calls
+
+Run `make -j3 -f plugins/city/tests/route/Makefile queue` for the default
+streamed route. For the unculled control use
+`python3 -B plugins/city/tests/route/queue_study.py --occlusion off` after
+building that target. The separate `native-queue` binary changes the number
+of triangles or slices per indexed draw. These controls are compiled out
+of `native`. [The sweep](queue_study.py) starts a fresh process for each
+case, verifies camera steps, resident vertex and index counts and actual
+submissions, and saves each ledger plus `QueueRun/<mode>/queue.json`.
+
+The measured charge is the dirty byte count for macOS
+`Owned physical footprint (unmapped)` outside the graphics category.
+Read it at step −4 after the renderer, targets and city have gone away.
+It matched the largest sampled value and fell to zero at −5 on this M1.
+Its lifetime ties it to the queue. The OS does not identify individual
+driver allocations within it. Metal device allocations, heap and physical
+footprint overlap on this machine.
+
+With the `ed0d601b` renderer on the same Smena payloads, varying only the
+color index counts reproduced the earlier 18.35 MB. Rows show mean work
+per moving frame and the retained charge in decimal MB. Sky and shadow
+work stay fixed. Thinning draws is only a diagnostic and changes the image.
+
+| Color pass | Calls | Triangles | MB at −4 |
+| --- | ---: | ---: | ---: |
+| One triangle per draw | 2,898 | 2,898 | 3.54 |
+| Quarter | 2,898 | 70,932 | 6.03 |
+| Half | 2,898 | 140,673 | 9.96 |
+| Three quarters | 2,898 | 210,348 | 14.16 |
+| Full | 2,898 | 281,202 | 18.35 |
+| Full, up to four slices | 9,749 | 281,202 | 19.53 |
+
+Splitting keeps the same ordered triangle stream and bindings. It can
+change vertex reuse at draw boundaries. Each cut is aligned to a pair of
+triangles for 16-bit index buffers. The 14.81 MB span measures sensitivity
+to color geometry at fixed call count. The remaining 3.54 MB includes
+fixed costs and shadow work. Reducing both passes to one triangle per
+draw left 3.15 MB. Thinning shadows alone or splitting only shadow draws
+left 18.35 MB. The measurements do not support a fixed byte cost per call.
+
+The later material path retained 17.04 MB with occlusion off and 9.04 MB
+with streaming occlusion. In the latter run, splitting the color pass
+from 1,018 to 3,407 calls at 124,929 triangles raised it to 9.44 MB.
+The half-geometry case retained 5.37 MB. The two drivers of cost can be
+varied independently in the replay, but their effects need not add.
 
 ### Tracking the process peak
 

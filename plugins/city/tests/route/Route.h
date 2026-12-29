@@ -111,6 +111,7 @@ typedef struct {
     uint64_t vertices,indices,heaps,textures,targets,activeMeshes,indexFile;
     uint64_t geometry,heapUsed,skyIndices,shadow,uniforms,drawList,modelBytes;
     uint64_t vertexCount,indexCount,colorTables;
+    uint64_t colorTriangles,shadowTriangles;
     uint32_t terrain,detail,entered,exited,programs,textureCount,drawCalls,shadowCalls;
 } RCPStats;
 @interface RCDirect : NSObject

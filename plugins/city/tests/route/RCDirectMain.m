@@ -87,12 +87,14 @@ static void RCMemory(int step,int frame,id<MTLDevice> device,RCDirect *renderer,
            "malloc=%zu malloc_reserved=%zu metal=%zu color=%zu depth=%zu shadow=%llu "
            "textures=%llu texture_count=%u vertices=%llu indices=%llu geometry=%llu "
            "vertex_count=%llu index_count=%llu color_tables=%llu "
+           "color_triangles=%llu shadow_triangles=%llu "
            "model_bytes=%llu heap_used=%llu heaps=%llu sky_indices=%llu uniforms=%llu "
            "meshes=%llu draws=%u shadow_draws=%u draw_list=%llu pipelines=%u index_file=%llu\n",
            step,frame,vm.phys_footprint,vm.ledger_phys_footprint_peak,vm.ledger_tag_graphics_footprint,
            vm.compressed,heap.size_in_use,heap.size_allocated,device.currentAllocatedSize,
            color.allocatedSize,depth.allocatedSize,s.shadow,s.textures,s.textureCount,s.vertices,s.indices,
-           s.geometry,s.vertexCount,s.indexCount,s.colorTables,s.modelBytes,s.heapUsed,s.heaps,s.skyIndices,s.uniforms,s.activeMeshes,
+           s.geometry,s.vertexCount,s.indexCount,s.colorTables,s.colorTriangles,s.shadowTriangles,
+           s.modelBytes,s.heapUsed,s.heaps,s.skyIndices,s.uniforms,s.activeMeshes,
            s.drawCalls,s.shadowCalls,s.drawList,s.programs,s.indexFile);
     fflush(stdout);
     if (observe) {

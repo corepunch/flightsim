@@ -17,7 +17,7 @@ DEFAULT_OUTPUT = "build/CityRoute/MemoryRun"
 OS_STEPS = {-3, -2, -1, 0, 1, 11, 131, -4, -5}
 RAW_FIELDS = ("step frame phys high_water graphics compressed malloc malloc_reserved metal color depth shadow "
               "textures texture_count vertices indices geometry vertex_count index_count color_tables model_bytes heap_used heaps sky_indices uniforms "
-              "meshes draws shadow_draws draw_list pipelines index_file").split()
+              "meshes draws shadow_draws color_triangles shadow_triangles draw_list pipelines index_file").split()
 FIELDS = RAW_FIELDS + ["mesh_metadata", "geometry_overhead", "heap_unused", "metal_residual"]
 
 
@@ -48,16 +48,21 @@ def main():
     parser.add_argument("--native", default=DEFAULT_NATIVE)
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
     args = parser.parse_args()
-    native = Path(args.native)
+    result = measure(Path(args.native), Path(args.output), os.environ.copy())
+    best = result["peak"]
+    print(f"Peak at frame {best['frame']}, footprint {best['phys']/1e6:.2f} MB, "
+          f"Metal {best['metal']/1e6:.2f} MB, live malloc {best['malloc']/1e6:.2f} MB")
+
+
+def measure(native, output, env):
     if not native.is_absolute():
         native = ROOT / native
-    output = Path(args.output)
     if not output.is_absolute():
         output = ROOT / output
     if not native.is_file():
         fail(f"missing executable {native}")
     output.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
+    env = env.copy()
     env.update(HARBOR_FIXED_HOUR="12", HARBOR_FIXED_WEATHER="clear", CITY_VIEW_METRES="525")
     command = [str(native), MAP, str(output.relative_to(ROOT) if output.is_relative_to(ROOT) else output), "--memory", "--observe"]
     rows = []
@@ -131,14 +136,13 @@ def main():
                     child.wait(timeout=5)
             raise
 
-    print(f"Peak at frame {best['frame']}, footprint {best['phys']/1e6:.2f} MB, "
-          f"Metal {best['metal']/1e6:.2f} MB, live malloc {best['malloc']/1e6:.2f} MB")
     payload = {"peak": best, "frames": rows, "os": os_rows}
     (output / "memory.json").write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
     with (output / "memory.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+    return payload
 
 
 if __name__ == "__main__":

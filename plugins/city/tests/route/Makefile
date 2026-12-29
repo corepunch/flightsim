@@ -55,6 +55,18 @@ inspect: pack
 memory: $(rcout)/native pack
 	@python3 $(rc)/memory.py
 
+# Keep geometry thinning and command splitting out of the timed renderer.
+queue_objects := $(filter-out $(rcout)/direct/RCDirect.o,$(direct)) $(rcout)/direct/queue.o
+-include $(rcout)/direct/queue.d
+$(rcout)/direct/queue.o: $(rc)/RCDirect.m $(rc)/Makefile
+	@mkdir -p $(@D)
+	@clang -DRC_DIRECT -DRC_QUEUE_STUDY -fobjc-arc -Wall -O2 -MMD -MP -c $< -o $@
+$(rcout)/native-queue: $(queue_objects) $(plans) $(shaders)
+	@clang -framework Foundation -framework Metal $(queue_objects) $(plans) -o $@
+.PHONY: queue
+queue: $(rcout)/native-queue pack
+	@CITY_ROUTE_PACK=$(rcout)/Pack python3 -B $(rc)/queue_study.py --native $< --output $(rcout)/QueueRun
+
 vertex-tests: $(rcout)/vertex-tests
 	@$<
 
