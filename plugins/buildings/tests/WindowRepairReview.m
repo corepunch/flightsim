@@ -5,6 +5,24 @@ static void Check(BOOL pass,NSString *message) {
 }
 static NSArray *Vec3(vector_float3 p) {return @[@(p.x),@(p.y),@(p.z)];}
 static float Area(LCFacadeRect r) {return LCFacadeRectWidth(r)*LCFacadeRectHeight(r);}
+static NSUInteger Triangles(LCMesh *mesh,NSInteger slot) {
+    NSUInteger count=0;for(LCMeshGroup *group in mesh.groups)if(group.slot==slot)count+=group.indices.length/(sizeof(uint32_t)*3);return count;
+}
+static void AuditUnboundedProceduralOpenings(LCRegionalBuilding *plan,LCBuildingWall *wall) {
+    LCFacadeRect area={0,wall.width,wall.base,wall.top};LCPlate *plate=[LCPlate new];
+    plate.photo=(LCPlatePhoto){LCMeshBrick,LCZERO,LC2(1,1)};
+    for(NSUInteger i=0;i<13;i++) {
+        float x=.12f+(wall.width-.24f)*(i+.5f)/13.f,y=wall.base+.35f;
+        LCWindowBay bay={.measured=YES,.rect={x-.07f,x+.07f,y,y+.24f}};
+        [plate insertBay:bay photo:(LCPlatePhoto){LCMeshStreetWindow,LCZERO,LC2(1,1)} lining:NSNotFound area:area];
+    }
+    LCMeshBatch *shell=[LCMeshBatch new],*upper=[LCMeshBatch new],*street=[LCMeshBatch new];
+    LCElevation e={.plan=plan,.wall=wall,.shell=shell,.upper=upper,.street=street,.balconies=[LCMeshBatch new],
+        .detail=LCBuildingDetailClose,.facadeRenderStyle=LCBuildingFacadeRenderStyleProceduralUpper};
+    LCUpperPhotoSurface(e,plate,area);
+    Check(plate.openings.length==13*sizeof(LCPlateOpening),@"Synthetic plate did not retain all 13 openings");
+    Check(Triangles(upper.mesh,LCMeshStreetWindow)==26,@"Procedural backing dropped one of 13 measured openings");
+}
 static void AuditRepair(LCRegionalBuilding *p,LCBuildingWall *wall,LCWindowBay bay,NSInteger floor,
                         NSMutableArray *examples) {
     LCFacadeRect r=bay.rect;
@@ -74,7 +92,7 @@ int main(int argc,const char *argv[]) {@autoreleasepool {
     NSError *err=nil; LCRegionalPlans *plans=[[LCRegionalPlans alloc]initWithData:[NSData dataWithContentsOfFile:@(argv[1])] error:&err];
     LCSurveyGrid grid={0}; Check(plans&&LCSurveyGridInit(&grid,plans.low),@"Cannot read packaged plans");
     NSMutableDictionary *counts=[NSMutableDictionary dictionary];NSMutableArray *examples=[NSMutableArray array];
-    NSUInteger buildings=0,upper=0,houses=0,boards=0,refits=0;
+    NSUInteger buildings=0,upper=0,houses=0,boards=0,refits=0,unboundedCases=0;
     for(NSInteger k=0;k<LCSurveyGridCount(grid);k++) @autoreleasepool {
         NSArray *rows=[plans plansForKey:k error:&err];Check(rows&&!err,@"Cannot decode cell");
         for(LCRegionalBuilding *p in rows) {
@@ -87,7 +105,13 @@ int main(int argc,const char *argv[]) {@autoreleasepool {
                 total++;planks+=bay.finish==LCWindowBoarded;sashes+=bay.finish==LCWindowRefitted;
                 if(bay.finish)AuditRepair(p,w,bay,floor,examples);
             };
+            BOOL checkedUnbounded=NO;
             for(LCBuildingWall *wall in p.walls) {
+                NSInteger wallFinish=LCBlindWallSlot(p);
+                if(!checkedUnbounded&&!wall.plate&&wall.width>3.5f&&wall.top-wall.base>1.0f&&
+                   (wallFinish==8||wallFinish==LCMeshBrick||wallFinish==LCMeshWeatheredPlaster())) {
+                    AuditUnboundedProceduralOpenings(p,wall);checkedUnbounded=YES;unboundedCases++;
+                }
                 if(LCDetachedUse(p.use)) {
                     for(NSInteger f=0;f<p.floors;f++)LCHouseWindowBays(p,wall,f,^(LCWindowBay bay,NSUInteger seq){(void)seq;record(bay,f,wall);});
                     continue;
@@ -128,7 +152,7 @@ int main(int argc,const char *argv[]) {@autoreleasepool {
             if(!LCDistrictArtProfile(p.districtArt)[@"windowRepair"]) Check(!planks&&!sashes,@"Unconfigured district was modified");
         }
     }
-    Check(buildings>1400&&upper>20000&&houses>1000&&boards>=5&&refits>=5&&boards+refits<(upper+houses)*.025,@"Missing or excessive repairs");
+    Check(buildings>1400&&upper>20000&&houses>1000&&boards>=5&&refits>=5&&boards+refits<(upper+houses)*.025&&unboundedCases>0,@"Missing or excessive repairs or procedural opening coverage");
     NSDictionary *report=@{@"buildings":@(buildings),@"upperBays":@(upper),@"detachedBays":@(houses),@"boarded":@(boards),@"refitted":@(refits),@"districts":counts,@"windows":examples};
     if(argc==3)Check([[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:&err] writeToFile:@(argv[2]) atomically:YES],@"Report write failed");
     printf("PASS %lu buildings: %lu upper photo + %lu detached measured bays; %lu boarded, %lu refitted. Fit, glass, all 3 detail levels and district policy checked.\n",buildings,upper,houses,boards,refits);

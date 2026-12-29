@@ -76,6 +76,32 @@ static NSString *const RoadWheels =
     @"float wheels = (1.0-smoothstep(0.035,0.145,abs(laneCenter-0.23)))*in.laneWeight*step(0.5,lanes.y);\n"
     @"float deposit = saturate(grit*(0.08+0.16*silt+0.12*pits)+0.08*fatigue);\n"
     @"_surface.diffuse.rgb *= (1.0-0.20*wheels)*(1.0-float3(0.37,0.49,0.60)*deposit);\n";
+// Optional comparison finishes are composed into the material at cook time.
+// Both reuse the road's map-space masks and profile UVs, so markings, joins,
+// and the single existing road draw keep their original geometry and coverage.
+static NSString *const RoadSummerDetail =
+    @"float verge = saturate(grit+0.25*(1.0-traffic)*silt);\n"
+    @"float film = saturate(0.35+0.85*wear+0.6*pits-0.42*grain);\n"
+    @"float wet = smoothstep(0.24,0.82,film*(0.5*traffic+0.5*wheels+0.42*verge));\n"
+    @"float3 dust = float3(0.34,0.26,0.18)*(0.55+0.5*grain);\n"
+    @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,dust,verge*0.23);\n"
+    @"_surface.diffuse.rgb *= 1.0-float3(0.42,0.34,0.25)*wet;\n";
+static NSString *const RoadWinterDetail =
+    @"// Use the three registered scales already sampled by the asphalt.\n"
+    @"// Snow breaks up along the ruts, with damp aggregate at their lips.\n"
+    @"float winterFine = (pores-0.14)*(1.0-smoothstep(0.02,0.18,fwidth(street.x)));\n"
+    @"float grains = clamp(2.7*(wash-0.14)+2.5*(flecks-0.14)+2.1*winterFine,-0.45,0.5);\n"
+    @"float shoulderSnow = (1.0-smoothstep(0.02,0.42,edge))*in.laneWeight;\n"
+    @"float packedSnow = saturate(0.52+3.8*(wash-0.14)+2.4*(flecks-0.14));\n"
+    @"float compacted = saturate(0.25+0.22*traffic+0.52*wheels-0.55*shoulderSnow);\n"
+    @"float exposed = smoothstep(0.38,0.88,compacted+0.85*grains+0.34*breakage);\n"
+    @"float drift = smoothstep(0.38,0.84,0.9-compacted-0.85*grains+0.42*shoulderSnow);\n"
+    @"float3 ice = float3(0.38,0.42,0.47)*(0.94-0.26*grains);\n"
+    @"float3 powder = float3(0.78,0.84,0.90)*(0.96-0.18*grains);\n"
+    @"float3 track = _surface.diffuse.rgb*float3(0.70,0.76,0.84);\n"
+    @"float3 slush = mix(ice,float3(0.23,0.21,0.19),0.56+0.32*silt);\n"
+    @"float3 crust = mix(mix(ice,slush,4.0*exposed*(1.0-exposed)),powder,drift);\n"
+    @"_surface.diffuse.rgb = mix(crust,track,max(exposed,0.72*packedSnow*(1.0-shoulderSnow)));\n";
 static NSString *const RoadFinish =
     @"\n"
     @"_surface.diffuse.rgb *= mix(float3(1.0),weather,0.63+0.37*grit)*(1.0-0.80*crack-0.29*chip);\n";
@@ -454,6 +480,13 @@ static NSDictionary *RoadModifiers(NSString *arguments,NSString *finish) {
         [@[RoadArguments,arguments,RoadBody,RoadWheels,finish,RoadFinish] componentsJoinedByString:@""]};
 }
 
+static NSString *RoadComparisonVariant(void) {
+    const char *value=getenv("FLIGHTSIM_ROAD_VARIANT");
+    if (!value) return @"baseline";
+    NSString *variant=[NSString stringWithUTF8String:value];
+    return [@[@"baseline",@"summer",@"winter"] containsObject:variant] ? variant : @"baseline";
+}
+
 @implementation LCStreetFinishes {
     NSArray<NSURL *> *_roots;
     simd_float2 _low;
@@ -486,10 +519,14 @@ static NSDictionary *RoadModifiers(NSString *arguments,NSString *finish) {
     static NSDictionary *recipes[RoadRecipeCount];
     static dispatch_once_t once;
     dispatch_once(&once,^{
-            recipes[RoadBare] = RoadModifiers(@"",@"");
-            recipes[RoadBike] = RoadModifiers(@"",BikeFinish);
-            recipes[RoadMarking] = RoadModifiers(@"texture2d<float> marking;\nfloat3 markingTint;\n",PaintFinish);
-            recipes[RoadParking] = RoadModifiers(@"float lotBlend;\n",LotFinish);
+        NSString *variant=RoadComparisonVariant();
+        NSString *detail=[variant isEqual:@"winter"] ? RoadWinterDetail :
+            [variant isEqual:@"summer"] ? RoadSummerDetail : @"";
+        recipes[RoadBare] = RoadModifiers(@"",detail);
+        recipes[RoadBike] = RoadModifiers(@"",[detail stringByAppendingString:BikeFinish]);
+        recipes[RoadMarking] = RoadModifiers(@"texture2d<float> marking;\nfloat3 markingTint;\n",
+                                               [detail stringByAppendingString:PaintFinish]);
+        recipes[RoadParking] = RoadModifiers(@"float lotBlend;\n",[LotFinish stringByAppendingString:detail]);
     });
     for (NSUInteger i=0;i<sizeof(RoadStyles)/sizeof(*RoadStyles);++i) {
         const RoadStyle *style = &RoadStyles[i];

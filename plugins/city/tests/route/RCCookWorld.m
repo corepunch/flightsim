@@ -72,6 +72,10 @@ void RCCookWorld(LCCityScenery *scenery,LCCityMap *city,SCNNode *root,
             if ([p.name isEqual:@"CityMap:terrain"] || [p.name isEqual:@"CityMap:fixtures"]) return;
         emit(-1,(RCPItem){.layer=RCPGlobal,.farMesh=UINT32_MAX},node);
     }];
+    const char *variant=getenv("CITY_FACADE");
+    ReviewRequire(!variant || !strcmp(variant,"photo") || !strcmp(variant,"modules"),@"Invalid CITY_FACADE");
+    LCBuildingFacadeRenderStyle style=variant && !strcmp(variant,"modules")
+        ? LCBuildingFacadeRenderStyleProceduralUpper : LCBuildingFacadeRenderStylePhoto;
     NSArray *street=scenery.rcStreetPalette,*houses=scenery.rcBuildingPalette,*balcony=LCSceneBalconyMaterials();
     NSMutableData *streets=Slots(street),*housing=Slots(houses),*balconies=Slots(balcony);
     NSInteger count=LCSurveyGridCount(city.grid);
@@ -98,7 +102,7 @@ void RCCookWorld(LCCityScenery *scenery,LCCityMap *city,SCNNode *root,
             LCRegionalBuilding *plan=plans[i];
             RCBounds bounds=empty;
             for (int level=0;level<3;level++) @autoreleasepool {
-                LCBuildingOutput *g=LCBuildingGenerate(@[plan],@[@(level)],nil,city.garages);
+                LCBuildingOutput *g=LCBuildingGenerateWithFacadeStyle(@[plan],@[@(level)],nil,city.garages,style);
                 Measure(g.shell,&bounds,houses,housing,materials);
                 Measure(g.upper,&bounds,houses,housing,materials);
                 Measure(g.street,&bounds,houses,housing,materials);
@@ -112,7 +116,7 @@ void RCCookWorld(LCCityScenery *scenery,LCCityMap *city,SCNNode *root,
         [garages addObject:@{@"center":@[@(gate.center.x),@(gate.center.y)],
                              @"inward":@[@(gate.inward.x),@(gate.inward.y)],@"width":@(gate.width),
                              @"depth":@(gate.depth),@"lintel":@(gate.lintel)}];
-    NSDictionary *tables=@{@"streets":streets,@"housing":housing,@"balconies":balconies,@"garages":garages};
+    NSDictionary *tables=@{@"facadeStyle":@(style),@"streets":streets,@"housing":housing,@"balconies":balconies,@"garages":garages};
     NSData *data=[NSPropertyListSerialization dataWithPropertyList:tables format:NSPropertyListBinaryFormat_v1_0
                                                           options:0 error:NULL];
     ReviewRequire([data writeToFile:[directory stringByAppendingPathComponent:@"plans.plist"] atomically:YES],

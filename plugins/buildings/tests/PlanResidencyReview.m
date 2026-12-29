@@ -59,6 +59,17 @@ int main(int argc,const char *argv[]){@autoreleasepool{
     // Real largest in-ring cell: compare actual all-LOD positions, indices,
     // colors and UVs, not just plan IDs or a mesh vertex count.
     for(NSInteger detail=LCBuildingDetailSkyline;detail<=LCBuildingDetailClose;detail++)@autoreleasepool{NSArray *fresh=Read(index,largest,NO),*live=Read(index,largest,YES);uint64_t a=Geometry(mesh,fresh,detail),b=Geometry(mesh,live,detail);CHECK(a==b);mesh=b;}
+    // The comparison changes only opaque upper backing. Street and balcony
+    // geometry remain exact; skyline remains byte-identical to preserve the
+    // established close-to-skyline taper.
+    {NSArray *rows=Read(index,largest,YES);for(NSInteger detail=LCBuildingDetailSkyline;detail<=LCBuildingDetailClose;detail++){
+        NSMutableArray *levels=[NSMutableArray arrayWithCapacity:rows.count];for(NSUInteger i=0;i<rows.count;i++)[levels addObject:@(detail)];
+        LCBuildingOutput *photo=LCBuildingGenerate(rows,levels,nil,nil);
+        LCBuildingOutput *procedural=LCBuildingGenerateWithFacadeStyle(rows,levels,nil,nil,LCBuildingFacadeRenderStyleProceduralUpper);
+        CHECK(Mesh(0,photo.street)==Mesh(0,procedural.street)&&Mesh(0,photo.balconies)==Mesh(0,procedural.balconies));
+        if(detail==LCBuildingDetailSkyline)CHECK(Mesh(0,photo.shell)==Mesh(0,procedural.shell)&&Mesh(0,photo.upper)==Mesh(0,procedural.upper));
+        else CHECK(Mesh(0,photo.shell)!=Mesh(0,procedural.shell));
+    }}
     printf("physical-digest=%016llx generated-lod-digest=%016llx\n",physical,mesh);
     // Two actual consumers must agree under cold concurrent reads. Retain all
     // returned arrays so none can disappear while another request enters.
