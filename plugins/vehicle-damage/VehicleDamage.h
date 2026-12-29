@@ -16,12 +16,15 @@ typedef struct {
 @interface VehicleDent : NSObject
 - (instancetype)initWithProfile:(VehicleDentProfile)profile;
 - (simd_float3)point:(simd_float3)point;
-- (SCNGeometry *)bend:(SCNGeometry *)source positions:(NSArray<NSNumber *> *)positions normals:(NSArray<NSNumber *> *)normals;
+// Read the original float3 positions and normals from the mesh's vertex streams.
+- (SCNGeometry *)bend:(SCNGeometry *)source;
 @end
 
 // MARK: - Marks
 
-SCNGeometrySource *VehicleDamageGlassCoordinates(const SCNVector3 *positions, const SCNVector3 *normals, NSUInteger count);
+// The three channels share one interleaved float buffer. Stride is measured in floats.
+void VehicleDamageWriteGlassUVs(const float *positions, const float *normals, float *uv,
+                                NSUInteger count, NSUInteger stride);
 CGContextRef VehicleDamageCanvas(size_t width, size_t height) CF_RETURNS_RETAINED;
 void VehicleDamageStamp(CGImageRef image, CGContextRef canvas, CGRect rect, CGFloat opacity, CGRect clip, BOOL reverse);
 

@@ -1,29 +1,32 @@
 #import "VehicleDamage.h"
+#include <stdint.h>
 
 static float Clamp(float x) { return fminf(1, fmaxf(0, x)); }
-static simd_float3 V(SCNVector3 v) { return (simd_float3){v.x,v.y,v.z}; }
-static SCNVector3 S(simd_float3 v) { return SCNVector3Make(v.x,v.y,v.z); }
 
 // MARK: - Marks
 
-SCNGeometrySource *VehicleDamageGlassCoordinates(const SCNVector3 *positions, const SCNVector3 *normals, NSUInteger count) {
-    NSMutableData *data = [NSMutableData dataWithLength:count*sizeof(CGPoint)];
-    CGPoint *uv = data.mutableBytes;
-    for (int rear = 0; rear < 2; rear++) {
-        simd_float3 low = {INFINITY,INFINITY,INFINITY}, high = -low;
-        for (NSUInteger i = 0; i < count; i++) {
-            if (fabs(normals[i].x) >= .6 || (normals[i].z > 0) != rear) continue;
-            low = simd_min(low,V(positions[i]));
-            high = simd_max(high,V(positions[i]));
-        }
-        simd_float3 size = simd_max(high-low,(simd_float3){.001,.001,.001});
-        for (NSUInteger i = 0; i < count; i++) {
-            if (fabs(normals[i].x) >= .6 || (normals[i].z > 0) != rear) continue;
-            simd_float3 t = (V(positions[i])-low)/size;
-            uv[i] = CGPointMake(t.x,(1-t.y+rear)*.5);
-        }
+void VehicleDamageWriteGlassUVs(const float *positions, const float *normals, float *uv,
+                                NSUInteger count, NSUInteger stride) {
+    simd_float3 low[2] = {{INFINITY,INFINITY,INFINITY},{INFINITY,INFINITY,INFINITY}};
+    simd_float3 high[2] = {-low[0],-low[1]};
+    for (NSUInteger i=0; i<count; ++i) {
+        NSUInteger j = i*stride;
+        if (fabsf(normals[j]) >= .6f) continue;
+        int rear = normals[j+2] > 0;
+        simd_float3 p = {positions[j],positions[j+1],positions[j+2]};
+        low[rear] = simd_min(low[rear],p);
+        high[rear] = simd_max(high[rear],p);
     }
-    return [SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:count];
+    for (NSUInteger i=0; i<count; ++i) {
+        NSUInteger j = i*stride;
+        if (fabsf(normals[j]) >= .6f) { uv[j]=uv[j+1]=0; continue; }
+        int rear = normals[j+2] > 0;
+        simd_float3 p = {positions[j],positions[j+1],positions[j+2]};
+        simd_float3 size = simd_max(high[rear]-low[rear],(simd_float3){.001,.001,.001});
+        simd_float3 t = (p-low[rear])/size;
+        uv[j] = t.x;
+        uv[j+1] = (1-t.y+rear)*.5f;
+    }
 }
 
 CGContextRef VehicleDamageCanvas(size_t width, size_t height) {
@@ -178,29 +181,45 @@ static float DoorDent(float z, float center, int level) {
     float collapse = .075f*_profile.roof*header*(1-.44f*side);
     return p+(simd_float3){left ? inset : -inset,lift-collapse,shorten};
 }
-- (SCNGeometry *)bend:(SCNGeometry *)source positions:(NSArray<NSNumber *> *)positions normals:(NSArray<NSNumber *> *)normals {
-    NSUInteger count = positions.count/3;
-    NSMutableData *vertices = [NSMutableData dataWithLength:count*sizeof(SCNVector3)];
-    NSMutableData *directions = [NSMutableData dataWithLength:vertices.length];
-    SCNVector3 *v = vertices.mutableBytes, *d = directions.mutableBytes;
-    for (NSUInteger i = 0; i < count; i++) {
-        NSUInteger j = 3*i;
-        simd_float3 p = {positions[j].floatValue,positions[j+1].floatValue,positions[j+2].floatValue};
-        simd_float3 n = {normals[j].floatValue,normals[j+1].floatValue,normals[j+2].floatValue};
+- (SCNGeometry *)bend:(SCNGeometry *)source {
+    SCNGeometrySource *positions = [source geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    SCNGeometrySource *normals = [source geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+    NSInteger count = positions.vectorCount;
+    NSParameterAssert(count > 0 && normals.vectorCount == count);
+    NSParameterAssert(positions.componentsPerVector == 3 && normals.componentsPerVector == 3 &&
+                      positions.floatComponents && normals.floatComponents &&
+                      positions.bytesPerComponent == sizeof(float) && normals.bytesPerComponent == sizeof(float));
+    NSParameterAssert(positions.data && normals.data);
+    const uint8_t *points = positions.data.bytes + positions.dataOffset;
+    const uint8_t *directions = normals.data.bytes + normals.dataOffset;
+    NSUInteger positionStride = positions.dataStride, normalStride = normals.dataStride;
+    const NSUInteger stride = 6*sizeof(float);
+    float *vertices = malloc(count*stride);
+    if (!vertices) [NSException raise:NSMallocException format:@"Cannot allocate vehicle deformation"];
+    for (NSInteger i=0; i<count; ++i) {
+        const float *v = (const float *)(points+i*positionStride);
+        const float *d = (const float *)(directions+i*normalStride);
+        simd_float3 p = {v[0],v[1],v[2]}, n = {d[0],d[1],d[2]};
         simd_float3 q = [self point:p];
         simd_float3 x = [self point:p+(simd_float3){.005,0,0}]-q;
         simd_float3 y = [self point:p+(simd_float3){0,.005,0}]-q;
         simd_float3 z = [self point:p+(simd_float3){0,0,.005}]-q;
         simd_float3 normal = simd_cross(y,z)*n.x+simd_cross(z,x)*n.y+simd_cross(x,y)*n.z;
-        v[i] = S(q);
-        d[i] = S(simd_length_squared(normal)>1e-16f ? simd_normalize(normal) : n);
+        normal = simd_length_squared(normal)>1e-16f ? simd_normalize(normal) : n;
+        float *out = vertices + i*6;
+        out[0]=q.x; out[1]=q.y; out[2]=q.z;
+        out[3]=normal.x; out[4]=normal.y; out[5]=normal.z;
     }
     NSMutableArray *sources = [NSMutableArray array];
     for (SCNGeometrySource *s in source.geometrySources) {
         if (![s.semantic isEqual:SCNGeometrySourceSemanticVertex] && ![s.semantic isEqual:SCNGeometrySourceSemanticNormal]) [sources addObject:s];
     }
-    [sources addObject:[SCNGeometrySource geometrySourceWithVertices:v count:count]];
-    [sources addObject:[SCNGeometrySource geometrySourceWithNormals:d count:count]];
+    NSData *data = [NSData dataWithBytesNoCopy:vertices length:count*stride freeWhenDone:YES];
+    for (SCNGeometrySource *channel in @[positions,normals]) {
+        [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:channel.semantic
+            vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:sizeof(float)
+            dataOffset:channel==positions ? 0 : 3*sizeof(float) dataStride:stride]];
+    }
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:source.geometryElements];
     geometry.name = source.name;
     return geometry;

@@ -229,8 +229,11 @@ selects the zone. A parked car can take damage from a sideways impact.
 The upward change in speed during an inverted road contact crushes the
 roof. The roof skin, glass, pillars and police beacon move together.
 
-[VehicleDent](cgame/HVehicleDamage.m) bends both detail levels from the
-original mesh on a state change. At four, a fitted panel pops ajar. At seven
+[VehicleArt](cgame/HVehicleArt.m) packs each part's vertex attributes into
+one stream. Both detail levels share a finish, including the night-lighting
+update. [VehicleDent](../../plugins/vehicle-damage/VehicleDamage.m) reads
+positions and normals from the original stream on a state change and shares
+the other attributes. At four, a fitted panel pops ajar. At seven
 it comes off. A fender hit can buckle the hood up to six. Only a second
 frontal impact of at least 9.6 m/s with the nose already at five or six
 can tear it from the hinges at the windshield. A body with no hinge
