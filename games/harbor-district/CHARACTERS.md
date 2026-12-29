@@ -25,6 +25,9 @@ cooker compares the completed files against their inputs before installation.
 
 - Edit the body, face, clothing and weights in BaseMesh. Use its shared section
   loops for seams and its native family bind for both the skin and the actions.
+- Set `headScale` once in BaseMesh's `config/wardrobe.json`. The current 1.2
+  multiplier applies to the skull and rigid headwear together. The cooker
+  checks every export receipt against this setting, including Lookbook models.
 - Count the complete outfit including hair, hands, shoes and accessories. The
   limit is 1,500 triangles and three normalized nonzero weights per vertex.
   Use rigid regions and two influences at joints where the shape permits.

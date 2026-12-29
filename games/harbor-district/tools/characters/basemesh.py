@@ -81,10 +81,15 @@ def model_data(path, rig):
 
 
 def load(base, build):
+    wardrobe = json.loads((base / 'config/wardrobe.json').read_text())
+    # The editor's build directory can also contain workshop and portrait studies.
+    groups = [g['id'] for g in wardrobe['groups'] if not g.get('studies')]
     families = {f:family_data(base, build, f) for f in ('male', 'female')}
     cast, meshes = [], {}
-    for path in sorted(build.glob('*/*/256/model.glb')):
+    for path in sorted(p for group in groups for p in (build / group).glob('*/256/model.glb')):
         receipt = json.loads(path.with_name('receipt.json').read_text())
+        if receipt.get('headScale') != wardrobe['headScale']:
+            raise ValueError(f'Stale head scale in {path}. Rebuild the BaseMesh wardrobe.')
         family = receipt['family']
         rig = families[family]
         key = family + '-' + receipt['model']
