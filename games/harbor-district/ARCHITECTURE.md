@@ -510,7 +510,10 @@ The terrain compiler stores lawns in material slot 71 at ground level.
 Raised walks expose a concrete curb on their outer boundary.
 [LCCurbEdges boundaryFromRaisedFaces](../../plugins/city/src/FootwayEdges.m)
 splits a longer raised edge at a vertex that lies on it, so a grid line and
-the contour pieces that share it cancel. [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
+the contour pieces that share it cancel. A temporary word index tracks each undirected
+segment and its surviving direction. For sidewalk queries the directed
+edge masks and 10 m spatial bins preserve survey order at equal distances.
+[StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
 uses the land cover mask for contact shading on these lawns. Older maps
 still use the blended ground material in slot 0.
 [write_props](../../plugins/city/tools/city/output.py)

@@ -504,7 +504,8 @@ static simd_float3 WalkNormal(LCTerrainPlan *plan, LCGroundPatch *tile, simd_flo
     float lowest = 1;
     simd_float2 gradient = {0};
     const CurbRamp *ramps = tile.ramps.bytes;
-    for (NSUInteger i = 0; i < tile.ramps.length/sizeof(*ramps); ++i) {
+    NSUInteger rampCount=tile.ramps.length/sizeof(*ramps);
+    for (NSUInteger i=0;i<rampCount;i++) {
         CurbRamp ramp = ramps[i];
         if (ramp.half<=1) continue;
         float rise = RampRise(ramp,p);
@@ -652,7 +653,9 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
         uint32_t indices[3];
         for (int j = 0; j < 3; ++j) {
             simd_float2 p = LCXZ(corners[j]), uv;
-            simd_float2 depths = [walks depths:p onVerge:slot==LCMeshVerge];
+            simd_float2 depths={0};
+            BOOL needDepthUV=!deck && !hasCurb && i<0;
+            if (needDepthUV) depths=[walks depths:p onVerge:slot==LCMeshVerge];
             if (deck) uv = (simd_float2){simd_dot(p,direction),width*(0.5f+LCRoadAxisLateral(axis,p)/axis.lanes)};
             else if (hasCurb) {
                 float offset = simd_dot(p-origin,curbNormal);
@@ -662,6 +665,7 @@ static void DrawSurfaceFace(LCTerrainPlan *plan, LCGroundPatch *tile, LCFootwayE
             bool existed;uint32_t *entry=WalkVertexSlot(walkVertices,corners[j],uv,width,slot==LCMeshVerge,&existed);
             if(existed)indices[j]=*entry;
             else {
+                if (!needDepthUV) depths=[walks depths:p onVerge:slot==LCMeshVerge];
                 indices[j] = batch.vertexCount;
                 LCTerrainWalkVertex(batch,corners[j],WalkNormal(plan,tile,p),uv,TileLight(tile,p),depths.x,depths.y,width);
                 *entry=indices[j];

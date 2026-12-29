@@ -70,6 +70,17 @@ static void CheckFootways(void) {
     }
     HCheck(found);
 
+    // Repeated directed segments coalesce. A cancelled slot can be reused.
+    LCCurbEdges *repeat = [LCCurbEdges new];
+    [repeat addFrom:a to:b origin:0];
+    [repeat addFrom:a to:b origin:0];
+    [repeat addFrom:b to:a origin:0];
+    HCheck(repeat.edges.length==0);
+    [repeat addFrom:b to:a origin:0];
+    NSData *reversed=repeat.edges;
+    const LCCurbEdge *side=reversed.bytes;
+    HCheck(reversed.length==sizeof(*side) && simd_equal(side->start,b) && simd_equal(side->end,a));
+
     // A contour vertex splits the shared 5 m grid edge. Both halves cancel.
     Point3 p0 = {0,.13f,0}, p1 = {5,.13f,0}, p2 = {10,.13f,0};
     Point3 p3 = {0,.13f,5}, p4 = {5,.13f,5}, p5 = {10,.13f,5}, mid = {5,.13f,2.5f};
@@ -99,6 +110,14 @@ static void CheckFootways(void) {
         HCheck([edge curbAt:(b.xz+c.xz)/2 origin:&origin heading:&heading]);
         HCheck(simd_equal(origin,b.xz) && simd_equal(heading,(Point2){1,0}));
     }
+    // Equal distances in a shared bin must choose the first surveyed edge.
+    LCGroundFace tied[] = {street, {lawn.triangle,1}, {halves[0],2}};
+    LCFootwayEdges *tie = [[LCFootwayEdges alloc] initWithFaces:ARRAY_DATA(tied) trails:nil useCurbs:YES];
+    Point2 first, along;
+    HCheck([tie curbAt:(Point2){7.5f,7.5f} origin:&first heading:&along]);
+    HCheck(simd_equal(first,b.xz) && simd_equal(along,(Point2){1,0}));
+    HCheck(![tie curbAt:(Point2){-200,200} origin:&first heading:&along]);
+
     Point3 points[] = {a,b,c,d,(a+c)/2};
     for (int i = 0; i < 5; ++i) {
         Point2 p = points[i].xz, depth = [walk depths:p onVerge:NO];
