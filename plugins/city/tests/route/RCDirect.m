@@ -695,8 +695,57 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
 }
 
 // MARK: - Draw submission
+typedef struct { uint64_t indices; uint32_t calls; } RCSubmissions;
+
+static inline void Submit(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPart part,
+                          RCSubmissions *work) {
+    [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:part.count
+                        indexType:part.width==2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32
+                      indexBuffer:buffer->data indexBufferOffset:buffer->indices+part.offset];
+    work->indices+=part.count;
+    work->calls++;
+}
+
+#ifdef RC_QUEUE_STUDY
+// Separate diagnostic binary only. Keep the same bindings and draw order.
+// A zero percentage retains one triangle per nonempty draw. Slices start
+// on triangle pairs so even uint16 index offsets stay four-byte aligned.
+typedef struct { unsigned percent,slices; } RCStudy;
+static RCStudy Study(BOOL shadow) {
+    const char *option=getenv(shadow ? "CITY_QUEUE_SHADOW" : "CITY_QUEUE_COLOR");
+    RCStudy test={100,1};
+    if (option) {
+        char tail;
+        Require(sscanf(option,"%u,%u%c",&test.percent,&test.slices,&tail)==2 &&
+                test.percent<=100 && test.slices>=1 && test.slices<=16,@"Invalid queue study");
+    }
+    return test;
+}
+
+static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPart part,
+                      RCSubmissions *work,RCStudy test) {
+    uint64_t triangles=part.count/3;
+    if (!triangles) return;
+    triangles=1+(triangles-1)*test.percent/100;
+    uint32_t start=0;
+    for (unsigned i=1;i<=test.slices;i++) {
+        uint32_t end=i==test.slices ? triangles : (triangles*i/test.slices)&~1ull;
+        if (end==start) continue;
+        RCPPart slice=part;
+        slice.offset+=3*start*part.width;
+        slice.count=3*(end-start);
+        Submit(encoder,buffer,slice,work);
+        start=end;
+    }
+}
+#endif
+
 - (void)draw:(id<MTLRenderCommandEncoder>)encoder shadow:(BOOL)shadow translucent:(BOOL)translucent {
     [encoder setFrontFacingWinding:MTLWindingCounterClockwise];
+    RCSubmissions work={0};
+#ifdef RC_QUEUE_STUDY
+    RCStudy test=Study(shadow);
+#endif
     if (shadow) {
         [encoder setDepthStencilState:_shadow];
         [encoder setDepthBias:1 slopeScale:1.5 clamp:0];
@@ -779,11 +828,20 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
                             [encoder setFragmentTexture:bindings.textures[bindings.maps[slot]] atIndex:slot ? slot+1 : 0];
                     }
                 }
-                [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:part->count
-                                    indexType:part->width==2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32
-                                  indexBuffer:buffer->data indexBufferOffset:buffer->indices+part->offset];
+#ifdef RC_QUEUE_STUDY
+                StudyDraw(encoder,buffer,*part,&work,test);
+#else
+                Submit(encoder,buffer,*part,&work);
+#endif
             }
         }
+    }
+    if (shadow) {
+        _stats.shadowCalls+=work.calls;
+        _stats.shadowTriangles+=work.indices/3;
+    } else {
+        _stats.drawCalls+=work.calls;
+        _stats.colorTriangles+=work.indices/3;
     }
 }
 
@@ -807,6 +865,8 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
 }
 
 - (void)render:(id<MTLCommandBuffer>)command pass:(MTLRenderPassDescriptor *)pass {
+    _stats.drawCalls=_stats.shadowCalls=0;
+    _stats.colorTriangles=_stats.shadowTriangles=0;
     id<MTLCommandBuffer> visibility=_probes ? [self probeBuildings:command.commandQueue depth:pass.depthAttachment.texture] : nil;
     if (_deferred) {
         // Only camera-only, missing procedural items reach this point.
@@ -905,15 +965,6 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
     stats.drawList=_active.length+_draws.length+_pending.length+_probes.length;
     for (id<MTLHeap> heap in _heaps) stats.heapUsed+=heap.usedSize;
     [_palette collectMemory:&stats];
-    const RCDraw *draws=_draws.bytes;
-    for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
-        const RCDraw *draw=&draws[i];
-        for (RCBuffer *b=_resident[draw->mesh];b;b=b->next) {
-            if (draw->camera && !draw->hidden) stats.drawCalls+=b->count;
-            if (draw->shadow) for (unsigned j=0;j<b->count;j++)
-                if (!b->parts[j].noShadow) stats.shadowCalls++;
-        }
-    }
     return stats;
 }
 @end

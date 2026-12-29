@@ -835,6 +835,9 @@ The [memory probe](../../plugins/city/tests/route/memory.py) records macOS
 footprint, live heap and Metal resource ownership through startup, motion
 and teardown. The native library uses offline Metal shaders and a typed
 material table. The `vertex-tests` target checks lossless local color tables.
+The [queue study](../../plugins/city/tests/route/queue_study.py) varies
+indexed draw counts and triangle counts independently in a separate
+native executable and follows OS charges through queue release.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
 by world simulation seconds. The game's `data/environment/time-of-day.json`
