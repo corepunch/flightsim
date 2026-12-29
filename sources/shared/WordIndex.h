@@ -25,6 +25,12 @@ static inline uint32_t *WordIndexProbe(uint32_t *slots,size_t cap,size_t stride,
         if(!p[0]||(p[0]==h&&!memcmp(p+2,key,(stride-2)*4)))return p;
     }
 }
+// Query without allocating or inserting a missing key. A stored zero is a hit.
+static inline const uint32_t *WordIndexFind(const WordIndex *m,const void *key){
+    if(!m || !m->capacity || !key)return NULL;
+    uint32_t *p=WordIndexProbe(m->slots,m->capacity,(size_t)m->keyWords+2,WordIndexHash(key,m->keyWords),key);
+    return p[0]?p+1:NULL;
+}
 static inline bool WordIndexResize(WordIndex*m){
     size_t stride=(size_t)m->keyWords+2,cap=m->capacity?m->capacity*2:32;
     if(cap<m->capacity || cap>SIZE_MAX/(sizeof(uint32_t)*stride))return false;
