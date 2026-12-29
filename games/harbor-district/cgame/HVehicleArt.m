@@ -791,6 +791,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     // The cheap SCNGeometry wrappers share underlying sources and elements;
     // only lamp-bearing materials differ. Weak variants follow live mounts.
     NSMapTable<SCNGeometry *,SCNGeometry *> *_lampOnVariants,*_lampOffVariants;
+    NSMapTable<SCNMaterial *,SCNMaterial *> *_oppositeLampMaterials;
 }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
@@ -1117,12 +1118,24 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     if(!differs)return source;
     NSMapTable *cache=powered?_lampOnVariants:_lampOffVariants;
     SCNGeometry *copy=[cache objectForKey:source];if(copy)return copy;
-    copy=[source copy];
+    copy=[SCNGeometry geometryWithSources:source.geometrySources elements:source.geometryElements];
+    copy.name=source.name;
     NSMutableArray *materials=[source.materials mutableCopy];
     for(NSUInteger i=0;i<materials.count;++i){
         SCNMaterial *base=materials[i];if(![self isLampMaterial:base])continue;
         BOOL active=![_darkLampMaterials containsObject:base];if(active==powered)continue;
-        SCNMaterial *m=[base copy];[self trackNightMaterial:m powered:powered];materials[i]=m;
+        // Near and far meshes can reference the same finish. Share its other
+        // power state by identity without keeping either material resident.
+        SCNMaterial *m=[_oppositeLampMaterials objectForKey:base];
+        if(!m){
+            if(!_oppositeLampMaterials)
+                _oppositeLampMaterials=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality
+                                                            valueOptions:NSPointerFunctionsWeakMemory];
+            m=[base copy];[self trackNightMaterial:m powered:powered];
+            [_oppositeLampMaterials setObject:m forKey:base];
+            [_oppositeLampMaterials setObject:base forKey:m];
+        }
+        materials[i]=m;
     }
     copy.materials=materials;[cache setObject:copy forKey:source];
     if(allOpposite)[(powered?_lampOffVariants:_lampOnVariants) setObject:source forKey:copy];

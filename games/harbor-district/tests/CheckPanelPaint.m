@@ -84,6 +84,12 @@ static NSValue *TreadPoint(simd_float3 position) {
 static void CheckSilhouette(HVehicleMounted *mounted, float radius) {
     SCNGeometry *near = Wheel(mounted.wheels[0]);
     for (SCNGeometry *geometry in @[near, Far(near)]) {
+        SCNGeometrySource *stream = [geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        HCheck(stream.vectorCount > 0 && stream.data.length == (NSUInteger)(stream.dataStride * stream.vectorCount));
+        for (SCNGeometrySource *source in geometry.geometrySources) {
+            HCheck(source.data == stream.data && source.vectorCount == stream.vectorCount && source.dataStride == stream.dataStride);
+            HCheck(source.dataOffset + source.componentsPerVector * source.bytesPerComponent <= source.dataStride);
+        }
         NSData *data = Positions(geometry);
         const simd_float3 *vertices = data.bytes;
         NSMutableSet<NSValue *> *tread = [NSMutableSet set];
@@ -108,7 +114,7 @@ static void CheckSilhouette(HVehicleMounted *mounted, float radius) {
     }
 }
 
-static void CheckBudget(HVehicleArt *art, HVehicleMounted *car, SCNNode *root) {
+static void CheckBudget(HVehicleArt *art, HVehicleMounted *car, SCNNode *root, NSDictionary *model) {
     NSMutableArray<SCNGeometry *> *originals = [NSMutableArray array];
     for (SCNNode *wheel in car.wheels) [originals addObject:Wheel(wheel)];
     for (int far = 0; far <= 1; far++) {
@@ -121,7 +127,18 @@ static void CheckBudget(HVehicleArt *art, HVehicleMounted *car, SCNNode *root) {
         printf("Closed %ld %s %ld %ld\n", (long)car.finish.livery, far ? "true" : "false",
                (long)(cost.body + cost.wheels), (long)cost.sections);
         HCheck(cost.wheels == (far ? 160 : 720));
-        HCheck(cost.body - cost.trim <= (far ? 800 : 1500));
+        // The exporter records the shell before adding trim and the cabin.
+        // Check the whole closed car as well, including its optional beacon.
+        NSInteger shell = 0, closed = 0;
+        for (NSDictionary *part in model[far ? @"farParts" : @"parts"]) {
+            if ([part[@"material"] isEqual:@"engine"]) continue;
+            NSInteger indices = [part[@"indices"] count], skin = [part[@"shellIndexCount"] integerValue];
+            HCheck(skin >= 0 && skin <= indices && skin % 3 == 0 && indices % 3 == 0);
+            shell += skin / 3;
+            closed += indices / 3;
+        }
+        HCheck(shell > 0 && shell <= (far ? 800 : 1500));
+        HCheck(cost.body == closed + (car.finish.livery == 4 ? 30 : 0));
         HCheck(cost.trim == (far ? 0 : 32) + (car.finish.livery == 4 ? 30 : 0));
         HCheck(cost.sections <= HSectionLimit);
     }
@@ -192,7 +209,8 @@ static void CheckFiles(uint32_t damage, NSArray<NSString *> *paths) {
             CheckSilhouette(mounted, art.radius);
             [art setOpening:1 forPanel:HVehiclePanelFrontRight on:mounted];
             for (SCNNode *group in @[mounted.near, mounted.far]) {
-                HCheck(Part(group, @"Vehicle:amber", 0));
+                HCheck((Part(group, @"Vehicle:amber", 0) != nil) == (group == mounted.near));
+                HCheck(Part(group, @"Vehicle:fascia", 0) && Part(group, @"Vehicle:tail", 0));
                 HCheck(Part(group, nil, 1));
             }
             Damage(art, mounted, model, damage);
@@ -446,7 +464,10 @@ int main(int argc, const char *argv[]) {
         HCheck(slope >= 0.7 && slope <= 1.5);
         SCNNode *testRoot = SCNNode.node;
         HVehicleMounted *sedan = Mount(art, testRoot, 0x407786, 0, -1, 0);
-        CheckBudget(art, sedan, testRoot);
+        NSString *file = [@"games/harbor-district/data/vehicles" stringByAppendingPathComponent:profile.identifier];
+        NSData *asset = [NSData dataWithContentsOfFile:[file stringByAppendingPathExtension:@"json"]];
+        NSDictionary *model = [NSJSONSerialization JSONObjectWithData:asset options:0 error:NULL];
+        CheckBudget(art, sedan, testRoot, model);
         HVehicleBudget cost = HMeasureVehicle(testRoot, 0);
         [art setOpening:0.7 forPanel:HVehiclePanelFrontLeft on:sedan];
         HVehicleBudget open = HMeasureVehicle(testRoot, 0);
@@ -491,7 +512,7 @@ int main(int argc, const char *argv[]) {
                 HCheck(Sized(Map([panel valueForKey:@"companySign"]), 256, 128));
             }
             if (police) {
-                CheckBudget(art, marked, root);
+                CheckBudget(art, marked, root, model);
                 HCheck(fabs(beacon.simdPosition.y - 1.44055) < 0.01);
                 for (HVehiclePanel panel = HVehiclePanelHood; panel <= HVehiclePanelRearRight; panel++) {
                     [art setOpening:0.7 forPanel:panel on:marked];
@@ -550,7 +571,7 @@ int main(int argc, const char *argv[]) {
         HCheck(flow && parkedZero);
         // Through traffic outside the camera radius has no mounted model.
         worldScene.renderer = nil;
-        for (HCar *car in world.cars) {
+        for (HCar *car in world.cars) @autoreleasepool {
             world.player.position = car.position + (simd_float2){0, 5};
             [renderer updateWorld:world dt:0 viewport:CGSizeZero];
             NSArray<SCNNode *> *nearNodes = [renderer.scene.rootNode childNodesPassingTest:^BOOL(SCNNode *node, BOOL *stop) {
@@ -592,7 +613,7 @@ int main(int argc, const char *argv[]) {
                 [renderer updateWorld:world dt:0 viewport:CGSizeZero];
                 HCheck(!lod.hidden && near.hidden != far.hidden);
                 SCNGeometry *mesh = Body(lod);
-                HCheck(Paint(mesh, finish.paint));
+                HCheck(mesh && Paint(mesh, finish.paint));
                 HCheck([mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count == 1);
                 HCheck([mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].count);
                 HCheck(Part(lod, @"Vehicle:interior", 0));

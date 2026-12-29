@@ -212,7 +212,9 @@ using Poly Haven’s tonemapped 8K JPG.
 Use `art.mount(on: root, paint: 0x407786, disc: 3)` to choose a color and wheel design (0–9) and
 `art.repaint(mounted, to: 0x8B303A)` to repaint it at runtime.
 Repainting changes only the selected vehicle’s paint on both LODs and preserves the fascia, interior, glass and wheel textures.
-Paint variants share geometry buffers with a bounded material cache.
+Paint variants share geometry buffers. Both detail levels can reuse the same
+paint material for each lamp state. The lamp cache holds weak references
+so removing the last vehicle using a finish releases its variants.
 
 ### Verification
 

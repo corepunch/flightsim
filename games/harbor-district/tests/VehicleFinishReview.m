@@ -139,6 +139,25 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
     if (!*sharedFaces) *sharedFaces=faces;
     for (NSUInteger i=0;i<6;++i) HCheck(faces[i]==(*sharedFaces)[i]);
     HCheck(Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
+    [art setLampPower:NO on:first];
+    ExactMaterialSharing(Surface(first.near,@"Vehicle:body"),Surface(first.far,@"Vehicle:body"));
+    for (int lod=0;lod<2;lod++) {
+        NSArray<SCNNode *> *off=(lod?first.far:first.near).childNodes,*on=(lod?twin.far:twin.near).childNodes;
+        HCheck(off.count==on.count);
+        for (NSUInteger i=0;i<off.count;i++) {
+            SCNGeometry *a=off[i].geometry,*b=on[i].geometry;
+            if (a==b) continue;
+            HCheck([a.name isEqual:b.name] && a.materials.count==b.materials.count);
+            HCheck([a.geometrySources isEqual:b.geometrySources] && [a.geometryElements isEqual:b.geometryElements]);
+            for (NSUInteger j=0;j<a.materials.count;j++) {
+                SCNMaterial *powered=b.materials[j];
+                BOOL lamp=[powered.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"];
+                HCheck((a.materials[j]!=powered)==lamp);
+            }
+        }
+    }
+    [art setLampPower:YES on:first];
+    HCheck(Surface(first.near,@"Vehicle:body")==near && Surface(first.far,@"Vehicle:body")==far);
     SCNGeometry *trimNear=Surface(first.near,@"Vehicle:molding"),*trimFar=Surface(first.far,@"Vehicle:molding");
     if(![model.identifier hasPrefix:@"bus"]){
         ExactMaterialSharing(trimNear,trimFar);
@@ -185,8 +204,19 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
     HCheck(repaintNear.firstMaterial!=intact&&Surface(twin.near,@"Vehicle:body").firstMaterial==intact);
     if(trimNear&&[model.identifier isEqual:HCarModel.sedan.identifier]){
         CheckPanelSigns(art);
-        // Finish cache intentionally evicts at 32 entries. The bounded wear
-        // owner follows the model, not an arbitrary paint rotation.
+        // Keep the art library alive while the last mount of a unique finish
+        // leaves the scene. Neither direction of the lamp cache may own it.
+        NSHashTable *variants=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
+        @autoreleasepool {
+            HVehicleMounted *temporary=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x125690,1,-1,0}];
+            [variants addObject:Surface(temporary.near,@"Vehicle:body").firstMaterial];
+            [art setLampPower:NO on:temporary];
+            [variants addObject:Surface(temporary.near,@"Vehicle:body").firstMaterial];
+            HCheck(variants.count==2);
+        }
+        @autoreleasepool { [SCNTransaction flush]; }
+        HCheck(!variants.allObjects.count);
+        // Worn trim belongs to the model across successive paint choices.
         for(unsigned i=0;i<34;i++)@autoreleasepool{
             HVehicleMounted *other=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x400000u+i*257,0,-1,2}];
             ExactTrim(trimNear,Surface(other.near,@"Vehicle:molding"),0x545557);
