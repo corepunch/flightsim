@@ -21,13 +21,40 @@ static void AppendWindow(NSMutableData *key,LCFeatureMark m) {
 
 @implementation LCNightWindowMasks {
     id<MTLDevice> _device;
+    id<MTLTexture> _unlit;
     NSMapTable<NSData *,id<MTLTexture>> *_textures;
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device {
-    if((self=[super init])){_device=device;_textures=[NSMapTable strongToWeakObjectsMapTable];}
+    return [self initWithDevice:device illuminated:YES];
+}
+- (instancetype)initWithDevice:(id<MTLDevice>)device illuminated:(BOOL)illuminated {
+    if (!(self=[super init])) return nil;
+    _device=device;
+    if (illuminated) _textures=[NSMapTable strongToWeakObjectsMapTable];
+    else {
+        // Fixed daylight has one constant coverage value for every facade.
+        // Keep the material program and its varying layout identical.
+        MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm
+                                                                                width:1 height:1 mipmapped:NO];
+        d.usage=MTLTextureUsageShaderRead;
+        d.storageMode=MTLStorageModeShared;
+        _unlit=[device newTextureWithDescriptor:d];
+        if (!_unlit) [NSException raise:NSMallocException format:@"Cannot allocate unlit window mask"];
+        _unlit.label=@"Unlit windows";
+        uint16_t off=0;
+        [_unlit replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:&off bytesPerRow:2];
+    }
     return self;
 }
+- (BOOL)hasWindow:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid {
+    if (grid) return [grid[@"columns"] intValue]>0 && [grid[@"rows"] intValue]>0;
+    for (int i=0;record && i<record.featureCount;i++)
+        if ([record featureAtIndex:i].kind==LCFeatureWindow) return YES;
+    return NO;
+}
 - (SCNMaterialProperty *)propertyForRecord:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid {
+    if (_unlit) return [self hasWindow:record fittedGrid:grid] ?
+        [SCNMaterialProperty materialPropertyWithContents:_unlit] : nil;
     NSMutableData *key=[NSMutableData data]; BOOL hasWindow=NO;
     if(grid){
         int columns=[grid[@"columns"] intValue],rows=[grid[@"rows"] intValue];

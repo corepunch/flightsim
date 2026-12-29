@@ -79,6 +79,7 @@ float LCStreetTreeTop(NSArray<NSURL *> *roots,NSUInteger variant) {
     SCNMaterial *bark=_bark;
     if (!bark) {
         bark=PlantMaterial(LCCityImage(_roots,@"foliage/street-bark.jpg",0),NO);
+        bark.name=@"street-bark.jpg";
         bark.diffuse.wrapT=SCNWrapModeRepeat;
         _bark=bark;
     }
@@ -87,6 +88,7 @@ float LCStreetTreeTop(NSArray<NSURL *> *roots,NSUInteger variant) {
     if (!leaves) {
         NSString *file=palm ? @"foliage/palm-frond.png" : @"foliage/street-foliage.png";
         leaves=PlantMaterial(LCCityImage(_roots,file,0),YES);
+        leaves.name=file.lastPathComponent;
         [leaves setValue:@(_night) forKey:@"nightFoliage"];
         _leaves[palm]=leaves;
     }

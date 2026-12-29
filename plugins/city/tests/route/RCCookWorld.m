@@ -25,7 +25,16 @@ static void Measure(LCMesh *mesh,RCBounds *bounds,NSArray *palette,NSMutableData
         const uint32_t *indices=group.indices.bytes;
         NSUInteger n=group.indices.length/sizeof(uint32_t);
         for (NSUInteger i=0;i<n;i++) [used addIndex:indices[i]];
-        if (ids[group.slot]==UINT32_MAX) ids[group.slot]=[materials materialID:palette[group.slot]];
+        if (ids[group.slot]!=UINT32_MAX) continue;
+        NSUInteger limit=LCMeshIsStreetArt(group.slot) ? 256 : 0;
+        uint32_t material=ids[group.slot]=[materials materialID:palette[group.slot] diffuseLimit:limit];
+        NSString *label=nil;
+        if (LCMeshIsElevation(group.slot)) {
+            LCPhotoSource *source=LCPhotoElevationCatalog()[group.slot-LCMeshElevationStart()];
+            label=source.record.path.lastPathComponent;
+        } else if (![palette[group.slot] name].length)
+            label=[NSString stringWithFormat:@"palette slot %ld",(long)group.slot];
+        [materials labelMaterial:material source:label];
     }
     ReviewRequire(used.count==count && used.lastIndex<count,@"Generated mesh has unreferenced or invalid vertices");
     const float *row=mesh.vertices.bytes;

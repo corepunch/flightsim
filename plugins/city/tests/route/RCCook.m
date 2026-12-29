@@ -14,15 +14,17 @@
     NSMapTable *known;
     uint64_t vertexBytes,indexBytes;
 }
-- (uint32_t)mesh:(SCNGeometry *)geometry;
+- (uint32_t)mesh:(SCNGeometry *)geometry label:(NSString *)label;
 @end
 @implementation RCCatalog
-- (uint32_t)mesh:(SCNGeometry *)geometry {
+- (uint32_t)mesh:(SCNGeometry *)geometry label:(NSString *)label {
     if (!geometry) return UINT32_MAX;
     NSNumber *existing=[known objectForKey:geometry];
     if (existing) return existing.unsignedIntValue;
     NSData *data=RCPackGeometry(geometry,^uint32_t(SCNMaterial *material) {
-        return [self->materials materialID:material];
+        uint32_t index=[self->materials materialID:material];
+        if (!material.name.length) [self->materials labelMaterial:index source:geometry.name ?: label];
+        return index;
     });
     data=RCWeld(data);
     ReviewRequire(data.length>=sizeof(RCPMeshHeader) && data.length<=UINT32_MAX,@"Invalid cooked mesh");
@@ -115,13 +117,15 @@ int main(int argc,const char **argv) { @autoreleasepool {
         ReviewRequire(cell>=-1 && cell<(int32_t)count,@"Invalid authoring group");
         if (node) {
             for (SCNNode *p=node;p;p=p.parentNode) if (p.hidden) return;
-            item.mesh=[catalog mesh:node.geometry];
+            SCNNode *named=node;
+            while (named && !named.name.length) named=named.parentNode;
+            item.mesh=[catalog mesh:node.geometry label:named.name];
             item.castsShadow=node.castsShadow;
             for (SCNLevelOfDetail *lod in node.geometry.levelsOfDetail) {
                 if (lod.worldSpaceDistance<=0) continue;
                 ReviewRequire(!item.distance,@"Unexpected nested model LOD");
                 item.distance=lod.worldSpaceDistance;
-                item.farMesh=[catalog mesh:lod.geometry];
+                item.farMesh=[catalog mesh:lod.geometry label:named.name];
             }
             simd_float4x4 m=node.simdWorldTransform;
             for (int i=0;i<4;i++) memcpy(item.transform[i],&m.columns[i],3*sizeof(float));

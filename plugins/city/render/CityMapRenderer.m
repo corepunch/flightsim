@@ -300,7 +300,14 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
-    LCMaterialSlots *materials = LCCityPalette(city,landCover);
+#ifdef RC_COOK
+    // A snapshot freezes time at the survey's starting hour. The live
+    // renderer keeps the complete palette through day/night transitions.
+    LCDayState day=LCCityDayState([city hourAtSimulationTime:0]);
+    LCMaterialSlots *materials=LCCityPaletteWithNightWindows(city,landCover,day.windows>0);
+#else
+    LCMaterialSlots *materials=LCCityPalette(city,landCover);
+#endif
     _palette = materials;
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     // Keep the CPU-pickable control until native hit, shadow and image

@@ -1,4 +1,5 @@
 #import "Route.h"
+#import <CommonCrypto/CommonDigest.h>
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 #import <malloc/malloc.h>
@@ -59,13 +60,24 @@ static void RCInventory(int frame, RCPStats stats, id<MTLDevice> device) {
             stats.activeMeshes, stats.indexFile);
 }
 
+static NSString *RCFrameDigest(id<MTLTexture> texture,NSMutableData *readback) {
+    [texture getBytes:readback.mutableBytes bytesPerRow:SCWidth*4
+           fromRegion:MTLRegionMake2D(0,0,SCWidth,SCHeight) mipmapLevel:0];
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(readback.bytes,(CC_LONG)readback.length,hash);
+    char hex[2*CC_SHA256_DIGEST_LENGTH+1];
+    for (NSUInteger i=0;i<sizeof(hash);i++) snprintf(hex+2*i,3,"%02x",hash[i]);
+    return @(hex);
+}
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
         BOOL capture = argc == 4 && !strcmp(argv[3], "--capture");
         BOOL residency = argc == 4 && !strcmp(argv[3], "--residency");
         BOOL inventory = argc == 4 && !strcmp(argv[3], "--inventory");
-        RCRequire(argc == 3 || capture || residency || inventory,
-                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory]");
+        BOOL textures = argc == 4 && !strcmp(argv[3], "--textures");
+        RCRequire(argc == 3 || capture || residency || inventory || textures,
+                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures]");
         double launch = RCTimeMS();
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         RCRequire(device != nil, @"Metal unavailable");
@@ -110,6 +122,8 @@ int main(int argc, const char **argv) {
         uint64_t first = 0, warm = 0, finish = 0, peak = 0;
         uint64_t firstGPU = 0, warmGPU = 0, finishGPU = 0;
         int shot = 0;
+        NSMutableArray *audit=textures ? [NSMutableArray array] : nil;
+        NSMutableData *readback=textures ? [NSMutableData dataWithLength:SCWidth*SCHeight*4] : nil;
 
         for (int iteration = 0; iteration < Warmup + SCIRouteFrames * laps; iteration++) {
             int frame = iteration < Warmup ? 0 : (iteration - Warmup) % SCIRouteFrames + 1;
@@ -146,6 +160,12 @@ int main(int argc, const char **argv) {
                     if (inventory) RCInventory(iteration == Warmup - 1 ? -1 : frame, stats, device);
                 }
 
+                if (textures && (iteration==0 || frame)) {
+                    NSMutableDictionary *row=[[renderer textureAudit] mutableCopy];
+                    row[@"frame"]=@(frame);
+                    row[@"sha256"]=RCFrameDigest(color,readback);
+                    [audit addObject:row];
+                }
                 if (capture && shot < SCIShotCount && frame == SCIShots[shot])
                     RCSave(color, output, shot++);
             }
@@ -161,6 +181,13 @@ int main(int argc, const char **argv) {
                            (iteration - Warmup + 1) / SCIRouteFrames, finish, finishGPU);
             }
             peak = MAX(peak, footprint);
+        }
+        if (textures) {
+            NSString *file=[output stringByAppendingPathComponent:@"texture-frames.json"];
+            NSData *data=[NSJSONSerialization dataWithJSONObject:audit options:NSJSONWritingSortedKeys error:&error];
+            RCRequire([data writeToFile:file options:NSDataWritingAtomic error:&error],
+                      error.localizedDescription ?: @"Cannot write texture audit");
+            return 0;
         }
         if (residency) return 0;
         RCRequire(!capture || shot == SCIShotCount, @"Not all route views were captured");

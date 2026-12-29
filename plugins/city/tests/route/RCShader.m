@@ -39,6 +39,17 @@ static NSString *Body(NSString *source,NSMutableArray *maps,NSMutableArray *valu
 }
 
 @implementation RCShader
+// The exporter and shader compiler must bind maps and uniforms in the same order.
++ (RCProgram *)layoutForModifiers:(NSDictionary *)modifiers {
+    RCProgram *layout=[RCProgram new];
+    NSMutableArray *maps=[NSMutableArray array],*values=[NSMutableArray array];
+    for (NSString *stage in @[@"geometry",@"surface",@"lighting",@"fragment"])
+        Body(modifiers[stage],maps,values,nil,nil,nil);
+    layout->maps=maps;
+    layout->values=values;
+    return layout;
+}
+
 + (RCProgram *)compileDevice:(id<MTLDevice>)device base:(NSString *)base modifiers:(NSDictionary<NSString *,NSString *> *)modifiers blend:(BOOL)blend label:(NSString *)label direct:(BOOL)direct {
     NSMutableString *source=[base mutableCopy],*textures=[NSMutableString string],*bindings=[NSMutableString string],*varyings=[NSMutableString string];
     if (direct) [source insertString:@"#define RC_DIRECT 1\n" atIndex:0];

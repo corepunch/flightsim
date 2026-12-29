@@ -13,7 +13,7 @@ direct := $(addprefix $(rcout)/direct/,RCDirectMain.o RCDirect.o RCPlanGeometry.
 plans := $(call objects,$(addprefix plugins/city/src/,TerrainPlan.m FootwayEdges.m RoadDetails.m)) $(build)/libLibertyBuildings.a
 shaders := $(addprefix $(rc)/,City.metal Cutout.metal Packed.metal) plugins/sky/shaders/HorizonTileSky.metal
 -include $(author:.o=.d) $(direct:.o=.d) $(hybrid:.o=.d)
-.PHONY: binaries views compare residency inventory pack inspect hybrid
+.PHONY: binaries views compare residency inventory pack inspect hybrid textures
 binaries: $(rcout)/native $(rcout)/game
 $(rcout)/game: $(review_dir)/review
 	@mkdir -p $(@D)
@@ -49,3 +49,9 @@ inventory: binaries pack
 	@python3 $(rc)/compare.py --inventory
 inspect: pack
 	@python3 $(rc)/inspect_pack.py
+
+texture_run ?= $(rcout)/TextureRun
+textures: $(rcout)/native pack
+	@if [ -n "$(baseline)" ] && [ "$(baseline)" -ef "$(texture_run)" ]; then echo "Use a separate baseline directory"; exit 1; fi
+	@HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525 $(rcout)/native games/harbor-district/data/maps/smena "$(texture_run)" --textures
+	@python3 $(rc)/texture_report.py --run "$(texture_run)" $(if $(baseline),--baseline "$(baseline)")
