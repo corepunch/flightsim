@@ -25,12 +25,13 @@ cooker compares the completed files against their inputs before installation.
 
 - Edit the body, face, clothing and weights in BaseMesh. Use its shared section
   loops for seams and its native family bind for both the skin and the actions.
-- Set `headScale` once in BaseMesh's `config/wardrobe.json`. The current 1.2
-  multiplier applies to the skull and rigid headwear together. The cooker
-  checks every export receipt against this setting, including Lookbook models.
-  Each family must use a single source head mesh. BaseMesh records its digest
-  before applying portrait and skull variations. The importer rejects missing
-  or mixed head sources. The original female mesh is `config/heads/female.plist`.
+- In BaseMesh's `config/wardrobe.json`, `headScale` applies to the skull and
+  rigid headwear together. A group can specify `headScale` of 1 to keep the
+  authored dimensions. Other groups inherit the wardrobe scale.
+- A group with multiple head meshes maps each profile to a BaseMesh head ID
+  in `heads`. The importer checks the receipt against that source's digest
+  before portrait and skull variations. Profiles without a mapping share
+  their family's default head. An incomplete mapping fails the build.
 - Count the complete outfit including hair, hands, shoes and accessories. The
   limit is 1,500 triangles and three normalized nonzero weights per vertex.
   Use rigid regions and two influences at joints where the shape permits.

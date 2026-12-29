@@ -2,6 +2,7 @@
 import hashlib
 import json
 import plistlib
+import re
 import struct
 import numpy as np
 
@@ -80,20 +81,36 @@ def model_data(path, rig):
     return model
 
 
+def check_head(base, group, receipt, default_scale, cache, path):
+    family = group['family']
+    if receipt['family'] != family or receipt.get('headScale') != group.get('headScale', default_scale):
+        raise ValueError(f'Stale family or head scale in {path}. Rebuild the BaseMesh wardrobe.')
+    digest = receipt.get('headSHA256')
+    if 'heads' in group:
+        name = group['heads'].get(receipt['model'])
+        if not isinstance(name, str) or not re.fullmatch(r'[a-zA-Z0-9_-]+', name):
+            raise ValueError(f'Missing or invalid head assignment in {path}')
+        if name not in cache:
+            source = base / '.local/harbor-district/heads' / (name + '.plist')
+            cache[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected = cache[name]
+    else:
+        expected = cache.setdefault((family, 'default'), digest)
+    if not digest or digest != expected:
+        raise ValueError(f'Missing or inconsistent source head for {family} in {path}')
+
+
 def load(base, build):
     wardrobe = json.loads((base / 'config/wardrobe.json').read_text())
     # The editor's build directory can also contain workshop and portrait studies.
-    groups = [g['id'] for g in wardrobe['groups'] if not g.get('studies')]
+    groups = {g['id']:g for g in wardrobe['groups'] if not g.get('studies')}
     families = {f:family_data(base, build, f) for f in ('male', 'female')}
     cast, meshes, heads = [], {}, {}
     for path in sorted(p for group in groups for p in (build / group).glob('*/256/model.glb')):
         receipt = json.loads(path.with_name('receipt.json').read_text())
-        if receipt.get('headScale') != wardrobe['headScale']:
-            raise ValueError(f'Stale head scale in {path}. Rebuild the BaseMesh wardrobe.')
+        group = groups[path.relative_to(build).parts[0]]
+        check_head(base, group, receipt, wardrobe['headScale'], heads, path)
         family = receipt['family']
-        head = receipt.get('headSHA256')
-        if not head or heads.setdefault(family, head) != head:
-            raise ValueError(f'Missing or inconsistent source head for {family} in {path}')
         rig = families[family]
         key = family + '-' + receipt['model']
         if key in meshes or path.parent.parent.name != receipt['model']:
