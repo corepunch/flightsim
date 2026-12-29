@@ -69,7 +69,9 @@ modes rasterize solid parts of nearby houses into a fresh reverse-Z buffer
 each frame. An inflated world-space box preserves the depth slope across
 a terrain or road cell. Other items use a padded screen rectangle at
 their nearest possible depth. Near-plane intersections remain visible.
-A zero sample count suppresses only that object's color submissions.
+A zero sample count suppresses that object's color submissions. Eligible
+rigid parts also use [range visibility](#bounded-model-visibility-and-depth-batching)
+in the same depth pass.
 Shadow selection stays independent of the camera occlusion test.
 Texture demand still tracks hidden surfaces to preserve mip history.
 
@@ -105,7 +107,9 @@ invocation writes up to 454 MiB of local BGRA diagnostics per mode.
 and visible texture levels, reports every digest change, and applies the
 existing 8/255 image tolerance. The separate texture regression check still
 requires exact matches. Draw totals include the sky, shadows, building
-depth and candidate tests. They measure submissions. For `stream`, draw
+depth and both types of visibility tests. The `submitted` field counts
+actual color draws after splitting and merging visible ranges. `skipped`
+counts fully rejected parts. For `stream`, draw
 and triangle counters cover resident meshes only. Obtain the full count
 of skipped work from the paired `off` and `buildings` audits.
 
@@ -286,6 +290,68 @@ with streaming occlusion. In the latter run, splitting the color pass
 from 1,018 to 3,407 calls at 124,929 triangles raised it to 9.44 MB.
 The half-geometry case retained 5.37 MB. The two drivers of cost can be
 varied independently in the replay, but their effects need not add.
+
+### Bounded model visibility and depth batching
+
+The following measurements compare the default `stream` route before and
+after range visibility and depth batching. A depth-only draw can span
+adjacent parts when the index layout, culling and pass semantics agree.
+The sun pass keeps cutouts separate and honors each shadow exclusion.
+The building depth pass still rejects blended, displaced, discarded and
+non-depth-writing surfaces.
+
+For resident rigid models, test consecutive groups of 256 triangles
+against the existing nearby building depths. The tests use the same
+positions, transforms and face culling as color, with depth writes off.
+Each part gets at most 16 bits. Parts outside 512–4,096 triangles keep
+the object test. The frame allows 256 extra visibility results (2,048
+bytes before buffer rounding). Displaced ranges and over-budget models
+fall back to the original object test. Coalesce surviving neighbors in
+index order. The sun sees the original geometry. No additional pass,
+frame delay or CPU index copy is needed.
+
+| Moving frame mean | Before | After |
+| --- | ---: | ---: |
+| Color draws | 1,018 | 1,013 |
+| Shadow draws | 945 | 398 |
+| Building depth draws | 268 | 67 |
+| Whole-object tests | 442 | 442 |
+| Range tests | 0 | 82 |
+| Total draws, including sky | 2,674 | 2,004 |
+| Color triangles | 124,929 | 117,072 |
+| Shadow triangles | 119,961 | 119,961 |
+| Extra position-only range triangles | 0 | 19,251 |
+
+Depth batching alone left the charge at 9.04 MB. The combined version
+retained 7.47 MB. On the optimized build, splitting color draws to 3,388
+at fixed geometry measured 7.73 MB. Halving color geometry at 1,013
+draws measured 4.72 MB. Splitting shadows left 7.47 MB. The extra range
+tests raise total submitted triangles while reducing shaded geometry.
+Visibility GPU time rose from 0.166 to 0.200 ms.
+
+Twenty alternating pairs of fresh optimized processes used the same
+1280×768 daylight route, 525 m view, materials, 1536² sun map and 120
+moving frames. These are medians, with no readback or OS observer in the
+timed runs. All 20 pairs had a lower completed-frame peak. Frame times
+varied across runs and showed no consistent speedup.
+
+| Apple M1 | Before | After |
+| --- | ---: | ---: |
+| Queue-lifetime charge at −4, MB (separate observer) | 9.04 | 7.47 |
+| Warm footprint, MB | 83.12 | 82.15 |
+| Peak completed-frame footprint, MB | 96.17 | 94.02 |
+| Return footprint, MB | 92.23 | 90.01 |
+| First frame, ms | 115.30 | 120.87 |
+| CPU through commit, ms | 2.716 | 2.770 |
+| GPU including visibility, ms | 2.071 | 2.058 |
+| Frame, ms | 5.081 | 5.072 |
+| Frame p95, ms | 12.60 | 12.52 |
+
+Before and after matched at all 121 BGRA digests and every visible mip.
+Unneeded bindings retired earlier. In a separate comparison between
+occlusion off and on, 72 pixels differed by at most 6/255, as before.
+The three-lap replay ended each lap with 58.18 MB of Metal allocations.
+Both occlusion modes passed Metal API validation.
 
 ### Tracking the process peak
 

@@ -85,7 +85,44 @@ static NSMutableData *FloatColors(NSUInteger count, NSUInteger unique) {
     return data;
 }
 
+static void CheckRanges(void) {
+    // All masks, including empty, full, alternating and a short last range.
+    uint64_t results[RCRangeBits];
+    for (unsigned width=2;width<=4;width+=2) {
+        RCPPart part={7,32,RCRangeBits*RCRangeIndices-3,width,1};
+        for (unsigned bits=0;bits<=UINT16_MAX;bits++) {
+            for (unsigned i=0;i<RCRangeBits;i++) results[i]=bits&(1u<<i);
+            const uint64_t *cursor=results;
+            uint16_t mask=RCVisibleRanges(part,&cursor);
+            Check(cursor==results+RCRangeBits && mask==bits,@"Inconsistent range query slots");
+            for (unsigned i=0;i<RCRangeBits;) {
+                if (!results[i]) { i++; continue; }
+                unsigned start=i;
+                while (i<RCRangeBits && results[i]) i++;
+                Check(mask!=0,@"Missing visible range");
+                RCPPart span=RCNextRun(part,&mask);
+                Check(span.material==part.material && span.width==width && span.noShadow &&
+                      span.offset==part.offset+start*RCRangeIndices*width &&
+                      span.count==MIN(i*RCRangeIndices,part.count)-start*RCRangeIndices,
+                      @"Changed index order, extent or material");
+            }
+            Check(!mask,@"Unexpected visible range");
+        }
+    }
+    const uint64_t *cursor=results;
+    RCPPart edge={.count=2*RCRangeIndices-3};
+    Check(RCVisibleRanges(edge,&cursor)==UINT16_MAX && cursor==results,@"Queried a small draw");
+    edge.count+=3;
+    Check(RCRangeCount(edge)==2,@"Missed the first eligible draw");
+    edge.count=RCRangeBits*RCRangeIndices+3;
+    Check(RCVisibleRanges(edge,&cursor)==UINT16_MAX && cursor==results,@"Truncated a large draw");
+    cursor=NULL;
+    edge.count=2*RCRangeIndices;
+    Check(RCVisibleRanges(edge,&cursor)==UINT16_MAX && !cursor,@"Missing visibility must keep all triangles");
+}
+
 int main(void) {@autoreleasepool {
+    CheckRanges();
     NSMutableData *wideFloat=FloatColors(8,2);
     CheckCase(@"wide float",8,wideFloat,Channel(wideFloat.bytes,16,4,4,YES),YES,YES,16,2);
 
@@ -116,6 +153,7 @@ int main(void) {@autoreleasepool {
     const uint8_t grayValues[4][4]={{81,81,81,255},{144,144,144,255},{81,81,81,255},{144,144,144,255}};
     memcpy(gray.mutableBytes,grayValues,sizeof(grayValues));
     CheckCase(@"gray",4,gray,Channel(gray.bytes,4,1,4,NO),NO,NO,0,0);
+    puts("PASS all 16-bit visibility masks and 16/32-bit index ranges.");
     puts("PASS RCIndexColors and RCWriteVertices exact wide/narrow, float/half/RGBA8, 300-color, refusal, scalar and gray cases.");
     return 0;
 }}

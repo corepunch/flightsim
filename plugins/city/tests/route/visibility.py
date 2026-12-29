@@ -30,7 +30,8 @@ def check_stream(trial, streamed):
     changed = 0
     for a, b in zip(trial, streamed):
         x, y = a["visibility"], b["visibility"]
-        same = ("objects", "hidden", "queries", "depthDraws", "depthTriangles", "shadows")
+        same = ("objects", "hidden", "queries", "depthDraws", "depthTriangles", "shadows",
+                "shadowTriangles", "rangeQueries", "rangeTriangles", "probeTriangles", "submitted")
         if (any(x[k] != y[k] for k in same)
                 or x["draws"] - x["skipped"] != y["draws"] - y["skipped"]
                 or x["triangles"] - x["removed"] != y["triangles"] - y["removed"]
@@ -53,7 +54,7 @@ def compare(before, after, stream=None):
         frame = a["frame"]
         if x["queries"] or x["skipped"] or x["depthDraws"] or not y["queries"]:
             raise ValueError(f"Expected off and buildings in that order at frame {frame}")
-        if any(x[k] != y[k] for k in ("objects", "draws", "triangles", "shadows")):
+        if any(x[k] != y[k] for k in ("objects", "draws", "triangles", "shadows", "shadowTriangles")):
             raise ValueError(f"Route geometry changed at frame {frame}")
         if a["cutout"] != b["cutout"] or not set(b["color"]).issubset(a["color"]):
             raise ValueError(f"Unexpected texture bindings at frame {frame}")
@@ -73,7 +74,8 @@ def compare(before, after, stream=None):
     counts = [row["visibility"] for row in trial[1:]]
     average = {k: mean(row[k] for row in counts) for k in counts[0]}
     total = average["draws"] + average["shadows"] + 1
-    net = total - average["skipped"] + average["queries"] + average["depthDraws"]
+    net = (average["submitted"] + average["shadows"] + 1 + average["queries"] +
+           average["rangeQueries"] + average["depthDraws"])
     if not average["hidden"] or net >= total:
         raise ValueError("No net reduction in draw calls")
     early = check_stream(trial, load(stream)) if stream else None

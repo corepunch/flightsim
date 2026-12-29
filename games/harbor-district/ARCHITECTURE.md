@@ -834,7 +834,8 @@ A saved native run can verify all 121 frame hashes independently of timings.
 The [memory probe](../../plugins/city/tests/route/memory.py) records macOS
 footprint, live heap and Metal resource ownership through startup, motion
 and teardown. The native library uses offline Metal shaders and a typed
-material table. The `vertex-tests` target checks lossless local color tables.
+material table. The `vertex-tests` target checks lossless local color tables
+and all 16-bit masks used to cull hidden index ranges on rigid models.
 The [queue study](../../plugins/city/tests/route/queue_study.py) varies
 indexed draw counts and triangle counts independently in a separate
 native executable and follows OS charges through queue release.
