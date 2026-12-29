@@ -1,4 +1,6 @@
 #import "Harbor.h"
+#import <ImageIO/ImageIO.h>
+#import <Metal/Metal.h>
 #import "SkeletalSceneMotion.h"
 #import "HCharacterVisual.h"
 #import "HCharacterAnimation.h"
@@ -269,16 +271,58 @@ static BOOL HClothNumbers(id values, NSUInteger count, float lo, float hi) {
             [value doubleValue]<lo || [value doubleValue]>hi) return NO;
     return YES;
 }
-static NSValue *HClothVector(NSArray *a) {
-    return [NSValue valueWithSCNVector3:SCNVector3Make([a[0] floatValue],[a[1] floatValue],[a[2] floatValue])];
+static NSValue *HClothParameters(NSArray *top,NSArray *pants,NSArray *levels) {
+    // SCNMatrix4's first two columns become the shader's float4 vectors.
+    // Each holds one linear RGB target and its authored base luma.
+    simd_float4x4 palette={.columns={
+        {[top[0] floatValue],[top[1] floatValue],[top[2] floatValue],[levels[0] floatValue]},
+        {[pants[0] floatValue],[pants[1] floatValue],[pants[2] floatValue],[levels[1] floatValue]},
+        {0,0,0,0},{0,0,0,0}
+    }};
+    return [NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(palette)];
 }
+// The cloth shader samples only alpha. Keep the original URL as a
+// fallback if the image or a filterable Metal texture is unavailable.
+static id HClothMaskTexture(NSURL *url) {
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    if (!device) return url;
+    CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+    if (!source) return url;
+    CGImageRef image=CGImageSourceCreateImageAtIndex(source,0,NULL);
+    CFRelease(source);
+    if (!image) return url;
+    size_t width=CGImageGetWidth(image),height=CGImageGetHeight(image);
+    if (width!=256 || height!=256) { CGImageRelease(image); return url; }
+    NSMutableData *alpha=[NSMutableData dataWithLength:width*height];
+    CGContextRef context=CGBitmapContextCreate(alpha.mutableBytes,width,height,8,width,NULL,kCGImageAlphaOnly);
+    if (!context) { CGImageRelease(image); return url; }
+    CGContextDrawImage(context,CGRectMake(0,0,width,height),image);
+    CGContextRelease(context);
+    CGImageRelease(image);
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatA8Unorm
+        width:width height:height mipmapped:YES];
+    desc.usage=MTLTextureUsageShaderRead;
+    id<MTLTexture> texture=[device newTextureWithDescriptor:desc];
+    if (!texture) return url;
+    [texture replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:alpha.bytes bytesPerRow:width];
+    // Generate the same mip chain as SceneKit. This is a one-time upload
+    // per appearance, shared by all variants and actors. Publish the
+    // texture only after its mip levels are ready for SceneKit's queue.
+    id<MTLCommandQueue> queue=[device newCommandQueue];
+    id<MTLCommandBuffer> commands=[queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
+    if (!blit) return url;
+    [blit generateMipmapsForTexture:texture];
+    [blit endEncoding];
+    [commands commit];
+    [commands waitUntilCompleted];
+    return commands.status==MTLCommandBufferStatusCompleted ? texture : url;
+}
+
 static NSString *const HClothShader =
     @"#pragma arguments\n"
     @"texture2d<float> dyeMask;\n"
-    @"float3 dyeTop;\n"
-    @"float3 dyePants;\n"
-    @"float dyeTopBase;\n"
-    @"float dyePantsBase;\n"
+    @"float4x4 dyePalette;\n"
     @"#pragma body\n"
     @"float2 uv=_surface.diffuseTexcoord;\n"
     // Native USD import already converts to top-origin diffuseTexcoord
@@ -291,8 +335,9 @@ static NSString *const HClothShader =
     @"    bool upper=uv.y<(168.0/512.0);\n"
     @"    float3 c=_surface.diffuse.rgb;\n"
     @"    float luma=dot(c,float3(0.2126,0.7152,0.0722));\n"
-    @"    float base=upper?dyeTopBase:dyePantsBase;\n"
-    @"    float3 target=upper?dyeTop:dyePants;\n"
+    @"    float4 palette=upper?dyePalette[0]:dyePalette[1];\n"
+    @"    float base=palette.w;\n"
+    @"    float3 target=palette.xyz;\n"
     @"    float shade=pow(clamp(luma/max(base,0.005),0.0,2.8),0.85);\n"
     @"    _surface.diffuse.rgb=mix(c,saturate(target*shade),weight);\n"
     @"}\n";
@@ -314,8 +359,11 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     if (!base.clothMask) {
         NSURL *mask=[directory URLByAppendingPathComponent:maskName];
         if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
-        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
-        if (HReviewExperiment("HARBOR_WHITE_CLOTH")) dyeMask.contents=HReviewWhitePixel();
+        id contents;
+        @autoreleasepool {
+            contents=HReviewExperiment("HARBOR_WHITE_CLOTH") ? HReviewWhitePixel() : HClothMaskTexture(mask);
+        }
+        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:contents];
         dyeMask.minificationFilter=SCNFilterModeLinear;
         dyeMask.magnificationFilter=SCNFilterModeLinear;
         dyeMask.mipFilter=SCNFilterModeLinear;
@@ -337,10 +385,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
     if (!material || material.shaderModifiers.count) return nil;
     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
     [material setValue:base.clothMask forKey:@"dyeMask"];
-    [material setValue:HClothVector(top) forKey:@"dyeTop"];
-    [material setValue:HClothVector(pants) forKey:@"dyePants"];
-    [material setValue:levels[0] forKey:@"dyeTopBase"];
-    [material setValue:levels[1] forKey:@"dyePantsBase"];
+    [material setValue:HClothParameters(top,pants,levels) forKey:@"dyePalette"];
     mesh.materials=@[material];
     HPersonRecipe *recipe=[HPersonRecipe new];
     recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;

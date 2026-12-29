@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import <Metal/Metal.h>
 
 // A mounted vehicle owns mutable transforms and damage. An immutable factory
 // finish must survive cache churn while any car still uses it.
@@ -56,6 +57,25 @@ static SCNSkinner *SkinOf(HSkinnedPerson *person) {
     }];
     HCheck(skin); return skin;
 }
+static void CheckDyePalette(SCNGeometry *geometry,NSString *look,NSUInteger variant) {
+    NSDictionary *doc=nil;
+    for(NSURL *root in HDataDirectories()){
+        NSURL *url=[root URLByAppendingPathComponent:@"people/wardrobe-colors/wardrobe-colors.json"];
+        NSData *data=[NSData dataWithContentsOfURL:url];
+        if(data){doc=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];break;}
+    }
+    NSDictionary *record=doc[@"looks"][look];
+    NSDictionary *row=record[@"variants"][variant];
+    NSArray *top=row[@"top"],*pants=row[@"pants"],*levels=record[@"baseLuma"];
+    NSValue *value=[geometry.firstMaterial valueForKey:@"dyePalette"];
+    HCheck([value isKindOfClass:NSValue.class] && top.count==3 && pants.count==3 && levels.count==2);
+    simd_float4x4 m=SCNMatrix4ToMat4(value.SCNMatrix4Value);
+    for (NSUInteger i=0;i<3;i++) {
+        HCheck(m.columns[0][i]==[top[i] floatValue]);
+        HCheck(m.columns[1][i]==[pants[i] floatValue]);
+    }
+    HCheck(m.columns[0].w==[levels[0] floatValue]&&m.columns[1].w==[levels[1] floatValue]);
+}
 static void CheckPeople(void) {
     NSUInteger count=0;
     for (NSString *look in HCivilianCast()) @autoreleasepool {
@@ -65,11 +85,22 @@ static void CheckPeople(void) {
         HCheck(a && b && c && a.clothVariant==1 && c.clothVariant==2);
         SCNSkinner *x=SkinOf(a), *y=SkinOf(b), *z=SkinOf(c);
         HCheck(x!=y && x.baseGeometry==y.baseGeometry && x.baseGeometry!=z.baseGeometry);
+        CheckDyePalette(x.baseGeometry,look,1);
+        CheckDyePalette(z.baseGeometry,look,2);
         HCheck(x.bones.count && x.bones.count==y.bones.count);
         for (NSUInteger i=0;i<x.bones.count;++i) HCheck(x.bones[i]!=y.bones[i]);
         HCheck([x.boneWeights.data isEqual:y.boneWeights.data] && [x.boneIndices.data isEqual:z.boneIndices.data]);
         id mask=[x.baseGeometry.firstMaterial valueForKey:@"dyeMask"];
         HCheck(mask && mask==[z.baseGeometry.firstMaterial valueForKey:@"dyeMask"]);
+        SCNMaterialProperty *property=mask;
+        if (MTLCreateSystemDefaultDevice()) {
+            id<MTLTexture> tex=property.contents;
+            HCheck([tex conformsToProtocol:@protocol(MTLTexture)]);
+            HCheck(tex.pixelFormat==MTLPixelFormatA8Unorm && tex.width==256 && tex.height==256);
+            HCheck(tex.mipmapLevelCount==9);
+        }
+        HCheck(property.mipFilter==SCNFilterModeLinear && property.minificationFilter==SCNFilterModeLinear &&
+               property.magnificationFilter==SCNFilterModeLinear && property.wrapS==SCNWrapModeClamp && property.wrapT==SCNWrapModeClamp);
         SCNNode *bone=x.bones.firstObject, *other=y.bones.firstObject;
         simd_float3 before=other.simdPosition;
         bone.simdPosition+= (simd_float3){1,0,0};
