@@ -839,7 +839,7 @@ static BOOL ReviewRoadSurface(uint8_t slot) {
                 LCRoadStampDraw(stamp,face,batch,^float(simd_float2 p) { return TileLight(tile,p); });
             }
         }
-        return [batch mesh];
+        return [batch finishMesh];
     }
     LCFootwayEdges *walks = [[LCFootwayEdges alloc] initWithFaceView:TileFaceView(tile) trails:nil useCurbs:YES];
     NSIndexSet *trails = [LCFootwayEdges trailsInFaceView:TileFaceView(tile) inRoad:^BOOL(simd_float2 p) {
@@ -906,7 +906,7 @@ static BOOL ReviewRoadSurface(uint8_t slot) {
     }
     if (!skipRoads) DrawTerrainCurbs(self,tile,walks,banks,batch);
     if (!skipGround) DrawCoastEdges(self,key,tile,batch);
-    return [batch mesh];
+    return [batch finishMesh];
 }
 @end
 
@@ -936,5 +936,5 @@ LCMesh *LCCoastHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high) {
             }
         }
     }
-    return horizon.mesh;
+    return [horizon finishMesh];
 }

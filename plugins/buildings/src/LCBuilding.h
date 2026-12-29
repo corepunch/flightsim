@@ -618,6 +618,9 @@ enum {
 - (void)quad:(NSInteger)slot;
 /// Finish vertex edits first. Rewrites indices in place and invalidates prior vertex IDs.
 - (void)mergeMatchingVertices;
+/// Consume the current stores into an immutable mesh and reset this batch for reuse.
+/// Unlike `mesh`, this does not snapshot-copy the bulk vertex, color, or index bytes.
+- (nullable LCMesh *)finishMesh;
 - (nullable LCMesh *)mesh;
 @end
 

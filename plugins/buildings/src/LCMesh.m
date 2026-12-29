@@ -142,6 +142,14 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
 }
 @end
 
+// A consumed batch is the only mutable owner. Keep its storage alive behind
+// an immutable view, so copying the view into the mesh retains the same bytes.
+static NSData *LCMeshConsumeData(NSMutableData *owner) {
+    if (!owner.length) return [NSData data];
+    return [[NSData alloc] initWithBytesNoCopy:owner.mutableBytes length:owner.length
+        deallocator:^(void *bytes, NSUInteger length) { (void)owner; }];
+}
+
 @implementation LCMeshBatch {
     NSMutableData *_vertices, *_colors;
     NSMutableDictionary<NSNumber *, NSMutableData *> *_indices;
@@ -266,13 +274,26 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
     free(slots);
 }
 
-- (LCMesh *)mesh {
+- (LCMesh *)buildMeshConsuming:(BOOL)consume {
     if (!_vertices.length) return nil;
     NSMutableArray *groups = [NSMutableArray arrayWithCapacity:_indices.count];
     for (NSNumber *slot in [_indices.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        NSData *indices = _indices[slot];
-        if (indices.length) [groups addObject:[[LCMeshGroup alloc] initWithSlot:slot.integerValue indices:indices]];
+        NSMutableData *indices = _indices[slot];
+        if (indices.length) {
+            NSData *data = consume ? LCMeshConsumeData(indices) : indices;
+            [groups addObject:[[LCMeshGroup alloc] initWithSlot:slot.integerValue indices:data]];
+        }
     }
-    return [[LCMesh alloc] initWithVertices:_vertices colors:_colors groups:groups];
+    NSData *vertices = consume ? LCMeshConsumeData(_vertices) : _vertices;
+    NSData *colors = consume ? LCMeshConsumeData(_colors) : _colors;
+    if (consume) {
+        _vertices = [NSMutableData data];
+        _colors = [NSMutableData data];
+        [_indices removeAllObjects];
+    }
+    return [[LCMesh alloc] initWithVertices:vertices colors:colors groups:groups];
 }
+
+- (LCMesh *)mesh { return [self buildMeshConsuming:NO]; }
+- (LCMesh *)finishMesh { return [self buildMeshConsuming:YES]; }
 @end
