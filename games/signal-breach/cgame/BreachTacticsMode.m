@@ -415,7 +415,7 @@ typedef struct {
 }
 - (BOOL)loadMission:(NSString *)identifier {
     [self releaseMission];_levelIdentifier=[identifier copy];
-    _depot=[[BreachDepot alloc] initWithLevelIdentifier:identifier map:&_map storage:&_storage];
+    _depot=[[BreachDepot alloc] initWithLevelIdentifier:identifier map:&_map storage:&_storage device:_refresh.worldScene.device];
     _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors] && [self prepareOrbitalBackdrop];
     if (!_available) {
         NSLog(@"SignalBreach: could not load selected mission %@",identifier);
@@ -1435,8 +1435,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     BreachEffectLight pulse=_pulseLight;
     float envelope=_inFlight ? 1 : (_impactTime>0 ? _impactTime/_pulseDuration : 0);
     pulse.energy*=envelope*envelope;
-    [_depot updateEffectLight:pulse
-                        camera:_shownCamera.origin orientation:_shownCamera.orientation];
+    [_depot updateEffectLight:pulse];
     [_hud advanceHold:dt];
     [self updateArrival];
     if (wasBusy && ![self busy]) { _refreshHUD=YES; [self highlight]; }

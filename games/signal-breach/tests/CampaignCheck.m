@@ -37,7 +37,8 @@ int main(int argc,const char **argv){
     if(argc<4||argc>5||strcmp(argv[2],"--mission"))return 2;
     const bool optionalWest=argc==5&&!strcmp(argv[4],"--optional-west");
     const bool optionalCold=argc==5&&!strcmp(argv[4],"--archive-cold");
-    if(argc==5&&!optionalWest&&!optionalCold)return 2;
+    const bool bspOnly=argc==5&&!strcmp(argv[4],"--bsp-only");
+    if(argc==5&&!optionalWest&&!optionalCold&&!bspOnly)return 2;
     [NSApplication sharedApplication];EngineRegisterPackages(EngineRegistry.shared);FSSetGame(@"SignalBreach");
     NSString *level=@(argv[3]); NSURL *out=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();REQUIRE(device,@"Metal device unavailable; no native render claim");
@@ -59,7 +60,20 @@ int main(int argc,const char **argv){
     Advance(mode,45);[rf.worldScene bakeWithQueue:r.commandQueue];
     BreachDepot *selected=(BreachDepot *)rf.worldScene.renderer;
     REQUIRE(selected!=depot&&[selected.levelIdentifier isEqual:level]&&selected.collision,@"Chooser did not switch to the selected deck");
-    REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
+    if (bspOnly) {
+        REQUIRE([r snapshotAtTime:2 withSize:lens antialiasingMode:SCNAntialiasingModeNone],@"No boarding frame");
+    } else {
+        REQUIRE(Snapshot(r,lens,out,[level stringByAppendingString:@"-boarding.png"]),@"No native boarding frame");
+    }
+    NSDictionary *stats=selected.staticWorld.metalGeometryStats;
+    REQUIRE([stats[@"encodedFrames"] unsignedIntegerValue] && [stats[@"lastDraws"] unsignedIntegerValue] &&
+            [stats[@"lightmapPages"] unsignedIntegerValue] && !selected.staticWorld.node.childNodes.count &&
+            !selected.staticWorld.node.geometry,@"Live mission is missing its Metal BSP draws");
+    if (bspOnly) {
+        printf("PASS %s BSP %lu/%lu draws\n",level.UTF8String,(unsigned long)[stats[@"lastDraws"] unsignedIntegerValue],
+               (unsigned long)[stats[@"draws"] unsignedIntegerValue]);
+        return 0;
+    }
     const CFAbsoluteTime started=CFAbsoluteTimeGetCurrent();
     BOOL thermal=[level isEqual:@"thermal-plant"],sump=[level isEqual:@"flooded-maintenance"],
          infirmary=[level isEqual:@"quarantine-infirmary"],archive=[level isEqual:@"memory-archive"],

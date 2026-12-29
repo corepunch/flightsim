@@ -11,6 +11,7 @@
 
 @protocol PerihelionWitnessMode <LocalGameMode>
 - (BOOL)busy;
+- (void)updateFog;
 - (void)command:(NSString *)action;
 - (BreachTacticsCell)drawnCell:(int)unit;
 - (BreachTactics)presentedTacticsState;

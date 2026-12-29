@@ -19,6 +19,20 @@ static BOOL OpenSweep(id<WorldCollisionV1> world,simd_float3 a,simd_float3 b){
     return !move.hit&&!move.startSolid;
 }
 static BOOL Occupied(NSArray *units,BreachTacticsCell p){for(NSArray *row in units)if(Same(Cell(row),p))return YES;return NO;}
+static NSImage *RenderImage(SCNRenderer *renderer,CGSize size){return [renderer snapshotAtTime:2 withSize:size antialiasingMode:SCNAntialiasingModeNone];}
+static NSUInteger ChangedPixels(NSImage *left,NSImage *right){
+    CGImageRef a=[left CGImageForProposedRect:NULL context:nil hints:nil],b=[right CGImageForProposedRect:NULL context:nil hints:nil];
+    if(!a||!b||CGImageGetWidth(a)!=CGImageGetWidth(b)||CGImageGetHeight(a)!=CGImageGetHeight(b))return 0;
+    NSBitmapImageRep *x=[[NSBitmapImageRep alloc]initWithCGImage:a],*y=[[NSBitmapImageRep alloc]initWithCGImage:b];
+    const NSUInteger width=CGImageGetWidth(a),height=CGImageGetHeight(a),xbpp=x.bitsPerPixel/8,ybpp=y.bitsPerPixel/8;
+    if(xbpp<3||ybpp<3||!x.bitmapData||!y.bitmapData)return 0;
+    NSUInteger changed=0;
+    for(NSUInteger row=0;row<height;row++)for(NSUInteger col=0;col<width;col++){
+        const uint8_t *p=x.bitmapData+row*x.bytesPerRow+col*xbpp,*q=y.bitmapData+row*y.bytesPerRow+col*ybpp;
+        if(abs((int)p[0]-q[0])+abs((int)p[1]-q[1])+abs((int)p[2]-q[2])>18)++changed;
+    }
+    return changed;
+}
 int main(int argc,const char **argv){
     @autoreleasepool {
         if(argc!=4 || strcmp(argv[2],"--breach-level") || strcmp(argv[3],"perihelion-relay"))return 2;
@@ -112,24 +126,39 @@ int main(int argc,const char **argv){
             WorldTrace h=[depot.collision traceFrom:p to:p-(simd_float3){0,.6f,0} mins:zero maxs:zero purpose:WorldTraceSolid];
             REQUIRE(!h.hit&&!h.startSolid,@"one of four genuine deck apertures has an unexpected solid floor");
         }
-        __block int charts=0,missing=0,propBatches=0,propRGB=0;NSMutableSet *materials=[NSMutableSet set];
-        [depot.node enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL *stop){
-            SCNMaterial *m=n.geometry.firstMaterial;if(![m.name hasPrefix:@"perihelion/"])return;
-            ++charts;[materials addObject:m];if(!m.diffuse.contents||!m.multiply.contents||m.multiply.mappingChannel!=1||[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count<2)++missing;
-            if([m.name hasPrefix:@"perihelion/prop_"]){
-                ++propBatches;SCNGeometrySource *color=[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].firstObject;
-                if(!color || !color.floatComponents || color.componentsPerVector!=4 || color.bytesPerComponent!=sizeof(float)){++missing;return;}
-                const uint8_t *bytes=color.data.bytes;NSUInteger stride=color.dataStride,offset=color.dataOffset;
-                for(NSUInteger i=0;i<color.vectorCount;++i){
-                    simd_float4 rgb;NSUInteger at=offset+i*stride;
-                    if(at>color.data.length||color.data.length-at<sizeof(rgb)){++missing;break;}
-                    memcpy(&rgb,bytes+at,sizeof(rgb));
-                    if(!isfinite(rgb.x)||!isfinite(rgb.y)||!isfinite(rgb.z)){++missing;break;}
-                    if(rgb.x<.98f||rgb.y<.98f||rgb.z<.98f)++propRGB;
-                }
-            }
-        }];
-        REQUIRE(charts>0&&!missing&&propBatches>0&&propRGB>4000,@"actual orbital BSP structural lightmaps or real prop RGB streams missing");
+        // Keep the live camera, stencil shadows, bloom, HUD and time fixed.
+        // Confirm that both the real game fog and the shot light reach BSP pixels.
+        @autoreleasepool {
+            NSImage *gameplay=RenderImage(r,portrait);
+            NSDictionary *stats=depot.staticWorld.metalGeometryStats;
+            NSUInteger frames=[stats[@"encodedFrames"] unsignedIntegerValue];
+            REQUIRE(frames && [stats[@"lastDraws"] unsignedIntegerValue] && !depot.staticWorld.node.geometry &&
+                    !depot.staticWorld.node.childNodes.count,@"actual orbital BSP did not encode Metal geometry draws");
+            __block NSUInteger propBatches=0,propRGB=0;
+            [depot.staticWorld enumerateVertexColors:^(NSString *name,const uint8_t *rgba,NSUInteger count,NSUInteger stride) {
+                if (![name hasPrefix:@"textures/perihelion/prop_"]) return;
+                propBatches++;
+                for (NSUInteger i=0;i<count;i++,rgba+=stride)
+                    if (rgba[0]<250 || rgba[1]<250 || rgba[2]<250) propRGB++;
+            }];
+            REQUIRE([stats[@"lightmapPages"] unsignedIntegerValue] && propBatches && propRGB>4000,
+                    @"actual orbital BSP lightmaps or packed prop vertex colors missing");
+            [depot.staticWorld setVisibilityTexture:nil bounds:(simd_float4){0}];
+            NSImage *visible=RenderImage(r,portrait);
+            NSUInteger fogPixels=ChangedPixels(gameplay,visible);
+            REQUIRE(fogPixels>100,@"live tactical visibility did not change BSP pixels");
+            simd_float3 position=refresh.cameraNode.simdWorldPosition+(simd_float3){0,-5,0};
+            BreachEffectLight pulse={.position=position,.color={1,.55f,.2f},.radius=100,.energy=1};
+            [depot updateEffectLight:pulse];
+            NSUInteger lightPixels=ChangedPixels(visible,RenderImage(r,portrait));
+            REQUIRE(lightPixels>25,@"Metal effect light did not change BSP pixels");
+            [depot updateEffectLight:(BreachEffectLight){0}];
+            [mode updateFog];
+            REQUIRE([depot.staticWorld.metalGeometryStats[@"encodedFrames"] unsignedIntegerValue]>=frames+2,
+                    @"BSP Metal world did not encode both lighting comparisons");
+            printf("Metal BSP fogPixels=%lu lightPixels=%lu propRGB=%lu\n",
+                   (unsigned long)fogPixels,(unsigned long)lightPixels,(unsigned long)propRGB);
+        }
         int corporal=[g[@"corporal"]intValue];BreachTacticsCell start=Cell(units[corporal]),goal=start;
         REQUIRE(Same([mode drawnCell:corporal],start),@"actual corporal starts on wrong deck cell");
         for(int d=0;d<4;++d)if(OpenEdge(tiles,edges,w,h,start.x,start.z,d)){
@@ -191,8 +220,9 @@ int main(int argc,const char **argv){
         }
         REQUIRE(won&&totalMoves>20&&totalShots>0,@"actual game did not complete the five waypoints and extraction in three normal attempts");
         // Clearly separate unmodified live gameplay screenshots above from
-        // environment-only review cameras below. Only remove tactical fog from
-        // the actual baked world for art inspection; keep all Q3/PVS/lighting.
+        // environment-only review cameras below. Clear the Metal visibility
+        // mask and dynamic-node fog modifiers while keeping Q3/PVS/lighting.
+        [depot.staticWorld setVisibilityTexture:nil bounds:(simd_float4){0}];
         WorldEnumerateStaticMaterials(depot,^(NSString *name,SCNMaterial *m){
             NSMutableDictionary *mods=[m.shaderModifiers mutableCopy];[mods removeObjectForKey:SCNShaderModifierEntryPointFragment];m.shaderModifiers=mods;
         });
@@ -213,7 +243,11 @@ int main(int argc,const char **argv){
             [depot updateForCamera:camera viewport:landscape time:2];[SCNTransaction flush];
             REQUIRE(Snapshot(r,landscape,dir,@(shots[i].name)),@"actual environment-only capture failed");
         }
-        printf("PASS actual mission chooser and order playback, native GPU=%s physicalFloor=%d cardinal=%d diagonal=%d openSight=%d blockedSight=%d charts=%d sharedMaterials=%lu vertexPropBatches=%d nonwhitePropVertices=%d\n",device.name.UTF8String,floor,cardinal,diagonal,sightOpen,sightBlocked,charts,(unsigned long)materials.count,propBatches,propRGB);
+        NSDictionary *finalStats=depot.staticWorld.metalGeometryStats;
+        printf("PASS actual mission chooser and order playback, native GPU=%s physicalFloor=%d cardinal=%d diagonal=%d openSight=%d blockedSight=%d encodedFrames=%lu lastDraws=%lu\n",
+               device.name.UTF8String,floor,cardinal,diagonal,sightOpen,sightBlocked,
+               (unsigned long)[finalStats[@"encodedFrames"] unsignedIntegerValue],
+               (unsigned long)[finalStats[@"lastDraws"] unsignedIntegerValue]);
         return 0;
     }
 }
