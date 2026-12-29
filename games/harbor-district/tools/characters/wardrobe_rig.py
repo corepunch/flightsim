@@ -1,5 +1,7 @@
 """Write the wardrobe rig in its native hierarchy, axes and metres."""
+import ast
 from pathlib import Path
+import subprocess
 import sys
 import numpy as np
 import usd_format as usd
@@ -21,6 +23,30 @@ class Rig:
         self.bind = np.linalg.inv(np.array(inverse).reshape(-1,4,4).transpose(0,2,1))
         self.points = dict(zip(self.names,self.bind[:,:3,3]))
 
+    @classmethod
+    def from_clip(cls, path):
+        """Reuse the shipped wardrobe bind when authoring an independent mesh."""
+        scene = subprocess.check_output(["usdcat", str(path)], text=True)
+
+        def field(name):
+            return scene.split(" " + name + " = ", 1)[1].splitlines()[0]
+
+        def matrices(name):
+            # Keep signed zeros so the native skeleton signature round-trips.
+            raw = field(name).translate(str.maketrans('', '', '()[]'))
+            return np.fromstring(raw, sep=',').reshape(-1,4,4).transpose(0,2,1)
+
+        rig = cls.__new__(cls)
+        rig.source = path
+        rig.paths = ast.literal_eval(field("joints"))
+        rig.names = [p.split("/")[-1] for p in rig.paths]
+        rig.parents = [rig.paths.index(p.rsplit("/", 1)[0]) if "/" in p else -1
+                       for p in rig.paths]
+        rig.bind = matrices("bindTransforms")
+        rig.rest = matrices("restTransforms")
+        rig.points = dict(zip(rig.names, rig.bind[:, :3, 3]))
+        return rig
+
     def clip(self, rotations, shift):
         """Encode local rotations about the wardrobe's bind pivots in joint axes."""
         axes = self.bind[:,:3,:3]
@@ -31,7 +57,7 @@ class Rig:
         t[:,0] += shift
         return t,usd.quaternions(local)
 
-    def usd(self, clip=None, mesh=None, double_sided=False):
+    def usd(self, clip=None, mesh=None, double_sided=False, texture="Body.jpg"):
         array, matrix = usd.values, usd.matrix
         lines = usd.skeleton(self.paths,self.bind,self.rest,clip)
         if mesh is not None:
@@ -64,7 +90,7 @@ class Rig:
     }}
     def Material "Clothing" {{
         token outputs:surface.connect = </Actor/Clothing/Surface.outputs:surface>
-        token inputs:frame:stPrimvarName = "st"
+        string inputs:frame:stPrimvarName = "st"
         def Shader "Surface" {{
             uniform token info:id = "UsdPreviewSurface"
             color3f inputs:diffuseColor.connect = </Actor/Clothing/Atlas.outputs:rgb>
@@ -73,12 +99,12 @@ class Rig:
         }}
         def Shader "UV" {{
             uniform token info:id = "UsdPrimvarReader_float2"
-            token inputs:varname.connect = </Actor/Clothing.inputs:frame:stPrimvarName>
+            string inputs:varname.connect = </Actor/Clothing.inputs:frame:stPrimvarName>
             float2 outputs:result
         }}
         def Shader "Atlas" {{
             uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @Body.jpg@
+            asset inputs:file = @{texture}@
             token inputs:sourceColorSpace = "sRGB"
             float2 inputs:st.connect = </Actor/Clothing/UV.outputs:result>
             token inputs:wrapS = "clamp"
