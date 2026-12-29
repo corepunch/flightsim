@@ -5,15 +5,45 @@
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 
-HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surface)(simd_float2)) {
+// Follow the pitch of a bridge or ramp without probing individual tires.
+static float RouteGrade(HPatrol *path) {
+    NSData *heights = path.heights;
+    if (!heights) return 0;
+    NSInteger i = path.next;
+    NSArray *points = path.route;
+    if (i <= 0 || i >= points.count || heights.length != points.count * sizeof(float)) return 0;
+    const float *levels = heights.bytes;
+    float span = simd_distance(HRoutePointAt(points,i), HRoutePointAt(points,i-1));
+    return span > .001f ? (levels[i] - levels[i-1]) / span : 0;
+}
+
+HCarGround HFitCarGround(HCar *car, float wheelWidth, float contact, float (NS_NOESCAPE ^surface)(simd_float2)) {
+    float level = 0, grade = 0;
+    if (contact < 1) {
+        NSNumber *deck = car.travelHeight;
+        level = deck ? deck.floatValue : surface(car.position);
+        if (deck) grade = RouteGrade(car.patrol);
+    }
+    if (contact == 0) {
+        simd_quatf heading = simd_quaternion(-car.yaw, (simd_float3){0,1,0});
+        if (grade) heading = simd_mul(heading, simd_quaternion(atanf(grade), (simd_float3){1,0,0}));
+        simd_float4x4 pose = simd_matrix4x4(heading);
+        pose.columns[3] = (simd_float4){car.position.x,level,car.position.y,1};
+        return (HCarGround){.pose=pose};
+    }
     simd_float2 nose = HForward(car.yaw);
     simd_float2 tread = (simd_float2){-nose.y, nose.x} * (wheelWidth * 0.4f);
+    simd_float2 slope = nose * grade;
     simd_float2 wheels[4];
     simd_float4 heights;
     for (int i = 0; i < 4; i++) {
         wheels[i] = [car.model center:i].xz;
         simd_float2 point = [car worldPoint:wheels[i]];
         heights[i] = fmaxf(surface(point), fmaxf(surface(point - tread), surface(point + tread)));
+        if (contact < 1) {
+            float lane = level + simd_dot(point - car.position, slope);
+            heights[i] = lane + (heights[i] - lane) * contact;
+        }
     }
     VehicleGround fit = VehicleFitGround(car.position, car.yaw, wheels, heights,
                                          car.model.wheelbase, car.model.rearOffset);
@@ -206,14 +236,14 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 @property(nonatomic, readonly) simd_float4x4 bodyPose;
 - (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art;
 - (void)selectLOD:(simd_float3)eye;
-- (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city;
+- (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city contact:(float)contact;
 @end
 
 @implementation HVehicleView {
     BOOL _distant, _hasContact;
     RenderArticulationStamp _articulation; // valid only for this mounted body and its four hubs
     simd_float2 _position;
-    float _yaw;
+    float _yaw, _contact;
     NSNumber *_deck;
     simd_float4 _travel;
 }
@@ -225,6 +255,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
                     !car.flow && !car.bus && car.civilianDriver == nil;
         if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
+        _articulation.restSubmitted = YES; // mountOn: installs the unloaded hubs at their model centres.
     }
     return self;
 }
@@ -244,33 +275,44 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     _mounted.far.hidden = !next;
 }
 
-- (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city {
+- (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city contact:(float)contact {
     if (actor.bus) {
         [_art setOpening:actor.bus.opening forPanel:HVehiclePanelFrontRight on:_mounted];
         [_art setTransitDisplay:actor.bus on:_mounted];
     }
     NSNumber *deck = actor.travelHeight;
-    if (!_hasContact || !simd_equal(_position, actor.position) || _yaw != actor.yaw ||
+    if (!_hasContact || _contact != contact || !simd_equal(_position, actor.position) || _yaw != actor.yaw ||
         (_deck != deck && ![_deck isEqualToNumber:deck])) {
-        HCarGround ground = HFitCarGround(actor, _art.wheelWidth, ^float(simd_float2 point) {
+        HCarGround ground = HFitCarGround(actor, _art.wheelWidth, contact, ^float(simd_float2 point) {
             return [city surface:point from:deck];
         });
         _root.simdTransform = ground.pose;
+        // Moving the root alone leaves all four local wheel transforms valid.
+        if (!simd_equal(_travel, ground.travel)) RenderArticulationInvalidate(&_articulation);
         _travel = ground.travel;
+        _contact = contact;
         _position = actor.position;
         _yaw = actor.yaw;
         _deck = deck;
         _hasContact = YES;
-        RenderArticulationInvalidate(&_articulation); // contact fitting changed the rest suspension
     }
     if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
     simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
+    if (ride && contact < 1) {
+        simd_quatf tilt = simd_slerp(simd_quaternion(0.f,0.f,0.f,1.f), simd_quaternion(body), contact);
+        simd_float3 offset = body.columns[3].xyz * contact;
+        body = simd_matrix4x4(tilt);
+        body.columns[3].xyz = offset;
+    }
     _mounted.near.simdTransform = body;
     _mounted.far.simdTransform = body;
     _mounted.transitSigns.simdTransform = body;
     [_mounted.wheels enumerateObjectsUsingBlock:^(SCNNode *wheel, NSUInteger i, BOOL *stop) {
         simd_float4x4 hub = ride ? [ride wheel:i] : matrix_identity_float4x4;
-        if (!ride) hub.columns[3] = simd_make_float4([actor.model center:(int)i], 1);
+        if (contact < 1 || !ride) {
+            simd_float3 rest = [actor.model center:(int)i];
+            hub.columns[3].xyz = ride ? simd_mix(rest, hub.columns[3].xyz, contact) : rest;
+        }
         hub.columns[3].y += self->_travel[i];
         wheel.simdTransform = hub;
     }];
@@ -555,7 +597,13 @@ static int HSeatCompare(const void *a,const void *b) {
     for (HCar *car in cars) {
         if (!_vehicles[car.identifier]) [self addCar:car];
         HVehicleView *vehicle = _vehicles[car.identifier];
-        [vehicle apply:car ride:[world.physics rideFor:car.identifier] city:world.city];
+        float contact = 1;
+        if (car.patrol) {
+            float distance = simd_distance(car.position, world.player.position);
+            contact = 1 - simd_smoothstep((float)HCarFullContactMetres, (float)HCarLocalMetres, distance);
+        }
+        HCarRide *ride = contact > 0 ? [world.physics rideFor:car.identifier] : nil;
+        [vehicle apply:car ride:ride city:world.city contact:contact];
         if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
         SCNNode *chassis = vehicle.root;
         [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {

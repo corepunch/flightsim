@@ -189,6 +189,31 @@ static void CheckBoundedChassis(void) {
     street.playerPosition=lead.position;
     [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
     HCheck([physics rideFor:lead.identifier] && simd_distance(position,lead.position)<.1f);
+
+    // At speed a turning car must carry heading and velocity across the
+    // boundary, including the first tick before the suspension settles.
+    lead.patrol = TrafficPatrol(@[HBox(position), HBox(position + (simd_float2){0,-30})], 8);
+    lead.speed = 8;
+    lead.yaw = 0;
+    BOOL (^turn)(HCar *,HCarControls *)=^BOOL(HCar *car,HCarControls *out) {
+        *out=HControls(.12f,0,0); return YES;
+    };
+    for (int i=0; i<4; i++) {
+        street.playerPosition = lead.position + (simd_float2){i==0 || i==3 ? 120 : 35,0};
+        position = lead.position;
+        float yaw = lead.yaw;
+        [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:turn];
+        HCheck(([physics rideFor:lead.identifier] != nil) == (i==1 || i==2));
+        float distance = simd_distance(position, lead.position);
+        HCheck(distance > .11f && distance < .15f && fabsf(lead.speed - 8) < .3f);
+        HCheck(lead.yaw > yaw && lead.yaw - yaw < .02f);
+    }
+    float stoppedYaw = lead.yaw;
+    position = lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out) {
+        *out=(HCarControls){.12f,0,7.5f,0}; return YES;
+    }];
+    HCheck(lead.speed == 0 && lead.yaw == stoppedYaw && simd_equal(lead.position, position));
     printf("PASS: bounded vehicle physics keeps %lu/%lu chassis near the player; remote traffic advances logically.\n",
            (unsigned long)physical, (unsigned long)total);
 }

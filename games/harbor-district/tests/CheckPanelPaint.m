@@ -280,10 +280,34 @@ static void CheckVehicleAmbient(SCNMaterial *material) {
     puts("PASS: vehicle vertex visibility and panel AO affect ambient only; direct paint/specular unchanged.");
 }
 
+static void CheckTrafficGround(HCarModel *profile) {
+    HCar *car = [[HCar alloc] initWithID:@"ramp" position:(simd_float2){0,0} yaw:0 style:0 model:profile];
+    __block int samples = 0;
+    float (^road)(simd_float2) = ^float(simd_float2 point) { samples++; return 4; };
+    HCarGround flat = HFitCarGround(car, .2f, 0, road);
+    HCheck(samples == 1 && flat.pose.columns[3].y == 4 && simd_length_squared(flat.travel) == 0);
+
+    car.patrol = [HPatrol new];
+    car.patrol.route = @[HBox((simd_float2){0,10}), HBox((simd_float2){0,-10})];
+    car.patrol.next = 1;
+    float heights[] = {2,4};
+    car.patrol.heights = [NSData dataWithBytes:heights length:sizeof(heights)];
+    car.travelHeight = @3;
+    samples = 0;
+    HCarGround far = HFitCarGround(car, .2f, 0, road);
+    HCheck(samples == 0 && far.pose.columns[3].y == 3 && far.pose.columns[2].y < -.09f);
+    HCarGround middle = HFitCarGround(car, .2f, .5f, road);
+    HCarGround near = HFitCarGround(car, .2f, 1, road);
+    HCheck(samples == 24 && fabsf(middle.pose.columns[3].y - 3.5f) < .001f);
+    HCheck(far.pose.columns[2].y < middle.pose.columns[2].y && middle.pose.columns[2].y < near.pose.columns[2].y);
+    HCheck(near.pose.columns[3].y == 4);
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         HVehicleArtLibrary *fleet = [HVehicleArtLibrary new];
         HCarModel *profile = HCarModel.sedan;
+        CheckTrafficGround(profile);
         HVehicleArt *art = [fleet required:profile];
         HCheck(fabs(art.floorPan.center.y - 0.262) < 0.001);
         HCheck(fabs(art.floorPan.extent.x - 0.934) < 0.001 && fabs(art.floorPan.extent.y - 2.309) < 0.001);
@@ -528,7 +552,7 @@ int main(int argc, const char *argv[]) {
                 BOOL raised = side * simd_dot(delta, (simd_float2){-nose.y, nose.x}) > 0.4 && (!diagonal || simd_dot(delta, nose) > 0);
                 return raised ? 1.13 : 1;
             };
-            HCarGround road = HFitCarGround(parked, art.wheelWidth, height);
+            HCarGround road = HFitCarGround(parked, art.wheelWidth, 1, height);
             HCheck(road.pose.columns[0].y * side > 0.035);
             for (int i = 0; i < 4; i++) {
                 simd_float3 wheel = [profile center:i];
@@ -564,7 +588,7 @@ int main(int argc, const char *argv[]) {
                 }
             }
             HCheck(root);
-            HCarGround road = HFitCarGround(car, [fleet required:car.model].wheelWidth, ^float(simd_float2 point) {
+            HCarGround road = HFitCarGround(car, [fleet required:car.model].wheelWidth, 1, ^float(simd_float2 point) {
                 return [world.city surface:point from:car.travelHeight];
             });
             HCheck(simd_distance(root.simdTransform.columns[3], road.pose.columns[3]) < 0.001);

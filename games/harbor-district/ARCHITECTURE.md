@@ -148,12 +148,17 @@ preference when the slots are full. A headless `SCNRenderer` advances
 this local scene on the mission clock.
 
 All drivers choose steering, engine force and braking from one snapshot.
-Outside the solver a bicycle model integrates speed, heading and distance,
-honoring the same stopping clearance. The route, stop schedule, damage,
-occupants and deck stay on the original car. Reentry seeds a new chassis
-from its current pose and velocity. Remote traffic uses lane conflicts and
-stopping distances without simulating suspension forces or impact impulses.
-The display still fits each mounted car to the four road contact points.
+Only route pairs within the combined 44 m look-ahead need conflict samples.
+Outside the solver a bicycle model integrates speed and heading over the
+distance allowed by the same stopping clearance. The route, stop schedule,
+damage, occupants and deck stay on the original car. Reentry seeds a new
+chassis from its current pose, forward speed and turn rate.
+
+Beyond 42 m the display moves a routed vehicle as one rigid model. It uses
+the lane's elevation and pitch on graded roads or one centre height on
+ordinary ground. From 42 m to 30 m it smoothly blends in four tire contacts,
+body tilt and suspension travel. The solver activates before that band so
+the springs can settle. Driver and seat transitions retain full contact.
 The player car enters the solver when the driver's hips reach the driver's seat
 in [CarTransition](cgame/HTransition.m). A 120 kg driver brings
 the car from 1,450 to 1,570 kg. Each body's front door hinge and seat

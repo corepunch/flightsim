@@ -294,7 +294,11 @@ enum { HMaximumChassis=32 };
 static float ActivationRange(HCar *car,BOOL resident) {
     // At traffic speed, allow about a second of approach before entering
     // the inner 42 m. The outer 16 m absorb small reversals at the boundary.
-    return 42.f+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y+(resident?16.f:0);
+    return HCarLocalMetres+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y+(resident?16.f:0);
+}
+
+static float RouteCurvature(HCar *car, HCarControls controls) {
+    return tanf(controls.steering) / fmaxf(.5f, car.model.wheelbase);
 }
 
 @implementation HCarPhysics {
@@ -399,21 +403,20 @@ static float ActivationRange(HCar *car,BOOL resident) {
     // Remote traffic still consumes the same controller output and advances
     // its route state, but it does not allocate a SceneKit body or four wheels.
     float oldSpeed = car.speed;
+    if (oldSpeed == 0 && controls.drive <= 0) return;
     float speed = fmaxf(0, oldSpeed + (controls.drive - controls.brake) * dt);
-    float wheelbase = fmaxf(.5f, car.model.wheelbase);
-    float yaw = car.yaw + speed * tanf(controls.steering) / wheelbase * dt;
-    simd_float2 direction = HForward(yaw);
     float travel = (oldSpeed + speed) * .5f * dt;
     if (isfinite(controls.clearance) && travel >= controls.clearance) {
         travel=fmaxf(0,controls.clearance); speed=0;
     }
-    simd_float2 next = car.position + direction * travel;
+    float turn = travel * RouteCurvature(car, controls);
+    simd_float2 next = car.position + HForward(car.yaw + turn * .5f) * travel;
     if (street.city && ![street.city contains:next margin:0]) {
         car.speed = 0;
         return;
     }
     car.position = next;
-    car.yaw = yaw;
+    car.yaw += turn;
     car.speed = speed;
 }
 - (BOOL)updateBarriers:(NSSet<NSValue *> *)solids {
@@ -510,7 +513,14 @@ static float ActivationRange(HCar *car,BOOL resident) {
                 changed = YES;
             }
         } else {
+            BOOL entering = !chassis && street && hasInput && !load && car.patrol;
             chassis = [[HChassis alloc] initWithCar:car scene:_scene driver:load replacing:chassis];
+            // The route integrator turns about negative world Y. Carry its
+            // yaw rate through the first step, before the tires take load.
+            if (entering) {
+                float rate = car.speed * RouteCurvature(car, input);
+                chassis.body.angularVelocity = SCNVector4Make(0, -1, 0, rate);
+            }
             _chassis[car.identifier] = chassis;
             changed = YES;
         }
