@@ -21,6 +21,28 @@ class TransportTests(unittest.TestCase):
         cls.water=geo.union_all([geo.Polygon(r['points']) for r in cls.plan['surfaces'] if r['kind']=='water'])
         cls.road=geo.union_all([geo.LineString(r['points']).buffer(cls.plan['profiles'][r['profile']]['width']/2,cap_style='flat') for r in cls.plan['roads']])
 
+    def test_port_fortune_relief_and_terraces(self):
+        height=self.city.elevation
+        # The Ocean Downtown bluff crests inland; the level rail and beach
+        # are working surfaces, not places to add a cosmetic wave.
+        core,bluff,promenade=height([(500,-240),(700,-240),(830,-240)])
+        self.assertAlmostEqual(core,0)
+        self.assertGreater(bluff-max(core,promenade),3.5)
+        self.assertGreater(height((700,-300))-promenade,6.0)
+        self.assertAlmostEqual(promenade,0)
+        rail=[(x,z) for x in range(-490,491,10) for z in (-4,0,4)]
+        self.assertLess(np.max(np.abs(height(rail))),.011)
+        west,saddle,east=height([(-200,-800),(0,-800),(100,-800)])
+        self.assertGreater(min(west,east)-saddle,2.0)
+        # Actual district road polylines, not control-point finite differences.
+        worst=0.
+        for road in self.plan['roads']:
+            line=geo.LineString(road['points'])
+            d=np.linspace(0,line.length,int(np.ceil(line.length/2))+1)
+            xy=geo.get_coordinates(geo.line_interpolate_point(line,d))
+            worst=max(worst,np.max(abs(np.diff(height(xy)))/np.diff(d)))
+        self.assertLessEqual(worst,.10)
+
     def test_grade_and_real_tunnel(self):
         for way,data in self.transport.ways:
             delta=np.diff(data[:,:2],axis=0)

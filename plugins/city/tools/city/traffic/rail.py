@@ -50,7 +50,7 @@ def portals(rail,road,obstacles,bays,*,frame=FRAME):
 def side_access(station, supports, height):
     """Fit real station-side upper stairs without using the track concourse.
 
-    The output is art geometry only; no new walk graph/deck/collision records.
+    The same fitted landings and treads feed the pedestrian contact map.
     Fit the disclosed station with its actual street stair layout, platform
     canopy bays and cooked portal steelwork, not a fictional second entrance.
     """
@@ -88,9 +88,9 @@ def side_access(station, supports, height):
         if abs(a[1]-b[1])>.01:continue
         stationY=(a[1]+b[1])/2
         if lowZ<=stationY<=highZ:near.append((stationY,max(abs(a[0]),abs(b[0]))))
-    if len(near)!=1:
-        raise ValueError('Side access needs one known center-column portal')
-    portalZ,portalX=near[0]
+    if len(near)>1:
+        raise ValueError('Side access cannot fit between two center supports')
+    portalZ,portalX=near[0] if near else (0.,0.)
     # Portal cap and crossbeam do not extend into outer 2m walking corridor.
     if outerInner-portalX<.5:
         raise ValueError('Side access leaves no clear outer landing corridor')
@@ -113,8 +113,14 @@ def side_access(station, supports, height):
         if end-(deckStart+i*pitch)<.18 or deckStart+(i+1)*pitch-landEnd<.18:continue
         # Do not let any further steel portal intersect the upper flight or
         # landing; the foot of the center portal is behind the entry cut.
-        if any(start-.45<local(p[0])[1]<landEnd+.45 for p in supports):continue
-        return dict(outerInner=outerInner,outerEdge=outerEdge,lowerStart=lowZ,lowerEnd=highZ,
+        # A portal may support a finished top landing: its cap is below
+        # rail height, with the landing soffit .70m above rail height.
+        # It must never intersect a rising flight or its turning landing.
+        directions=(1,) if near else (1,-1)
+        direction=next((v for v in directions if not any(
+            entry-.45 < v*local(pair[0])[1] < end+.45 for pair in supports)),None)
+        if direction is None:continue
+        return dict(direction=direction,outerInner=outerInner,outerEdge=outerEdge,lowerStart=lowZ,lowerEnd=highZ,
                     innerEdge=inner-.20,entry=entry,upperStart=start,upperEnd=end,
                     landingEnd=landEnd,stairCenter=stairCenter,stairWidth=stairWidth,rises=rises)
     raise ValueError('Side access has no clear platform canopy bay')

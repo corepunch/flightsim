@@ -1,0 +1,20 @@
+<prefab up="y" front="+z">
+  <!-- Original cast-bronze Art Deco relief. Centimetres. Back plane z=0,
+       the sculpted rays and beveled rim project into the room. -->
+  <material id="walnut" color=".254 .187 .144"/>
+  <material id="bronze" color=".63 .47 .25"/>
+  <material id="stone" color=".77 .73 .65"/>
+  <shape name="cast_mahogany_mount" material="walnut" closed="1" v="-58 -30 -45 -45 45 -45 58 -30 58 30 45 45 -45 45 -58 30" pos="0 0 0"><extrude amount="3.2"/><bevel amount="1.1" bevelSegments="1"/></shape>
+  <shape name="cast_bronze_octagonal_rim" material="bronze" closed="1" v="-53 -28 -42 -40 42 -40 53 -28 53 28 42 40 -42 40 -53 28" pos="0 0 3"><extrude amount="2.6"/><bevel amount=".65" bevelSegments="1"/></shape>
+  <shape name="honed_stone_inset" material="stone" closed="1" v="-48 -26 -39 -35 39 -35 48 -26 48 26 39 35 -39 35 -48 26" pos="0 0 5.2"><extrude amount="1.6"/><bevel amount=".5" bevelSegments="1"/></shape>
+  <!-- Stepped, radiating cast ribs. Different real projection and taper. -->
+  <shape name="bronze_ray_centre" material="bronze" closed="1" v="-3 -15 3 -15 7 28 0 33 -7 28" pos="0 0 6.7"><extrude amount="3.7"/><bevel amount=".6" bevelSegments="1"/></shape>
+  <shape name="bronze_ray_left_inner" material="bronze" closed="1" v="-6 -15 -3 -12 -15 30 -22 27 -17 14" pos="0 0 6.7"><extrude amount="3.2"/><bevel amount=".5" bevelSegments="1"/></shape>
+  <shape name="bronze_ray_right_inner" material="bronze" closed="1" v="6 -15 17 14 22 27 15 30 3 -12" pos="0 0 6.7"><extrude amount="3.2"/><bevel amount=".5" bevelSegments="1"/></shape>
+  <shape name="bronze_ray_left_middle" material="bronze" closed="1" v="-9 -16 -4 -11 -31 17 -38 12 -30 2" pos="0 0 6.7"><extrude amount="2.8"/><bevel amount=".5" bevelSegments="1"/></shape>
+  <shape name="bronze_ray_right_middle" material="bronze" closed="1" v="9 -16 30 2 38 12 31 17 4 -11" pos="0 0 6.7"><extrude amount="2.8"/><bevel amount=".5" bevelSegments="1"/></shape>
+  <shape name="bronze_ray_left_outer" material="bronze" closed="1" v="-11 -18 -7 -12 -41 -4 -44 -12 -28 -15" pos="0 0 6.7"><extrude amount="2.3"/><bevel amount=".4" bevelSegments="1"/></shape>
+  <shape name="bronze_ray_right_outer" material="bronze" closed="1" v="11 -18 28 -15 44 -12 41 -4 7 -12" pos="0 0 6.7"><extrude amount="2.3"/><bevel amount=".4" bevelSegments="1"/></shape>
+  <rect name="bronze_fan_plinth" material="bronze" size="68 9" pos="0 -26 7.3"><fillet radius="2" segments="2"/><extrude amount="2.7"/><bevel amount=".6" bevelSegments="1"/></rect>
+  <shape name="central_bronze_diamond" material="bronze" closed="1" v="0 -24 11 -16 0 -7 -11 -16" pos="0 0 10.1"><extrude amount="2.2"/><bevel amount=".4" bevelSegments="1"/></shape>
+</prefab>

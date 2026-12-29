@@ -1,0 +1,135 @@
+{
+  "bake": {
+    "actualBytes": 3883000,
+    "actualRenderedTriangles": 40032,
+    "actualSHA256": "a0f8564211de36802f4a4af727d00be40bbf2b92b374142c9c6eeffa8bdbc41a",
+    "lightmapDensity": 0.48,
+    "lightmapPages": 5,
+    "radiosityBounces": 2,
+    "visClusters": 500
+  },
+  "compiler": "NetRadiant q3map2 2.5.17n-git-68ecbed",
+  "design": {
+    "designMinutes": [
+      25,
+      35
+    ],
+    "enemies": 8,
+    "id": "flooded-maintenance",
+    "regionalWaves": 1,
+    "rooms": 9,
+    "routeCells": [
+      15,
+      24,
+      14,
+      17,
+      24,
+      15
+    ],
+    "soloRouteSteps": 109,
+    "ventWaves": 5,
+    "walkable": 748
+  },
+  "independentPhysicalAudit": {
+    "legalUndirectedBodySweeps": 2131,
+    "propBodyIntersections": 0,
+    "renderedPropTrianglesChecked": 31686,
+    "standable": 748,
+    "trueHeightTransitions": 24,
+    "wide2x2": {
+      "directedSweeps": 508,
+      "legalAnchors": 145
+    },
+    "wide3x3": {
+      "directedSweeps": 106,
+      "legalAnchors": 40
+    }
+  },
+  "level": "flooded-maintenance",
+  "package": {
+    "battlefieldSHA256": "c7ce680103ee34fbf08ea0c4f49961b9d4c4b3c47487f790870a1d6e401a5d38",
+    "eventsSHA256": "bb6e46b64c21632a52ecd6348a6cfa077df5d4d5b1897c455062c81151401b3a",
+    "signSHA256": {
+      "sump-dewater.png": "c3f299bea9a3f1f2cac2059f67aec57411c315f3d5e9b4b91c11bf5b8cd02ef2",
+      "sump-gauge.png": "8b5466b59a69b4f9e6f0b9ad0b8526994999e741d94cc9c6ac025f10deaefcdd",
+      "sump-intake.png": "2c4b0cdcab05779e340f3cd6e344cd48b062d1d33cc9bee22889fcad45314967",
+      "sump-lock.png": "995536364a495f9440cdd8aa915480404b3d095f14d2daf6e7e1ac7bccb92e64",
+      "sump-relay.png": "080e7c7ae0d8b525871a56c3c2ed652ce85e461613d5fd684950fe23917d6191",
+      "sump-return.png": "b1fa89c4b7079cdf62e9914d4bf3023c9324ea5a982d64f69257a6207f116f71"
+    },
+    "surfacePins": {
+      "andromeda-floor/intake": "0eb5f62b60ef9c284ffa44d7ed1511809722e43497c7517e139609cc19c3b2f7",
+      "andromeda-floor/pressure": "8da9a27747dee11c25202510bac1f26f48f778319b6dcaef6957e63ed929b3ba",
+      "andromeda-floor/service-lane": "ab4fe643a0a9f3a5e4662b45c6c67634c1404842d15169613a147dba73f84a74",
+      "andromeda-floor/work-pad": "4520e0725844e1311f4678b4c9afed336f51f7221b0d635ee27ff1dffa15be5d",
+      "andromeda-trim/sill": "880c72feb1d3e06ed73ee9c6af6e3e50a036085afcf59f835c323e6ab45107a3",
+      "industrial/ceramic": "c4a2e485b8524f989a71f3ecacb2e65ffec55e59b87fc9a0361a7e5af3c21cbe",
+      "industrial/foundry": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b",
+      "industrial/grate": "06daaf154fe428bc79889dc1d5bc83be125288a0e00d5d93e1441a592841e805",
+      "industrial/oxide": "aaad6bc67f53ff82f8518c73173756cb5eca63052ba6c9738461de1d019f3140",
+      "industrial/prop-detail": "650feabc64e1bdeddcc20b69a46a9dcc1da2db444b77b8d5d10378537b714c3f",
+      "industrial/skirting": "706fa48c25de8ba42e738bb20aa5b1d33014bba736c6bc7a663c3ef69f82aea2",
+      "industrial/sump-water": "74f42b2c5997ede561403603e43cc9ebdd7106ef880f1e0328f7dcff5d763f43",
+      "industrial/zinc": "215fd47bed89f4a87a26057a344619f8a1779e51dde050f2680238e7b13f5813"
+    },
+    "waterSHA256": "74f42b2c5997ede561403603e43cc9ebdd7106ef880f1e0328f7dcff5d763f43"
+  },
+  "portablePlay": {
+    "allDormantReleased": true,
+    "completeWins": 32,
+    "consoleUsesEach": 3,
+    "humanMinutesNotMeasured": true,
+    "moveTurnsWithoutPlayerShot": {
+      "max": 21,
+      "min": 15,
+      "total": 578
+    },
+    "moves": {
+      "max": 130,
+      "min": 109,
+      "total": 3840
+    },
+    "objectivesEach": 6,
+    "pairedDirectAndFullSHA256": "5fcf3bc17b084208cbdfa99f9ed0ee0afcc7e610b3108d2dca182e6d145a131b",
+    "seedCount": 32,
+    "shots": {
+      "max": 41,
+      "min": 20,
+      "total": 985
+    },
+    "traceRecords": 5966,
+    "turns": {
+      "max": 34,
+      "min": 30,
+      "total": 1013
+    },
+    "wideContacts": {
+      "max": 1,
+      "min": 0,
+      "total": 3
+    },
+    "wideProjectiles": {
+      "max": 0,
+      "min": 0,
+      "total": 0
+    },
+    "wideSteps": {
+      "max": 4,
+      "min": 2,
+      "total": 75
+    }
+  },
+  "schema": 1,
+  "source": {
+    "aseSHA256": "4f2f319f78ca62187765d79a781bedf682ea96c563953bc55101a364c066232e",
+    "authoredBattlefieldCanonicalSHA256": "93048884e95b73d8c1190897894b152fe519f8f07a59800e08f47e90d54ecb4d",
+    "eventCanonicalSHA256": "de28f5e26d8e3dec47f683b1053c76d0ce6ac3fbae9efad3f9eb90d73b512c2f",
+    "scriptSHA256": {
+      "games/signal-breach/tools/build_sump_water.py": "2df8e1b9993383f539a2216cbaa3ffe59834e813493311369c92961917df4717",
+      "games/signal-breach/tools/campaign_decks.py": "8d1aa03fca084b3252aab1f991ebc058638db0069ddd322e3b912eb236e14ed0",
+      "games/signal-breach/tools/campaign_sump.py": "439f7d7fa745f195c87d7f0f4f2aa0bb24db1edc1df782ede17f900d67006822",
+      "games/signal-breach/tools/cook_campaign.py": "726b43bc898813b26f40dd010c7df7cf1d1ab3fac59d21f8f09cf13c8205e6f7"
+    },
+    "worldCanonicalSHA256": "803e854383a887cd714c6d1f50bedd7b30eb94d8aa86ecf72a5dbaddd886b05c"
+  }
+}

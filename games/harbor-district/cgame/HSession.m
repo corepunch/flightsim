@@ -1,21 +1,37 @@
 #import "Harbor.h"
+#import "../../../sources/render/ReviewModels.h"
+#import "HCharacterVisual.h"
+#import "HInterior.h"
+#import "LocalPreviewStorage.h"
 #import "World.h"
 #import "Common.h"
 #import <Metal/Metal.h>
 
 @implementation HSession {
     HWorld *_game;
+    HCharacterVisualLibrary *_characters;
     HRenderer *_renderer;
-    HHUD *_overlay;
+    id<HGameplayHUD> _overlay;
     SCNScene *_scene;
     SCNNode *_camera;
     HarborInput _pending;
     float _accumulator;
     BOOL _mapPaused;
+    CGSize _lastHUDViewport;
     id<HNavigation> _navigation;
     HNavigationGuide *_guide;
     HCheckpointStore *_checkpoints;
     BOOL _checkpointBlocked,_checkpointReset;
+    HAudio *_sound;
+    BOOL _soundEnabled;
+    NSArray<HInteriorPortal *> *_interiorPortals;HInteriorPortal *_visitedPortal;
+    HInterior *_interior;
+    WorldScene *_worldScene;
+    __weak SCNNode *_hostParent;
+    SCNNode *_exteriorRoot;
+    __weak id<WorldRenderer> _exteriorStatic;
+    NSString *_transitionNotice;
+
 }
 
 - (instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
@@ -25,9 +41,59 @@
 - (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    return [self initWithMapDirectory:map questPack:pack checkpoints:enabled checkpointDirectory:checkpointDirectory
+                                scene:scene camera:camera parent:parent worldScene:worldScene hudClass:HHUD.class];
+}
+- (instancetype)initWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass {
+    if (!(self = [self initSimulationWithMapDirectory:map questPack:pack checkpoints:enabled
+                                  checkpointDirectory:checkpointDirectory])) return nil;
+    _scene = scene;
+    _camera = camera;
+    _worldScene=worldScene;_hostParent=parent;
+    _exteriorRoot=[SCNNode node];_exteriorRoot.name=@"Harbor:exterior";
+    [parent addChildNode:_exteriorRoot];
+    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters];
+    _exteriorStatic=worldScene.renderer;
+    if (!_renderer) return nil;
+    NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
+    NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
+    NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
+    _interiorPortals=layout?[HInteriorPortal portalsFromLayout:layout]:@[];
+    if (!HReviewSkip(HReviewHUD)) {
+        _overlay = [[hudClass alloc] initWithCity:_game.city low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
+        if (!_overlay) return nil;
+    }
+    if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
+    [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
+    if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
+    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    return self;
+}
+
+- (instancetype)initSimulationWithMapDirectory:(NSURL *)map {
+    return [self initSimulationWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil];
+}
+
+// One production startup for both the interactive session and numerical
+// witnesses. A review can own the real world without constructing a chart,
+// HUD, materials, city renderer or a duplicate presentation of the same city.
+- (instancetype)initSimulationWithMapDirectory:(NSURL *)map questPack:(NSData *)pack checkpoints:(BOOL)enabled
+                          checkpointDirectory:(NSURL *)checkpointDirectory {
     if (!(self = [super init])) return nil;
     NSError *error = nil;
-    _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:enabled error:&error];
+    // Validate an explicit local pack before even considering checkpoint
+    // restore. The normal stock path remains the original release store.
+    _characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
+    BOOL localPreview=_characters.localPackRequested;
+    if (enabled&&localPreview&&!checkpointDirectory) {
+        NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        checkpointDirectory=LocalPreviewDirectory(support,@"HarborDistrict",NSBundle.mainBundle.bundleIdentifier);
+        if (!checkpointDirectory) { NSLog(@"Harbor District: local preview checkpoint directory unavailable");return nil; }
+    }
+    _game = [[HWorld alloc] initWithDirectory:map content:nil deferTraffic:YES error:&error];
     if (!_game) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
     BOOL packOK=!pack||[self loadQuestPack:pack];
     if(enabled&&packOK){
@@ -36,7 +102,8 @@
         // repeated against the actual installed map on every restore.
         NSString *mapID=map?[@"survey:" stringByAppendingString:map.URLByResolvingSymlinksInPath.URLByStandardizingPath.path]:@"smena";
         NSString *identity=HCheckpointIdentity(_game.missions.definitions,mapID);
-        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory];
+        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory strictDirectory:localPreview];
+        if(localPreview&&!_checkpoints) { NSLog(@"Harbor District: refused invalid local preview checkpoint location");return nil; }
         _game.checkpointingEnabled=_checkpoints!=nil;
         NSError *readError=nil;NSDictionary *record=[_checkpoints read:&readError];
         if(!readError&&record&&![_game restoreCompletedCheckpoint:record error:&readError]&&!readError)
@@ -49,24 +116,83 @@
     }
     // Restored player/mission cars reserve their actual positions before
     // fresh public buses and ordinary ambient traffic choose stations.
+    // Only surveys cooked with validated, unobstructed pull-outs opt into
+    // this local ambient feature. Never serialize it into an authored mission.
+    if(packOK&&[_game.city respondsToSelector:@selector(serviceBays)]&&_game.city.serviceBays.count)
+        [_game enableServiceResponsePilot];
     if(![_game startTraffic:&error]){NSLog(@"Harbor District: %@",error.localizedDescription);return nil;}
-    CGImageRef chart = HCityChart(_game.city);
-    if (!chart) return nil;
-    _scene = scene;
-    _camera = camera;
-    _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:parent worldScene:worldScene];
-    if (!_renderer) return nil;
-    _overlay = [[HHUD alloc] initWithChart:chart low:HarborPoint(_game.city.low) high:HarborPoint(_game.city.high) credit:_game.credit];
-    if([_game.city respondsToSelector:@selector(navigation)])_navigation=_game.city.navigation;
-    [_overlay setCheckpointResetAvailable:_checkpoints!=nil];
-    if(_navigation){_guide=[[HNavigationGuide alloc]initWithNavigation:_navigation];[_overlay setNavigationDistricts:_navigation.districts];}
-    [self updateHUD:CGSizeMake(1280,720) aspect:16.0f/9];
+    // The session has restored its real checkpoint/quest and seeded the
+    // complete authored fleet. No passengers or stops are created here.
+    if(packOK)[_game startScheduledPassengers];
     return self;
 }
 
 static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 
-- (SKScene *)hud { return _overlay; }
+- (void)dealloc {
+    if (_worldScene.renderer==_interior.renderer || _worldScene.renderer==_exteriorStatic) _worldScene.renderer=nil;
+    [_interior.actors removeFromParentNode];[_exteriorRoot removeFromParentNode];
+}
+- (BOOL)insideLocalInterior {return _interior!=nil;}
+
+// Publish the actor/camera first, then resolve the active BSP visibility
+// from that exact native camera (including collision-adjusted third person).
+- (void)publishInteriorCameraInViewport:(CGSize)viewport dt:(float)dt {
+    [_interior publishToCamera:_camera dt:dt];
+    [_worldScene updateForCamera:_camera viewport:viewport time:_game.elapsed];
+}
+- (HInteriorPortal *)nearbyPublicDoor {
+    for(HInteriorPortal *p in _interiorPortals)if([p allowsEntry:_game])return p;
+    return nil;
+}
+- (BOOL)enterPublicDoor:(HInteriorPortal *)portal viewport:(CGSize)viewport {
+    if (!portal || !_hostParent) return NO;
+    NSError *error=nil;
+    HInterior *next=[[HInterior alloc]initWithPortal:portal player:_game.player characters:_characters error:&error];
+    if (!next) {NSLog(@"Harbor: local interior load failed: %@",error.localizedDescription);_transitionNotice=L10n(@"harbor.interior.unavailable");return NO;}
+    // Commit only after the small BSP, all materials and its starting hull
+    // have been validated. Release the real city renderer and its whole
+    // dynamic subtree; never park a hidden full city behind an interior.
+    _worldScene.renderer=nil;_exteriorStatic=nil;
+    [_exteriorRoot removeFromParentNode];_exteriorRoot=nil;_renderer=nil;
+    _scene.background.contents=nil;_scene.fogStartDistance=10000;_scene.fogEndDistance=10001;
+    _visitedPortal=portal;_interior=next;_worldScene.renderer=next.renderer;[_hostParent addChildNode:next.actors];
+    [self publishInteriorCameraInViewport:viewport dt:0];
+    [_sound setPaused:YES];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
+    return YES;
+}
+- (BOOL)leavePublicInterior {
+    // The exact outdoor state and safe doorway pose never advanced while
+    // inside. Reject failure without moving the player, clock or missions.
+    if (!_interior || ![_visitedPortal allowsEntry:_game] || !_hostParent) return NO;
+    SCNNode *root=[SCNNode node];root.name=@"Harbor:exterior";
+    WorldScene *staging=[[WorldScene alloc]initWithParent:root device:_worldScene.device];
+    SCNCamera *oldLens=_camera.camera;simd_float4x4 oldPose=_camera.simdTransform;
+    id oldBackground=_scene.background.contents,oldFog=_scene.fogColor;
+    CGFloat fogStart=_scene.fogStartDistance,fogEnd=_scene.fogEndDistance,fogDensity=_scene.fogDensityExponent;
+    HRenderer *next=[[HRenderer alloc]initWithWorld:_game scene:_scene camera:_camera parent:root worldScene:staging characters:_characters];
+    if (!next || ![_worldScene takeRendererFrom:staging]) {
+        staging.renderer=nil;_camera.camera=oldLens;_camera.simdTransform=oldPose;
+        _scene.background.contents=oldBackground;_scene.fogColor=oldFog;
+        _scene.fogStartDistance=fogStart;_scene.fogEndDistance=fogEnd;_scene.fogDensityExponent=fogDensity;
+        _transitionNotice=L10n(@"harbor.interior.unavailable");return NO;
+    }
+    [_interior.actors removeFromParentNode];_interior=nil;_visitedPortal=nil;
+    _exteriorRoot=root;_renderer=next;[_hostParent addChildNode:root];
+    _exteriorStatic=_worldScene.renderer;
+    [_sound setPaused:!_soundEnabled];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
+    return YES;
+}
+
+- (HWorld *)world { return _game; }
+- (HCharacterVisualLibrary *)characterLibrary { return _characters; }
+- (SKScene *)hud { return [_overlay isKindOfClass:SKScene.class] ? (SKScene *)_overlay : nil; }
+- (id<HGameplayHUD>)hudController { return _overlay; }
+- (void)setSoundEnabled:(BOOL)enabled {
+    _soundEnabled=enabled;
+    if(enabled&&!_sound)_sound=[HAudio new];
+    [_sound setEnabled:enabled];
+}
 - (BOOL)loadQuestPack:(NSData *)data {
     if(_checkpoints)return NO; // identity cannot change after opening a checkpoint
     NSError *error = nil;
@@ -76,6 +202,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 }
 
 - (void)updateHUD:(CGSize)viewport aspect:(float)aspect {
+    _lastHUDViewport=viewport;
+    if (HReviewSkip(HReviewHUD)) return;
     HPerson *player = _game.player;
     HCar *parked = nil;
     if (player.activity == HActivityOnFoot && _game.lastCar)
@@ -86,9 +214,17 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     HarborHUDFrame frame = {
         .viewport = viewport, .position = HarborPoint(player.position), .yaw = player.yaw,
         .cameraYaw = _game.cameraYaw, .elapsed = _game.elapsed, .driving = _game.currentCar != nil,
-        .hasParked = parked != nil, .parked = parked ? HarborPoint(parked.position) : CGPointZero,
+        .civicAlert=_game.civicAlert, .hasParked = parked != nil, .parked = parked ? HarborPoint(parked.position) : CGPointZero,
         .carClue = _game.carClue, .frontPage = frontPage, .photoMode = _game.photoMode, .shotReady = [_game shotReady:aspect]
     };
+    if (_interior) {
+        // The city chart reports its actual outside doorstep, not fictitious
+        // indoor streets. Freeze the mission clock and clear city directions.
+        [_overlay setRoadRoute:nil personal:NO requested:NO district:nil currentDistrict:_visitedPortal.name];
+        NSString *prompt=_interior.nearExit?L10n(@"harbor.interior.leave"):[NSString stringWithFormat:L10n(@"harbor.interior.visit"),_visitedPortal.name];
+        [_overlay updateFrame:frame message:_transitionNotice prompt:prompt];
+        return;
+    }
     for (NSValue *point in _game.targets) {
         if (frame.targetCount == 3) break;
         frame.targets[frame.targetCount++] = HarborPoint(HVec(point));
@@ -123,6 +259,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         [_overlay setRoadRoute:_guide.route personal:personal requested:_guide.hasDestination district:_guide.district currentDistrict:[_navigation districtAt:player.position]];
     }
     NSString *prompt=_game.missionPrompt;
+    HInteriorPortal *door=_overlay.mapOpen?nil:[self nearbyPublicDoor];
+    if (door) prompt=[NSString stringWithFormat:L10n(@"harbor.interior.enter"),door.name];
     // Brief recall must respect the same hidden-search targeting as gameplay:
     // only authored objective text is recalled; no raw target position is read.
     if(_overlay.mapOpen&&step){
@@ -134,27 +272,35 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
                             (long)_game.missions.stepIndex+1,(long)[_game.missions.mission[@"steps"] count]];
         prompt=[NSString stringWithFormat:@"%@\n%@",progress,prompt];
     }
-    [_overlay updateFrame:frame message:_game.toast.length ? L10n(_game.toast) : nil prompt:prompt];
+    [_overlay updateFrame:frame message:_transitionNotice?:(_game.toast.length ? L10n(_game.toast) : nil) prompt:prompt];
 }
 
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport {
+    NSAssert((_renderer||_interior)&&(_overlay||HReviewSkip(HReviewHUD)),@"Simulation-only sessions tick their world, not a display frame");
     const float step = 1.0f / 60;
     float aspect = viewport.height > 0 ? viewport.width / viewport.height : 16.0f / 9;
     if(_overlay.mapOpen||_mapPaused){
         // Both opening and closing consume the frame; a Waypoint/Resume press
         // must never board a car, jump, trigger a camera or spend mission time.
         _mapPaused=_overlay.mapOpen;_scene.paused=_mapPaused;
+        [_sound setPaused:YES];
         _accumulator=0;_pending=(HarborInput){0};
         if([_overlay consumeCheckpointRestart])[self resetCheckpointForNextLaunch];
         [self updateHUD:viewport aspect:aspect];return;
     }
+    [_sound setPaused:_interior!=nil];
     _accumulator += fminf(0.1f, fmaxf(0, dt));
     _pending.lookDelta += input.lookDelta;
     _pending.interact |= input.interact;
     _pending.togglePhoto |= input.togglePhoto;
     _pending.shutter |= input.shutter;
     _pending.jump |= input.jump;
-    if (_accumulator < step) return;
+    if (_accumulator < step) {
+        // A window can resize between fixed simulation ticks. Refresh only
+        // the presentation at the new size; leave time, physics and input queued.
+        if (!CGSizeEqualToSize(_lastHUDViewport,viewport)) [self updateHUD:viewport aspect:aspect];
+        return;
+    }
     _pending.move = input.move;
     _pending.look = input.look;
     _pending.gas = input.gas;
@@ -163,8 +309,21 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     BOOL full = _game.missions.fullDelivery;
     float elapsed = 0;
     while (_accumulator >= step) {
+        HarborInput fixed=HarborConsumeInput(&_pending);
+        if (_interior) {
+            if ([_interior tick:fixed dt:step]) {
+                [self leavePublicInterior];[self updateHUD:viewport aspect:aspect];return;
+            }
+            // No simulation/checkpoint/traffic update is run in this branch.
+            _accumulator-=step;elapsed+=step;continue;
+        }
+        HInteriorPortal *door=fixed.interact?[self nearbyPublicDoor]:nil;
+        if (door) {
+            [self enterPublicDoor:door viewport:viewport];_accumulator=0;_pending=(HarborInput){0};
+            [self updateHUD:viewport aspect:aspect];return;
+        }
         NSDictionary *before = _game.missions.step;
-        if ([_game tick:HarborConsumeInput(&_pending) dt:step aspect:aspect].photoTaken) {
+        if ([_game tick:fixed dt:step aspect:aspect].photoTaken) {
             capture = YES;
             evidence = before != _game.missions.step;
         }
@@ -179,15 +338,16 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
         _accumulator -= step;
         elapsed += step;
     }
-    // Newly occupied cars must enter SceneKit before their first physics tick.
-    [SCNTransaction begin];
-    SCNTransaction.disableActions = YES;
-    [_renderer updateWorld:_game dt:elapsed viewport:viewport];
-    [SCNTransaction commit];
-    if (!full && _game.missions.fullDelivery) {
-        NSURL *whistle = [HDataDirectory() URLByAppendingPathComponent:@"shift-whistle.wav"];
-        [_overlay runAction:[SKAction playSoundFileNamed:whistle.path waitForCompletion:NO]];
+    if (_interior) {
+        [self publishInteriorCameraInViewport:viewport dt:elapsed];_transitionNotice=nil;
+        [self updateHUD:viewport aspect:aspect];return;
     }
+    [_renderer publishWorld:_game dt:elapsed viewport:viewport cameraPose:NULL];
+    HCar *car=_game.currentCar;
+    float pedal=car&&(fabsf(car.speed)<.5f||car.speed<0)?fmaxf(input.gas,input.brake):input.gas;
+    if(_soundEnabled)[_sound updateWorld:_game listener:_camera.simdWorldPosition yaw:_game.cameraYaw
+        night:_renderer.soundNight throttle:pedal footContacts:_renderer.playerFootContacts dt:elapsed];
+    if (!full && _game.missions.fullDelivery) [_sound playWhistle];
     if (capture) {
         BOOL saved = [self savePhoto:evidence];
         if (!saved || !_game.toast.length)
@@ -218,7 +378,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     renderer.pointOfView = _camera;
     id image = [renderer snapshotAtTime:_game.elapsed withSize:CGSizeMake(960, 540)
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
-    if (evidence && image) _overlay.evidence = [SKTexture textureWithImage:image];
+    if (evidence && image) [_overlay setEvidenceImage:image];
 #if TARGET_OS_OSX
     NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]];
     NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
@@ -238,3 +398,4 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     return YES;
 }
 @end
+

@@ -22,12 +22,19 @@ flight server, loopback connection, snapshots or client prediction.
    controls to [HarborInput](cgame/Harbor.h) and creates the native
    [HSession](cgame/HSession.m).
 4. The session creates [HWorld](cgame/HWorld.m), [HRenderer](cgame/HRenderer.m)
-   and the [HUD](cgame/HHUD.m). The City plugin exposes the survey through
+   and the [HUD controller](cgame/HPolygonHUD.m). The City plugin exposes the survey through
    [HCity](../../plugins/city/native/CityNative.h) and scene updates through
    [HCityPresentation](../../plugins/city/native/CityNative.h).
    If the city or mission data fails to load, HMode shows a localized
    error and leaves play controls disabled. On macOS an optional validated
    [quest pack](QUESTS.md) can prepend missions before the first tick.
+
+The `review-session-startup` target runs the numerical and display sessions
+in separate processes and compares 240 physics ticks byte for byte.
+`SESSION_MEMORY` reports physical footprint and malloc bytes before startup,
+after construction, after draining startup temporaries, after the ticks and
+after release. Neither arm draws a frame. Use `first-frame-memory` for the
+completed GPU frame.
 
 ## One frame
 
@@ -41,7 +48,7 @@ FlightSim Host → HMode → HSession
                                 └─ present the resulting world and effects
                                      ├─ HRenderer → actors and camera
                                      │                   └─ HCityPresentation → WorldScene → LCCityScenery
-                                     └─ HUD → engine overlay
+                                     └─ HUD → display triangles on macOS
 ```
 
 The host polls [Input](../../sources/input/Input.h) once per frame.
@@ -53,9 +60,12 @@ step consumes them. A frame with no simulation step retains pending input.
 
 After the last step, HSession updates the renderer once using the
 total simulated time for this frame. It handles any photo capture and
-refreshes the HUD. Its [local layout](cgame/HHUD.m) uses the engine's
-[HUD compiler](../../ARCHITECTURE.md#hud-layout-strings). The first local
-stat toggles the camera icon and framing marks in photo mode. Hints and notices use the [English catalog](strings/en.json).
+refreshes the HUD. The Mac [triangle controller](cgame/HPolygonHUD.m)
+draws the panel, markers, text and camera frame through the
+[engine canvas](../../docs/rendering/final-drawable-hud.md). The radar
+and [overview](cgame/HPolygonMap.m) share a [chart mesh](cgame/HPolygonChart.m).
+[HHUD](cgame/HHUD.m) provides the legacy SpriteKit layout for the other
+presenters and comparison reviews. Hints and notices use the [English catalog](strings/en.json).
 Quest text comes from mission data. English is the only declared locale.
 
 ## Simulation and missions
@@ -126,12 +136,24 @@ Only the offline authoring tool evaluates JavaScript.
 
 ## Cars and street traffic
 
-[CarPhysics](cgame/HPhysics.m) owns one physics-only SceneKit scene.
-Each moving car has a dynamic chassis and four suspension rays. A headless
-`SCNRenderer` advances the scene on the mission clock. The car tests use
-the same path and require a Metal device, with no view or window.
-Each driver supplies steering, engine force and braking. SceneKit returns
-the position, heading and signed speed used by the world and missions.
+[CarPhysics](cgame/HPhysics.m) creates its SceneKit solver on the first
+local body request. It retires outgoing vehicles before admitting their
+replacements and skips empty simulation steps.
+The game admits at most 12 chassis with four suspension rays each. The driven
+vehicle and the vehicle used during a seat transition have first priority,
+followed by contacts on the same road level and then nearby traffic. The
+entry distance is 42 m plus half the vehicle length and 1.05 seconds of
+travel at up to 30 m/s. Existing bodies get 16 m of exit margin and a 3 m
+preference when the slots are full. A headless `SCNRenderer` advances
+this local scene on the mission clock.
+
+All drivers choose steering, engine force and braking from one snapshot.
+Outside the solver a bicycle model integrates speed, heading and distance,
+honoring the same stopping clearance. The route, stop schedule, damage,
+occupants and deck stay on the original car. Reentry seeds a new chassis
+from its current pose and velocity. Remote traffic uses lane conflicts and
+stopping distances without simulating suspension forces or impact impulses.
+The display still fits each mounted car to the four road contact points.
 The player car enters the solver when the driver's hips reach the driver's seat
 in [CarTransition](cgame/HTransition.m). A 120 kg driver brings
 the car from 1,450 to 1,570 kg. Each body's front door hinge and seat
@@ -165,7 +187,11 @@ Before each step, CarPhysics brings nearby cars on the same road level
 into contact with the driven car and any cars it has displaced. Parked
 cars get dynamic chassis and roll against the parking brake until they
 settle. Nearby walls, rails and street fixtures become static physics bodies
-from the district footprints. SceneKit resolves contact, sliding and
+from district footprints within 6 m of a vehicle involved in contact.
+The shared survey stores collision records as polygon slices with 32-bit
+cell indices. A fixture index refers to the same fixture used by the game.
+Only callers requesting building objects expand the compatibility view.
+SceneKit resolves contact, sliding and
 rotation. The bumper box sits at axle height below the center of mass,
 so a frontal impact loads the front springs and lifts the rear.
 Photos and catch-up frames use the last simulated pose.
@@ -176,7 +202,10 @@ steering angle. Traffic brakes on approach to bends and leaves space ahead
 for the player and other cars. Before each physics step, [HWorld](cgame/HWorld.m)
 records the fleet’s footprints and both current and predicted pedestrian
 positions in reusable buffers, indexed in 32 m cells. Every driver reads the
-same snapshot during that step. [TrafficTests](tests/TrafficTests.m) checks
+same snapshot during that step. Lane prediction reuses a world-owned buffer
+for moving cars. Each preview advances a local waypoint cursor without
+moving the live patrol or copying its route state.
+[TrafficTests](tests/TrafficTests.m) checks
 complete laps, stopping clearance and acceleration after a stop.
 
 The city cook keeps regional through routes separate from real curb-to-curb
@@ -229,11 +258,8 @@ selects the zone. A parked car can take damage from a sideways impact.
 The upward change in speed during an inverted road contact crushes the
 roof. The roof skin, glass, pillars and police beacon move together.
 
-[VehicleArt](cgame/HVehicleArt.m) packs each part's vertex attributes into
-one stream. Both detail levels share a finish, including the night-lighting
-update. [VehicleDent](../../plugins/vehicle-damage/VehicleDamage.m) reads
-positions and normals from the original stream on a state change and shares
-the other attributes. At four, a fitted panel pops ajar. At seven
+[VehicleDent](cgame/HVehicleDamage.m) bends both detail levels from the
+original mesh on a state change. At four, a fitted panel pops ajar. At seven
 it comes off. A fender hit can buckle the hood up to six. Only a second
 frontal impact of at least 9.6 m/s with the nose already at five or six
 can tear it from the hinges at the windshield. A body with no hinge
@@ -323,8 +349,10 @@ and garage clearance. The output contains optional shell, upper, street and balc
 meshes. [BuildingTests](tests/BuildingTests.m) exercises the same API as
 [LCCityScenery](../../plugins/city/render/CityMapRenderer.m) without loading SceneKit.
 The standalone catalogue and the district both call this generator.
-[LCPlateSurface](../../plugins/buildings/src/LCPlate.m) cuts the
-walls and fits the openings. The game tracks hits in [LCCityMap.strike](../../plugins/city/src/CityMap.m).
+[LCPlateSurface and LCUpperPhotoSurface](../../plugins/buildings/src/LCPlate.m)
+fit openings to walls. At Flat detail, intact upper windows share the facade
+quad when UVs and lighting allow. The game tracks hits on measured bays in
+[LCCityMap.strike](../../plugins/city/src/CityMap.m).
 [Deck and wall exposure](../../plugins/buildings/src/LCRoof.m)
 build decks and split window courses at blind bands. [BuildingRoofs](../../plugins/buildings/src/LCRoof.m) supplies
 roof finishes, placement and capped parapets along exposed flat roof edges. [LCLayoutStoreys](../../plugins/buildings/src/LCBuilding.h)
@@ -338,7 +366,7 @@ fraction to [LCRollingShutter.setOpen](../../plugins/buildings/src/LCRollingShut
 | Door positions, shop bays | [frontage](../../plugins/city/tools/city/buildings/compiler.py), [street_plan](../../plugins/city/tools/city/buildings/architecture.py) |
 | First floor, shops, entrances and shutters | [LCStreetTiles and LCGroundFront](../../plugins/buildings/src/LCStorefrontPhoto.m) fit whole shop photographs and use the [catalogue](../../plugins/buildings/textures/catalog.json) window grids and door atlas on non-retail sides. |
 | Wide buildings, footprint splits, party walls | [BuildingCompiler.lots and build_lot](../../plugins/city/tools/city/buildings/compiler.py) |
-| Balcony decks and rails | [ElevationBuilder.balcony](../../plugins/buildings/src/LCBalcony.m) uses measured door thresholds. [Output.install](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds concrete and metal in a separate node. Check with `tests/check.sh geometry`. |
+| Balcony boxes | [LCBalcony](../../plugins/buildings/src/LCBalcony.m) builds five exposed faces at each surveyed door threshold at every LOD. [LCSceneInstallBuilding](../../plugins/buildings/scene-kit/LCSceneMesh.m) binds one concrete material. Check with `tests/check.sh geometry`. |
 | Upper floors, hotel façades, LOD | [upperFloors](../../plugins/buildings/src/LCBuildingGenerator.m), [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m), [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) |
 | Tileable façade selection and window alignment | [FacadeImage and FacadeFit](../../plugins/buildings/src/LCArchitecture.m), [StorefrontPhoto](../../plugins/buildings/src/LCStorefrontPhoto.m), [façade workflow](FACADE_WORKFLOW.md) |
 | Shared panels and contact shading | [facadePanel, shade, finishWall](../../plugins/buildings/src/LCWallMesh.m) |
@@ -366,6 +394,65 @@ It passes those roots, the map directory and garage plans to
 [HRenderer](cgame/HRenderer.m) supplies the camera, vehicle poses,
 shutter lifts and window damage to [HCityPresentation](../../plugins/city/native/CityPresentation.m).
 [LCCityScenery](../../plugins/city/render/CityMapRenderer.m) streams cells through `WorldScene`.
+Street workers compress prefetched vertex, color and compact index streams
+with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
+Boundary cells keep the original mesh for coastal extensions. The startup
+receipt records the stored size separately from the decoded size.
+
+Harbor uses a 525 m view and one 1536 × 1536 sun shadow map covering 84 m.
+The macOS app reads `presentation.cityViewMetres` from [game.json](game.json).
+Other clients default to the same distance. The City renderer reads the
+optional `CITY_VIEW_METRES` override once at startup. Values from 96 to 525
+scale the fog and building LOD distances.
+Stream coverage uses the nearest possible point
+in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
+and missions continue across the entire survey.
+
+At the optional 100 m setting the camera keeps
+a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
+ordinary city material images use up to 256 pixels on the longest edge
+where the texture dimensions do not set physical scale. Shadow resolution
+and distance change together from 1536 pixels over 84 m to 768 over 42 m.
+The stock packed façade photos, cropped sources, actor atlases and
+land-cover lookup keep their own recipes. These settings trade distant
+visibility and some surface detail for lower residency. After building
+the app, unset `CITY_VIEW_METRES` and run
+`make -f games/harbor-district/tests/Checks.mk first-display-memory` for the
+default view. The startup receipt records the distance and shadow settings
+under `cityView`. Use `first-compact-display-memory` for a separate 100 m run.
+
+In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
+keeps a spatial index of shared construction patterns. Each 16-byte run
+records the pattern, first sample, step and count for up to 16 placements.
+[The track builder](../../plugins/city/render/ElevatedRailRenderer.m)
+samples sleepers and braces by distance along the path. Deck plates follow
+the mitred cross-sections at survey points. A station uses one pattern,
+including its repeated guardrails, canopy frames and stairs.
+
+On a load, the CPU replays the required runs in survey order, once per
+batch of 40 m sections. The temporary member arrays also supply nearby
+occluders, then retire. Each 2 m lighting bin holds 32-bit references to
+the transform table for that build. The camera range includes 42 m of
+shadow margin and 8 m of movement. Unloading adds another 40 m of
+hysteresis. Trains, clearance volumes, station access and street collision
+stay independent of mesh residency. The
+[station review](../../plugins/city/tests/MarketRailAccessReview.m)
+compares the full and streamed line and a curved fixture, including
+section reload, shading, triangle queries and camera coverage.
+
+The [Metal instance pass](../../plugins/city/render/RailInstances.metal)
+runs at section load. Each temporary 96-byte instance describes one beam,
+support or other member. The vertex function reconstructs the face grid
+and blends the two end frames of each mitred strip. Equal vertex counts
+share an instanced draw. Each member writes its own range in survey order,
+preserving triangle IDs even when the draws run in a different order.
+One command buffer completes before CPU contact lighting and publication.
+The resulting position and UV buffer remains pickable for that section.
+SceneKit draws the finished, indexed sections in its color and shadow
+passes. The separate ground shade map uses one instanced triangle draw
+for the line's cover volumes and the existing tent filter. If the compiled
+library or the required buffers are unavailable, the CPU builds the same
+geometry and coverage.
 
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
@@ -380,13 +467,15 @@ sewer and storm-drain rectangles after actual road markings and curb cuts are
 known. The same near-detail `LCRoadStamp` clipper fits them to the surface
 triangles; neither terrain nor collision is replaced.
 [TerrainPlan](../../plugins/city/src/TerrainPlan.m) uses the same relief on both sides of
-each curb. `LCTerrainWalkVertex` keeps the distance along the street in a
-32-bit UV component. [StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
-uses the local width fraction in the alpha channel to fit the sidewalk photo.
-[StreetMesh](../../plugins/city/render/StreetMesh.m) packs each terrain or traffic
-control mesh into a Metal heap. Each vertex uses 32 bytes. Each material
-gets an index buffer with 16-bit indices up to 65,536 vertices per mesh
-and 32-bit indices above that.
+each curb. The 32-cell physics cache keeps immutable triangles and a local
+contact index with one, two or four bytes per face reference. Only contact
+queries build the index. Quay walls use the same height lookup with temporary
+indices local to one mesh job, so coastal streaming cannot evict physics
+contacts. The eight-entry decode cache shares triangles with
+physics and supplies lighting, road signs and markings to mesh workers.
+[CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
+and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
+along the street. The profile fixes the sidewalk width.
 [path_sidewalks](../../plugins/city/tools/city/streets/pavement.py) adds
 aprons and links along cross-block paths. `furnish_paths`
 places trees on open ground and adds paved pads for benches and lamps.
@@ -424,6 +513,22 @@ roof triangles and finish independently of the storefronts.
 and the player start. The first stall in `activity.json` belongs to the starter car.
 [HWorld population](cgame/HWorld.m) streams walkers and cars near the player.
 [LCCityMap](../../plugins/city/src/CityMap.m) loads collision geometry and routes.
+Route parsing, collision solids and fixtures release temporary objects
+before loading the next store. Local crossing validation reads the packed
+route points directly and drains surface probes after each crossing.
+
+[HWalkNetwork](cgame/HPedestrians.m) stores each directed edge in eight
+bytes. Ordinary edges keep their float cost inline. Both directions of a
+crossing share its ID and cost. A* records the incoming edge, recovers
+its origin from the adjacency offsets on the chosen route and reuses the
+finished queue for the reverse path. The cooked map format is unchanged.
+
+The network computes walking distances to each
+served bus stop up to 215 m. It retains reachable costs rounded up to
+centimetres. A mask per 32 nodes and the index of its first cost allow
+constant-time reads with a population count. Dense rows keep one 16-bit
+cost per node when that takes less space or ties. Both layouts use the
+same unreachable marker at lookup and leave the cooked graph unchanged.
 
 [Navigation graph](../../plugins/city/tools/city/traffic/navigation.py) is an
 optional compact key in that same `routes.json`: directed ordinary street
@@ -522,9 +627,7 @@ supply all façade and storefront mappings. [LCFittedFacades](../../plugins/buil
 selects the repeating grids for paired wall and glazing materials.
 [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m) matches an upper,
 office or tower front to a surveyed span. [CityMaterials.palette](../../plugins/city/render/CityMaterials.m)
-binds the [photo material](../../plugins/buildings/src/LCTextureCatalog.m) with clamped UVs.
-The city decodes these elevation photos at up to 512 pixels on the long
-edge. The catalogue viewer keeps its 1,024-pixel limit.
+binds the [viewer material](../../plugins/buildings/src/LCTextureCatalog.m) with clamped UVs.
 [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) maps the whole photo
 and its measured openings to wall coordinates. Each cut and surviving pane
 keeps the original UV transform. The skyline uses one quad per exposure.
@@ -533,6 +636,34 @@ keeps the original UV transform. The skyline uses one quad per exposure.
 For **street bays and roof details**, [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m)
 resolves [building textures](../../plugins/buildings/textures), including the six reflection
 faces used by [WindowGlass](../../plugins/city/render/CityMaterials.m).
+On macOS, [the city photo cooker](../../plugins/city/tools/photo_blocks.py)
+builds one optional `data/city-photos.bin` for all districts, independently
+of terrain cooking. The little-endian BCP2 directory adds a 32-bit codec
+number to each BCP1 record. The loader also accepts the original BC1-only
+directory. Each entry keeps its original resolution and a linear-light mip
+chain. Only upright, opaque, unprofiled RGB sources up to 512 pixels with
+block-aligned dimensions are eligible.
+
+BC1 admits a full-size RMS error of at most 10 RGB byte values, with at
+most 1% of channels off by more than 40. For photos that fail this test,
+the cooker tries opaque BC7 partitions. The full-size BC7 limits are 5
+and 0.1%, and every smaller mip must pass the 10 and 1% limits. The
+cooker verifies opaque alpha throughout. Unsupported devices, rejected
+photos and invalid ranges use the original image path.
+
+The palette maps the file read-only and shares a live Metal texture by
+name. Fitted photos bind the selected texture directly to avoid eager
+JPEG decoding. Calibrated elevations still validate the source raster and
+backdrop before using a cooked chain. Repaired photos keep the processed
+raster. Opaque 8-bit sRGB masonry crops with integral pixel bounds can own
+their small pixel region independently of the source photograph.
+
+When the first terrain window is ready on macOS, the city renderer asks
+malloc to release idle builder pages with a 16 MiB target. The
+request is process-wide and the allocator decides how much to return.
+The same request runs between disjoint windows. Ordinary turns and
+overlapping streaming updates leave the allocator alone.
+
 Run `tests/check.sh assets` to verify the photographs, measured marks, sheet
 padding and seams. See [building sheets](FACADES.md#harbor-district-building-sheets).
 
@@ -541,15 +672,19 @@ lots across narrow alleys. Bit 7 of the wall kind marks a float roof height
 immediately after the four light samples. [Wall.roofBand](../../plugins/buildings/src/LCRegionalPlans.m)
 reserves the same masonry rows for rendering and window hits at every detail level.
 [LCBuildingWallMural](../../plugins/buildings/src/LCBuildingGenerator.m) places one
-context-sized graffiti decal only on a solid wall or verified blind roof band,
+4–8 m wide graffiti design (measured ink, not transparent canvas) only on a solid wall or verified blind roof band,
 avoiding occupied or independent garage/service elevations unless that service
 wall is proven entirely opaque. `LCBuildingWallGhostSign` selects original
 industrial lettering only inside verified cladding bays without existing murals.
 `LCStreetArt` emits source-aspect marks over the physical wall; `LCSceneInstallBuilding`
-uses one shared-source alpha decal node per housing cell after opaque geometry,
-so the wall cannot overwrite its own paint. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
-packs 16 original CC0 ambientCG tags and eight original graphics into 24 aspect-safe
-256 × 256 transparent cells in a 1024 × 1536 atlas; see [street-art provenance](FACADES.md#street-graffiti).
+uses shared-source primary and optional overpaint alpha nodes per housing cell
+after opaque geometry, without a second vertex backing. The separate painter
+role preserves signature ordering across material pages, without writing depth
+or casting shadows. The [source-verified print packer](../../plugins/city/tools/textures/pack-street-art.py)
+partitions the original 1024 × 2048 authoring chart into eight exact 512²
+runtime pages: 16 CC0 tags, four original tags, four ghost signs and four
+recovered 512 × 256 letter pieces, all with original source pixels, UV gutters,
+and physical ink sizes. See [street-art provenance](FACADES.md#street-graffiti).
 [SurveyReview](../../plugins/city/tests/SurveyReview.m) checks placement
 and frames both sides of the building with `--murals`.
 The stairwell core
@@ -639,16 +774,15 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 
 | To change | Look here |
 | --- | --- |
-| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and two shadow cascades. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
-| Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m) and [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) plus [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
-| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HUD](cgame/HHUD.m) draws radar from the same cooked chart as the north-up [HMapOverview](cgame/HMap.m), passing only the runtime's already-visible objectives. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
+| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and a single shadow cascade. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
+| Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
+| Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.
 The flight post-processing setting `r_post` has no effect on Harbor gameplay
 or photos. Run [check-camera-render.sh](../../plugins/city/tests/check-camera-render.sh) to
-check both index widths and material assignment on Metal in
-[StreetMeshReview](../../plugins/city/tests/StreetMeshReview.m), then check the camera,
-station clearances, streaming and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
+verify that the camera has no post-processing technique and check streaming
+and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
@@ -680,6 +814,25 @@ selects a stable subset of windows. The warm emission preserves source-photo
 contrast and leaves reveals, frame, masonry, doors and shutter textures dark.
 The original daytime material is unchanged. No extra photographic or generated
 artwork is stored on disk. Existing material copies share these mask textures.
+
+Each [vehicle art library](cgame/HVehicleArt.m) crops a reflection strip once
+per URL and shares its six immutable faces across the fleet. Paint, window and
+chrome materials retain their own reflection settings. The wheel material
+palette belongs to the pack. Models with matching wheel radius, width and
+segment counts share both wheel meshes for each disc style. Each car owns
+its hub transforms, lights and damage state. The finish index holds weak
+references to the paint and wear recipes held by mounted cars.
+For supported float layouts, each wheel or body part shares one immutable
+vertex stream across attributes. Damage reads positions and normals by
+offset and stride. [VehicleFinishReview](tests/VehicleFinishReview.m)
+checks intact and deformed vectors against the original vehicle packs.
+Panels with side graphics use one shader for signed and plain paint at
+each wear setting. A zero sign width skips the logo on plain panels.
+[ActorSharingReview](tests/ActorSharingReview.m) checks reuse across models,
+paint changes and independent skeletons for every civilian appearance.
+
+Each city palette generates one glyph sheet on first use for garage markers and street signs.
+The parking material applies its own UV transform.
 
 [HVehicleArt](cgame/HVehicleArt.m) uses the already-authored body hardware atlas
 and exact front/rear lens UV bands from [box_paint](tools/vehicles/panelcar/box_paint.py).
@@ -742,7 +895,11 @@ spans the stair landings with a mezzanine below the tracks.
 [RailSteelwork.array](../../plugins/city/render/RailSteelwork.m) repeats canopy frames, lamps,
 railings and steps before the renderer computes local shadows and camera clearance.
 [RailFinish.palette](../../plugins/city/render/RailFinish.m) binds the [photographs and prints](art/rail/README.md)
-to the steelwork independently of map material indices. [SurveyReview](../../plugins/city/tests/SurveyReview.m)
+to the steelwork independently of map material indices. On Metal, full views share
+one immutable buffer of 8-bit normals and sky visibility. Streaming views
+own a buffer per mounted section so it can retire independently. Each
+section keeps float positions, UVs and triangle groups for native hit testing.
+[SurveyReview](../../plugins/city/tests/SurveyReview.m)
 checks the mesh and captures platform and street views with `--stations`.
 
 **Elevated rail lighting.** [HarborRailVisibility](../../plugins/city/render/RailSteelwork.m) combines
@@ -755,8 +912,9 @@ street, including the sidewalks and paint, alongside the moving vehicle AO.
 **Tree shade.** [LCBuildingLightPalette](../../plugins/city/render/BuildingLight.m)
 attenuates ambient light at the façade. There is no global height gradient:
 an exposed ground floor is not dark simply because it is low.
-Each tree contributes a soft sphere around its crown to one static volume
-when the map loads. Overlaps keep the strongest shade.
+The first lit building material creates a shared R8 canopy volume. Tree
+crowns overlap by maximum shade. The upload reuses one 512 × 512 staging
+plane for all 16 layers. A palette without lit receivers skips this work.
 [world_props](../../plugins/city/tools/city/output.py) selects the tree model from its position.
 
 Run [check-street-ao-render.sh](../../plugins/city/tests/check-street-ao-render.sh) to check
@@ -815,23 +973,34 @@ test iteration separately and must be reported separately.
 
 ### Fitted regional roof equipment
 
-`plugins/buildings/src/LCRoofEquipment.m` fits at most two mechanical roof devices per suitable flat regional building, chosen
-deterministically from the building seed. The complete padded, oriented
-footprint must be covered by the actual triangulated roof deck; courtyard
-notches, taller adjacent walls, stair cores and parapets stay clear.
-Large industrial single-storey roofs can host vents and air handlers;
-detached homes, open shelters, fuel roofs, pitched/glass/green roofs, garages
-and skybridges retain their own recipes. Taller blocks may support a small
-water tower. Components use the existing shared photographic concrete,
-metal, shutter and timber materials, with closed geometry and a retained
-low-poly water-tank silhouette at the distant skyline detail. No baked city
-data or extra bitmap is required. Rooftops remain non-playable and
-collision does not change.
+`plugins/buildings/src/LCRoofEquipment.m` is the regional roof-plant recipe.
+It batches existing fittings into each city building mesh, not separate scene
+objects. Service demand follows building use: hotels and offices favor packaged
+AC, shops and workshops can have equipment on one-storey flat roofs, and older
+multi-family stock can have a timber gravity tank. The gallery's separately
+furnished roofs, detached houses, pitched/glass/green roofs, open structures,
+garages, skybridges and decks too small for service stay untouched.
+
+At most two devices fit. The measured area is the sum of the actual deck
+triangles, not a bounding box. Layouts align with an exterior wall, prefer a
+service or screened side, and reject partial support across a courtyard,
+parapet setbacks, access cores and other plant. Tanks anchor at a supported
+corner near two non-parallel walls rather than sitting mid-span. This is a
+visual inference from the surveyed geometry, not an engineering capacity
+calculation. Raised timber tanks retain the silhouette at skyline detail;
+closer views add steel bracing, a riser, hoops, vertical timber grain and a zinc cap. AC
+units sit on a curb, with a galvanized case, visible coil, and a fan protected by a raised rim and spokes at close range.
+All use the existing shared photographic materials. No new bitmap, draw-node
+registration, baked map format or playable collision is required.
+
+References for the art: [NYC, rooftop gravity tanks](https://www.nyc.gov/html/gbee/downloads/pdf/building_resilience.pdf#page=19)
+and [YORK, unit supports and service clearance](https://docs.johnsoncontrols.com/ductedsystems/r/Johnson-Controls/en-US/Series-100-70-Ton-to-105-Ton-Single-Packaged-Rooftop-Units-Mod-G-Installation-Operation-and-Maintenance-Manual/2021-04-07/Installation/Locations-and-clearances).
 
 Run `make -f games/harbor-district/tests/Checks.mk roof-equipment` against
 the cooked Port Fortune building plan (or `map=/path/to/map`). This checks
-concave/rotated containment, deterministic layout, full mesh envelopes,
-normalized normals, winding, texture slots and all three detail budgets.
+concave/rotated containment, deterministic layout, actual roof-service and
+corner sites, correct uses/LODs, mesh envelopes, normals, winding, texture
+slots and triangle budgets.
 
 ### Locally authored neighborhood additions and pedestrian access
 
@@ -924,3 +1093,13 @@ renders use `games/harbor-district/tools/capture-woodland-horizon.sh` with
 the identical cook, removing only the `woodlandHorizon` key in a disposable
 baseline layout. Ash/Briar park context and close views are compared, and
 two port and an ocean-facing control must retain their appearance.
+
+**Elevated station pedestrian contact.** The same cooked station-side fit drives
+the visible landings and guards in `RailStationArt.m` and the quantized
+foot contacts in `RailWalkway.m`. At rotated stations either upper flight
+orientation can be selected to clear the actual portal steel. A foot actor
+must enter via a street stair mouth. The rim of the joined landings enforces
+the body's radius; the track is not a floor. A vehicle still sees its original
+solid stair footprint, ordinary street and road decks. On-foot station
+checkpoints are revalidated against an actual tread or deck on cold restore.
+Train ride/boarding and ambient passenger schedules are separate systems.

@@ -8,13 +8,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from city import ROOT
+from city import ARCHITECTURE, ROOT
+from photo_blocks import photos
 
 TOOLS = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 FILES = ("terrain.plan", "world.bin", "traffic.bin", "routes.json", "activity.json",
          "buildings.plan", "buildings.bin", "landcover.png",
-         "radar.jpg", "layout.json", "elevated-rail.json")
+         "radar.bin", "layout.json", "elevated-rail.json")
 # Authored map-local runtime inputs are not produced or required by the cooker.
 OPTIONAL_RUNTIME_FILES = ("missions.json", "shelter-posters.jpg")
 
@@ -65,14 +66,45 @@ def inputs(plan):
     return {str(p.relative_to(ROOT)): digest(p) for p in paths}
 
 
-def cook_command(build):
+def cook_command(build, script="cook.py"):
     command = ["uv", "run", "--no-project", "--python", "3.12", "--cache-dir",
                build / "TerrainCache/python", "--with-requirements", TOOLS / "city/requirements.txt"]
+    if script == "photo_blocks.py":
+        command.extend(["--with-requirements", TOOLS / "photo-requirements.txt"])
     # Probe the pinned environment before allowing index access. Never retry
     # a failed city compilation.
     cached = command + ["--offline"]
     probe = subprocess.run(cached + ["--", "python", "-c", "pass"], capture_output=True)
-    return (cached if probe.returncode == 0 else command) + ["--", "python", "-B", TOOLS / "cook.py"]
+    return (cached if probe.returncode == 0 else command) + ["--", "python", "-B", TOOLS / script]
+
+
+def prepare_photos(game, build=BUILD):
+    # One cache for all maps. Photo edits must not invalidate the district.
+    output = game / "data/city-photos.bin"
+    build.mkdir(parents=True, exist_ok=True)
+    marker = build / f"{game.name}-photos.json"
+
+    def recipe():
+        sources = [TOOLS / "photo_blocks.py", TOOLS / "city/requirements.txt",
+                   TOOLS / "photo-requirements.txt",
+                   ARCHITECTURE / "catalog.json", *photos()]
+        return {str(p.relative_to(ROOT)): digest(p) for p in sources}
+
+    with marker.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        inputs = recipe()
+        if marker.is_file() and output.is_file():
+            if json.loads(marker.read_text()) == dict(inputs=inputs, output=digest(output)):
+                return
+        with tempfile.TemporaryDirectory(dir=build) as temp:
+            stage = Path(temp) / output.name
+            subprocess.run(cook_command(build, "photo_blocks.py") + [stage], check=True)
+            if inputs != recipe():
+                raise ValueError("Photo sources changed during compression")
+            record = Path(temp) / "photos.json"
+            record.write_text(json.dumps(dict(inputs=inputs, output=digest(stage))))
+            stage.replace(output)
+            record.replace(marker)
 
 
 def prepare(plan, directory, build=BUILD):
@@ -116,3 +148,4 @@ if __name__ == "__main__":
     else:
         for plan in plans(game):
             prepare(plan, game / "data/maps" / plan.stem.lower())
+        prepare_photos(game)

@@ -1,4 +1,7 @@
 #import "BSPGeometry.h"
+#import "BSPPatchGrid.h"
+
+static const float Q3DrawCellMeters=16.f; // Shared Q2/Q3 spatial grouping scale.
 
 // Quake III's disk records are little-endian and aligned to four bytes.
 typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3Header;
@@ -32,7 +35,108 @@ static BSPVertex Q3Blend(BSPVertex a,BSPVertex b,BSPVertex c,float t) {
         a.color*x+b.color*y+c.color*z};
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility) {
+// A sparse direct-only texel must belong to a declared physical receiving
+// face, and cannot be shared with another face through Q3's collapsed atlas.
+// Reject ambiguous or stale channels rather than paint an unrelated surface.
+static BOOL Q3DirectCharts(BSPDirectFixture *direct,const Q3Face *faces,int first,int count,
+                           const Q3Vertex *vertices,int vertexCount,int lightCount,float scale) {
+    if (!direct) return NO;
+    NSMutableSet *facesSeen=[NSMutableSet set];
+    NSMutableDictionary<NSNumber *,NSMutableIndexSet *> *used=[NSMutableDictionary dictionary];
+    for (int i=first;i<first+count;i++) {
+        Q3Face f=faces[i];
+        BOOL receiver=[direct.faces containsObject:@(i)];
+        NSArray *rows=direct.texels[@(f.lightmap)];
+        if (!rows) { if (receiver) return NO; continue; }
+        if (f.lightmap<0 || f.lightmap>=lightCount || !BSPRange(f.firstVertex,f.vertexCount,vertexCount) ||
+            !f.vertexCount || (receiver && f.type!=1 && f.type!=2 && f.type!=3)) return NO;
+        simd_float2 lo={FLT_MAX,FLT_MAX},hi={-FLT_MAX,-FLT_MAX};
+        for (int j=0;j<f.vertexCount;j++) {
+            Q3Vertex v=vertices[f.firstVertex+j];
+            if (!Q3Finite(v)) return NO;
+            if (receiver) {
+                simd_float3 toLight=direct.source.origin-Q3Scene(Q3Vector(v.position))/scale;
+                simd_float3 normal=Q3Scene(Q3Vector(v.normal));
+                float distance=simd_length(toLight);
+                // V1 uses standard Lambert reconstruction: its actual
+                // receiving geometric normal must face the real source.
+                if (distance<.01f || distance>direct.source.rangeMetres+.001f ||
+                    simd_length_squared(normal)<.0001f ||
+                    simd_dot(simd_normalize(normal),toLight/distance)<.01f) return NO;
+            }
+            simd_float2 p=simd_make_float2(v.light[0],v.light[1])*128.f-.5f;
+            lo=simd_min(lo,p); hi=simd_max(hi,p);
+        }
+        BOOL touches=NO;
+        for (NSArray *row in rows) {
+            NSUInteger x=[row[0] unsignedIntegerValue], y=[row[1] unsignedIntegerValue];
+            if (x<floorf(lo.x) || x>ceilf(hi.x) || y<floorf(lo.y) || y>ceilf(hi.y)) continue;
+            if (!receiver) return NO;
+            touches=YES;
+            NSMutableIndexSet *seen=used[@(f.lightmap)];
+            if (!seen) used[@(f.lightmap)]=seen=[NSMutableIndexSet indexSet];
+            [seen addIndex:y*128+x];
+        }
+        if (receiver) {
+            if (!touches) return NO;
+            [facesSeen addObject:@(i)];
+        }
+    }
+    if (![facesSeen isEqualToSet:direct.faces]) return NO;
+    for (NSNumber *tile in direct.texels) if (used[tile].count!=direct.texels[tile].count) return NO;
+    return YES;
+}
+
+static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFixture *direct,
+    NSArray *pages,NSDictionary *placements,NSArray *baseImages) {
+    if (!direct) return nil;
+    NSMutableDictionary<NSNumber *,NSMutableData *> *pixels=[NSMutableDictionary dictionary];
+    for (NSNumber *lightmap in direct.texels) {
+        NSArray *placement=placements[lightmap];
+        if (!placement) return nil;
+        NSNumber *page=placement[0];
+        NSUInteger i=page.unsignedIntegerValue;
+        if (i>=pages.count) return nil;
+        CGImageRef image=(__bridge CGImageRef)baseImages[i];
+        NSUInteger w=CGImageGetWidth(image),h=CGImageGetHeight(image);
+        CGPoint origin; [placement[1] getValue:&origin size:sizeof origin];
+        NSInteger ox=(NSInteger)floor(origin.x),oy=(NSInteger)floor(origin.y);
+        if (ox<1 || oy<1 || ox+128>=w || oy+128>=h) return nil;
+        NSMutableData *rgba=pixels[page];
+        if (!rgba) pixels[page]=rgba=[NSMutableData dataWithLength:w*h*4];
+        uint8_t *dst=rgba.mutableBytes;
+        for (NSArray *row in direct.texels[lightmap]) {
+            int u=[row[0] intValue],v=[row[1] intValue];
+            // Reproduce the original page's one-luxel bilinear gutter.
+            for (int dy=v==0?-1:0;dy<=(v==127?1:0);dy++)
+                for (int dx=u==0?-1:0;dx<=(u==127?1:0);dx++) {
+                    uint8_t *p=dst+4*((oy+v+dy)*w+ox+u+dx);
+                    for (int k=0;k<3;k++) p[k]=[row[k+2] unsignedCharValue];
+                    p[3]=255;
+                }
+        }
+    }
+    NSMutableDictionary *textures=[NSMutableDictionary dictionary];
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+    for (NSNumber *page in pixels) {
+        CGImageRef baseImage=(__bridge CGImageRef)baseImages[page.unsignedIntegerValue];
+        NSUInteger w=CGImageGetWidth(baseImage),h=CGImageGetHeight(baseImage);
+        CGDataProviderRef data=CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels[page]);
+        CGImageRef image=CGImageCreate(w,h,8,32,w*4,space,(CGBitmapInfo)kCGImageAlphaNoneSkipLast,data,NULL,false,kCGRenderingIntentDefault);
+        CGDataProviderRelease(data);
+        if (!image) { CGColorSpaceRelease(space); return nil; }
+        SCNMaterialProperty *directMap=[SCNMaterialProperty materialPropertyWithContents:(__bridge id)image];
+        CGImageRelease(image);
+        directMap.wrapS=directMap.wrapT=SCNWrapModeClamp;
+        directMap.minificationFilter=directMap.magnificationFilter=SCNFilterModeLinear;
+        directMap.mipFilter=SCNFilterModeNone;
+        textures[page]=directMap;
+    }
+    CGColorSpaceRelease(space);
+    return textures.copy;
+}
+
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings,NSData *patchGrid) {
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -49,10 +153,33 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     const int lightBytes=128*128*3;
     if (l[14].length%lightBytes || !modelsCount || !BSPRange(models[0].first,models[0].count,facesCount)) return nil;
     int lightCount=l[14].length/lightBytes;
+    // Scanning is required only when optional certified grid data is present.
+    // Validate its complete count before exposing any levels, including
+    // faces subsequently hidden by a game material resolver.
+    __attribute__((objc_precise_lifetime)) NSData *gridBytes=patchGrid;
+    uint32_t cursor=0;const uint8_t *levels=NULL;
+    if (gridBytes.length) {
+        uint64_t spans=0;
+        for (int i=models[0].first;i<models[0].first+models[0].count;i++) if (faces[i].type==2) {
+            int w=faces[i].patch[0],h=faces[i].patch[1];
+            if (w<3||h<3||!(w&h&1)||(int64_t)w*h!=faces[i].vertexCount) return nil;
+            spans+=(uint64_t)(w/2)*(uint64_t)(h/2);
+            if (spans>UINT32_MAX) break;
+        }
+        if (spans<=UINT32_MAX) levels=BSPPatchGridLevels(gridBytes,file,scale,(uint32_t)spans);
+    }
+    if (direct && !Q3DirectCharts(direct,faces,models[0].first,models[0].count,vertices,verticesCount,lightCount,scale)) {
+        NSLog(@"Ignored ambiguous optional BSP direct fixture charts");
+        direct=nil;
+    }
+    NSMutableSet *renderedDirectFaces=[NSMutableSet set];
     BSPVisibility *vis=[[BSPQuake3Visibility alloc] initWithFile:file];
     if (!vis) return nil;
     NSMutableArray<BSPLightmapPage *> *pages=[NSMutableArray arrayWithObject:[BSPLightmapPage new]];
     NSMutableDictionary<NSNumber *,NSArray *> *placements=[NSMutableDictionary dictionary];
+    // Shader records are immutable for this load. Validate only when a drawable face
+    // actually uses a slot; unused/nodraw records retain the original behavior.
+    NSMutableDictionary<NSNumber *,NSString *> *namesBySlot=[NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *,SCNMaterial *> *materials=[NSMutableDictionary dictionary];
     NSMutableSet<NSString *> *omitted=[NSMutableSet set];
     NSMutableDictionary<NSString *,BSPDrawBatch *> *batches=[NSMutableDictionary dictionary];
@@ -64,12 +191,19 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         if (f.type==2 && (f.patch[0]<3 || f.patch[1]<3 || !(f.patch[0]&1) || !(f.patch[1]&1) ||
             (int64_t)f.patch[0]*f.patch[1]!=f.vertexCount)) return nil;
         if (f.type!=2 && (f.indexCount%3 || !f.indexCount)) return nil;
+        uint32_t firstSpan=cursor;
+        if (levels && f.type==2) cursor+=(uint32_t)(f.patch[0]/2)*(uint32_t)(f.patch[1]/2);
         for (int j=0;j<f.vertexCount;j++) if (!Q3Finite(vertices[f.firstVertex+j])) return nil;
         for (int j=0;j<f.indexCount;j++) if (!BSPRange(indices[f.firstIndex+j],1,f.vertexCount)) return nil;
-        Q3Shader shader=shaders[f.shader];
-        if (shader.flags & (4|128)) continue;
-        NSString *name=[[NSString alloc] initWithBytes:shader.name length:strnlen(shader.name,sizeof shader.name) encoding:NSASCIIStringEncoding];
-        if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."]) return nil;
+        const Q3Shader *shader=&shaders[f.shader];
+        if (shader->flags & (4|128)) continue;
+        NSNumber *slot=@(f.shader);
+        NSString *name=namesBySlot[slot];
+        if (!name) {
+            name=[[NSString alloc] initWithBytes:shader->name length:strnlen(shader->name,sizeof shader->name) encoding:NSASCIIStringEncoding];
+            if (!name.length || name.isAbsolutePath || [name.pathComponents containsObject:@".."]) return nil;
+            namesBySlot[slot]=name;
+        }
         if ([omitted containsObject:name]) continue;
         SCNMaterial *material=materials[name];
         if (!material) {
@@ -95,35 +229,51 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         [placement[1] getValue:&point size:sizeof point];
         simd_float2 origin=simd_make_float2(point.x,point.y);
         NSIndexSet *clusters=[vis clustersForFace:i];
-        NSString *key=[NSString stringWithFormat:@"%@/%lu/%@",name,(unsigned long)page,clusters];
+        // A single face may touch many leaves. Grouping by the exact leaf set
+        // produced thousands of SceneKit geometry batches in detailed maps. Use spatial cells
+        // like the Quake II loader; the union can overdraw, never hide a face
+        // belonging to a visible cluster. Faces outside clustered leaves stay visible.
+        simd_float3 center=0;
+        for (int j=0;j<f.vertexCount;j++) center+=Q3Vector(vertices[f.firstVertex+j].position);
+        simd_float3 cell=center/(f.vertexCount*scale*Q3DrawCellMeters);
+        NSString *key=[NSString stringWithFormat:@"%@/%lu/%.0f/%.0f/%.0f",name,(unsigned long)page,
+                       floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
-        if (!batch) { batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=page; batch.vertexColors=YES; [batch.clusters addIndexes:clusters]; batches[key]=batch; }
+        if (!batch) { batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES]; batch.name=name; batch.material=material; batch.page=page;
+                      batches[key]=batch; }
+        if (clusters.count) [batch.clusters addIndexes:clusters];
+        else batch.alwaysVisible=YES;
+        if ([direct.faces containsObject:@(i)]) {
+            batch.receivesDirectFixture=YES;
+            [renderedDirectFaces addObject:@(i)];
+        }
         if (f.type==2) {
-            enum { Steps=8 };
             for (int y=0;y<f.patch[1]-2;y+=2) for (int x=0;x<f.patch[0]-2;x+=2) {
+                uint8_t code=levels?levels[firstSpan+(uint32_t)(y/2)*(uint32_t)(f.patch[0]/2)+(uint32_t)(x/2)]:15;
+                int us=1<<(code&3),vs=1<<((code>>2)&3);
                 BSPVertex control[3][3];
                 for (int v=0;v<3;v++) for (int u=0;u<3;u++)
                     control[v][u]=Q3Convert(vertices[f.firstVertex+(y+v)*f.patch[0]+x+u],scale,origin,f.lightmap>=0);
-                if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-(Steps+1)*(Steps+1)) return nil;
-                uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex));
-                for (int v=0;v<=Steps;v++) for (int u=0;u<=Steps;u++) {
+                if (batch.vertexCount>UINT32_MAX-(us+1)*(vs+1)) return nil;
+                uint32_t first=(uint32_t)(batch.vertexCount);
+                for (int v=0;v<=vs;v++) for (int u=0;u<=us;u++) {
                     BSPVertex rows[3];
-                    for (int j=0;j<3;j++) rows[j]=Q3Blend(control[j][0],control[j][1],control[j][2],(float)u/Steps);
-                    BSPVertex out=Q3Blend(rows[0],rows[1],rows[2],(float)v/Steps);
+                    for (int j=0;j<3;j++) rows[j]=Q3Blend(control[j][0],control[j][1],control[j][2],(float)u/us);
+                    BSPVertex out=Q3Blend(rows[0],rows[1],rows[2],(float)v/vs);
                     if (simd_length_squared(out.normal)>0) out.normal=simd_normalize(out.normal);
-                    [batch.vertices appendBytes:&out length:sizeof out];
+                    [batch appendVertex:out];
                 }
-                for (int v=0;v<Steps;v++) for (int u=0;u<Steps;u++) {
-                    uint32_t a=first+v*(Steps+1)+u,b=a+1,c=a+Steps+1,d=c+1;
+                for (int v=0;v<vs;v++) for (int u=0;u<us;u++) {
+                    uint32_t a=first+v*(us+1)+u,b=a+1,c=a+us+1,d=c+1;
                     uint32_t tri[]={a,c,b,b,c,d}; [batch.indices appendBytes:tri length:sizeof tri];
                 }
             }
         } else {
-            if (batch.vertices.length/sizeof(BSPVertex)>UINT32_MAX-(uint32_t)f.vertexCount) return nil;
-            uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex));
+            if (batch.vertexCount>UINT32_MAX-(uint32_t)f.vertexCount) return nil;
+            uint32_t first=(uint32_t)(batch.vertexCount);
             for (int j=0;j<f.vertexCount;j++) {
                 BSPVertex out=Q3Convert(vertices[f.firstVertex+j],scale,origin,f.lightmap>=0);
-                [batch.vertices appendBytes:&out length:sizeof out];
+                [batch appendVertex:out];
             }
             for (int j=0;j<f.indexCount;j++) { uint32_t index=first+indices[f.firstIndex+j]; [batch.indices appendBytes:&index length:sizeof index]; }
         }
@@ -136,23 +286,21 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         [images addObject:image];
     }
     CGColorSpaceRelease(linearRGB);
+    NSDictionary *directTextures=nil;
+    if (direct && [renderedDirectFaces isEqualToSet:direct.faces])
+        directTextures=Q3DirectAtlas(direct,pages,placements,images);
     SCNNode *node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
-        BSPVertex *verts=batch.vertices.mutableBytes;
-        uint32_t *tri=batch.indices.mutableBytes;
-        NSUInteger count=batch.indices.length/sizeof(uint32_t);
-        for (NSUInteger j=0;j<count;j+=3) {
-            BSPVertex a=verts[tri[j]],b=verts[tri[j+1]],c=verts[tri[j+2]];
-            simd_float3 normal=a.normal+b.normal+c.normal;
-            if (simd_dot(simd_cross(b.position-a.position,c.position-a.position),normal)<0) {
-                uint32_t swap=tri[j+1]; tri[j+1]=tri[j+2]; tri[j+2]=swap;
-            }
-        }
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] authoredUVs:NO];
+        [batch orientTrianglesToNormals];
+        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] bindings:bindings];
+        if (!mesh) return nil;
         [node addChildNode:mesh];
-        [vis registerNode:mesh clusters:batch.clusters];
+        if (batch.receivesDirectFixture)
+            [direct registerReceiver:mesh irradiance:directTextures[@(batch.page)]];
+        if (!batch.alwaysVisible) [vis registerNode:mesh clusters:batch.clusters];
     }
+    [vis finishRegistration];
     *visibility=vis;
     return node;
 }

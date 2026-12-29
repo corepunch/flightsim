@@ -17,12 +17,14 @@ from packages import GAME_DIRS, ROOT
 PRODUCTS = {
     # product: (packages, game modules, client modules)
     "Arcline": ({"mesh", "vehicle", "tracks", "procedural", "capture"}, set(), {"Arcline"}),
-    "KestrelFrontier": ({"flight", "space", "mission", "campaign"}, {"KestrelFrontier"}, set()),
-    "Crosswind1944": ({"flight", "space", "mission", "campaign", "buildings", "terrain"}, {"KestrelFrontier"}, set()),
-    # Cold Return is a native mesh/grid deck; no BSP provider is selected.
-    "SignalBreach": ({"grid", "mesh", "locomotion"}, {"SignalBreach"}, {"SignalBreach"}),
+    "KestrelFrontier": ({"flight", "space", "sky", "mission", "event-actions", "campaign"}, {"KestrelFrontier"}, set()),
+    # Terrain uses Buildings; its SceneKit adapter now consumes the shared Mesh library.
+    "Crosswind1944": ({"flight", "space", "sky", "mission", "event-actions", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
+    # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
+    "SignalBreach": ({"world-triggers", "event-actions", "grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
-    "HarborDistrict": ({"buildings", "city", "mesh", "vehicle", "vehicle-damage", "locomotion"}, set(), {"HarborDistrict"}),
+    "HarborDistrict": ({"buildings", "city", "sky", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack", "bsp"}, set(), {"HarborDistrict"}),
+    "Driftline": ({"world-triggers", "flight", "space", "sky", "mission", "event-actions", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -31,6 +33,8 @@ SUBSYSTEMS = {
                  "app/GameCenter.m", "app/KestrelStore.m", "shop/Shop.m"},
 }
 SOURCES = {
+    "event-actions": {"game/ActionBindings"},
+    "character-pack": {"SkeletalLocalCharacterPack"},
     "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},
     "locomotion": {"client/Locomotion"},
@@ -40,9 +44,11 @@ SOURCES = {
     "vehicle": {"Vehicle"},
     "grid": {"game/Grid"},
     "mesh": {"MeshBuilder"},
-    "bsp": {"render/BSPCollision", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
+    "sandbox": {"SandboxMove", "SandboxCamera", "SandboxInteract", "SandboxPatrol"},
+    "bsp": {"render/BSPCollision", "render/BSPDirectFixture", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
             "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
-    "space": {"render/SpaceSky", "render/CapitalView"},
+    "space": {"render/CapitalView"},
+    "sky": {"render/SpaceSky", "render/HorizonTileSky"},
     "terrain": {"render/Terrain", "render/TerrainMap"},
 }
 
@@ -52,6 +58,9 @@ def run(*args):
 
 
 class ProductSelection(unittest.TestCase):
+    def test_shared_texture_sets(self):
+        run("python3", "-B", "tools/art/test_texture_sets.py")
+
     def test_directory_names(self):
         roots = {"sources", "plugins", "resources", "tools", "games"}
         tracked = run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *sorted(roots)).split("\0")
@@ -83,13 +92,13 @@ class ProductSelection(unittest.TestCase):
 
     def test_ios_install_and_native_link_are_separate(self):
         install = run("make", "-n", "ios", "GAME=signal-breach")
-        self.assertIn("games/signal-breach/tools/install_cold_return.py --build", install)
+        self.assertEqual(["./build.sh","iphone"], shlex.split(install.strip()))
         self.assertEqual(install, run("make", "-n", "ios", "GAME=SignalBreach"))
         for target in ("ios-install", "iphone"):
             self.assertEqual(install, run("make", "-n", target, "GAME=signal-breach"))
         bundle = run("make", "-n", "ios-device", "GAME=signal-breach")
-        self.assertIn("./build.sh ios-device", bundle)
-        self.assertIn("ColdReturnDevelopment", bundle)
+        self.assertEqual(["./build.sh","ios-device"], shlex.split(bundle.strip()))
+        self.assertNotIn("ColdReturnDevelopment", bundle)
         self.assertNotIn("install_cold_return", bundle)
         device = run("make", "-nB", "ios", "GAME=signal-breach", "IOS_PLATFORM=iphoneos")
         self.assertIn("iphoneos-arm64/SignalBreach/KestrelFrontier", device)
@@ -148,8 +157,11 @@ class ProductSelection(unittest.TestCase):
                     for framework in ("GameKit", "StoreKit"):
                         self.assertEqual(framework in args, "campaign" in plugins)
                     for path in objects:
-                        if "/sources/mission/" in path or "/plugins/grid/game/" in path:
+                        if "/sources/mission/" in path or any(f"/plugins/{pkg}/game/" in path for pkg in ("grid","world-triggers","event-actions")):
                             self.assertIn("/module/", path)
+                    for component in ("WorldTriggers", "WorldMovers"):
+                        self.assertEqual(any(path.endswith(f"/plugins/world-triggers/game/{component}.c.o") for path in objects),
+                                         "world-triggers" in plugins)
                     for pkg, names in SOURCES.items():
                         for name in names:
                             present = any(path.endswith(f"/plugins/{pkg}/{name}.m.o") for path in objects)
@@ -192,15 +204,18 @@ class ProductSelection(unittest.TestCase):
                             sources = (ROOT / "plugins" / package).glob("*.m")
                             self.assertTrue(any(f"void {hook}(EngineRegistry" in src.read_text() for src in sources), hook)
                             hooks.append(hook)
-                    self.assertEqual(calls, hooks + [f"{name}Register" for name in sorted(modules | native)])
+                    chain = run("tools/packages.py", "chain", game).split()
+                    registered = [name for name in reversed(chain) if name in (modules | native)]
+                    self.assertEqual(calls, hooks + [f"{name}Register" for name in registered])
 
     def test_provider_selection_matches_product_chain(self):
         expected = {
             "Arcline": {},
             "KestrelFrontier": {"space": "corepunch.space"},
             "Crosswind1944": {"space": "corepunch.space", "terrain": "corepunch.terrain"},
-            "SignalBreach": {},
-            "HarborDistrict": {},
+            "SignalBreach": {"world": "corepunch.bsp", "sky": "corepunch.sky"},
+            "HarborDistrict": {"world": "corepunch.bsp"},
+            "Driftline": {"space": "corepunch.space", "world": "corepunch.bsp"},
         }
         for game, providers in expected.items():
             with self.subTest(game=game):
@@ -210,24 +225,61 @@ class ProductSelection(unittest.TestCase):
                     selected.update(manifest.get("providers", {}))
                 self.assertEqual(selected, providers)
 
+    def test_every_game_uses_a_positive_resource_layout(self):
+        # Exercise the actual copier for every product on clean AND dirty outputs.
+        public = {"game.json", "data/stats.json", "ui/icon.png", "CREDITS.md",
+                  "models/LICENSE.txt", "LICENSE.txt", "data/people/atlas.png"}
+        private = {"art/paint.png", "game/Main.m", "cgame/HUD.m", "build/old",
+                   "tools/script.sh", "tests/log", "docs/design.md", "unknown/draft.png",
+                   "packaging/apple/Info.plist", "README.md", "models/NOTES.md",
+                   "data/.DS_Store", "data/LocalCharacterPacks/sample/manifest.json",
+                   "data/copied/model-civilian.plist", "data/copied/rig-humanoid.plist",
+                   "data/copied/donor.skb", "data/copied/donor.ska"}
+        with tempfile.TemporaryDirectory() as work:
+            for game in PRODUCTS:
+                with self.subTest(game=game):
+                    source = Path(work)/game/"source"
+                    shipped = public if game != "Driftline" else public - {"data/people/atlas.png"}
+                    for rel in public | private:
+                        target = source / rel
+                        target.parent.mkdir(exist_ok=True, parents=True)
+                        target.write_text(rel)
+                    if game == "HarborDistrict":
+                        (source/"maps").mkdir()
+                        (source/"maps/Smena.json").write_text("{}")
+                    baked = {"models/props/Bed.scn", "models/capital/Freighter.meshpack", "terrain/map/floor.scn"}
+                    for kind in ("clean", "incremental"):
+                        dest = Path(work)/game/kind
+                        dest.mkdir()
+                        if kind == "incremental":
+                            for rel in public | private | baked | {"old-draft/leftover.png", "old-draft/stray.scn"}:
+                                target = dest / rel
+                                target.parent.mkdir(exist_ok=True, parents=True)
+                                target.write_text("stale")
+                        run("zsh", "tools/flight-packs.sh", game, str(source), str(dest))
+                        files = {str(f.relative_to(dest)) for f in dest.rglob("*") if f.is_file()}
+                        self.assertEqual(files, shipped | (baked if kind == "incremental" else set()), (game, kind))
+                        for rel in shipped:
+                            self.assertEqual((dest/rel).read_text(), rel)
+                    self.assertTrue(all((source / rel).is_file() for rel in private))
+
     def test_harbor_runtime_resource_selection_and_pruning(self):
         # Independent exact runtime manifest. Exercise the same rsync copy as
         # the production bundler, including incremental receiver-only debris.
         names = {"terrain.plan", "world.bin", "traffic.bin", "routes.json",
                  "activity.json", "buildings.plan", "buildings.bin", "landcover.png",
-                 "radar.jpg", "layout.json", "elevated-rail.json", "missions.json"}
+                 "radar.bin", "layout.json", "elevated-rail.json", "missions.json"}
         expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
         poster = "data/maps/smena/shelter-posters.jpg"
         expected.add(poster)
-        expected |= {"game.json", "strings/en.json", "data/coast/sky.jpg",
-                     "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
-        authoring = {"maps/Smena.json", "maps/Second.json", "guides/assets.md",
+        expected |= {"game.json", "strings/en.json", "data/city-photos.bin", "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
+        authoring = {"data/maps/smena/radar.jpg", "data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "maps/Smena.json", "maps/Second.json", "guides/assets.md",
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
                      "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
-                     "data/maps/smena/.DS_Store", "data/people/.DS_Store",
+                     "data/maps/smena/.DS_Store", "data/people/.DS_Store", "data/people/stock-tracks/stale.skl",
                      "data/maps/smena/shelter-posters-preview.jpg"}
-        receiver_only = {"data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
+        receiver_only = {"data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
                          "maps/old-source.json", "guides/old.md",
                          "data/maps/second/shelter-posters.jpg"}
         with tempfile.TemporaryDirectory() as work:
@@ -262,17 +314,39 @@ class ProductSelection(unittest.TestCase):
             expected = {p for p in expected if not p.startswith("data/maps/second/")}
             self.assertEqual({str(p.relative_to(destination)) for p in destination.rglob("*") if p.is_file()}, expected)
 
+    def test_driftline_baked_station_bundle_prunes_authoring_model_sources(self):
+        # The baked BSP, gameplay sidecar and optional cooked fixture channel
+        # stay in the bundle; authoring source and private crew never leak.
+        with tempfile.TemporaryDirectory() as work:
+            source,destination=Path(work)/"game",Path(work)/"bundle"
+            keep={"maps/helix.bsp","maps/helix.q3grid","maps/helix.json","maps/helix.direct.json","maps/crew-shifts.json",
+                  "data/station-props.json","textures/prop-clinic.jpg","game.json"}
+            remove={"maps/helix.world.json","data/people/body.usdz"}
+            excluded={"models/props/ClinicalBed.obj","models/props/ClinicalBed.mtl"}
+            for rel in keep|remove|excluded:
+                f=source/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(rel.encode())
+            for rel in remove:
+                f=destination/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b"stale")
+            run("zsh","-euc",'source tools/flight-packs.sh; bundle_game_sources "$@"',
+                "--","Driftline",str(source),str(destination))
+            self.assertEqual({str(p.relative_to(destination))for p in destination.rglob("*")if p.is_file()},keep)
+            for rel in keep|remove|excluded:self.assertEqual((source/rel).read_bytes(),rel.encode())
+
     def test_shader_selection_and_pruning(self):
         # Reuse the same destination to catch stale optional files.
         with tempfile.TemporaryDirectory() as work:
             for game, expected in (
-                ("Crosswind1944", {"space/shaders/SpaceSky.metal", "terrain/shaders/Terrain.metal",
+                ("Crosswind1944", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal", "terrain/shaders/Terrain.metal",
                                   "terrain/shaders/TerrainCommon.metal"}),
-                ("KestrelFrontier", {"space/shaders/SpaceSky.metal"}),
-                ("SignalBreach", set()),
+                ("KestrelFrontier", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
+                ("Driftline", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
+                ("SignalBreach", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
+                ("HarborDistrict", {"sky/shaders/SpaceSky.metal", "sky/shaders/HorizonTileSky.metal"}),
             ):
                 with self.subTest(game=game):
                     packages = run("tools/packages.py", "folders", game).split()
+                    if game == "HarborDistrict":
+                        self.assertIn("mesh", packages)
                     run("zsh", "-ec", 'source tools/flight-packs.sh; bundle_package_shaders "$@"',
                         "--", work, *packages)
                     root = Path(work) / "plugins"

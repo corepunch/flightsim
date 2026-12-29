@@ -1,0 +1,286 @@
+{
+  "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+  "outputs": {
+    "orbital-floor-bridge.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-bridge",
+      "sha256": "a77045fd148c163deda82c3dd3caa2c85b28856b60109f166da5d6ada09aca90",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-intake.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-intake",
+      "sha256": "577b888ce9e1af884589fcd708d9e7aae5fbb320ab25dab0356436ef33387090",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-loading.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-loading",
+      "sha256": "74e42ebbdbc987a1cd768cab113f9e03ca7f7175757d25dbdc09ecfcf4fb7291",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-lock.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-lock",
+      "sha256": "3255ab8bee38a352c09619641d92019b92f15dad82775030be6e82128f08e4e2",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-pressure.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-pressure",
+      "sha256": "8a81b2c9e1527919e692c39fafc563f2215255215db272ef99455d7c5009ce6e",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-reactor.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-reactor",
+      "sha256": "0b1ffbf3f3d6718e7858ce9ebe630ccb4943b3da0bb65d38f18adf69e5e918f4",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-recovery.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-recovery",
+      "sha256": "3e3ad97f57e5d9bae57e449db4c617dcb168391a0aec00a462a184da8d5a67f2",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-service.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-service",
+      "sha256": "17e9ec79bc3e5426b53aafc34597772ec58f6ad64297e88a529ea8ebba2b7058",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-thermal.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-thermal",
+      "sha256": "6f9062ec784cdce57e4903a4efa399657764c0ab377e6ad6771840dec31decaf",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-floor-work.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "floor/orbital-work",
+      "sha256": "cba128306da27c0b38cacef1e57625501827369253dd3f738d20d2714e965967",
+      "size": [
+        256,
+        256
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-trim-cargo.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "trim/orbital-cargo",
+      "sha256": "1886de035d1d797567238ea0f58598480970e458656e75f6b67282ee650d7c89",
+      "size": [
+        256,
+        64
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-trim-edge.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "trim/orbital-edge",
+      "sha256": "421461cac8daaa0c0065c51358679cca15d7975f9472744ad8b6e612cef0f36c",
+      "size": [
+        256,
+        64
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-trim-joint.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "trim/orbital-joint",
+      "sha256": "601bfa6c18680e6e6c0c2178c3fd5ac75bc256ce311ad36da9951b92bec97936",
+      "size": [
+        256,
+        32
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-trim-rust.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "trim/orbital-rust",
+      "sha256": "379b5ac70bae09f68c6cf20410857c4ff76e6136a3421669b4a60654797e3b71",
+      "size": [
+        256,
+        64
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-trim-sill.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "trim/orbital-sill",
+      "sha256": "05736bdb42b0ebe55ec1984405d856218f63e61d523a0edd2fdd48981d6700be",
+      "size": [
+        256,
+        64
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    },
+    "orbital-trim-trench.jpg": {
+      "alphaTest": false,
+      "authorship": "Original Perihelion manufactured layout from pinned credited FlightSim CC0 substrate",
+      "generator": "games/signal-breach/tools/build_orbital_surfaces.py",
+      "role": "trim/orbital-trench",
+      "sha256": "10e9900d68bc88c12a3f4fa7be67becd99547679a4339d9ebb6472037cc21c84",
+      "size": [
+        256,
+        64
+      ],
+      "sourceAssets": {
+        "bay-foundry.jpg": "326231159e7f978f37793fa5757500ed3152f9f617b660cb729290526baf8a9b"
+      },
+      "sources": [
+        "DiamondPlate008A"
+      ]
+    }
+  },
+  "sources": {
+    "DiamondPlate008A": {
+      "author": "ambientCG / Lennart Demes",
+      "license": "CC0-1.0",
+      "sha256": "b50388a76a2ea88e477c603745bab1297f6d931ab0215349b06209de6c50c4af",
+      "url": "https://ambientcg.com/view?id=DiamondPlate008A"
+    }
+  },
+  "version": 1
+}

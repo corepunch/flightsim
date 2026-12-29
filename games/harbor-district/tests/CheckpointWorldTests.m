@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import "LocalPreviewStorage.h"
 
 static const float StepTime=1.f/60;
 static HCar *NamedCar(HWorld *world,NSString *name) {
@@ -135,6 +136,16 @@ static void CheckLiveCold(void) {
         HCheckpointStore *store=[[HCheckpointStore alloc]initWithIdentity:HCheckpointIdentity(world.missions.definitions,@"test-map") directory:tmp];
         NSError *error=nil;HCheck([store write:claim error:&error]&&!error);
         HCheckpointStore *reopened=[[HCheckpointStore alloc]initWithIdentity:store.identity directory:tmp];
+        // Replay the same actual world boundary through the explicit local
+        // namespace as well as the pre-existing ordinary checkpoint path.
+        NSURL *preview=LocalPreviewDirectory(tmp,@"HarborDistrict",@"com.corepunch.harbor.qa-cold");
+        HCheckpointStore *local=[[HCheckpointStore alloc]initWithIdentity:store.identity directory:preview strictDirectory:YES];
+        HCheck(local&&[local write:claim error:&error]&&!error);
+        HCheckpointStore *localCold=[[HCheckpointStore alloc]initWithIdentity:store.identity directory:preview strictDirectory:YES];
+        HCheck([[localCold read:&error] isEqual:claim]&&!error);
+        HWorld *localWorld=Cold(pack,[localCold read:&error]);
+        HCheck([localWorld.occupiedCar isEqual:@"parked-192"]&&localWorld.currentCar.damage==damage);
+        HCheck(simd_distance(localWorld.player.position,savedPosition)<.05f&&[localWorld.ridersInCurrentCar containsObject:@"walker-125"]);
         HWorld *cold=Cold(pack,[reopened read:&error]);
         HCheck([cold.occupiedCar isEqual:@"parked-192"]&&[cold.lastCar isEqual:@"parked-192"]);
         HCheck(simd_distance(cold.player.position,savedPosition)<.05f&&fabsf(HShortAngle(cold.currentCar.yaw-savedYaw))<.05f);

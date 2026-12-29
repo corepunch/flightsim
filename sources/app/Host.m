@@ -2,6 +2,9 @@
 #import "Render.h"
 #import "Common.h"
 #import <os/lock.h>
+#if TARGET_OS_OSX
+#import "DesktopFinalSurface.h"
+#endif
 
 @implementation FrameTimings {
     os_unfair_lock _lock;
@@ -199,6 +202,9 @@
 
 @implementation LocalHost {
     id<LocalGameMode> _localMode;
+#if TARGET_OS_OSX
+    __weak DesktopControlsView *_directControls;
+#endif
 #if TARGET_OS_IOS || TARGET_OS_TV
     id<SceneGameMode> _sceneMode;
     BOOL _profilePan, _panStarted;
@@ -207,6 +213,61 @@
 #endif
     BOOL _localControls;
 }
+
+// Every presentation creates exactly one simulation and one scene.
+- (BOOL)buildLocalMode:(Class)mode renderer:(id<SCNSceneRenderer>)renderer size:(CGSize)size polygon:(BOOL)polygon {
+    _refresh = [[SceneKitRefresh alloc] initWithRenderer:renderer size:size];
+    [_refresh buildLocalWorld];
+#if TARGET_OS_OSX
+    if(polygon) {
+        if(![mode instancesRespondToSelector:@selector(initWithPolygonRefresh:size:)])return NO;
+        _localMode=[[mode alloc] initWithPolygonRefresh:_refresh size:size];
+    } else
+#endif
+    _localMode = [[mode alloc] initWithRefresh:_refresh size:size];
+    if (!_localMode) return NO;
+    renderer.scene = _refresh.scene; renderer.pointOfView = _refresh.cameraNode; _booted=YES;
+    return YES;
+}
+#if TARGET_OS_OSX
++ (BOOL)usesPolygonHUD {
+    NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
+    return [JSONString(presentation,@"desktopHUD") isEqualToString:@"triangles"];
+}
++ (BOOL)canUseFinalColorHUD {
+    NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
+    return [self usesPolygonHUD] || [JSONString(presentation,@"desktopHUD") isEqualToString:@"finalDrawable"];
+}
+- (instancetype)initWithSurface:(DesktopFinalSurface *)surface controls:(DesktopControlsView *)controls input:(Input *)input {
+    if(!(self=[super initWithView:nil input:input]))return nil;
+    Class mode=[EngineRegistry.shared localGameMode:FSGame()];
+    if(![[self class] canUseFinalColorHUD] || ![self buildLocalMode:mode renderer:surface.worldRenderer size:surface.bounds.size polygon:surface.drawsTriangles]) return nil;
+    _directControls=controls; controls.input=input;
+    _input.relativeMouseLook=[_localMode respondsToSelector:@selector(usesRelativeMouseLook)] && _localMode.usesRelativeMouseLook;
+    if(surface.drawsTriangles) {
+        surface.polygonHUD=_localMode.polygonHUD;
+        controls.inputScreen=surface.polygonHUD;
+        if(!surface.polygonHUD)return nil;
+    } else {
+        surface.hud=_localMode.overlay;
+        controls.inputScreen=surface.hud;
+    }
+    __weak LocalHost *weakSelf=self; __weak DesktopFinalSurface *weakSurface=surface;
+    surface.advance=^(NSTimeInterval time, CGSize points, CGSize pixels) {
+        LocalHost *host=weakSelf; DesktopFinalSurface *owner=weakSurface;
+        if(!host||!owner)return;
+        [host->_refresh updateViewSize:points drawableSize:pixels];
+        [host renderer:owner.worldRenderer updateAtTime:time]; // Same original frame clock and terrain-bake hook.
+    };
+    surface.didEncode=^(NSTimeInterval time) {
+        LocalHost *host=weakSelf; DesktopFinalSurface *owner=weakSurface;
+        if(host && owner)[host renderer:owner.worldRenderer didRenderScene:host->_refresh.scene atTime:time];
+    };
+    // SCNRenderer has no independent timer or delegate; MTKView is the sole frame owner.
+    surface.worldRenderer.delegate=nil;
+    return self;
+}
+#endif
 
 - (instancetype)initWithView:(SCNView *)view input:(Input *)input {
     Class modeClass = [EngineRegistry.shared localGameMode:FSGame()];
@@ -225,13 +286,7 @@
             return self;
         }
 #endif
-        _refresh = [[SceneKitRefresh alloc] initWithRenderer:view size:view.bounds.size];
-        [_refresh buildLocalWorld];
-        _localMode = [[modeClass alloc] initWithRefresh:_refresh size:view.bounds.size];
-        if (!_localMode) return nil;
-        _booted = YES;
-        view.scene = _refresh.scene;
-        view.pointOfView = _refresh.cameraNode;
+        if (![self buildLocalMode:modeClass renderer:view size:view.bounds.size polygon:NO]) return nil;
 #if TARGET_OS_IOS
         [_input configureTouchLayout:_localMode.touchLayout];
 #endif
@@ -329,8 +384,12 @@
     if (_profilePan) [self profileBoardPan];
 #endif
     const PointerEvent *events = pointer.bytes;
+    id screen=_localMode.overlay;
+#if TARGET_OS_OSX
+    if(_directControls)screen=_directControls.inputScreen;
+#endif
     for (NSUInteger i = 0; i < pointer.length / sizeof(PointerEvent); ++i)
-        ScreenInputDeliver(_localMode.overlay, events[i]);
+        ScreenInputDeliver(screen, events[i]);
     [_localMode step:dt controls:[_input poll:dt] actions:[_input consumeActions]];
 #if TARGET_OS_OSX
     // Modes with modal map/menu overlays may suspend relative look. Preserve
@@ -340,7 +399,10 @@
     if(_input.relativeMouseLook!=relative){
         _input.relativeMouseLook=relative;
         if(!relative)dispatch_async(dispatch_get_main_queue(),^{
-            if(!self->_input.relativeMouseLook)[(GameView *)self->_view releaseMouse];
+            if(!self->_input.relativeMouseLook) {
+                if(self->_directControls) [self->_directControls releaseMouse];
+                else [(GameView *)self->_view releaseMouse];
+            }
         });
     }
 #endif

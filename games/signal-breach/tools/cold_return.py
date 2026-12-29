@@ -3,7 +3,7 @@ import json
 import math
 from pathlib import Path
 from cold_return_fold import folded
-from cold_return_machines import COMPRESSOR_CAP, build_machine
+from cold_return_machines import BUS_LID_HEIGHT, COMPRESSOR_CAP, build_machine
 from cold_return_floor import hall_features,intersection,tile_rect,zone_rim
 
 PLAN = Path(__file__).with_name("cold-return.json")
@@ -488,6 +488,26 @@ def expand(plan):
     # Turn landings exist only in folded world space. Add their equipment
     # after folding, with the same visual, lighting and collision contract.
     art,solid=level["art"],level["solids"]
+    if plan.get("wallEquipment"):
+        from cold_return_props import placed_faces
+
+        for mount in plan["wallEquipment"]:
+            prop={"model":mount["model"],"origin":mount["origin"],
+                  "turns":mount["quarterTurns"],"solid":len(solid)}
+            geometry=list(placed_faces(level,prop))
+            axes=list(zip(*(point for _,face,_,_ in geometry for point in face)))
+            x,_,z=map(min,axes)
+            X,Y,Z=map(max,axes)
+            level["props"].append(prop)
+            # The low wall-mounted pipes get real collision. Their shallow
+            # footprint sits inside the clearance margin of the tactical board.
+            collision([x,0,z,X,Y,Z],corners=False)
+            ox,oy,oz=prop["origin"]
+            dx,dz=((0,1),(1,0),(0,-1),(-1,0))[prop["turns"]]
+            level["emitters"].append({"material":mats["coolLamp"],
+                                     "at":[ox-1.10*dz+1.05*dx,oy+1.30,oz+1.10*dx+1.05*dz],
+                                     "normal":[.75*dz-dx,-.85,-.75*dx-dz],
+                                     "watts":34,"range":3.8,"cone":.82})
     turn_spans=level["deck"][-len(plan["switchbacks"]):]
     for island in plan.get("turnIslands",()):
         index=island["turn"]
@@ -496,6 +516,8 @@ def expand(plan):
         equipment_island(island,[turn_spans[index]])
     # Aim from the far left of each bay cell. The oblique key throws shadows
     # across the deck and leaves room between pools for the coloured fixtures.
+    ceiling=5.6
+    work_lights=[]
     for left,far,right,near in level["deck"]:
         nx=max(1,round((right-left)/6))
         nz=max(1,round((near-far)/6))
@@ -505,8 +527,29 @@ def expand(plan):
                 z=far+(j+.5)*(near-far)/nz
                 dx=.28*(right-left)/nx
                 dz=.15*(near-far)/nz
-                level["emitters"].append({"material":mats["workLamp"],"at":[x-dx,5.6,z-dz],
-                                          "normal":[dx,-5.6,dz],"watts":142,"range":9.5,"cone":.78})
+                work_lights.append({"material":mats["workLamp"],"at":[x-dx,ceiling,z-dz],
+                                    "normal":[dx,-ceiling,dz],"watts":142,"range":9.5,"cone":.78})
+    level["emitters"].extend(work_lights)
+
+    # The transformer lens shines down. Check its lid against the ceiling
+    # cones in folded world space, where the deck lights are laid out.
+    def covers(light,point):
+        ray=[p-a for p,a in zip(point,light["at"])]
+        axis=light["normal"]
+        distance=math.hypot(*ray)
+        return (0 < distance < light["range"] and ray[1]<0 and
+                sum(r*n for r,n in zip(ray,axis)) > light["cone"]*distance*math.hypot(*axis))
+
+    buses={m["name"] for m in plan["machines"] if m["kind"]=="bus"}
+    for machine in level["machines"]:
+        if machine["name"] not in buses: continue
+        x,base,z=machine["at"]
+        top=base+BUS_LID_HEIGHT
+        if any(covers(light,(x,top,z)) for light in work_lights): continue
+        # Rake across the cover and its front lip. Only the BSP bake sees
+        # this beam, so the existing pool below and actor lights stay separate.
+        level["emitters"].append({"material":mats["workLamp"],"at":[x+.4,ceiling,z+1.6],
+                                  "normal":[-.4,top-ceiling,-1.6],"watts":40,"range":3.5,"cone":.78})
     return level
 
 

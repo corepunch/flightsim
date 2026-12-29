@@ -8,7 +8,7 @@
 #import <Carbon/Carbon.h>
 #undef EventType
 
-@implementation GameView {
+@implementation DesktopControlsView {
     NSPoint _deferredClickStart;
     BOOL _deferredClick, _deferredDrag;
 }
@@ -18,6 +18,8 @@
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidResignKeyNotification object:nil];
+    if(!self.window)return;
     self.window.acceptsMouseMovedEvents = YES;
     [self.window makeFirstResponder:self];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowLostFocus:)
@@ -57,10 +59,10 @@
 - (void)keyUp:(NSEvent *)event { [self.input keyUp:event]; }
 - (void)flagsChanged:(NSEvent *)event { [self.input flagsChanged:event]; }
 
-- (void)setOverlaySKScene:(SKScene *)scene {
+- (void)setInputScreen:(id)scene {
     _deferredClick = _deferredDrag = NO;
     if (![scene isKindOfClass:HUD.class] && (!self.input.relativeMouseLook || !scene)) [self releaseMouse];
-    [super setOverlaySKScene:scene];
+    _inputScreen=scene;
     // A new screen learns where the pointer already rests.
     NSPoint p = [self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil];
     [self reportHoverAt:NSPointInRect(p, self.bounds) ? p : NSMakePoint(-1, -1)];
@@ -84,7 +86,7 @@
 }
 
 // A front-end screen is up (not the flight HUD): pointer input goes to it.
-- (BOOL)screenShown { return [self.overlaySKScene conformsToProtocol:@protocol(ScreenInput)]; }
+- (BOOL)screenShown { return [self.inputScreen conformsToProtocol:@protocol(ScreenInput)]; }
 
 - (void)push:(PointerEventKind)kind at:(NSPoint)p delta:(CGFloat)delta {
     [self.input.pointer push:(PointerEvent){ kind, [self fractionAt:p], delta }];
@@ -104,7 +106,7 @@
 - (void)mouseExited:(NSEvent *)event { [self reportHoverAt:NSMakePoint(-1, -1)]; }
 
 - (void)scrollWheel:(NSEvent *)event {
-    if ([self.overlaySKScene isKindOfClass:HUD.class] && self.input.mouseCaptured) {
+    if ([self.inputScreen isKindOfClass:HUD.class] && self.input.mouseCaptured) {
         // Physical wheel forward increases thrust regardless of macOS's
         // natural scrolling setting. Ignore inertial trackpad scrolling.
         if (event.momentumPhase != NSEventPhaseNone) return;
@@ -115,7 +117,7 @@
     if (![self screenShown]) { [super scrollWheel:event]; return; }
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     if (!CGRectContainsPoint(self.bounds, point)) return;
-    BOOL horizontal = [self.overlaySKScene respondsToSelector:@selector(pointerScrollHorizontally:at:)] &&
+    BOOL horizontal = [self.inputScreen respondsToSelector:@selector(pointerScrollHorizontally:at:)] &&
         fabs(event.scrollingDeltaX) > fabs(event.scrollingDeltaY);
     CGFloat delta = horizontal ? event.scrollingDeltaX : event.scrollingDeltaY;
     [self push:horizontal ? PointerEventScrollHorizontal : PointerEventScroll at:point
@@ -123,7 +125,7 @@
 }
 
 - (void)magnifyWithEvent:(NSEvent *)event {
-    if (![self screenShown] || ![self.overlaySKScene respondsToSelector:@selector(pointerMagnify:at:)]) {
+    if (![self screenShown] || ![self.inputScreen respondsToSelector:@selector(pointerMagnify:at:)]) {
         [super magnifyWithEvent:event];
         return;
     }
@@ -135,7 +137,7 @@
 }
 
 - (void)rotateWithEvent:(NSEvent *)event {
-    if (![self screenShown] || ![self.overlaySKScene respondsToSelector:@selector(pointerRotate:at:)]) {
+    if (![self screenShown] || ![self.inputScreen respondsToSelector:@selector(pointerRotate:at:)]) {
         [super rotateWithEvent:event];
         return;
     }
@@ -149,14 +151,14 @@
 
 // Most screens click straight away. Drag-sensitive screens defer until mouse-up.
 - (void)mouseDown:(NSEvent *)event {
-    if (self.input.relativeMouseLook && self.overlaySKScene) {
+    if (self.input.relativeMouseLook && self.inputScreen) {
         if (!self.input.mouseCaptured) { [self captureMouse]; return; }
         [self.input setMouseFire:YES];
         return;
     }
     if ([self screenShown]) {
         NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-        id<ScreenInput> screen = (id<ScreenInput>)self.overlaySKScene;
+        id<ScreenInput> screen = (id<ScreenInput>)self.inputScreen;
         _deferredClick = [screen respondsToSelector:@selector(pointerDefersClickUntilRelease)] &&
                          [screen pointerDefersClickUntilRelease];
         _deferredDrag = NO; _deferredClickStart = p;
@@ -164,7 +166,7 @@
         if (!_deferredClick) [self push:PointerEventClick at:p delta:0];
         return;
     }
-    if (![self.overlaySKScene isKindOfClass:HUD.class]) return;
+    if (![self.inputScreen isKindOfClass:HUD.class]) return;
     if (!self.input.mouseCaptured) { [self captureMouse]; return; }
     [self.input setMouseFire:YES];
 }
@@ -179,10 +181,10 @@
     _deferredClick = _deferredDrag = NO;
 }
 - (void)rightMouseDown:(NSEvent *)event {
-    if ([self.overlaySKScene isKindOfClass:HUD.class]) [self.input queueMouseAction:InputActionSecondary];
+    if ([self.inputScreen isKindOfClass:HUD.class]) [self.input queueMouseAction:InputActionSecondary];
 }
 - (void)otherMouseDown:(NSEvent *)event {
-    if (event.buttonNumber == 2 && [self.overlaySKScene isKindOfClass:HUD.class]) [self.input queueMouseAction:InputActionTarget];
+    if (event.buttonNumber == 2 && [self.inputScreen isKindOfClass:HUD.class]) [self.input queueMouseAction:InputActionTarget];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
@@ -202,6 +204,31 @@
 - (void)rightMouseDragged:(NSEvent *)event { [self.input mouseMovedByX:event.deltaX y:event.deltaY]; }
 - (void)otherMouseDragged:(NSEvent *)event { [self.input mouseMovedByX:event.deltaX y:event.deltaY]; }
 
+@end
+
+
+@implementation GameView {
+    DesktopControlsView *_controls;
+}
+- (instancetype)initWithFrame:(NSRect)frame options:(NSDictionary *)options {
+    if((self=[super initWithFrame:frame options:options])){
+        _controls=[[DesktopControlsView alloc] initWithFrame:self.bounds];
+        _controls.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        [self addSubview:_controls];
+    }
+    return self;
+}
+- (void)setInput:(Input*)input { _controls.input=input; }
+- (Input*)input { return _controls.input; }
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent*)e { return YES; }
+- (void)keyDown:(NSEvent*)e {
+    if(e.modifierFlags & NSEventModifierFlagCommand) [super keyDown:e]; else [_controls keyDown:e];
+}
+- (void)keyUp:(NSEvent*)e { [_controls keyUp:e]; }
+- (void)flagsChanged:(NSEvent*)e { [_controls flagsChanged:e]; }
+- (void)releaseMouse { [_controls releaseMouse]; }
+- (void)setOverlaySKScene:(SKScene*)scene { [super setOverlaySKScene:scene]; _controls.inputScreen=scene; }
 @end
 
 #endif

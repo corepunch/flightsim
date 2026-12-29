@@ -9,10 +9,13 @@
 #import "BreachFlyingInsect.h"
 #import "../game/BreachTactics.h"
 #import "../game/BreachTacticsShot.h"
+#import "../game/BreachContact.h"
 #import "../game/BreachTacticsPan.h"
 #import <QuartzCore/QuartzCore.h>
 #import "../game/BreachTacticsGesture.h"
 #import "BreachBoard.h"
+#import "BreachChargeMarker.h"
+#import "BreachEnemyArt.h"
 #import "../../../plugins/locomotion/Locomotion.h"
 
 static SKColor *Tint(uint32_t rgb) {
@@ -46,6 +49,37 @@ static SCNNode *DeckMarker(const SCNVector3 *vertices,int vertexCount,const uint
     node.castsShadow=NO;
     node.renderingOrder=order;
     return node;
+}
+
+static SCNGeometry *ChargeWarningGeometry(void) {
+    // Eight ordinary quads, one shared immutable vertex-lit UI geometry.
+    // Corners avoid the selected soldier's gold .53 m circle entirely.
+    SCNVector3 vertices[32];uint16_t indices[48];int q=0;
+    for(int sx=-1;sx<=1;sx+=2)for(int sz=-1;sz<=1;sz+=2)for(int leg=0;leg<2;leg++) {
+        float x0=leg?.585f:.36f,x1=.68f,z0=leg?.36f:.585f,z1=leg?.585f:.68f;
+        int a=4*q;
+        vertices[a]=SCNVector3Make(sx*x0,0,sz*z0);
+        vertices[a+1]=SCNVector3Make(sx*x1,0,sz*z0);
+        vertices[a+2]=SCNVector3Make(sx*x1,0,sz*z1);
+        vertices[a+3]=SCNVector3Make(sx*x0,0,sz*z1);
+        const uint16_t pair[]={a,a+1,a+2,a,a+2,a+3};memcpy(&indices[6*q],pair,sizeof pair);q++;
+    }
+    SCNNode *prototype=DeckMarker(vertices,32,indices,16,BreachChargeWarningColor,0);
+    prototype.geometry.firstMaterial.writesToDepthBuffer=NO;
+    return prototype.geometry;
+}
+
+static SCNGeometry *ChargeHintGeometry(void) {
+    // Screen-space warning triangle and exclamation mark, built from five
+    // plain quads on the existing camera UI plane, no extra texture/target.
+    const SCNVector3 vertices[]={
+        {-14,-10,0},{14,-10,0},{8,-6,0},{-8,-6,0},
+        {14,-10,0},{0,14,0},{0,8,0},{8,-6,0},
+        {0,14,0},{-14,-10,0},{-8,-6,0},{0,8,0},
+        {-1.8f,-.5f,0},{1.8f,-.5f,0},{1.8f,5,0},{-1.8f,5,0},
+        {-1.8f,-5,0},{1.8f,-5,0},{1.8f,-2,0},{-1.8f,-2,0}};
+    uint16_t indices[30];for(int i=0;i<5;i++){int a=4*i;const uint16_t q[]={a,a+1,a+2,a,a+2,a+3};memcpy(indices+6*i,q,sizeof q);}
+    return DeckMarker(vertices,20,indices,10,BreachChargeWarningColor,12).geometry;
 }
 
 enum { HoldSegments=64 };
@@ -207,6 +241,7 @@ typedef struct {
     BreachTacticsMap _map;
     BreachBoardStorage _storage;
     BreachDepot *_depot;
+    id<FlightSkyRenderer> _orbitalSky;
     BreachTacticsFog _fog;
     BreachDepotFog *_depotFog;
     SCNNode *_board,*_grid,*_objective,*_holdRing,*_holdFill;
@@ -223,23 +258,32 @@ typedef struct {
     SCNNode *_goalHint;
     int _goalIndex;
     SCNGeometry *_markGeometry;
-    NSMutableSet<NSNumber *> *_litMarks;
+    // Retain only the largest simultaneously displayed preview, never the history
+    // of grid coordinates. Each geometry copy has its own material binding.
+    NSMutableArray<SCNNode *> *_markPool;
     NSMutableDictionary<NSNumber *,SCNNode *> *_marks;
+    NSUInteger _markedCount;
+    SCNGeometry *_chargeGeometry,*_chargeHintGeometry;
+    SCNNode *_chargeWarnings[BreachTacticsMaxUnits],*_chargeHints[BreachTacticsMaxUnits];
+    int _chargeWarningCount;
     BreachTacticsBadges *_apBadges;
     BreachActorShadow *_carriers[BreachTacticsMaxUnits];
     BreachRound _rounds[BreachBurstCount];
     int _inFlight;
+    BreachContactClock _contact;
     BreachEffectLight _pulseLight;
     float _impactTime, _pulseDuration;
     RefCamera _shownCamera;
     struct {
         BreachShotClock clock;
         int attacker, target, damage;
+        uint8_t lane;
     } _shot;
     SCNMaterial *_pathMark,*_selection,*_targetMark;
     NSString *_armor[BreachTacticsMaxUnits];
     BreachActorArt *_soldiers[BreachTacticsMaxUnits];
-    BreachInsectArt *_beetle;
+    BreachEnemyArt *_enemyArt;
+    NSUInteger _missionPage;
     id<BreachActorView> _actors[BreachTacticsMaxUnits];
     simd_float3 _drawAt[BreachTacticsMaxUnits];
     float _yaw[BreachTacticsMaxUnits], _attackTime;
@@ -256,7 +300,9 @@ typedef struct {
     float _metresPerPoint,_zoomDistanceScale,_orbitYaw,_arrivalYaw;
     CGSize _lastSize;
     ScreenInsets _lastInsets;
-    NSString *_notice;
+    NSString *_notice,*_levelIdentifier,*_missionError;
+    NSArray<NSDictionary *> *_missionOptions;
+    BOOL _choosingMission,_bloomReady;
 }
 - (SKScene<ScreenInput> *)overlay { return _hud; }
 - (BOOL)requiresPlayControls { return NO; }
@@ -294,23 +340,20 @@ typedef struct {
     _hud.scaleMode=SKSceneScaleModeResizeFill;
     _hud.backgroundColor=SKColor.clearColor;
     refresh.scene.background.contents=Tint(0x0b121a);
-    _depot=[[BreachDepot alloc] initWithColdReturnMap:&_map storage:&_storage];
-    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors];
-    if (!_available) {
-        NSLog(@"SignalBreach: Could not load Cold Return or its actors");
-        _selected=-1;
-        [self layout];
-        return self;
+    _missionOptions=[BreachDepot availableLevels];
+    NSString *identifier=[BreachDepot defaultLevelIdentifier];
+#if TARGET_OS_OSX
+    NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
+    NSUInteger level=[args indexOfObject:@"--breach-level"];
+    if (level!=NSNotFound) identifier=level+1<args.count ? args[level+1] : @"";
+#endif
+    if (![self loadMission:identifier]) {
+        _missionError=L10n(@"tactics.missing");_choosingMission=_missionOptions.count>0;
     }
-    refresh.cameraNode.camera.technique=[BreachActorShadow deckTechnique];
-    refresh.worldScene.renderer=_depot;
-    _depotFog=[[BreachDepotFog alloc] initWithDepot:_depot map:&_map];
-    [self makeOverlay];
-    [self reset];
     [self layout];
 #if TARGET_OS_OSX
     // The offline renderer can replay a legal volley from a staged encounter.
-    NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
+    if (!_available) return self;
     NSUInteger volley=[args indexOfObject:@"--breach-volley"];
     if ([args containsObject:@"--render-play"] && volley!=NSNotFound && volley+1<args.count) {
         _reviewVolley=YES;
@@ -319,9 +362,89 @@ typedef struct {
 #endif
     return self;
 }
+// Release the old world and its fog/actor graph before loading another
+// mission. The game never holds two BSPs or two copies of the actor art.
+- (void)releaseMission {
+    _available=NO;[self endPanWithMomentum:NO];_pan=NO;
+    [_orbitalSky.node removeFromParentNode];_orbitalSky=nil;
+    _refresh.worldScene.renderer=nil;_depotFog=nil;_depot=nil;
+    [_board removeFromParentNode];[_goalHint removeFromParentNode];
+    _board=_grid=_objective=_goalHint=_holdRing=_holdFill=nil;
+    _arrivalSight=_facingDial=_facingAccent=nil;_markGeometry=nil;_apBadges=nil;_marks=nil;_markPool=nil;_markedCount=0;_chargeGeometry=nil;_chargeHintGeometry=nil;_chargeWarningCount=0;
+    _pathMark=_selection=_targetMark=nil;
+    for (int i=0;i<BreachTacticsMaxUnits;++i) {
+        [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_soldiers[i]=nil;_armor[i]=nil;
+        _unitSight[i]=nil;_selectionSight[i]=nil;_chargeWarnings[i]=nil;
+        [_chargeHints[i] removeFromParentNode];_chargeHints[i]=nil;
+    }
+    for (int i=0;i<BreachBurstCount;++i) {
+        [_rounds[i].tracer removeFromParentNode];[_rounds[i].impact removeFromParentNode];_rounds[i]=(BreachRound){0};
+    }
+    _enemyArt=nil;_map=(BreachTacticsMap){0};_game=(BreachTactics){0};_storage=(BreachBoardStorage){0};
+    _selected=_target=_moving=_attacker=-1;_enemyCount=_enemyIndex=_cursor=_count=_inFlight=0;
+    _contact=(BreachContactClock){0};_attackTime=_impactTime=0;_shot.clock=(BreachShotClock){0};_pulseLight=(BreachEffectLight){0};
+    _order=TacticsNoOrder;_notice=nil;
+    [_hud.controls resetMissionPortraits];
+}
+- (BOOL)prepareOrbitalBackdrop {
+    NSDictionary *recipe=_depot.orbitalBackdrop;
+    if (!recipe) return YES; // Cold Return never allocates a sky renderer.
+    NSNumber *seed=recipe[@"seed"];NSArray *direction=recipe[@"planetDirectionWorld"];
+    if (![seed isKindOfClass:NSNumber.class] || ![direction isKindOfClass:NSArray.class] || direction.count!=3) return NO;
+    double n=seed.doubleValue;simd_float3 target={0,0,0};
+    if (!isfinite(n) || n<0 || n>UINT32_MAX || trunc(n)!=n) return NO;
+    for (NSUInteger i=0;i<3;++i) {
+        if (![direction[i] isKindOfClass:NSNumber.class]) return NO;
+        target[i]=[direction[i] floatValue];if (!isfinite(target[i])) return NO;
+    }
+    if (simd_length(target)<.9f || simd_length(target)>1.1f || target.y>-.6f) return NO;
+    NSError *error=nil;
+    id<OrbitalSkyV1> provider=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"sky")
+                                      interface:@protocol(OrbitalSkyV1) version:PluginInterfaceV1 error:&error];
+    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+    _orbitalSky=device?[provider makeSkyWithDevice:device seed:(uint32_t)n hdr:NO]:nil;
+    if (!_orbitalSky.node) {NSLog(@"Signal Breach: shared orbital sky unavailable: %@",error);return NO;}
+    // Real infinite procedural Kestrel/Driftline sky, oriented under the
+    // station and kept OUTSIDE the depot fog/material/collision hierarchy.
+    simd_float3 planet=simd_normalize(target);
+    NSNumber *roll=recipe[@"rollRadians"];
+    if (roll && (![roll isKindOfClass:NSNumber.class] || !isfinite(roll.doubleValue) || fabs(roll.doubleValue)>M_PI)) return NO;
+    _orbitalSky.node.simdWorldOrientation=simd_mul(simd_quaternion(roll.floatValue,planet),simd_quaternion(_orbitalSky.planetDirection,planet));
+    [_refresh.scene.rootNode addChildNode:_orbitalSky.node];
+    return YES;
+}
+- (BOOL)loadMission:(NSString *)identifier {
+    [self releaseMission];_levelIdentifier=[identifier copy];
+    _depot=[[BreachDepot alloc] initWithLevelIdentifier:identifier map:&_map storage:&_storage];
+    _available=_depot && BreachTacticsInit(&_game,&_map) && [self loadActors] && [self prepareOrbitalBackdrop];
+    if (!_available) {
+        NSLog(@"SignalBreach: could not load selected mission %@",identifier);
+        [self releaseMission];return NO;
+    }
+    if (!_bloomReady) {
+        [_refresh enablePracticalBloomWithScene:[BreachActorShadow deckTechniqueDescription]];_bloomReady=YES;
+    }
+    _refresh.worldScene.renderer=_depot;
+    _depotFog=[[BreachDepotFog alloc] initWithDepot:_depot map:&_map];
+    _zoomDistanceScale=BreachZoomDefault;_orbitYaw=0;_choosingMission=NO;_missionError=nil;
+    [self makeOverlay];[self reset];return YES;
+}
+- (BOOL)mayChooseMission {
+    if (!_available || [self busy] || _missionOptions.count<2) return NO;
+    if (_game.status!=BreachTacticsPlaying) return YES;
+    // Offer a deliberate selection before the first move, or once the
+    // encounter is finished. Never discard an in-progress fight.
+    if (_game.turn!=1 || _game.destinationIndex || _game.unitCount!=_map.unitCount) return NO;
+    for (int i=0;i<_game.unitCount;++i) {
+        BreachTacticsUnit a=_game.units[i],b=_map.starts[i];
+        if(_map.heldUnits&(1u<<i))b.hp=0; // dormant named arrivals are the initial state, not a played order
+        if (a.ap!=b.ap || a.hp!=b.hp || a.cell.x!=b.cell.x || a.cell.z!=b.cell.z || a.cell.level!=b.cell.level) return NO;
+    }
+    return YES;
+}
 - (BOOL)loadActors {
-    _beetle=[[BreachInsectArt alloc] initWithURL:FSURL(@"models",@"Sentry",@"usdz") kind:BreachSentry];
-    if (!_beetle) return NO;
+    _enemyArt=[BreachEnemyArt new];
+    for(int i=0;i<_map.unitCount;i++)if(_map.starts[i].enemy && ![_enemyArt prepareRole:@(BreachRoles[_map.starts[i].role].rig)])return NO;
     NSArray<NSString *> *escort=_depot.escortArmor;
     NSString *name=@"tactics-soldier";
     BreachActorArt *common=[[BreachActorArt alloc] initWithName:name];
@@ -350,7 +473,8 @@ typedef struct {
     [_board addChildNode:_grid];
     [_refresh.localWorld addChildNode:_board];
     _marks=[NSMutableDictionary dictionary];
-    _litMarks=[NSMutableSet set];
+    _markPool=[NSMutableArray array];
+    _markedCount=0;
     _apBadges=[BreachTacticsBadges new];
     _apBadges.castsShadow=NO;
     _apBadges.renderingOrder=3;
@@ -410,23 +534,80 @@ typedef struct {
 - (BOOL)visibleCell:(BreachTacticsCell)cell {
     return BreachTacticsVisibility(&_fog,&_map,cell)==BreachVisible;
 }
-- (BreachTacticsCell)drawnCell:(int)unit {
-    simd_float3 p=_drawAt[unit];
-    return BreachCellAtDeckPoint(&_map,p.x,p.z,(int)lroundf(p.y/BreachTacticsLevelMeters));
+- (BOOL)visibleUnit:(int)i at:(GridCell)anchor {
+    BreachTacticsUnit u=_game.units[i];u.cell=anchor;
+    return BreachTacticsFootprintVisibility(&_fog,&_map,u,NULL)==BreachVisible;
 }
-- (void)updateFog {
-    // Orders resolve before playback. Reveal only the steps and casualties already shown.
-    BreachTactics shown=_game;
+- (BreachTacticsCell)drawnCell:(int)unit {
+    float offset=BreachFootprintOffset(BreachFootprintSide(_game.units[unit]));
+    simd_float3 p=_drawAt[unit]-(simd_float3){offset,0,offset};
+    return BreachCellAtDeckPoint(&_map,p.x,p.z,_map.levels==1?0:(int)lroundf(p.y/BreachTacticsLevelMeters));
+}
+- (simd_float3)presentedActorGroundPoint:(int)unit {
+    if(unit<0||unit>=_game.unitCount||!_actors[unit])return (simd_float3){NAN,NAN,NAN};
+    return [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:_actors[unit].node];
+}
+- (BOOL)presentedActorVisible:(int)unit {
+    return unit>=0&&unit<_game.unitCount&&_actors[unit]&&_carriers[unit]&&
+           !_carriers[unit].hidden&&!_actors[unit].node.hidden;
+}
+- (BreachTactics)presentedTacticsState {
+    // Read-only view shared by fog and settled-state native review. Orders
+    // resolve before playback; reveal only steps and casualties already shown.
+    // The view does not leak the next combat roll or modify the authoritative game.
+    BreachTactics shown=_game;shown.shotSeed=0;
     for (int i=0;i<shown.unitCount;i++) {
         shown.units[i].cell=[self drawnCell:i];
         shown.units[i].hp=_shownHP[i];
     }
+    return shown;
+}
+- (void)updateFog {
+    BreachTactics shown=[self presentedTacticsState];
     BreachTacticsUpdateFog(&_fog,&shown);
     [_depotFog update:&_fog map:&_map];
     for (int i=0;i<shown.unitCount;i++) if (shown.units[i].enemy)
-        _carriers[i].hidden=![self visibleCell:shown.units[i].cell];
+        _carriers[i].hidden=![self visibleUnit:i at:shown.units[i].cell];
+}
+- (void)createLiveActor:(int)i {
+    BreachTacticsUnit u=_game.units[i];
+    _actors[i]=u.enemy ? [_enemyArt actorForRole:@(BreachRoles[u.role].rig) footprintSide:BreachFootprintSide(u)]
+      : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
+    BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
+    if (marine) {
+        marine.groundRing.geometry.firstMaterial=_selection;
+        marine.groundRing.opacity=1;
+        SCNTorus *ring=(SCNTorus *)marine.groundRing.geometry;
+        _selectionSight[i]=FacingPointer(ring,0xffc044);
+        [marine.groundRing addChildNode:_selectionSight[i]];
+    }
+    _carriers[i]=[[BreachActorShadow alloc] initWithActor:_actors[i].node
+                                               excluding:marine.groundRing];
+    // Add after shadow construction so markers never cast silhouettes.
+    // Enemy rigs are scaled by their radius, while markers use metres.
+    SCNNode *root=_actors[i].node;
+    SCNNode *arc=DeckArc(.50f,.60f,.10f,44,u.enemy?0xf0807b:0xc4dce4,0);
+    arc.simdScale=1.f/root.simdScale;
+    arc.simdPosition=(simd_float3){0,.035f/root.simdScale.y,0};
+    [root addChildNode:arc];
+    _unitSight[i]=arc;
+    [_refresh.localWorld addChildNode:_carriers[i]];
+    _drawAt[i]=BreachActorCenter(&_map,u.cell,BreachFootprintSide(u),0);
+    [_carriers[i] setDeckHeight:_drawAt[i].y];
+    _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
+    [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
+}
+- (void)syncActivatedActors:(uint16_t)before {
+    uint16_t spawned=before&~_game.heldUnits;
+    for(int i=0;i<_game.unitCount;i++)if(spawned&(1u<<i)) {
+        [self createLiveActor:i];
+        _carriers[i].hidden=![self visibleUnit:i at:_game.units[i].cell];
+    }
+    if(spawned && _map.telegraphArrivals)_notice=L10n(@"tactics.vent");
+    [_depot syncMovers];
 }
 - (void)reset {
+    [_depot.worldEvents reset];[_depot syncMovers];
     BreachTacticsInit(&_game,&_map);
     _game.shotSeed=arc4random();
     _moving=_attacker=-1; _cursor=_enemyCount=_enemyIndex=0; _attackTime=0;
@@ -435,38 +616,14 @@ typedef struct {
         [_rounds[i].impact removeFromParentNode];
         _rounds[i]=(BreachRound){0};
     }
-    _inFlight=0; _impactTime=0;
+    _inFlight=0; _impactTime=0; _contact=(BreachContactClock){0};
     _shot.clock=(BreachShotClock){0};
     [self clearOrder];
     _selected=_map.corporal; _notice=nil;
-    for (int i=0;i<_game.unitCount;i++) {
-        [_carriers[i] removeFromParentNode];
-        BreachTacticsUnit u=_game.units[i];
-        _actors[i]=u.enemy ? [[BreachBeetle alloc] initWithArt:_beetle radius:.64f]
-          : [[BreachActor alloc] initWithArt:_soldiers[i] height:1.82 color:0x9fe5dc soldier:YES];
-        BreachActor *marine=u.enemy ? nil : (BreachActor *)_actors[i];
-        if (marine) {
-            marine.groundRing.geometry.firstMaterial=_selection;
-            marine.groundRing.opacity=1;
-            SCNTorus *ring=(SCNTorus *)marine.groundRing.geometry;
-            _selectionSight[i]=FacingPointer(ring,0xffc044);
-            [marine.groundRing addChildNode:_selectionSight[i]];
-        }
-        _carriers[i]=[[BreachActorShadow alloc] initWithActor:_actors[i].node
-                                                   excluding:marine.groundRing];
-        // Add after shadow construction so markers never cast silhouettes.
-        // Enemy rigs are scaled by their radius, while markers use metres.
-        SCNNode *root=_actors[i].node;
-        SCNNode *arc=DeckArc(.50f,.60f,.10f,44,u.enemy?0xf0807b:0xc4dce4,0);
-        arc.simdScale=1.f/root.simdScale;
-        arc.simdPosition=(simd_float3){0,.035f/root.simdScale.y,0};
-        [root addChildNode:arc];
-        _unitSight[i]=arc;
-        [_refresh.localWorld addChildNode:_carriers[i]];
-        _drawAt[i]=BreachBoardCenter(&_map,u.cell,0);
-        [_carriers[i] setDeckHeight:_drawAt[i].y];
-        _yaw[i]=u.enemy?0:M_PI; _shownHP[i]=u.hp;
-        [_actors[i] poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i] moving:NO attack:NO dt:0];
+    for(int i=0;i<_game.unitCount;i++) {
+        [_carriers[i] removeFromParentNode];_carriers[i]=nil;_actors[i]=nil;_unitSight[i]=nil;
+        _shownHP[i]=0;_drawAt[i]=BreachActorCenter(&_map,_game.units[i].cell,BreachFootprintSide(_game.units[i]),0);
+        if(!(_game.heldUnits&(1u<<i)))[self createLiveActor:i];
     }
     _fog=(BreachTacticsFog){0};
     [self updateFog];
@@ -479,19 +636,65 @@ typedef struct {
     NSNumber *key=@((c.level*_map.height+c.z)*_map.width+c.x);
     SCNNode *node=_marks[key];
     if (!node) {
-        node=[SCNNode nodeWithGeometry:[_markGeometry copy]];
+        if (_markedCount==_markPool.count) {
+            node=[SCNNode nodeWithGeometry:[_markGeometry copy]];
+            node.name=@"Tactical preview marker";
+            node.castsShadow=NO;
+            [_grid addChildNode:node];
+            [_markPool addObject:node];
+        } else node=_markPool[_markedCount];
+        ++_markedCount;
+        _marks[key]=node;
+        // A recycled ring must appear at its new terrain height immediately:
+        // it must not animate across a floor or through an intervening wall.
+        [SCNTransaction begin];
+        [SCNTransaction setDisableActions:YES];
         node.simdPosition=BreachBoardCenter(&_map,c,.026);
-        node.castsShadow=NO;
-        [_grid addChildNode:node]; _marks[key]=node;
+        [SCNTransaction commit];
     }
     node.geometry.firstMaterial=m; node.hidden=NO;
-    [_litMarks addObject:key];
+}
+- (void)markCharge:(GridCell)cell {
+    if(_chargeWarningCount>=BreachTacticsMaxUnits)return;
+    if(!_chargeGeometry)_chargeGeometry=ChargeWarningGeometry();
+    int slot=_chargeWarningCount++;
+    SCNNode *node=_chargeWarnings[slot];
+    if(!node) {
+        node=[SCNNode nodeWithGeometry:_chargeGeometry];node.name=@"Tactical charge warning";
+        node.castsShadow=NO;node.renderingOrder=2;
+        [_grid addChildNode:node];_chargeWarnings[slot]=node;
+        if(!_chargeHintGeometry)_chargeHintGeometry=ChargeHintGeometry();
+        SCNNode *hint=[SCNNode nodeWithGeometry:_chargeHintGeometry];
+        hint.name=@"Tactical charge hint";hint.castsShadow=NO;hint.renderingOrder=12;hint.hidden=YES;
+        [_refresh.cameraNode addChildNode:hint];_chargeHints[slot]=hint;
+    }
+    [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+    node.simdPosition=BreachChargeWarningCenter(&_map,cell,_depot.staticCollision);
+    node.hidden=NO;[SCNTransaction commit];
+}
+- (void)updateChargeHints {
+    const CGSize size=_hud.size;
+    for(int i=0;i<_chargeWarningCount;i++) {
+        SCNNode *hint=_chargeHints[i];CGPoint p;
+        // The warning is already fog-authorized by highlight. No actor that
+        // is unknown to the squad is exposed; only its known locked cell.
+        if(size.width<36||size.height<36||_shownCamera.fov<=0||
+           ![_refresh projectPoint:_chargeWarnings[i].simdWorldPosition to:&p]||
+           !CGRectContainsPoint((CGRect){.size=size},p)) { hint.hidden=YES;continue; }
+        const float scale=BreachChargeHintScale(size,_shownCamera.fov);
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+        hint.simdPosition=BreachChargeHintPosition(p,size,_shownCamera.fov);
+        hint.simdScale=(simd_float3){scale,scale,scale};hint.hidden=NO;[SCNTransaction commit];
+    }
 }
 - (void)highlight {
     [_depot updateSector:_game.destinationIndex];
     [self updateObjective];
-    for (NSNumber *key in _litMarks) _marks[key].hidden=YES;
-    [_litMarks removeAllObjects];
+    for (NSUInteger i=0;i<_markedCount;++i) _markPool[i].hidden=YES;
+    _markedCount=0;
+    for(int i=0;i<_chargeWarningCount;i++){_chargeWarnings[i].hidden=YES;_chargeHints[i].hidden=YES;}
+    _chargeWarningCount=0;
+    [_marks removeAllObjects];
     _apBadges.hidden=YES;
     const BOOL showUnits=_game.status==BreachTacticsPlaying && _shot.clock.phase==BreachShotIdle;
     for (int i=0;i<_game.unitCount;i++) {
@@ -503,10 +706,27 @@ typedef struct {
         }
     }
     if (!_available || _selected<0 || !showUnits || [self busy]) return;
+    // Distinct per simultaneously threatened cell; never overwrite it with
+    // path preview, selection, shot target or another charger's red ring.
+    uint16_t charged[BreachTacticsMaxUnits];int chargedCount=0;
+    for(int i=0;i<_game.unitCount;i++){
+        GridCell cell;
+        if(!BreachTacticsChargeCell(&_game,i,&cell)||![self visibleCell:cell]||![self visibleUnit:i at:_game.units[i].cell])continue;
+        uint16_t index=(uint16_t)((cell.level*_map.height+cell.z)*_map.width+cell.x);
+        bool duplicate=false;for(int j=0;j<chargedCount;j++)duplicate|=charged[j]==index;
+        if(!duplicate){charged[chargedCount++]=index;[self markCharge:cell];}
+    }
+    [self updateChargeHints];
     [_apBadges showMoves:&_game unit:_selected fog:&_fog];
     _apBadges.hidden=NO;
     if (_order==TacticsWalk) for (int i=0;i<_count;i++) [self mark:_path[i] material:_pathMark];
-    if (_order==TacticsPulse && _target>=0) [self mark:_game.units[_target].cell material:_targetMark];
+    if (_order==TacticsPulse && _target>=0) {
+        BreachTacticsUnit u=_game.units[_target];int side=BreachFootprintSide(u);
+        for(int z=0;z<side;z++)for(int x=0;x<side;x++){
+            GridCell c={u.cell.x+x,u.cell.z+z,u.cell.level};
+            if([self visibleCell:c])[self mark:c material:_targetMark];
+        }
+    }
 }
 - (BOOL)busy { return _moving>=0 || _enemyIndex<_enemyCount || _attackTime>0 || _inFlight || _shot.clock.phase!=BreachShotIdle; }
 - (void)layout {
@@ -543,8 +763,11 @@ typedef struct {
     _cameraUp=simd_act(cam.orientation,(simd_float3){0,1,0});
     _shownCamera=cam;
     [_refresh setCamera:cam];
+    // The infinity shader ignores translation, while SceneKit's actual sky
+    // node is centered on the same finalized camera to prevent culling.
+    _orbitalSky.node.simdWorldPosition=_refresh.cameraNode.simdWorldPosition;
     [_apBadges faceRight:_cameraRight up:_cameraUp diameter:clampf(_metresPerPoint*16,.14f,.54f)];
-    [self updateObjective];
+    [self updateObjective];[self updateChargeHints];
 }
 - (void)updateObjective {
     if (!_available || _shownCamera.fov<=0) return;
@@ -565,6 +788,8 @@ typedef struct {
     if (!CGRectContainsPoint(safe,point)) { _goalHint.hidden=YES; return; }
     if (_goalIndex!=_game.destinationIndex) {
         _goalIndex=_game.destinationIndex;
+        // Full orders live in the HUD. The in-world marker stays short at
+        // every language and lens, without clipping inside its fixed atlas.
         NSString *text=L10nFormat(@"tactics.destination",_goalIndex+1,_map.destinationCount);
         _goalHint.geometry=BreachTacticsGoalLabel(text);
     }
@@ -572,7 +797,7 @@ typedef struct {
     CGSize size=_hud.size;
     float scale=2*tanf(_shownCamera.fov*M_PI/360)/size.height;
     float x=clampf(point.x,CGRectGetMinX(safe),CGRectGetMaxX(safe))-.5f*size.width;
-    float y=clampf(point.y+12,CGRectGetMinY(safe),CGRectGetMaxY(safe))-.5f*size.height;
+    float y=clampf(point.y+28,CGRectGetMinY(safe),CGRectGetMaxY(safe))-.5f*size.height;
     _goalHint.simdScale=(simd_float3){scale,scale,scale};
     _goalHint.simdPosition=(simd_float3){x*scale,y*scale,-1};
 }
@@ -635,7 +860,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 }
 - (void)orbitBy:(CGFloat)radians zoomBy:(CGFloat)pinchLog about:(CGPoint)p {
     CGSize size=_hud.size;
-    if (!_available || _shot.clock.phase!=BreachShotIdle || size.width<1 || size.height<1) return;
+    if (!_available || _choosingMission || _shot.clock.phase!=BreachShotIdle || size.width<1 || size.height<1) return;
     const float zoom=BreachZoomDistanceScale(_zoomDistanceScale,(float)pinchLog);
     const float yaw=BreachOrbitYaw(_orbitYaw,(float)radians);
     if (zoom==_zoomDistanceScale && yaw==_orbitYaw) return;
@@ -664,28 +889,52 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)updateHUD {
     if (!_refreshHUD) return;
     _refreshHUD=NO;
+    if (_choosingMission) {
+        ScreenInsets insets={};
+#if TARGET_OS_IOS || TARGET_OS_TV
+        insets=_lastInsets;
+#endif
+        [_hud.controls layoutMissions:_missionOptions page:_missionPage current:_levelIdentifier size:_hud.size insets:insets canCancel:_available error:_missionError];
+        return;
+    }
     BOOL busy=[self busy], over=!busy && _game.status!=BreachTacticsPlaying;
     NSString *status = !_available ? L10n(@"tactics.missing") : over && _game.status==BreachTacticsWon ? L10n(@"tactics.won") :
-                        over && _game.status==BreachTacticsLost ? L10n(@"tactics.lost") :
+                        over && _game.status==BreachTacticsLost ? L10n(_game.units[_map.corporal].hp>0?@"tactics.rally_lost":@"tactics.lost") :
         _notice ?: (_selected<0 ? L10n(@"tactics.select") :
         _selected==_map.corporal ?
         L10nFormat(@"tactics.corporal",_game.units[_selected].ap) :
         L10nFormat(@"tactics.readout",_selected+1,_game.units[_selected].ap));
     if (_enemyIndex<_enemyCount) status=L10n(@"tactics.hostile");
     int damage=_available && _target>=0 ? BreachTacticsAttackDamage(&_game,_selected,_target) : 0;
-    int chance=damage ? BreachTacticsHitChance(_game.units[_selected].cell,_game.units[_target].cell) : 0;
-    NSString *action=L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
+    int chance=damage ? BreachTacticsAttackLine(&_game,_selected,_game.units[_selected].cell,_target).chance : 0;
+    BOOL useConsole=_order!=TacticsPulse && BreachTacticsCanUse(&_game,_selected);
+    NSString *action=useConsole?L10n(@"tactics.use"):L10nFormat(@"tactics.pulse",BreachTacticsAttackCost,chance,damage);
     ScreenInsets insets={};
 #if TARGET_OS_IOS || TARGET_OS_TV
     insets=_lastInsets;
 #endif
     NSString *turn=_available && !over ? L10nFormat(@"tactics.turn",_game.turn,
         MIN(_game.destinationIndex+1,_map.destinationCount),_map.destinationCount) : @"";
+    if(!over && _game.destinationIndex<(int)_depot.objectiveLabels.count)turn=[NSString stringWithFormat:@"T%d · %@",_game.turn,_depot.objectiveLabels[_game.destinationIndex]];
     [_hud.controls layout:_hud.size insets:insets values:@{@"status":status,@"turn":turn,@"action":action,
-        @"showOrder":@(!over&&_order==TacticsPulse),@"playing":@(_available&&!over),@"finished":@(over),@"ready":@(!busy)}
+        @"showOrder":@(!over&&(_order==TacticsPulse||useConsole)),@"playing":@(_available&&!over),@"finished":@(over),@"ready":@(!busy),@"mayChooseMission":@([self mayChooseMission])}
         game:&_game health:_shownHP selected:_selected armor:_armor];
 }
 - (BOOL)cellAt:(CGPoint)p into:(BreachTacticsCell *)cell {
+    if(_map.elevation) {
+        // Pick the rendered BSP surface, including the individual physical
+        // stair treads between quantised centre heights. A roof/cover hit
+        // remains a blocked cell, never a hidden tile behind it.
+        simd_float3 high,low;
+        if(!DeckPointAt(_shownCamera,_hud.size,p,BreachElevationMax*BreachElevationMeters+3.0f,&high) ||
+           !DeckPointAt(_shownCamera,_hud.size,p,-.7f,&low))return NO;
+        WorldTrace pick=[_depot.staticCollision traceFrom:high to:low mins:0 maxs:0 purpose:WorldTraceSolid];
+        if(!pick.hit||pick.startSolid)return NO;
+        simd_float3 at=high+(low-high)*pick.fraction;
+        GridCell c=BreachCellAtDeckPoint(&_map,at.x,at.z,0);
+        if(BreachTacticsTileAt(&_map,c)==BreachTacticsVoid)return NO;
+        *cell=c;return YES;
+    }
     // Intersect each deck once, from the highest down. Empty space on
     // an upper floor still lets the pointer reach the floor underneath.
     for (int level=_map.levels-1;level>=0;level--) {
@@ -709,8 +958,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         if (d<distance) { tapped=i; distance=d; }
     }
     if (tapped<0) return [self cellAt:p into:cell];
-    *cell=_game.units[tapped].cell;
-    return YES;
+    return BreachTacticsFootprintVisibility(&_fog,&_map,_game.units[tapped],cell)==BreachVisible;
 }
 - (void)boardClick:(CGPoint)p {
     if (!_available || [self busy] || _game.status!=BreachTacticsPlaying) return;
@@ -741,7 +989,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([self busy] || hold.unit!=_selected || _game.status!=BreachTacticsPlaying) return NO;
     // Unproject the finger and the far rim onto the same deck. The short
     // axis of the tilted ring must clear the finger even at minimum zoom.
-    float plane=hold.cell.level*BreachTacticsLevelMeters+.081f;
+    float plane=BreachGroundHeight(&_map,hold.cell)+.081f;
     simd_float3 center,rim;
     if (hold.phase==BreachHoldReady && hold.target<0) {
         _holdRing.hidden=YES;
@@ -804,10 +1052,12 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 - (void)commitHeldMoveTo:(BreachTacticsCell)c unit:(int)unit heading:(BreachTacticsFacing)heading {
     if (!_available || [self busy] || unit!=_selected || _game.status!=BreachTacticsPlaying) return;
     BreachTacticsCell path[BreachTacticsMaxAP];
-    const int steps=BreachTacticsPath(&_game,unit,c,path);
+    BreachTacticsCell origin;
+    const uint16_t held=_game.heldUnits;
+    const int steps=BreachSessionMove(_depot.worldEvents,&_game,unit,c,&origin,path);
     if (steps<=0) return;
-    if (heading==BreachFacingNone) heading=BreachRouteFacing(_game.units[unit].cell,path,steps);
-    if (!BreachTacticsMove(&_game,unit,c)) return;
+    if (heading==BreachFacingNone) heading=BreachRouteFacing(origin,path,steps);
+    if(_depot.worldEvents)[self syncActivatedActors:held];
     [self clearOrder]; _notice=nil;
     [self endPanWithMomentum:NO];
     memcpy(_path,path,(size_t)steps*sizeof(*path));
@@ -846,12 +1096,16 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 
 - (simd_float3)aimPoint:(int)unit {
     if (_game.units[unit].enemy) {
-        SCNNode *body=((BreachMonster *)_actors[unit]).body;
+        SCNNode *body=((BreachMonster *)_actors[unit]).aimNode;
         return [_board simdConvertPosition:(simd_float3){0,0,0} fromNode:body];
     }
     return _drawAt[unit]+(simd_float3){0,1.16f,0};
 }
-- (void)fireFrom:(int)attacker to:(int)target damage:(int)damage round:(int)index {
+- (simd_float3)laneOffset:(int)index unit:(int)unit {
+    int side=BreachFootprintSide(_game.units[unit]);float center=BreachFootprintOffset(side);
+    return (simd_float3){(index%side)*BreachTacticsCellMeters-center,0,(index/side)*BreachTacticsCellMeters-center};
+}
+- (void)fireFrom:(int)attacker to:(int)target damage:(int)damage round:(int)index lane:(uint8_t)lane {
     const BOOL enemy=_game.units[attacker].enemy;
     BreachRound *round=&_rounds[index];
     round->target=target;
@@ -863,20 +1117,21 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
                                [self aimPoint:attacker];
     const float miss=damage ? 0 : ((_game.shotSeed & 0x10000) ? .9f : -.9f);
     simd_float3 aim=[self aimPoint:target];
+    // A partially exposed large actor can shoot/be hit at an occupied edge.
+    // Use the accepted lane, not a future door pose or a rounded anchor.
+    origin += [self laneOffset:lane>>4 unit:attacker];
+    aim += [self laneOffset:lane&15 unit:target];
     // A wide round should clear the target and continue into the scenery.
     if (miss) aim.y=fmaxf(aim.y,_drawAt[target].y+.93f);
     BreachBullet bullet=BreachBulletLaunch(origin,aim,miss);
     if (miss) {
         simd_float3 end=origin+bullet.travel;
-        SCNHitTestResult *contact=[_depot.node hitTestWithSegmentFromPoint:SCNVector3FromFloat3(origin)
-            toPoint:SCNVector3FromFloat3(end) options:@{SCNHitTestBackFaceCullingKey:@NO,
-            SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)}].firstObject;
-        if (contact) {
-            simd_float3 p=[_board simdConvertPosition:SCNVector3ToFloat3(contact.worldCoordinates) fromNode:nil];
-            simd_float3 n=[_board simdConvertVector:SCNVector3ToFloat3(contact.worldNormal) fromNode:nil];
+        WorldTrace contact=[_depot.collision traceFrom:origin to:end mins:(simd_float3){0}
+                                          maxs:(simd_float3){0} purpose:WorldTraceSolid];
+        if (contact.hit && !contact.startSolid && contact.fraction>0 && contact.fraction<1) {
+            simd_float3 p=origin+(end-origin)*contact.fraction, n=contact.normal;
             if (simd_dot(n,bullet.travel)>0) n=-n;
-            if (simd_distance_squared(origin,p)>.0001f && simd_length_squared(n)>.0001f)
-                BreachBulletWallImpact(&bullet,p,simd_normalize(n));
+            if (simd_length_squared(n)>.0001f) BreachBulletWallImpact(&bullet,p,simd_normalize(n));
         }
     }
     round->flight=bullet;
@@ -887,6 +1142,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     capsule.radialSegmentCount=8;
     capsule.firstMaterial=Highlight(enemy ? 0xedff86 : 0xe4faff);
     round->tracer=[SCNNode nodeWithGeometry:capsule];
+    round->tracer.name=enemy?@"hostile-projectile":@"squad-projectile";
     round->tracer.castsShadow=NO;
     round->tracer.simdPosition=origin;
     round->tracer.simdOrientation=simd_quaternion((simd_float3){0,1,0},simd_normalize(bullet.travel));
@@ -952,7 +1208,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
 #if TARGET_OS_IOS
     [_fireFeedback prepare];
 #endif
-    const simd_float3 d=_drawAt[target]-_drawAt[_shot.attacker];
+    BreachTacticsUnit a=_game.units[_shot.attacker],b=_game.units[target];
+    _shot.lane=BreachTacticsAttackLane(BreachTacticsAttackLine(&_game,_shot.attacker,a.cell,target),a,b);
+    const simd_float3 d=_drawAt[target]+[self laneOffset:_shot.lane&15 unit:target]-_drawAt[_shot.attacker];
     _yaw[_shot.attacker]=atan2f(d.x,d.z);
 }
 - (void)advanceShot:(float)dt {
@@ -970,7 +1228,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         [marine poseX:_drawAt[attacker].x z:_drawAt[attacker].z angle:_yaw[attacker] moving:NO attack:YES dt:0];
         _refreshHUD=YES;
     }
-    [self fireFrom:attacker to:target damage:_shot.damage round:index];
+    [self fireFrom:attacker to:target damage:_shot.damage round:index lane:_shot.lane];
 #if TARGET_OS_IOS
     [_fireFeedback impactOccurred];
     if (index<BreachBurstCount-1) [_fireFeedback prepare];
@@ -981,7 +1239,21 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     }
 }
 - (void)command:(NSString *)action {
+    if (_choosingMission) {
+        if([action isEqual:@"mission-page"]) {_missionPage=(_missionPage+1)%MAX((NSUInteger)1,(_missionOptions.count+4)/5);[self layout];return;}
+        if ([action isEqual:@"mission-cancel"] && _available) {_choosingMission=NO;[self layout];return;}
+        if (![action hasPrefix:@"mission:"]) return;
+        NSString *identifier=[action substringFromIndex:8];BOOL allowed=NO;
+        for (NSDictionary *row in _missionOptions) if ([row[@"id"] isEqual:identifier]) {allowed=YES;break;}
+        if (!allowed) return;
+        if (_available && [_levelIdentifier isEqual:identifier]) {_choosingMission=NO;[self layout];return;}
+        if (![self loadMission:identifier]) {_choosingMission=YES;_missionError=L10n(@"tactics.missing");}
+        [self layout];return;
+    }
     if (!_available || [self busy]) return;
+    if ([action isEqual:@"missions"] && [self mayChooseMission]) {
+        _missionPage=0;_choosingMission=YES;[self endPanWithMomentum:NO];[self clearOrder];[self layout];return;
+    }
     _notice=nil;
     if ([action hasPrefix:@"unit-"] && _game.status==BreachTacticsPlaying) {
         int i=[action substringFromIndex:5].intValue;
@@ -996,7 +1268,9 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     if ([action isEqualToString:@"end"]) {
         [self endPanWithMomentum:NO];
         [self clearOrder];
-        _enemyCount=BreachTacticsResolveTurn(&_game,_enemyActions);
+        uint16_t held=_game.heldUnits;
+        _enemyCount=BreachSessionEndTurn(_depot.worldEvents,&_game,_enemyActions);
+        if(_depot.worldEvents)[self syncActivatedActors:held];
         [self orderFeedback];
         _enemyIndex=0; _cursor=0;
         _pan=NO;
@@ -1008,7 +1282,8 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         }
     } else if ([action isEqualToString:@"execute"]) {
         [self endPanWithMomentum:NO];
-        if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
+        if (_order!=TacticsPulse && BreachTacticsUse(&_game,_selected)) { [self orderFeedback]; [self clearOrder]; }
+        else if (_order==TacticsPulse && _target>=0 && BreachTacticsCanAttack(&_game,_selected,_target)) {
             [self orderFeedback];
             [self beginShotOn:_target];
             [self clearOrder];
@@ -1023,7 +1298,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     ScreenInsets insets=_hud.view ? _hud.view.safeAreaInsets : (ScreenInsets){};
     if (memcmp(&insets,&_lastInsets,sizeof insets)!=0) [self layout];
 #endif
-    if (!_available) return;
+    if (!_available || _choosingMission) return;
 #if TARGET_OS_OSX
     if (_reviewVolley && ![self busy]) {
         _reviewVolley=NO;
@@ -1043,9 +1318,11 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
     _attackTime=fmaxf(0,_attackTime-dt);
     _impactTime=fmaxf(0,_impactTime-dt);
     for (int i=0;i<BreachBurstCount;i++) [self advanceRound:&_rounds[i] dt:dt];
+    if (BreachContactAdvance(&_contact,dt))
+        [self showHitOn:_contact.target health:MAX(0,_shownHP[_contact.target]-_contact.damage)];
     if (_attackTime==0) _attacker=-1;
     BreachTacticsEnemyAction *enemy=_enemyIndex<_enemyCount ? &_enemyActions[_enemyIndex] : NULL;
-    const BOOL visible=enemy && [self visibleCell:[self drawnCell:enemy->unit]];
+    const BOOL visible=enemy && [self visibleUnit:enemy->unit at:[self drawnCell:enemy->unit]];
     const BreachCameraFollow follow=BreachCameraSubject(_selected,enemy,visible,
         visible ? simd_distance(_focus,_drawAt[enemy->unit]) : 0);
     for (int i=0;i<_game.unitCount;i++) {
@@ -1061,15 +1338,15 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         // Each segment still ends exactly at the resolved cell center.
         while (_cursor<steps && remaining>0) {
             BreachTacticsCell cell = playerRoute ? _path[_cursor] : enemy->path[_cursor];
-            simd_float3 target = BreachBoardCenter(&_map,cell,0);
+            simd_float3 target = BreachActorCenter(&_map,cell,BreachFootprintSide(_game.units[i]),0);
             // Unobserved travel should not hold the player on an empty board.
-            if (enemyRoute && ![self visibleCell:[self drawnCell:i]] && ![self visibleCell:cell]) {
+            if (enemyRoute && ![self visibleUnit:i at:[self drawnCell:i]] && ![self visibleUnit:i at:cell]) {
                 _drawAt[i]=target;
                 ++_cursor;
                 continue;
             }
             simd_float3 vector = target-_drawAt[i];
-            BOOL lifting = fabsf(vector.y)>.001f;
+            BOOL lifting = fabsf(vector.y)>.001f && (!_map.elevation || hypotf(vector.x,vector.z)<.001f);
             // Match the unscaled Mixamo run stride; insects retain their own pace.
             const float pace = lifting ? 4.6f : playerRoute ? 4.42f : 5.7f;
             LocomotionStep step = LocomotionAdvanceWaypoint(&_drawAt[i], target, pace, .001f, &remaining);
@@ -1079,6 +1356,15 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
                 if (playerRoute && !lifting) walkingSeconds+=step.seconds;
 #endif
                 moving = !lifting;
+            }
+            if(_map.elevation && !lifting && !step.arrived) {
+                // Step the actual baked treads, rather than floating along a
+                // straight 3D line between elevated tile centres. Only one
+                // active turn-based actor needs this narrow downward trace.
+                simd_float3 high=_drawAt[i]+(simd_float3){0,.36f,0}, low=_drawAt[i]-(simd_float3){0,.36f,0};
+                WorldTrace support=[_depot.staticCollision traceFrom:high to:low mins:0 maxs:0 purpose:WorldTraceSolid];
+                if(support.hit && !support.startSolid && support.normal.y>.8f)
+                    _drawAt[i].y=high.y+(low.y-high.y)*support.fraction;
             }
             if (!step.arrived) break;
             ++_cursor;
@@ -1099,7 +1385,7 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
             moving=NO; _moving=-1; [self clearOrder];
         }
         if (enemyRoute) {
-            _carriers[i].hidden=![self visibleCell:[self drawnCell:i]];
+            _carriers[i].hidden=![self visibleUnit:i at:[self drawnCell:i]];
             _unitSight[i].hidden=!alive || _cursor<steps || _game.status!=BreachTacticsPlaying;
         }
         if (_carriers[i].simdPosition.y!=_drawAt[i].y) [_carriers[i] setDeckHeight:_drawAt[i].y];
@@ -1107,15 +1393,31 @@ static BOOL DeckPointAt(RefCamera cam,CGSize size,CGPoint p,float plane,simd_flo
         BOOL falling=actor.keepsFallPose;
         actor.node.hidden=!alive && !falling;
         if (alive || falling) [actor poseX:_drawAt[i].x z:_drawAt[i].z angle:_yaw[i]
-                              moving:moving attack:i==_attacker dt:dt];
+                              moving:moving attack:(i==_attacker || BreachTacticsChargeCell(&_game,i,NULL)) dt:dt];
     }
     if (enemy && !follow.wait && _attackTime==0 && !_inFlight) {
         if (_cursor>=enemy->pathCount) {
             if (enemy->target>=0) {
-                _attacker=enemy->unit; _attackTime=.31;
-                simd_float3 d=_drawAt[enemy->target]-_drawAt[enemy->unit];
+                _attacker=enemy->unit;
+                simd_float3 d=_drawAt[enemy->target]+[self laneOffset:enemy->attackLane&15 unit:enemy->target]
+                             -_drawAt[enemy->unit]-[self laneOffset:enemy->attackLane>>4 unit:enemy->unit];
                 _yaw[enemy->unit]=atan2f(d.x,d.z);
-                [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage round:0];
+                if(enemy->attackKind==BreachCharged) {
+                    // The armed posture and visible floor mark persist for the player's turn.
+                    // No projectile or damage is produced by the telegraph.
+                    _attackTime=.31f;
+                } else if(enemy->attackKind==BreachContact) {
+                    _attackTime=BreachContactDurationSeconds;
+                    _contact=(BreachContactClock){.phase=BreachContactWindup,.target=(uint8_t)enemy->target,.damage=enemy->damage};
+                    [_actors[_attacker] poseX:_drawAt[_attacker].x z:_drawAt[_attacker].z angle:_yaw[_attacker] moving:NO attack:YES dt:0];
+                } else {
+                    _attackTime=.31f;
+                    if(BreachRoles[_game.units[enemy->unit].role].attackKind==BreachCharged) {
+                        _attacker=-1; // release the deployed hood, then play its genuine cast recoil
+                        [(BreachMonster *)_actors[enemy->unit] releaseCast];
+                    }
+                    [self fireFrom:enemy->unit to:enemy->target damage:enemy->damage round:0 lane:enemy->attackLane];
+                }
                 enemy->target=-1;
             } else { ++_enemyIndex; _cursor=0; _refreshHUD=YES; }
         }

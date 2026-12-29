@@ -18,6 +18,7 @@ games/*/art/kit/*.blend
 /games/crosswind-1944/terrain/*/buildings.json
 
 # Harbor runtime maps from district plans and the generated sky texture.
+/games/harbor-district/data/city-photos.bin
 /games/harbor-district/data/coast/sky.jpg
 /games/harbor-district/data/coast/sky-overcast.jpg
 /games/harbor-district/data/maps/**/*
@@ -43,3 +44,41 @@ __pycache__/
 # Local-only unused Harbor waterfront art study (provenance in its README).
 /games/harbor-district/art/waterfront/signs.png
 /games/harbor-district/art/waterfront/signs.jpg
+
+# Obsolete local Quake compiler scratch; private material-set outputs belong in external cache.
+/games/driftline/build-textures/
+/games/driftline/maps/*.private.json
+/games/signal-breach/environment/cold-return/*.private.json
+
+# Driftline crew binaries stay in an explicit external owner-authorized cache.
+/games/driftline/data/people/*
+!/games/driftline/data/people/motions.json
+
+# A BaseMesh preview is an owner-local library, never tracked game content.
+LocalCharacterPacks/
+# Owner-local generated packets are private from every repo directory, not just games/.
+model-*.plist
+rig-*.plist
+*.skb
+*.ska
+harbor-roster-v[0-9]*/
+driftline-roster-v[0-9]*/
+harbor-roster-v[0-9]*.zip
+driftline-roster-v[0-9]*.zip
+harbor-roster-v[0-9]*.tar*
+driftline-roster-v[0-9]*.tar*
+
+# Render/capture receipts travel as review artifacts, not tracked generated files.
+DerivedData/
+review-output/
+review-captures/
+capture-output/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.pyc
+*.xcarchive/
+*.app/
+.smbdelete*
+/Tools/GUI/ReleaseReview/
+/tools/gui/ReleaseReview/

@@ -1,0 +1,49 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="table-pedestal">
+    <shape name="PropIron_table_floor_foot" pos="0 2.7 0" rot="90 0 0" v="-7.7 -52.0 7.7 -52.0 11.5 -48.2 11.5 48.2 7.7 52.0 -7.7 52.0 -11.5 48.2 -11.5 -48.2" closed="1" color=".23 .26 .25">
+      <extrude amount="5.4" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape name="PropSteel_table_spine" pos="0 36.8 0" v="-10 -32 10 -32 11 -24 8 -6 8 15 11 34 -11 34 -8 15 -8 -6 -11 -24" closed="1" color=".43 .45 .43">
+      <extrude amount="85" />
+      <bevel amount="1.15" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_pedestal_end_cap" pos="0 35.8 -45" v="-7.0 -30.5 7.0 -30.5 10.0 -27.5 10.0 27.5 7.0 30.5 -7.0 30.5 -10.0 27.5 -10.0 -27.5" closed="1" color=".23 .26 .25">
+      <extrude amount="4.0" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape id="profile_0" closed="0" v="0 0 2.3 0 2.5 0.65 2.2 1.05 0 1.05" />
+    <lathe name="PropSilver_turned_pedestal_rivet" shape="profile_0" segments="6" pos="0 10 -46.9" rot="-90 0 0" color=".67 .68 .62" />
+    <shape id="profile_1" closed="0" v="0 0 2.3 0 2.5 0.65 2.2 1.05 0 1.05" />
+    <lathe name="PropSilver_turned_pedestal_rivet" shape="profile_1" segments="6" pos="0 61.5 -46.9" rot="-90 0 0" color=".67 .68 .62" />
+    <shape name="PropIron_pedestal_end_cap" pos="0 35.8 45" v="-7.0 -30.5 7.0 -30.5 10.0 -27.5 10.0 27.5 7.0 30.5 -7.0 30.5 -10.0 27.5 -10.0 -27.5" closed="1" color=".23 .26 .25">
+      <extrude amount="4.0" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape id="profile_2" closed="0" v="0 0 2.3 0 2.5 0.65 2.2 1.05 0 1.05" />
+    <lathe name="PropSilver_turned_pedestal_rivet" shape="profile_2" segments="6" pos="0 10 46.9" rot="90 0 0" color=".67 .68 .62" />
+    <shape id="profile_3" closed="0" v="0 0 2.3 0 2.5 0.65 2.2 1.05 0 1.05" />
+    <lathe name="PropSilver_turned_pedestal_rivet" shape="profile_3" segments="6" pos="0 61.5 46.9" rot="90 0 0" color=".67 .68 .62" />
+    <box name="PropIron_pedestal_support_bracket" pos="0 67.1 -21" size="22 7 18" color=".23 .26 .25" />
+    <box name="PropIron_pedestal_support_bracket" pos="0 67.1 21" size="22 7 18" color=".23 .26 .25" />
+    <shape name="PropIron_table_upper_bearing" pos="0 71.5 0" rot="90 0 0" v="-7.5 -50 7.5 -50 11.5 -46 11.5 46 7.5 50 -7.5 50 -11.5 46 -11.5 -46" closed="1" color=".23 .26 .25">
+      <extrude amount="3.2" />
+      <bevel amount=".55" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="broad-rounded-worktop">
+    <shape name="PropIron_table_edge_frame" pos="0 75.4 0" rot="90 0 0" v="-69.0 -89.5 69.0 -89.5 77.5 -81.0 77.5 81.0 69.0 89.5 -69.0 89.5 -77.5 81.0 -77.5 -81.0" closed="1" color=".23 .26 .25">
+      <extrude amount="4.8" />
+      <bevel amount="0.85" bevelSegments="1" />
+    </shape>
+    <shape name="PropSilver_table_edge_seal" pos="0 78.0 0" rot="90 0 0" v="-67.5 -87.5 67.5 -87.5 75.5 -79.5 75.5 79.5 67.5 87.5 -67.5 87.5 -75.5 79.5 -75.5 -79.5" closed="1" color=".67 .68 .62">
+      <extrude amount="3.4" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+    <shape name="PropMess_TABLETOP_top" pos="0 80.1 0" rot="90 0 0" v="-66.25 -86.75 66.25 -86.75 74.75 -78.25 74.75 78.25 66.25 86.75 -66.25 86.75 -74.75 78.25 -74.75 -78.25" closed="1" color=".43 .46 .43">
+      <extrude amount="3.8" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+  </group>
+</prefab>

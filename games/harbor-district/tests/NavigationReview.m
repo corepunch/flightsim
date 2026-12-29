@@ -1,4 +1,5 @@
 #import "Checks.h"
+#include <float.h>
 #import "Common.h"
 #import "../../../sources/input/Input.h"
 #import <Metal/Metal.h>
@@ -26,7 +27,7 @@ static void Save(SCNRenderer *renderer,NSURL *directory,NSString *name,CGSize si
     [SCNTransaction flush];
     NSImage *image=[renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeNone];
     NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
-    HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    HCheck(bitmap && bitmap.pixelsWide==(NSInteger)size.width && bitmap.pixelsHigh==(NSInteger)size.height);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     HCheck([png writeToURL:[directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
 }
 
@@ -59,11 +60,44 @@ int main(int argc,const char *argv[]) {
         NSString *clock=[Label(hud,@"HarborHUD:clock") copy];
         simd_float4x4 pose=camera.simdTransform;
         Save(renderer,out,@"street-before-map",wide);
+        HCheck(Named(hud,@"HarborMap").children.count==0);
+        SKNode *polygons=Named(hud,@"HarborChart:polygons");
+        SKNode *radarRoot=polygons.parent;
+        HCheck(polygons.children.count>1);
+        NSArray<SKShapeNode *> *layers=polygons.children;
+        CGPoint center=CGPointMake(session.world.player.position.x-radarRoot.position.x,
+                                   -session.world.player.position.y-radarRoot.position.y);
+        __block NSUInteger checked=0;
+        BOOL decoded=HCityReadChart(survey.city,^(uint32_t rgb,CGPathRef path) {
+            HCheck(checked<layers.count);
+            SKShapeNode *layer=layers[checked++];
+            HCheck([layer isKindOfClass:SKShapeNode.class] && !layer.fillTexture);
+            HCheck(layer.hidden == (!layer.path || CGPathIsEmpty(layer.path)));
+            if(layer.path) {
+                CGRect bounds=CGPathGetBoundingBox(layer.path);
+                HCheck(bounds.size.width<546 && bounds.size.height<546);
+            }
+            // Sample the driving disk in chart metres, including its edge.
+            for(int y=-206;y<=206;y+=20)for(int x=-206;x<=206;x+=20) {
+                if(x*x+y*y>206*206)continue;
+                CGPoint point=CGPointMake(center.x+x,center.y+y);
+                HCheck(CGPathContainsPoint(path,NULL,point,NO)==
+                       (layer.path && CGPathContainsPoint(layer.path,NULL,point,NO)));
+            }
+        });
+        HCheck(decoded && checked==layers.count);
         Tap(hud,Named(hud,@"HarborRadar").position);HCheck(hud.mapOpen);
         HarborInput disruptive={.move={1,1},.look={1,1},.gas=1,.interact=YES,.togglePhoto=YES,.shutter=YES,.jump=YES};
         [session tick:.1f input:disruptive viewport:wide];HCheck(scene.paused);
         HCheck([Label(hud,@"HarborMap:brief") containsString:@"Talk to Nell"]);
         SKSpriteNode *chart=(SKSpriteNode *)Named(hud,@"HarborMap:chart");
+        HCheck(!chart.texture && polygons.parent.parent==chart);
+        BOOL fullWidth=NO;
+        for(SKShapeNode *layer in layers) {
+            HCheck(!layer.hidden && layer.path && !layer.fillTexture);
+            fullWidth|=CGPathGetBoundingBox(layer.path).size.width>1000;
+        }
+        HCheck(fullWidth);
         CGPoint target=CGPointMake(830,360);CGPoint screen=MapPoint(chart,low,high,target);
         Tap(hud,screen);
         HCheck(hud.waypoint&&PointDistance(UnboxPoint(hud.waypoint),target)<.01);
@@ -113,6 +147,8 @@ int main(int argc,const char *argv[]) {
         Tap(hud,Named(hud,@"HarborMap:resume").position);HCheck(!hud.mapOpen);
         [session tick:.1f input:disruptive viewport:wide];
         HCheck(!scene.paused&&[Label(hud,@"HarborHUD:clock") isEqual:clock]&&simd_equal(camera.simdTransform.columns[3],pose.columns[3]));
+        HCheck(polygons.parent==radarRoot);
+        for(SKShapeNode *layer in layers)if(layer.path)HCheck(CGPathGetBoundingBox(layer.path).size.width<546);
         HCheck(!Named(hud,@"HarborRadar:waypoint").hidden);
         if(gps){
             // Pick an on-road destination again if the cursor pan moved the
@@ -124,6 +160,19 @@ int main(int argc,const char *argv[]) {
             HCheck(!Named(hud,@"HarborRadar:route").hidden);
         }
         Save(renderer,out,@"street-with-waypoint",wide);
+        // Even a resize between fixed physics ticks must use the new viewport.
+        // Leave the waypoint, mission clock and world simulation untouched.
+        const CGSize odd={997,713};NSValue *beforeOddPin=[hud.waypoint copy];
+        NSString *beforeOddClock=[Label(hud,@"HarborHUD:clock") copy];
+        double beforeOddElapsed=session.world.elapsed;
+        [session tick:0 input:(HarborInput){0} viewport:odd];
+        double expectedWidth=odd.width*720/odd.height;
+        HCheck(fabs(hud.size.width-expectedWidth)<=FLT_EPSILON*expectedWidth && hud.size.height==720);
+        HCheck(beforeOddPin&&[hud.waypoint isEqual:beforeOddPin]);
+        HCheck([Label(hud,@"HarborHUD:clock") isEqual:beforeOddClock] && session.world.elapsed==beforeOddElapsed);
+        Save(renderer,out,@"street-odd-resize",odd);
+        [session tick:0 input:(HarborInput){0} viewport:wide];
+        HCheck(CGSizeEqualToSize(hud.size,wide)&&[hud.waypoint isEqual:beforeOddPin]);
         // Personal pins are separate from the authored objective. Search packs
         // deliberately hide the destination until clues reveal it.
         NSData *pack=[@"[{\"id\":\"nav-search\",\"title\":\"Find the car\",\"steps\":[{\"kind\":\"drive\",\"target\":\"parked-192\",\"search\":[-60,-124.7],\"objective\":\"Search the north curb.\",\"moved\":\"Follow the mark.\"}]}]" dataUsingEncoding:NSUTF8StringEncoding];

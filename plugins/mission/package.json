@@ -1,1 +1,1 @@
-{"name": "mission", "depends": [], "register": "MissionRegister"}
+{"name": "mission", "depends": ["event-actions"], "register": "MissionRegister"}

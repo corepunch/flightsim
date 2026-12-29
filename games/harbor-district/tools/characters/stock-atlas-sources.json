@@ -1,0 +1,79 @@
+{
+  "cruz": {
+    "actor": "ec96d41605deda54e445ffcaf17a5798babb88f41d0e104090efb74b01b9321d",
+    "runtimeBody": "7552d03e3da03a37fd3635bb6b18269b580d87e43c12cd5f46f9fc180279fe13",
+    "runtimePackage": "baf684c096b84dcc8ade0c36be16cf3e93558af5937fb6d876155670ccf33818",
+    "sourceBody": "c055b7e917540a7b355e248f8e893280f160c7562d4d1d3488a0a7c4f1a9d515",
+    "sourcePackage": "b1eefde25b9dc5b38811852e109fb8cc003ac6ccef25aaacfa3b24d7dff2b3f5"
+  },
+  "drew": {
+    "actor": "0d2f0babad0916bc2e544adf98ef8cc40b6af26341d6cbb88ea6f0cb98a626c2",
+    "runtimeBody": "9369aa25608cc7a069874592c4c65c1e2de31279b985fd99d0ba132ff8b1e49d",
+    "runtimePackage": "97c1b4c98e19c0bb083a3b32a7d710f2a2bf2ef56890fa96056edd2ccddabc76",
+    "sourceBody": "879dfd1a83198ccb22af12bb8e8523c93f8dd1bd0ebda1e6364ea775b2616daa",
+    "sourcePackage": "3de1d540f4aabaefc0389430f2c957bb0b1c3832d0b572b33e60b3a799a54075"
+  },
+  "hank": {
+    "actor": "f0f734019b6c37301ccbdc566d7dd41cd0951606e3963bd5de1e8ec1c73c508d",
+    "runtimeBody": "f314c49fec042c936b252056ebd8d7e520ae6b3fda5d5b273a17fcdea2c2f69e",
+    "runtimePackage": "9f69e03b74dc7fa6cba11b401d4537d975163ffe10db4762b074c0f1275977a6",
+    "sourceBody": "828f10c9b223472dff3f229098903fafc3d94b66fe8bb1eb777bf0926cb3797e",
+    "sourcePackage": "2739cfe6b247359e4f5e968b14c1aa51835c36c064a4d3028a953e438cd85334"
+  },
+  "hoodie": {
+    "actor": "97aa8c5b049ca6e0561c2f48a0b77ee1c93aeb735800debd7fc4393f6b351bea",
+    "runtimeBody": "558f276f40b57818bbc9eb6c43c4ea7194a0e016ef7bf524758102e9e0d8aaed",
+    "runtimePackage": "0631c39ffd64dbb672a4d1291069ff20e0bbc78be6998e5a722863e43caa04e3",
+    "sourceBody": "8d6c8984d192237f1046d890a7862be7e1068bec09a6a3d7da37146ceb1975dd",
+    "sourcePackage": "ba4201294d6564dbf481fcc3aaab6beaa5169f9ec201fb39addbae8957ad6082"
+  },
+  "local": {
+    "actor": "8b74034c2af0d03606b769e611ec6efeb51bdcd384450ec76b7644738cedca3e",
+    "runtimeBody": "c1459d21aeaa38404e6d3e43cdce12e9e847cedf4f8ac99ad9dd88b4ae87e396",
+    "runtimePackage": "d25a6590830bb768859e6e4aa24f1261038c8212df7ca755b543d2443ddff03e",
+    "sourceBody": "4df5794d9d82b460e9ffb65f16dbd394e1afd253a3dfabe95e2d3850888a2562",
+    "sourcePackage": "537ef7011dd815eca78414fdb93b1eea592526d161f0fd449551a06c8ceb0368"
+  },
+  "mara": {
+    "actor": "06ff2acbde0f816e401625473c2861a721cce74cdb09990c2e26955af6e56f64",
+    "runtimeBody": "4a8b385dfe56653dd5f33b7a8a88eed05e1cb1887622cefe7fe2211b546d04ec",
+    "runtimePackage": "b7f74ff672789f2b8f4d0e856f4288fa8bcc58c9d2141ea08102bee453552199",
+    "sourceBody": "bf9ca3378955a2effe8898ab7fa6fae9eac8f9ecf18bc31e6d35d3d9e0f6d84a",
+    "sourcePackage": "32210c286cd9ac3758f393b3325a6e0b99f79fd09386ffba204bb7b41ffd642f"
+  },
+  "rico": {
+    "actor": "0e8c25767f63f89cc7855469835b1b75949af1a30f0b696868b85a2bfb703549",
+    "runtimeBody": "9d33a643cb46d10d0c8a8be7e4f570553d530f84731901f63a1a3da4b0987d06",
+    "runtimePackage": "691b09da4699f3e935b476c0620d0fc18758c0fe01de0dd5c69a99e4e89c954a",
+    "sourceBody": "3d2dfca7da90bc3679e951bf8e68c988fcd131e7112f128d81d34193f9083bf8",
+    "sourcePackage": "6661e6daa0fd540daf083e6fe97da61a54ff2ca97e719debe952a43e774f4f23"
+  },
+  "ruth": {
+    "actor": "20d5be03eb51f0be8b60b95158aa3cf5236bc12015ec1533ae99572e5d58ba4d",
+    "runtimeBody": "3d23deb1e1f0a3dcb6484ffff13ec8f35d45d4641d38b7a205c3f51d7bf31a8a",
+    "runtimePackage": "5bf0d0e34faec69910070d07f453ce7b340209b3e8b7b0a36d28ae55161eff26",
+    "sourceBody": "70ccee684dff4edc07fe9a7e81c394cf80303da65e994e55e441cabd64cf1d75",
+    "sourcePackage": "61b351c7f2970689b32cf2bb50c26d0d5d1c078ea5908c6eabf886f8fdc58166"
+  },
+  "street": {
+    "actor": "ec694aa13b17b5fb263772a355389161e1d70d2471a8fbec2d553860a5d25226",
+    "runtimeBody": "0fcbaffae7ee91199438bf9c3868889f0de0ff14e30b55f2d7a80d9147563ea1",
+    "runtimePackage": "8394a26adcf34ca5812d32a1f81e476f003d232b502d61fd767e577bf2d0c46c",
+    "sourceBody": "1c6b8218d754ac7d79257df66b94b0fe3f8c1a0576081557e370783abe0a0be7",
+    "sourcePackage": "88bf0afca9956a212b2dc2e80bbaa8377346626eca7539879863b8a41cdd694c"
+  },
+  "vera": {
+    "actor": "87137d7e74767146ac52a9268298cc8af92901bd991d4d88f8e9c19be389c726",
+    "runtimeBody": "96d8a58362188d8d9e7dc5e1dfa50fc8d9eb7d45df4136a5159a0ecae521b166",
+    "runtimePackage": "20e0643fb304135900d201d8528e703b535bc5bd868cee84980d5089793f4e66",
+    "sourceBody": "c47e502e346a8715f87e92575c43ccf52f722b914fd0df6daa0243de4e588e29",
+    "sourcePackage": "d46b6ed70239d8bd75f2bc0cc3eafbe8b804dee92130873c9351935a0ab1a09d"
+  },
+  "woman": {
+    "actor": "b9a1bfaf3720ec5303bad9205f666cf8845d69c34ef2f8cf6f73932a4fd43b18",
+    "runtimeBody": "5eabfc14d09f388859e29d428685df54184c166804007c7be311624809b26d8a",
+    "runtimePackage": "ddd5cac43847422ce2f2903c6b2f97e9e3d3c7a3d924a89540daa443a2bf6e3d",
+    "sourceBody": "24104adf62faf570e1fc6e8a61ad0a7c9de7137bf1e87394e4b5102b901e4548",
+    "sourcePackage": "72778163a01e4e8fdbdaf1e7b9756b62327df722ce58a56744b239c74bcf9282"
+  }
+}

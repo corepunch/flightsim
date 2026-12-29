@@ -150,6 +150,25 @@ They build on these published techniques:
   Licence Ouverte Etalab 2.0. See the [Crosswind terrain guide](games/crosswind-1944/ARCHITECTURE.md#terrain-and-sky)
   for the import tools and request provenance.
 
+## Driftline
+
+Hangar and bay surfaces use Speedy's Andromeda texture pack
+(`resources/ts_andromeda`), by Speedy (speeds@bk.ru,
+www.planetquake.com/speedy). `games/driftline/art/generate_textures.py`
+copies the selected colour and lamp-blend files unmodified and derives
+companion normal, roughness and metalness maps for SceneKit. The pack
+licence is non-commercial; modified companions remain Speedy's property.
+The hangar bay mesh is original, built by `games/driftline/art/build_hangar.py`.
+
+On-foot player, hangar crew and NPC bodies reuse the Harbor District wardrobe
+rigs and locomotion clips. `games/driftline/art/paint_crew.py` recolors those
+atlases into flight suits, station jumpsuits and industrial dock kit. The
+source characters are documented in
+[Harbor District characters](games/harbor-district/CHARACTERS.md).
+
+Ships, stations, asteroids and traffic hulls come from the Kestrel Frontier
+base pack.
+
 ## Harbor District sedan
 
 The shared engine bay and underside are original ImageGen artwork.

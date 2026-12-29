@@ -1,0 +1,52 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="waste-station-body">
+    <shape name="PropIron_sorter_floor_foot" pos="0 3.5 0" rot="90 0 0" v="-41.5 -27.5 41.5 -27.5 46.5 -22.5 46.5 22.5 41.5 27.5 -41.5 27.5 -46.5 22.5 -46.5 -22.5" closed="1" color=".23 .26 .25">
+      <extrude amount="7" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape name="PropSteel_sorter_welded_body" pos="0 27 0" v="-43 -21 43 -21 46 -16 46 23 42 28 -42 28 -46 23 -46 -16" closed="1" color=".43 .45 .43">
+      <extrude amount="52" />
+      <bevel amount="1.1" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_sorter_service_door" pos="-22.4 23 27" v="-17.3 -17.0 17.3 -17.0 20.5 -13.8 20.5 13.8 17.3 17.0 -17.3 17.0 -20.5 13.8 -20.5 -13.8" closed="1" color=".23 .26 .25">
+      <extrude amount="2" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <box name="PropSilver_sorter_lock" pos="-10.399999999999999 27 28.7" size="6 3.6 1.8" color=".67 .68 .62" />
+    <shape name="PropIron_sorter_service_door" pos="22.4 23 27" v="-17.3 -17.0 17.3 -17.0 20.5 -13.8 20.5 13.8 17.3 17.0 -17.3 17.0 -20.5 13.8 -20.5 -13.8" closed="1" color=".23 .26 .25">
+      <extrude amount="2" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <box name="PropSilver_sorter_lock" pos="34.4 27 28.7" size="6 3.6 1.8" color=".67 .68 .62" />
+    <box name="PropMess_RECYCLE" pos="0 42.5 28.3" size="83 10.0 0.42" color=".43 .46 .43" />
+  </group>
+  <group name="separate-drop-lids">
+    <shape name="PropTeal_sorter_lid_collar" pos="-22.1 54.6 0" rot="90 0 0" v="-17.5 -24.75 17.5 -24.75 21.5 -20.75 21.5 20.75 17.5 24.75 -17.5 24.75 -21.5 20.75 -21.5 -20.75" closed="1" color=".29 .43 .42">
+      <extrude amount="3.5" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_sorter_recess_bottom" pos="-22.1 57.15 0" rot="90 0 0" v="-15.0 -15.25 15.0 -15.25 17.0 -13.25 17.0 13.25 15.0 15.25 -15.0 15.25 -17.0 13.25 -17.0 -13.25" closed="1" color=".23 .26 .25">
+      <extrude amount="1.3" />
+      <bevel amount="0.4" bevelSegments="1" />
+    </shape>
+    <box name="PropTeal_sorter_pocket_side" pos="-40.900000000000006 58.8 0" size="4.5 4.9 35" color=".29 .43 .42" />
+    <box name="PropTeal_sorter_pocket_side" pos="-3.3000000000000007 58.8 0" size="4.5 4.9 35" color=".29 .43 .42" />
+    <box name="PropTeal_sorter_pocket_edge" pos="-22.1 58.8 -17.9" size="33.0 4.9 4.5" color=".29 .43 .42" />
+    <box name="PropTeal_sorter_pocket_edge" pos="-22.1 58.8 17.9" size="33.0 4.9 4.5" color=".29 .43 .42" />
+    <box name="PropSilver_sorter_lid_hinge" pos="-22.1 56.9 -22.3" size="14 2.8 3.8" color=".67 .68 .62" />
+    <shape name="PropOchre_sorter_lid_collar" pos="22.1 54.6 0" rot="90 0 0" v="-17.5 -24.75 17.5 -24.75 21.5 -20.75 21.5 20.75 17.5 24.75 -17.5 24.75 -21.5 20.75 -21.5 -20.75" closed="1" color=".61 .49 .25">
+      <extrude amount="3.5" />
+      <bevel amount="0.65" bevelSegments="1" />
+    </shape>
+    <shape name="PropIron_sorter_recess_bottom" pos="22.1 57.15 0" rot="90 0 0" v="-15.0 -15.25 15.0 -15.25 17.0 -13.25 17.0 13.25 15.0 15.25 -15.0 15.25 -17.0 13.25 -17.0 -13.25" closed="1" color=".23 .26 .25">
+      <extrude amount="1.3" />
+      <bevel amount="0.4" bevelSegments="1" />
+    </shape>
+    <box name="PropOchre_sorter_pocket_side" pos="3.3000000000000007 58.8 0" size="4.5 4.9 35" color=".61 .49 .25" />
+    <box name="PropOchre_sorter_pocket_side" pos="40.900000000000006 58.8 0" size="4.5 4.9 35" color=".61 .49 .25" />
+    <box name="PropOchre_sorter_pocket_edge" pos="22.1 58.8 -17.9" size="33.0 4.9 4.5" color=".61 .49 .25" />
+    <box name="PropOchre_sorter_pocket_edge" pos="22.1 58.8 17.9" size="33.0 4.9 4.5" color=".61 .49 .25" />
+    <box name="PropSilver_sorter_lid_hinge" pos="22.1 56.9 -22.3" size="14 2.8 3.8" color=".67 .68 .62" />
+  </group>
+</prefab>

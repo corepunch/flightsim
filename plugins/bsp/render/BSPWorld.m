@@ -1,4 +1,5 @@
 #import "BSPGeometry.h"
+#import "BSPPatchGrid.h"
 
 static simd_float3 Vector(const float xyz[3]) { return simd_make_float3(xyz[0],xyz[1],xyz[2]); }
 static simd_float3 ToScene(simd_float3 p) { return simd_make_float3(p.x,p.z,-p.y); }
@@ -8,8 +9,10 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 }
 
 @implementation BSPWorld {
+    BSPMaterialBindings *_bindings;
     BSPVisibility *_visibility;
     float _scale;
+    BSPDirectFixture *_direct;
 }
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
     simd_float3 p=[_node simdConvertPosition:camera.simdWorldPosition fromNode:nil];
@@ -18,27 +21,47 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
 - (instancetype)initWithURL:(NSURL *)url unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve error:(NSError **)error {
     NSData *file=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
     if (!file) return nil;
-    self=[self initWithFile:file unitsPerMeter:scale materialFor:resolve error:error];
+    self=[self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:nil patchGrid:BSPReadPatchGrid(url,file) error:error];
     if (!self && error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Invalid or unsupported BSP world in %@",url.lastPathComponent]}];
     return self;
 }
 - (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve error:(NSError **)error {
+    return [self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:nil error:error];
+}
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document error:(NSError **)error {
+    return [self initWithFile:file unitsPerMeter:scale materialFor:resolve directDocument:document patchGrid:nil error:error];
+}
+- (instancetype)initWithFile:(NSData *)file unitsPerMeter:(float)scale materialFor:(BSPTextureMaterial)resolve directDocument:(NSData *)document patchGrid:(NSData *)grid error:(NSError **)error {
     if (!(self=[super init])) return nil;
-    if (![self load:file scale:scale materialFor:resolve]) {
+    if (document.length) {
+        _direct=[[BSPDirectFixture alloc] initWithBSP:file document:document];
+        if (!_direct) NSLog(@"Ignored mismatched or invalid optional BSP direct fixture");
+    }
+    _bindings=[BSPMaterialBindings new];
+    if (![self load:file scale:scale materialFor:resolve patchGrid:grid]) {
         if (error) *error=[NSError errorWithDomain:@"BSPWorld" code:1 userInfo:@{
             NSLocalizedDescriptionKey: @"Invalid or unsupported BSP world"}];
         return nil;
     }
+    [_bindings finishRegistration];
     return self;
 }
-- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve {
+- (void)enumerateStaticMaterials:(WorldStaticMaterialVisitor)visitor { [_bindings enumerateMaterials:visitor]; }
+- (BOOL)directFixture:(WorldDirectFixture *)result {
+    if (!_direct.receivers.count || !result) return NO;
+    *result=_direct.source;
+    return YES;
+}
+- (NSArray<SCNNode *> *)directReceivers { return _direct.receivers ?: @[]; }
+- (SCNMaterialProperty *)directIrradianceForReceiver:(SCNNode *)node { return [_direct irradianceForReceiver:node]; }
+- (BOOL)load:(NSData *)file scale:(float)scale materialFor:(BSPTextureMaterial)resolve patchGrid:(NSData *)grid {
     if (file.length<8 || !isfinite(scale) || scale<=0 || !resolve) return NO;
     const int32_t *prefix=file.bytes;
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility);
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,grid);
         _visibility=visibility;
         _bspVersion=46;
         return _node!=nil;
@@ -157,7 +180,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
                        floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
         if (!batch) {
-            batch=[BSPDrawBatch new]; batch.name=name; batch.material=material; batch.page=pages.count-1;
+            batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:_hasAuthoredMaterialCoordinates vertexColors:NO]; batch.name=name; batch.material=material; batch.page=pages.count-1;
             batches[key]=batch;
         }
         NSIndexSet *clusters=[_visibility clustersForFace:i];
@@ -165,7 +188,9 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
         else batch.alwaysVisible=YES;
         BSPDrawRange range=charts.ranges ? charts.ranges[i] : (BSPDrawRange){0};
         if (charts.ranges && !range.count) return NO;
-        uint32_t first=(uint32_t)(batch.vertices.length/sizeof(BSPVertex)),count=range.count ?: f.count;
+        uint32_t count=range.count ?: f.count;
+        if(batch.vertexCount>UINT32_MAX-count) return NO;
+        uint32_t first=(uint32_t)batch.vertexCount;
         for (uint32_t j=0;j<count;j++) {
             simd_float3 q;
             simd_float2 uv,detail=0;
@@ -186,7 +211,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
                 }
             }
             BSPVertex v={ToScene(q)/scale,normal,uv,rgb ? Project(q,&tex)/16.f-lo+origin : origin,detail};
-            [batch.vertices appendBytes:&v length:sizeof v];
+            [batch appendVertex:v];
         }
     }
     NSMutableArray *images=[NSMutableArray arrayWithCapacity:pages.count];
@@ -198,10 +223,12 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     _node=[SCNNode node];
     for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         BSPDrawBatch *batch=batches[key];
-        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] authoredUVs:_hasAuthoredMaterialCoordinates];
+        SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] bindings:_bindings];
+        if (!mesh) return NO;
         [_node addChildNode:mesh];
         if (!batch.alwaysVisible) [_visibility registerNode:mesh clusters:batch.clusters];
     }
+    [_visibility finishRegistration];
     return YES;
 }
 @end

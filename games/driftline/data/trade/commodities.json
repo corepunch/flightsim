@@ -1,0 +1,16 @@
+{
+  "commodities": [
+    {"id": "food", "name": "{#driftline.commodity.food}", "basePrice": 8, "baseStock": 28, "volatility": 0.18, "legality": "legal", "mass": 1},
+    {"id": "textiles", "name": "{#driftline.commodity.textiles}", "basePrice": 12, "baseStock": 22, "volatility": 0.16, "legality": "legal", "mass": 1},
+    {"id": "liquor", "name": "{#driftline.commodity.liquor}", "basePrice": 18, "baseStock": 16, "volatility": 0.22, "legality": "legal", "mass": 1},
+    {"id": "luxuries", "name": "{#driftline.commodity.luxuries}", "basePrice": 55, "baseStock": 8, "volatility": 0.28, "legality": "legal", "mass": 1},
+    {"id": "medicine", "name": "{#driftline.commodity.medicine}", "basePrice": 32, "baseStock": 12, "volatility": 0.2, "legality": "legal", "mass": 1},
+    {"id": "minerals", "name": "{#driftline.commodity.minerals}", "basePrice": 14, "baseStock": 26, "volatility": 0.2, "legality": "legal", "mass": 1},
+    {"id": "alloys", "name": "{#driftline.commodity.alloys}", "basePrice": 22, "baseStock": 18, "volatility": 0.17, "legality": "legal", "mass": 1},
+    {"id": "machinery", "name": "{#driftline.commodity.machinery}", "basePrice": 36, "baseStock": 12, "volatility": 0.19, "legality": "legal", "mass": 1},
+    {"id": "computers", "name": "{#driftline.commodity.computers}", "basePrice": 48, "baseStock": 10, "volatility": 0.24, "legality": "legal", "mass": 1},
+    {"id": "radioactives", "name": "{#driftline.commodity.radioactives}", "basePrice": 42, "baseStock": 9, "volatility": 0.26, "legality": "restricted", "mass": 1},
+    {"id": "firearms", "name": "{#driftline.commodity.firearms}", "basePrice": 38, "baseStock": 8, "volatility": 0.3, "legality": "restricted", "mass": 1},
+    {"id": "narcotics", "name": "{#driftline.commodity.narcotics}", "basePrice": 64, "baseStock": 5, "volatility": 0.4, "legality": "illegal", "mass": 1}
+  ]
+}

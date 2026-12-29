@@ -1,4 +1,5 @@
 #import "Render.h"
+#import "presentation/Presentation.h"
 #import "Shared.h"
 #import "Common.h"
 #import <mach/mach.h>
@@ -23,7 +24,10 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @end
 
 // The nodes drawing one entity.
-@interface RefEntityNode : NSObject
+@interface RefEntityNode : NSObject {
+@public
+    RenderPoseStamp placement; // exclusive local-pose owner; new node means new stamp
+}
 @property (nonatomic) RefModel model;
 @property (nonatomic) uint8_t kind;
 @property (nonatomic, strong) SCNNode *node;
@@ -42,6 +46,9 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @implementation SceneKitRefresh {
     __weak id<SCNSceneRenderer> _renderer;
     CGSize _size;
+#if TARGET_OS_OSX
+    CGSize _drawablePixels;
+#endif
     struct {
         simd_float3 eye;
         simd_quatf worldToCamera;
@@ -77,7 +84,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     float _dt;
     SCNMaterial *_tracer;
     Cvar *_shadowSize, *_terrainGrid, *_terrainTrees, *_terrainMap, *_terrainFixed;
-    Cvar *_post, *_bloom, *_vignette, *_spaceBloom;
+    Cvar *_post, *_bloom, *_vignette, *_spaceBloom, *_practicalBloom;
     BOOL _postPending;      // the world was built on the load queue; the frame thread sets its technique
 }
 
@@ -107,6 +114,8 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
                      help:@"Post-processes the frame: in space, high dynamic range with bloom; on terrain, bloom from the bright sky and a colour filter (applies on the next level)"];
         _bloom = [Cvar get:@"r_bloom" defaultValue:@"0.3" flags:CVAR_ARCHIVE
                       help:@"Bloom intensity in terrain levels, the share of blurred sky light added back; 0 draws none (applies on the next level)"];
+        _practicalBloom = [Cvar get:@"r_practicalBloom" defaultValue:@"0.18" flags:CVAR_ARCHIVE
+                               help:@"Soft halo from very bright BSP lamps; 0 disables bloom (applies on the next local level)"];
         _vignette = [Cvar get:@"r_vignette" defaultValue:@"0.3" flags:CVAR_ARCHIVE
                          help:@"Darkening of the frame's corners in terrain levels, 0 to 1 (applies on the next level)"];
         _spaceBloom = [Cvar get:@"r_spaceBloom" defaultValue:@"0.8" flags:CVAR_ARCHIVE
@@ -114,6 +123,13 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     }
     return self;
 }
+
+#if TARGET_OS_OSX
+- (void)updateViewSize:(CGSize)points drawableSize:(CGSize)pixels {
+    NSAssert(![(id)_renderer isKindOfClass:NSView.class],@"View-backed refresh derives its own metrics");
+    _size=points; _drawablePixels=pixels;
+}
+#endif
 
 - (CGSize)viewSize {
     id<SCNSceneRenderer> r = _renderer;
@@ -129,6 +145,9 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 
 // The 3D drawable in pixels: what the view's layer presents, or the view scaled.
 - (CGSize)drawableSize {
+#if TARGET_OS_OSX
+    if (_drawablePixels.width>0 && _drawablePixels.height>0) return _drawablePixels;
+#endif
     id<SCNSceneRenderer> r = _renderer;
     if ([(id)r isKindOfClass:SCNView.class]) {
         CALayer *layer = ((SCNView *)r).layer;
@@ -213,16 +232,14 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _world = [SCNNode node];
     _world.name = @"World";
     [_scene.rootNode addChildNode:_world];
-    _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode];
+    _worldScene=[[WorldScene alloc] initWithParent:_scene.rootNode device:_device];
     [_pending addObject:_scene];
     [_pending addObjectsFromArray:[_fx warmupNodes]];
 }
 
 - (void)selectSpaceProvider {
-    NSString *identifier = FSGameProviderIdentifier(@"space");
     NSError *error = nil;
-    _space = identifier ? [EngineRegistry.shared providerWithIdentifier:identifier
-                    interface:@protocol(FlightSpaceV1) version:PluginInterfaceV1 error:&error] : nil;
+    _space = FlightSpaceForCurrentGame(&error);
     if (error) NSLog(@"Could not select the space renderer: %@", error.localizedDescription);
 }
 
@@ -231,7 +248,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     [SCNTransaction begin];
     [SCNTransaction setDisableActions:YES];
     _scene = [SCNScene scene];
-    [self applySky:[_space makeSkyWithDevice:_device seed:1337 hdr:self.spaceHDR] dust:nil];
+    [self applySky:[_space makeSkyWithDevice:_device seed:FlightSpaceDefaultSkySeed hdr:self.spaceHDR] dust:nil];
 
     SCNLight *sun = [SCNLight light];
     sun.type = SCNLightTypeDirectional;
@@ -256,6 +273,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _postPending = YES;
 }
 
+- (id<MTLDevice>)device { return _device; }
 - (SCNNode *)localWorld { return _world; }
 - (Effects *)localEffects { return _fx; }
 
@@ -267,7 +285,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _world = [SCNNode node];
     _world.name = @"Local World";
     [_scene.rootNode addChildNode:_world];
-    _worldScene=[[WorldScene alloc] initWithParent:_world];
+    _worldScene=[[WorldScene alloc] initWithParent:_world device:_device];
     _fx = [[Effects alloc] initWithScene:_scene];
 }
 
@@ -316,7 +334,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 - (void)beginRegistration:(uint32_t)skySeed {
     [self selectSpaceProvider];
     _nextEnvironment = nil;
-    _nextSky = [_space makeSkyWithDevice:_device seed:skySeed ?: 1337 hdr:self.spaceHDR];
+    _nextSky = [_space makeSkyWithDevice:_device seed:skySeed ?: FlightSpaceDefaultSkySeed hdr:self.spaceHDR];
     _nextDust = [_nextSky makeDustNode];
     @synchronized (_pending) {
         if (_nextSky.node) [_pending addObject:_nextSky.node];
@@ -473,6 +491,19 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     if (technique || target.technique) target.technique = technique;
 }
 
+- (void)enablePracticalBloomWithScene:(NSDictionary *)sceneTechnique {
+    SCNTechnique *technique = nil;
+    if (_post.integer && _practicalBloom.value > 0) {
+        NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Post" withExtension:@"metal" subdirectory:@"shaders"] URLByDeletingLastPathComponent];
+        PostSettings settings = {.bloom=MIN(.6f, MAX(0,_practicalBloom.value)), .bloomKnee=.92f, .practicals=YES};
+        technique = [PostProcess techniqueWithDevice:_device shaderDirectory:shaders settings:settings sceneTechnique:sceneTechnique];
+    }
+    // Never lose Signal Breach's depth-tested actor silhouettes if post is
+    // disabled or the device cannot compile the post-processing shader.
+    if (!technique && sceneTechnique) technique = [SCNTechnique techniqueWithDictionary:sceneTechnique];
+    _cameraNode.camera.technique = technique;
+}
+
 - (void)clearWorld {
     [_trails removeAllObjects];
     [_entities removeAllObjects];
@@ -557,9 +588,9 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     }
     if (!v) _entities[@(e->key)] = v = [self makeEntity:e];
     v.seen = YES;
-    v.node.simdPosition = e->origin;
+    RenderSubmitPosition(v.node, &v->placement, e->origin);
     [v.trail addOrigin:e->origin time:_time];
-    if (e->kind != EntityProjectile) v.node.simdOrientation = e->orientation;
+    if (e->kind != EntityProjectile) RenderSubmitOrientation(v.node, &v->placement, e->orientation);
     if (v.spinner) {
         // Turning, and pulsing about once a second: the halo brightens and
         // grows, the mesh swells a little.
@@ -574,7 +605,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         [v.ship updateThrottle:e->throttle boost:e->boost hull:e->hull alive:YES dt:_dt];
     } else if (v.capital) {
         float k = e->scale > 0 ? e->scale : 1;
-        v.node.simdScale = simd_make_float3(k, k, k);
+        RenderSubmitUniformScale(v.node, &v->placement, k);
         v.capital.deadParts = e->hiddenParts;
     }
 }

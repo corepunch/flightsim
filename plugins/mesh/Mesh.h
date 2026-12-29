@@ -1,10 +1,29 @@
 #pragma once
 
 #import <SceneKit/SceneKit.h>
+#import <Metal/Metal.h>
 #import <simd/simd.h>
 #import <math.h>
+#import <stdlib.h>
+#import <string.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+// MARK: - Opaque constant surfaces
+
+// A page shares one material across immutable geometry. Vertex color.xyz
+// supplies the baked tint and color.w is an exact row index (float4 only).
+// Reserve contiguous rows on the publication thread, then update in place.
+enum { MeshSurfaceCapacity = 120 };
+typedef struct { simd_float4 base, emission; } MeshSurfaceRecord;
+id<MTLLibrary> _Nullable MeshSurfaceLibrary(id<MTLDevice> _Nullable device);
+@interface MeshSurfacePalette : NSObject
+@property(nonatomic,readonly) SCNMaterial *material;
+- (instancetype)initWithLibrary:(id<MTLLibrary>)library;
+- (NSUInteger)reserveRows:(NSUInteger)count; // NSNotFound on overflow
+- (void)setRows:(const MeshSurfaceRecord *)rows range:(NSRange)range;
+- (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
+@end
 
 // MARK: - Geometry Buffers
 
@@ -13,6 +32,42 @@ static inline SCNGeometrySource *MeshFloatSource(NSData *data, SCNGeometrySource
     return [SCNGeometrySource geometrySourceWithData:data semantic:semantic vectorCount:data.length / stride
                                      floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
                                           dataOffset:offset dataStride:stride];
+}
+
+// Planar attributes can each cost a full Metal allocation. Publish one
+// immutable float stream with CPU-readable offsets for hits and deformation.
+// Leave unsupported or already interleaved layouts untouched.
+static inline NSArray<SCNGeometrySource *> *MeshInterleaveFloatSources(NSArray<SCNGeometrySource *> *sources) {
+    NSInteger count = sources.firstObject.vectorCount;
+    if (count <= 0 || sources.count < 2 || sources.count > 4) return sources;
+    NSUInteger stride = 0;
+    for (SCNGeometrySource *s in sources) {
+        if (s.vectorCount != count || !s.floatComponents || s.bytesPerComponent != sizeof(float) ||
+            s.componentsPerVector < 1 || s.componentsPerVector > 4 || s.dataOffset != 0) return sources;
+        NSUInteger width = s.componentsPerVector * sizeof(float);
+        if (s.dataStride != (NSInteger)width || (NSUInteger)count > s.data.length / width) return sources;
+        stride += width;
+    }
+    if ((NSUInteger)count > NSUIntegerMax / stride) return sources;
+    uint8_t *bytes = (uint8_t *)malloc(count * stride);
+    if (!bytes) return sources;
+    NSUInteger offset = 0;
+    for (SCNGeometrySource *s in sources) {
+        NSUInteger width = s.dataStride;
+        __attribute__((objc_precise_lifetime)) NSData *data = s.data;
+        const uint8_t *input = data.bytes;
+        for (NSInteger i = 0; i < count; ++i)
+            memcpy(bytes + i * stride + offset, input + i * width, width);
+        offset += width;
+    }
+    NSData *stream = [NSData dataWithBytesNoCopy:bytes length:count * stride freeWhenDone:YES];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:sources.count];
+    offset = 0;
+    for (SCNGeometrySource *s in sources) {
+        [result addObject:MeshFloatSource(stream, s.semantic, s.componentsPerVector, offset, stride)];
+        offset += s.dataStride;
+    }
+    return result;
 }
 
 static inline SCNGeometryElement *MeshTriangles(NSData *indices, NSUInteger indexSize) {
@@ -25,8 +80,88 @@ static inline SCNGeometryElement *MeshTriangleElement16(NSData *indices) {
     return MeshTriangles(indices, sizeof(uint16_t));
 }
 
+// A renderer or asset library owns this table and calls it on its geometry-publication
+// thread. It never keeps old geometry or index bytes alive. Equality is byte equality,
+// not pointer identity. Only small uint16 triangle lists enter this particular pool.
+enum { MeshIndex16MaxBytes = 2048, MeshIndex16MaxEntries = 256 };
+static inline NSHashTable<NSData *> *MeshCreateIndexPool16(void) {
+    return [[NSHashTable alloc] initWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPersonality
+                                       capacity:MeshIndex16MaxEntries];
+}
+
+static inline NSData *MeshCanonicalIndexData16(NSHashTable<NSData *> *pool, NSData *indices) {
+    if (!indices.length || indices.length > MeshIndex16MaxBytes) return [indices copy];
+    NSData *canonical = [pool member:indices];
+    if (canonical) return canonical;
+    // Foundation can leave expired weak buckets in -count until it rehashes.
+    // Reclaim them only at the hard limit, not for each geometry.
+    if (pool.count >= MeshIndex16MaxEntries) {
+        NSArray<NSData *> *live = [pool allObjects];
+        if (live.count < MeshIndex16MaxEntries) {
+            [pool removeAllObjects];
+            for (NSData *bytes in live) [pool addObject:bytes];
+        }
+    }
+    canonical = [indices copy]; // A mutable import must not change after publication.
+    if (pool.count < MeshIndex16MaxEntries) [pool addObject:canonical];
+    return canonical;
+}
+
+static inline SCNGeometryElement *MeshPooledTriangleElement16(NSHashTable<NSData *> *pool, NSData *indices) {
+    // Elements carry mutable primitiveRange and must remain independent.
+    return MeshTriangleElement16(MeshCanonicalIndexData16(pool, indices));
+}
+
 static inline SCNGeometryElement *MeshTriangleElement(NSData *indices) {
     return MeshTriangles(indices, sizeof(uint32_t));
+}
+
+// Keep CPU inspection independent of the renderer's selected index width.
+static inline BOOL MeshReadIndex(SCNGeometryElement *element, NSUInteger index, uint32_t * _Nullable value) {
+    NSUInteger width = element.bytesPerIndex;
+    NSData *data = element.data;
+    if (!value || (width != 1 && width != 2 && width != 4) || index >= data.length / width) return NO;
+    *value = 0;
+    memcpy(value, (const uint8_t *)data.bytes + index * width, width);
+    return YES;
+}
+
+// A producer accumulates ordinary uint32_t indices. Once the final vertex
+// count is known, narrow losslessly where all addresses fit. SceneKit owns
+// the returned element and never needs the temporary 32-bit stream.
+static inline NSData * _Nullable MeshCompactTriangleIndices(NSData *indices, NSUInteger vertexCount, NSUInteger *width) {
+    if (!indices.length || indices.length % (3 * sizeof(uint32_t)) || !vertexCount) return nil;
+    NSUInteger count = indices.length / sizeof(uint32_t);
+    const uint32_t *src = indices.bytes;
+    // A large vertex pool can still have low-address material groups.
+    // Avoid a second scan on the common small-mesh path.
+    BOOL fits = YES;
+    if (vertexCount > (NSUInteger)UINT16_MAX + 1) {
+        for (NSUInteger i = 0; i < count; i++) {
+            if (src[i] > UINT16_MAX) { fits = NO; break; }
+        }
+    }
+    NSMutableData *narrow = fits ? [[NSMutableData alloc] initWithLength:count * sizeof(uint16_t)] : nil;
+    uint16_t *dst = narrow.mutableBytes;
+    for (NSUInteger i = 0; i < count; i++) {
+        if (src[i] >= vertexCount) return nil;
+        if (fits) dst[i] = (uint16_t)src[i];
+    }
+    *width = fits ? sizeof(uint16_t) : sizeof(uint32_t);
+    return fits ? narrow : indices;
+}
+
+static inline SCNGeometryElement * _Nullable MeshCompactTriangleElementInPool(
+        NSData *indices, NSUInteger vertexCount, NSHashTable<NSData *> * _Nullable pool) {
+    NSUInteger width;
+    NSData *data = MeshCompactTriangleIndices(indices, vertexCount, &width);
+    if (!data) return nil;
+    if (pool && width==sizeof(uint16_t)) return MeshPooledTriangleElement16(pool,data);
+    return MeshTriangles(data,width);
+}
+
+static inline SCNGeometryElement * _Nullable MeshCompactTriangleElement(NSData *indices, NSUInteger vertexCount) {
+    return MeshCompactTriangleElementInPool(indices,vertexCount,nil);
 }
 
 // MARK: - Wheel profiles

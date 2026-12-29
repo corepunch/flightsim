@@ -55,6 +55,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
 
 @implementation LCStreetLighting {
     LCCityMap *_city;
+    LCStreetPropCatalog *_props;
     SCNNode *_parent;
     NSMutableDictionary<NSString *,NSData *> *_offsets;
     NSMutableSet<NSString *> *_missing;
@@ -65,9 +66,9 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
     BOOL _active,_hasTime;
 }
 
-- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent {
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent props:(LCStreetPropCatalog *)props {
     if (!(self=[super init])) return nil;
-    _city=city;_parent=parent;_offsets=[NSMutableDictionary dictionary];_missing=[NSMutableSet set];
+    _city=city;_parent=parent;_props=props;_offsets=[NSMutableDictionary dictionary];_missing=[NSMutableSet set];
     _slots=[NSMutableArray arrayWithCapacity:LampBudget];_desired=@[];
     return self;
 }
@@ -76,7 +77,7 @@ static BOOL LampOffset(SCNGeometry *mesh,simd_float3 *offset) {
     NSData *stored=_offsets[model];
     if (stored) { memcpy(point,stored.bytes,sizeof(*point));return YES; }
     if ([_missing containsObject:model]) return NO;
-    if (!LampOffset(LCStreetProp(_city.roots,model),point)) { [_missing addObject:model];return NO; }
+    if (!LampOffset([_props geometryNamed:model],point)) { [_missing addObject:model];return NO; }
     _offsets[model]=[NSData dataWithBytes:point length:sizeof(*point)];return YES;
 }
 

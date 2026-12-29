@@ -136,7 +136,7 @@ static NSArray<SCNGeometry *> *CoachLOD(NSDictionary *profile,NSString *nearKey,
     }
     _firstBogie = offsets[0];
     _lastBogie = offsets[1];
-    id atlas = CoachImage(vehicles,@"rail/loop-coach.png",1024,512,error);
+    id atlas = CoachImage(vehicles,@"rail/loop-coach.png",512,512,error);
     if (!atlas) return nil;
     id interior = CoachImage(vehicles,@"shared/upholstery.jpg",128,128,error);
     if (!interior) return nil;

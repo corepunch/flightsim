@@ -1,4 +1,5 @@
 """Check the prepared environment images and exercise build caching offline."""
+import struct
 import subprocess
 import sys
 import tempfile
@@ -14,9 +15,39 @@ PLAN = GAME / "maps/Smena.json"
 
 
 class SurveyChecks(unittest.TestCase):
+    def test_photo_cache(self):
+        data = (GAME / "data/city-photos.bin").read_bytes()
+        magic, count = struct.unpack_from("<4sI", data)
+        self.assertEqual(magic, b"BCP2")
+        catalog = {photo.name for photo in survey.photos()}
+        self.assertGreater(count, 0)
+        self.assertLessEqual(count, len(catalog))
+        record = struct.Struct("<64sHHIII")
+        end = 8 + count * record.size
+        codecs = set()
+        for i in range(count):
+            name, w, h, offset, length, codec = record.unpack_from(data, 8 + i * record.size)
+            self.assertIn(codec, (1, 7))
+            codecs.add(codec)
+            catalog.remove(name.rstrip(b"\0").decode())
+            self.assertTrue(0 < w <= 512 and 0 < h <= 512 and w % 4 == h % 4 == 0)
+            self.assertGreaterEqual(offset, end)
+            size = 0
+            while True:
+                size += ((w + 3) // 4) * ((h + 3) // 4) * (8 if codec == 1 else 16)
+                if max(w, h) == 1:
+                    break
+                w, h = max(1, w // 2), max(1, h // 2)
+            self.assertEqual(length, size)
+            end = offset + length
+        self.assertEqual(end, len(data))
+        self.assertEqual(codecs, {1, 7})
+
     def test_environment_images(self):
         self.assertEqual(survey.plans(GAME), [PLAN])
-        images = [(f"maps/{PLAN.stem.lower()}/{name}", 1024, 1024) for name in ("radar.jpg", "landcover.png")]
+        district = GAME / "data/maps" / PLAN.stem.lower()
+        self.assertEqual((district / "radar.bin").read_bytes()[:4], b"HCP1")
+        images = [(f"maps/{PLAN.stem.lower()}/landcover.png", 1024, 1024)]
         for name, width, height in images + [
                 ("street-block/fractures.png", 256, 256),
                 ("street-block/pavement.jpg", 256, 128),
@@ -25,9 +56,7 @@ class SurveyChecks(unittest.TestCase):
                 ("street-block/manhole-b.png", 128, 128),
                 ("street-block/storm-drain.png", 64, 128),
                 ("coast/trail.png", 64, 256),
-                ("coast/grass.jpg", 256, 256),
-                ("coast/sky.jpg", 2048, 512),
-                ("coast/sky-overcast.jpg", 2048, 512)]:
+                ("coast/grass.jpg", 256, 256)]:
             with self.subTest(name=name):
                 info = subprocess.check_output(
                     ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(GAME / "data" / name)], text=True)
@@ -59,6 +88,14 @@ class SurveyChecks(unittest.TestCase):
                 self.assertEqual("--offline" in command, status == 0)
                 self.assertEqual(command[-1], survey.TOOLS / "cook.py")
 
+    @patch.object(survey.subprocess, "run")
+    def test_photo_dependencies(self, probe):
+        probe.return_value.returncode = 0
+        requirements = survey.TOOLS / "photo-requirements.txt"
+        self.assertNotIn(requirements, survey.cook_command(survey.BUILD))
+        self.assertIn(requirements, survey.cook_command(survey.BUILD, "photo_blocks.py"))
+        self.assertIn(requirements, probe.call_args.args[0])
+
     @patch.object(survey, "cook_command", return_value=["cook"])
     def test_cache(self, command):
         def cook(command, check):
@@ -70,7 +107,7 @@ class SurveyChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=survey.BUILD) as folder:
             cache = Path(folder)
             district = cache / "smena"
-            chart = district / "radar.jpg"
+            chart = district / "radar.bin"
             with patch.object(survey.subprocess, "run", side_effect=cook) as run:
                 survey.prepare(PLAN, district, cache)
                 survey.prepare(PLAN, district, cache)
@@ -81,7 +118,7 @@ class SurveyChecks(unittest.TestCase):
                 chart.write_text("stale")
                 survey.prepare(PLAN, district, cache)
                 self.assertEqual(campaign.read_text(), "authored")
-                self.assertEqual(chart.read_text(), "radar.jpg")
+                self.assertEqual(chart.read_text(), "radar.bin")
                 self.assertEqual(run.call_count, 2)
 
             # A failed rebuild must never replace a usable local map.
@@ -89,7 +126,7 @@ class SurveyChecks(unittest.TestCase):
                     patch.object(survey.subprocess, "run"):
                 with self.assertRaisesRegex(ValueError, "Incomplete district"):
                     survey.prepare(PLAN, district, cache)
-                self.assertEqual(chart.read_text(), "radar.jpg")
+                self.assertEqual(chart.read_text(), "radar.bin")
 
 
 if __name__ == "__main__":

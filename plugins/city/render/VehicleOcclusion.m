@@ -1,4 +1,5 @@
 #import "CityRender.h"
+#import "RailInstances.h"
 #import <Accelerate/Accelerate.h>
 #import "../../buildings/src/LCBuilding.h"
 
@@ -87,12 +88,20 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
                                                                                             width:width height:height mipmapped:NO];
     descriptor.usage = MTLTextureUsageShaderRead;
+    if(device.hasUnifiedMemory) {
+        descriptor.usage |= MTLTextureUsageRenderTarget;
+        descriptor.storageMode=MTLStorageModeShared;
+    }
     id<MTLTexture> texture = [device newTextureWithDescriptor:descriptor];
     if (!texture) return nil;
     NSMutableData *footprint = [NSMutableData dataWithLength:width*height];
     NSMutableData *shade = [NSMutableData dataWithLength:width*height];
     uint8_t *pixels = footprint.mutableBytes;
-    for (NSUInteger i=0;i<count;++i) {
+    if (device.hasUnifiedMemory && LCRailDrawCovers(texture,covers,*origin)) {
+        // Reuse the final R8 texture as the intermediate render target.
+        // Keep vImage's exact tent kernel, including its rounding at edges.
+        [texture getBytes:pixels bytesPerRow:width fromRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0];
+    } else for (NSUInteger i=0;i<count;++i) {
         simd_float2 center = cover[i].center-*origin, extent = CoverExtent(cover[i]);
         simd_float2 a = LCFloor2(center-extent), b = LCCeil2(center+extent);
         simd_float2 across = {cover[i].along.y,-cover[i].along.x};
@@ -113,30 +122,35 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
 
 @implementation LCVehicleOcclusion {
     id<MTLDevice> _device;
-    NSMutableArray<SCNMaterial *> *_receivers;
-    NSMutableArray<NSString *> *_baseSurfaces;
+    NSMapTable<SCNMaterial *,NSString *> *_receivers;
+    SCNMaterialProperty *_railMap,*_panMap;
+    NSString *_railShader;
     NSData *_previous;
 }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     _device = MTLCreateSystemDefaultDevice();
-    _receivers = [NSMutableArray array];
-    _baseSurfaces = [NSMutableArray array];
+    _receivers = [NSMapTable weakToStrongObjectsMapTable];
     return self;
+}
+
+- (SCNMaterial *)receiverForSurface:(SCNMaterial *)material {
+    SCNMaterial *surface = [material copy];
+    NSMutableDictionary *modifiers = [surface.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+    NSString *base = modifiers[SCNShaderModifierEntryPointSurface] ?: @"";
+    [_receivers setObject:base forKey:surface];
+    modifiers[SCNShaderModifierEntryPointSurface] = OcclusionShader(base,_railShader);
+    surface.shaderModifiers = modifiers;
+    if (_railMap) [surface setValue:_railMap forKey:@"railCover"];
+    if (_panMap) [surface setValue:_panMap forKey:@"floorPans"];
+    return surface;
 }
 
 - (void)bind:(NSMutableArray<SCNMaterial *> *)palette slots:(NSArray<NSNumber *> *)slots {
     for (NSNumber *number in slots) {
-        NSUInteger slot = number.unsignedIntegerValue;
-        SCNMaterial *surface = [palette[slot] copy];
-        NSMutableDictionary *modifiers = [surface.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
-        NSString *base = modifiers[SCNShaderModifierEntryPointSurface] ?: @"";
-        [_baseSurfaces addObject:base];
-        modifiers[SCNShaderModifierEntryPointSurface] = OcclusionShader(base,nil);
-        surface.shaderModifiers = modifiers;
-        palette[slot] = surface;
-        [_receivers addObject:surface];
+        NSUInteger slot=number.unsignedIntegerValue;
+        palette[slot]=[self receiverForSurface:palette[slot]];
     }
 }
 
@@ -149,12 +163,14 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
         @"constexpr sampler coverSampler(filter::linear,address::clamp_to_edge);\n"
          "float2 coverUV = (roadPoint.xz-float2(%g,%g)) / float2(%g,%g);\n"
          "visibility *= 1.0-0.60*railCover.sample(coverSampler,coverUV).r;\n",origin.x,origin.y,size.x,size.y];
-    [_receivers enumerateObjectsUsingBlock:^(SCNMaterial *surface,NSUInteger index,BOOL *stop) {
+    _railShader=rail;
+    _railMap=map;
+    for (SCNMaterial *surface in _receivers) {
         [surface setValue:map forKey:@"railCover"];
         NSMutableDictionary *modifiers = [surface.shaderModifiers mutableCopy];
-        modifiers[SCNShaderModifierEntryPointSurface] = OcclusionShader(self->_baseSurfaces[index],rail);
+        modifiers[SCNShaderModifierEntryPointSurface] = OcclusionShader([_receivers objectForKey:surface],rail);
         surface.shaderModifiers = modifiers;
-    }];
+    }
 }
 
 - (void)update:(NSData *)poses {
@@ -169,6 +185,7 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
     [texture replaceRegion:MTLRegionMake2D(0,0,PanSide,height) mipmapLevel:0 withBytes:data.bytes bytesPerRow:rowBytes];
     SCNMaterialProperty *map = [SCNMaterialProperty materialPropertyWithContents:texture];
     for (SCNMaterial *surface in _receivers) [surface setValue:map forKey:@"floorPans"];
+    _panMap=map;
     _previous = data;
 }
 @end

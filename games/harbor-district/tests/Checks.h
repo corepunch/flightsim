@@ -17,6 +17,7 @@ void HCheckDistrict(void);
 void HCheckTerrainFrames(void);
 void HCheckGeometry(void);
 void HCheckBuildings(void);
+void HCheckGroundCourses(LCCityMap *city);
 void HCheckPlacement(void);
 void HCheckInteriors(void);
 void HCheckPlaythrough(void);
@@ -26,13 +27,27 @@ void HCheckPedestrians(void);
 void HCheckPedestrianTraffic(void);
 void HCheckPedestrianTrafficWorld(void);
 void HCheckPlayer(void);
+void HCheckCharacterActions(void);
+void HCheckCharacterAnimation(void);
+void HCheckAuthoredPlayback(void);
 void HCheckPlayerGrade(void);
 void HCheckCivilianVehicles(void);
 void HCheckTraffic(int shard, int count);
 
 // MARK: - Reviews
+typedef struct { uint64_t physical, live, allocated; } HReviewMemory;
+// Sample the process without opening a Metal device or walking the scene.
+HReviewMemory HReviewProcessMemory(void);
+// Hold one native full-city memory slot until process exit, including when
+// independent test runners or direct review executables overlap.
+void HTestAcquireReviewSlot(void);
 HRenderer *HTestRendererWithScene(HWorld *world, WorldScene **scene);
+// An evidence-only presentation of an existing live simulation session
+// shares its already validated character library instead of reopening it.
+HRenderer *HTestSessionRenderer(HSession *session);
 static inline HRenderer *HTestRenderer(HWorld *world) { return HTestRendererWithScene(world,NULL); }
 typedef struct { NSInteger body, trim, wheels, sections, moving; } HVehicleBudget;
 enum { HNearTarget = 1000, HFarTarget = 800, HSectionLimit = 16 };
 HVehicleBudget HMeasureVehicle(SCNNode *root, NSInteger trim);
+
+void HAuditFacadeIdentity(NSString *label,LCCityMap *city,SCNRenderer *renderer,NSURL *directory,CGSize size);

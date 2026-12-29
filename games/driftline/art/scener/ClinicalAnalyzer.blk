@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <shape name="PropIron_analyzer_base" pos="0 2.9 0" rot="90 0 0" v="-19.15 -19.9 19.15 -19.9 23.75 -15.299999999999999 23.75 15.299999999999999 19.15 19.9 -19.15 19.9 -23.75 15.299999999999999 -23.75 -15.299999999999999" closed="1" color=".21 .26 .27">
+    <extrude amount="5.8" />
+    <bevel amount="0.55" bevelSegments="1" />
+  </shape>
+  <shape name="PropTeal_analyzer_main_body" pos="0 20 0" v="-23.5 -14 23.5 -14 25 -10 24 17 19 23 -19 23 -24 17 -25 -10" closed="1" color=".24 .39 .38">
+    <extrude amount="37.2" />
+    <bevel amount="1.2" bevelSegments="1" />
+  </shape>
+  <shape name="PropIron_analyzer_screen_bezel" pos="0 35.6 19.05" v="-19.5 -12.25 19.5 -12.25 22.5 -9.25 22.5 9.25 19.5 12.25 -19.5 12.25 -22.5 9.25 -22.5 -9.25" closed="1" color=".21 .26 .27">
+    <extrude amount="2.4" />
+    <bevel amount="0.7" bevelSegments="1" />
+  </shape>
+  <box name="PropScreen_medical_panel" pos="0 36.1 20.35" size="39.5 18.3 0.22" color=".14 .24 .22" />
+  <box name="PropClinic_ANALYZER" pos="0 20.9 19.0" size="42.4 7.0 0.22" color=".49 .56 .52" />
+  <shape name="PropIron_analyzer_sample_tray" pos="0 9.8 20.25" v="-16.35 -3.3 16.35 -3.3 18.75 -0.8999999999999999 18.75 0.8999999999999999 16.35 3.3 -16.35 3.3 -18.75 0.8999999999999999 -18.75 -0.8999999999999999" closed="1" color=".21 .26 .27">
+    <extrude amount="4.2" />
+    <bevel amount="0.7" bevelSegments="1" />
+  </shape>
+  <box name="PropSilver_sample_tray_pull" pos="0 10.2 22.4" size="12 2.1 1.5" color=".64 .69 .65" />
+  <shape id="profile_0" closed="0" v="0 0 1.1475 0 1.35 0.325 1.0530000000000002 0.65 0 0.65" />
+  <lathe name="PropSilver_turned_machine_fastener" shape="profile_0" segments="6" pos="-20.5 23.5 18.75" rot="90 0 0" color=".64 .69 .65" />
+  <shape id="profile_1" closed="0" v="0 0 1.1475 0 1.35 0.325 1.0530000000000002 0.65 0 0.65" />
+  <lathe name="PropSilver_turned_machine_fastener" shape="profile_1" segments="6" pos="20.5 23.5 18.75" rot="90 0 0" color=".64 .69 .65" />
+</prefab>

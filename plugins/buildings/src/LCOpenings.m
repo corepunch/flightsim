@@ -69,6 +69,23 @@ NSValue *LCFacadeRectKey(LCFacadeRect rect) {
 void LCWindowBayBars(LCWindowBay bay, void (^emit)(LCFacadeRect, BOOL)) {
     LCFacadeRect rect = bay.rect;
     float w = LCFacadeRectWidth(rect), h = LCFacadeRectHeight(rect);
+    if (bay.finish==LCWindowBoarded) return;
+    if (bay.finish==LCWindowRefitted) {
+        // Modern inset sash: fixed jambs, head and sill. A horizontal slider
+        // divides a wide opening; a smaller awning transom serves tall bays.
+        // Frame faces meet at the edges without overlapping coplanar quads.
+        const float jamb=.072f, rail=.067f;
+        emit((LCFacadeRect){rect.l,rect.l+jamb,rect.b,rect.t},YES);
+        emit((LCFacadeRect){rect.r-jamb,rect.r,rect.b,rect.t},YES);
+        emit((LCFacadeRect){rect.l+jamb,rect.r-jamb,rect.b,rect.b+jamb},NO);
+        emit((LCFacadeRect){rect.l+jamb,rect.r-jamb,rect.t-jamb,rect.t},NO);
+        if(w>=h*.85f) {
+            float x=rect.l+w*.50f;emit((LCFacadeRect){x-rail*.5f,x+rail*.5f,rect.b+jamb,rect.t-jamb},YES);
+        } else {
+            float y=rect.b+h*.68f;emit((LCFacadeRect){rect.l+jamb,rect.r-jamb,y-rail*.5f,y+rail*.5f},NO);
+        }
+        return;
+    }
     void (^stile)(float, float, float) = ^(float x, float width, float low) {
         emit((LCFacadeRect){rect.l + x - width / 2, rect.l + x + width / 2, rect.b + low, rect.t}, YES);
     };
@@ -85,6 +102,7 @@ void LCWindowBayBars(LCWindowBay bay, void (^emit)(LCFacadeRect, BOOL)) {
 }
 
 NSData *LCWindowBayPanes(LCWindowBay bay) {
+    if(bay.finish==LCWindowBoarded)return [NSData data];
     __block NSMutableData *pieces = [NSMutableData dataWithBytes:&bay.rect length:sizeof(bay.rect)];
     LCWindowBayBars(bay, ^(LCFacadeRect bar, BOOL vertical) {
         NSMutableData *next = [NSMutableData data];

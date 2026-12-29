@@ -128,7 +128,7 @@ static LCRegionalBuilding *HMarqueePlan(HMarqueeExample example, BOOL mirrored, 
 
 typedef struct {
     int profile;
-    BOOL blank;
+    BOOL blank, shadedCorner;
     LCBuildingRoofFinish finish;
     BOOL pitched;
     float core;
@@ -168,7 +168,7 @@ static LCRegionalBuilding *HConfiguredWallPlan(LCBuildingStyle style, LCBuilding
     HPlanBytes(4,0);
     HPlanFloats(0,0,width,0,width,5,0,5);
     HPlanFloats(0,0,width,0,-1,floors*4);
-    HPlanBytes((options.blank ? 0 : 1) | (facingRoof ? 128 : 0),255,255,255,255);
+    HPlanBytes((options.blank ? 0 : 1) | (facingRoof ? 128 : 0),options.shadedCorner ? 128 : 255,255,255,255);
     if (facingRoof) HPlanFloats(facingRoof);
     if (LCDetachedUse(use)) HPlanFloats(0,0);
     if (options.blank) return HReadTestPlan(data);
@@ -221,11 +221,37 @@ static float HWallVisibility(LCMesh *mesh, LCRegionalBuilding *plan, simd_float2
     return NAN;
 }
 
+static void HAppendBuildingCorners(NSMutableData *data, LCMesh *mesh, NSInteger slot) {
+    NSData *indices = HBuildingGroup(mesh,slot).indices;
+    const uint32_t *ids = indices.bytes;
+    const HBuildingVertex *v = mesh.vertices.bytes;
+    const vector_float4 *c = mesh.colors.bytes;
+    HCheck(indices.length % (3*sizeof(*ids)) == 0);
+    for (NSUInteger i=0; i<indices.length/sizeof(*ids); ++i) {
+        HCheck(ids[i] < mesh.vertices.length/sizeof(*v) && ids[i] < mesh.colors.length/sizeof(*c));
+        [data appendBytes:v+ids[i] length:sizeof(*v)];
+        [data appendBytes:c+ids[i] length:sizeof(*c)];
+    }
+}
+
 static void HCheckCombinedMesh(LCMesh *combined, LCMesh *near, LCMesh *far) {
-    NSMutableData *vertices = [NSMutableData data];
-    if (near) [vertices appendData:near.vertices];
-    if (far) [vertices appendData:far.vertices];
-    HCheck(combined ? [combined.vertices isEqual:vertices] : vertices.length == 0);
+    // Different levels can share corners. Compare every indexed triangle in
+    // material order, including normals, UVs and the full lighting record.
+    HCheck((combined != nil) == (near != nil || far != nil));
+    HCheck(combined.vertices.length <= near.vertices.length + far.vertices.length);
+    NSMutableIndexSet *slots = [NSMutableIndexSet indexSet];
+    for (LCMeshGroup *group in near.groups) [slots addIndex:group.slot];
+    for (LCMeshGroup *group in far.groups) [slots addIndex:group.slot];
+    HCheck(combined.groups.count == slots.count);
+    for (LCMeshGroup *group in combined.groups) {
+        HCheck(group.slot == slots.firstIndex);
+        [slots removeIndex:group.slot];
+        NSMutableData *expected = [NSMutableData data], *actual = [NSMutableData data];
+        HAppendBuildingCorners(expected,near,group.slot);
+        HAppendBuildingCorners(expected,far,group.slot);
+        HAppendBuildingCorners(actual,combined,group.slot);
+        HCheck([actual isEqual:expected]);
+    }
 }
 
 static NSArray<LCPhotoTile *> *HWallTiles(LCRegionalBuilding *plan, NSRange floors) {
@@ -235,7 +261,7 @@ static NSArray<LCPhotoTile *> *HWallTiles(LCRegionalBuilding *plan, NSRange floo
 static simd_float2 HPhotoWorldUV(LCPhotoTile *tile, HBuildingVertex v) {
     LCFacadeRect face = tile.area;
     return (simd_float2){face.l+(tile.anchor-v.u)/tile.coverage*LCFacadeRectWidth(face),
-        face.t-v.v/tile.vertical*LCFacadeRectHeight(face)};
+        face.t-(v.v-tile.verticalOrigin)/tile.vertical*LCFacadeRectHeight(face)};
 }
 
 static void HCheckPhotoSample(HBuildingVertex v, NSArray<LCPhotoTile *> *tiles) {
@@ -261,7 +287,7 @@ static void HCheckPhotoSample(HBuildingVertex v, NSArray<LCPhotoTile *> *tiles) 
                            fminf(fabsf(sample.y-face.b),fabsf(sample.y-face.t)));
         HCheck((edge < 0.001f || travel > 0) && simd_length(delta/scale) <= 2.0f/512+0.00001f);
     }
-    HCheck(v.u >= -0.0001f && v.u <= 1.0001f && v.v >= -0.0001f && v.v <= tile.vertical+0.0001f);
+    HCheck(v.u >= -0.0001f && v.u <= 1.0001f && v.v >= tile.verticalOrigin-0.0001f && v.v <= tile.verticalOrigin+tile.vertical+0.0001f);
 }
 
 static NSUInteger HCheckPhotoMesh(LCMesh *mesh, NSSet<NSNumber *> *slots, NSArray<LCPhotoTile *> *tiles, NSData *openings, BOOL shell) {
@@ -281,8 +307,10 @@ static NSUInteger HCheckPhotoMesh(LCMesh *mesh, NSSet<NSNumber *> *slots, NSArra
                 BOOL matched = NO;
                 for (NSUInteger j = 0; j < openings.length/sizeof(*cuts); j++) {
                     LCWindowBay bay = cuts[j].bay;
-                    if (v.z == bay.depth && (v.x == bay.rect.l || v.x == bay.rect.r) &&
-                        (v.y == bay.rect.t || v.y == bay.rect.b)) { matched = YES; break; }
+                    // Emitted positions pass through a wall transform; at 30 m
+                    // one Float ULP can be almost two micrometres.
+                    if (v.z == bay.depth && fminf(fabsf(v.x-bay.rect.l),fabsf(v.x-bay.rect.r)) < 0.00001f &&
+                        fminf(fabsf(v.y-bay.rect.t),fabsf(v.y-bay.rect.b)) < 0.00001f) { matched = YES; break; }
                 }
                 HCheck(matched);
             }
@@ -292,14 +320,15 @@ static NSUInteger HCheckPhotoMesh(LCMesh *mesh, NSSet<NSNumber *> *slots, NSArra
     }
     HCheck(count > 0);
     if (shell) {
-        float low = INFINITY, high = -INFINITY, top = -INFINITY;
+        float low = INFINITY, high = -INFINITY, vLow = INFINITY, vHigh = -INFINITY;
         for (LCPhotoTile *tile in tiles) {
             low = fminf(low,tile.anchor-tile.coverage);
             high = fmaxf(high,tile.anchor);
-            top = fmaxf(top,tile.vertical);
+            vLow = fminf(vLow,tile.verticalOrigin);
+            vHigh = fmaxf(vHigh,tile.verticalOrigin+tile.vertical);
         }
         HCheck(fabsf(minU-low) < 0.002f && fabsf(maxU-high) < 0.002f);
-        HCheck(fabsf(minV) < 0.002f && fabsf(maxV-top) < 0.002f);
+        HCheck(fabsf(minV-vLow) < 0.002f && fabsf(maxV-vHigh) < 0.002f);
     }
     return count;
 }
@@ -313,28 +342,29 @@ static void HCheckMeasuredOpening(LCRegionalBuilding *plan, LCWindowBay opening)
     HCheck(!LCBuildingWallWindow(wall, (simd_float2){box.l-0.01f,LCFacadeRectCenter(box).y}, plan, &matched));
 }
 
-static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings, LCBuildingDetail detail) {
+static void HCheckBalconies(LCMesh *mesh, NSData *balconies, NSData *openings) {
     const LCPlateBalcony *doors = balconies.bytes;
     const LCPlateOpening *cuts = openings.bytes;
     NSUInteger count = balconies.length/sizeof(*doors);
-    HCheck(mesh.groups.count == (count ? (detail == LCBuildingDetailSkyline ? 1 : 2) : 0));
+    HCheck(mesh.groups.count == (count ? 1 : 0));
     if (!count) return;
     NSMutableSet<NSData *> *corners = [NSMutableSet set];
     const HBuildingVertex *p = mesh.vertices.bytes;
-    for (LCMeshGroup *group in mesh.groups) {
-        HCheck(group.slot == 0 || group.slot == 1);
-        const uint32_t *ids = group.indices.bytes;
-        if (!group.slot) HCheck(group.indices.length == 30*count*sizeof(*ids));
-        for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
-            HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
-            simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
-            HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
-            HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
-            if (!group.slot && a.ny == 1) {
-                for (NSUInteger j = 0; j < 3; j++) {
-                    HBuildingVertex v = p[ids[i+j]];
-                    [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
-                }
+    // Each mark owns one wall-backed box with a single concrete finish.
+    LCMeshGroup *group = mesh.groups.firstObject;
+    HCheck(group.slot == 0 && mesh.vertices.length == 20*count*sizeof(*p));
+    const uint32_t *ids = group.indices.bytes;
+    HCheck(group.indices.length == 30*count*sizeof(*ids));
+    for (NSUInteger i = 0; i < group.indices.length/sizeof(*ids); i += 3) {
+        HCheck(ids[i] < 20*count && ids[i+1] < 20*count && ids[i+2] < 20*count);
+        HBuildingVertex a = p[ids[i]], b = p[ids[i+1]], c = p[ids[i+2]];
+        simd_float3 ab = {b.x-a.x,b.y-a.y,b.z-a.z}, ac = {c.x-a.x,c.y-a.y,c.z-a.z};
+        HCheck(simd_dot(simd_cross(ab,ac), (simd_float3){a.nx,a.ny,a.nz}) > 0 && a.z <= 0);
+        HCheck(fabsf((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)) > 0);
+        if (a.ny == 1) {
+            for (NSUInteger j = 0; j < 3; j++) {
+                HBuildingVertex v = p[ids[i+j]];
+                [corners addObject:[NSData dataWithBytes:(float[]){v.x,v.y,v.z == 0 ? 0 : v.z} length:3*sizeof(float)]];
             }
         }
     }
@@ -359,89 +389,89 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
     HCheck(tiles.count > 0);
     NSMutableSet<NSNumber *> *slots = [NSMutableSet set];
     NSMutableData *openings = [NSMutableData data], *balconies = [NSMutableData data];
-    NSMutableDictionary<NSNumber *, NSMutableArray<LCPhotoTile *> *> *rows = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSNumber *, NSMutableArray<LCPhotoTile *> *> *columns = [NSMutableDictionary dictionary];
-    NSUInteger least = 0, most = 0;
-    for (LCPhotoTile *tile in tiles) {
+    LCPhotoTile *representative=tiles.firstObject;
+    NSMutableDictionary<NSNumber *,NSNumber *> *rowArea=[NSMutableDictionary dictionary];
+    NSMutableDictionary<NSNumber *,NSMutableArray *> *floorTiles=[NSMutableDictionary dictionary];
+    float head=NAN,sill=NAN,glazing=NAN;
+    for(LCPhotoTile *tile in tiles) {
         [slots addObject:@(tile.source.slot)];
-        if (tile.vertical > 0.999f) {
-            HCheck(fabsf(LCFacadeRectWidth(tile.area) - LCFacadeRectHeight(tile.area)*tile.source.aspect*tile.coverage) < 0.02f);
+        HCheck(tile.source.slot==representative.source.slot && tile.floorStrip==representative.floorStrip);
+        HCheck(tile.coverage>0 && tile.vertical>0);
+        if(!tile.masonry){
+            HCheck(tile.coverage<=tile.anchor+.0001f && tile.anchor<=1.0001f);
+            HCheck(tile.verticalOrigin>=0 && tile.verticalOrigin+tile.vertical<=1.001f);
         }
-        HCheck(tile.coverage > 0 && tile.coverage <= 1.0001f);
-        HCheck(tile.vertical > 0 && tile.vertical <= 1.001f);
-        HCheck(tile.anchor+0.001f >= tile.coverage && tile.anchor <= 1.001f);
-        LCPlate *plate = LCPhotoElevationPlate(tile, LCBuildingDetailClose);
-        [openings appendData:plate.openings];
-        [balconies appendData:plate.balconies];
-        LCPhotoRecord *record = tile.source.record;
-        for (int i = 0; i < record.featureCount; i++) {
-            if ([record featureAtIndex:i].kind != LCFeatureBalcony) continue;
-            most++;
-            least += tile.coverage > 0.999f && tile.vertical > 0.999f;
+        NSInteger floor=[plan floorIndexAt:(tile.area.b+tile.area.t)*.5f];
+        float bottom=[plan floorBase:floor],top=[plan floorBase:floor+1];
+        HCheck(tile.area.b>=bottom-.001f && tile.area.t<=top+.001f);
+        NSDictionary *strip=tile.source.record.floorStrips[tile.floorStrip];
+        NSArray *pixels=strip[@"pixels"]; float ph=[pixels[3] floatValue]-[pixels[1] floatValue];
+        vector_float2 photo=tile.source.record.pixelSize;
+        float metresPerPixel=plan.storey/ph;
+        if(!tile.masonry){
+            HCheck(fabsf(tile.coverage*photo.x*metresPerPixel-LCFacadeRectWidth(tile.area))<.001f);
+            HCheck(fabsf(tile.vertical*photo.y*metresPerPixel-LCFacadeRectHeight(tile.area))<.001f);
+            HCheck(fabsf(tile.area.b-bottom)<.001f && fabsf(tile.area.t-top)<.001f);
+            HCheck(fabsf(tile.verticalOrigin-[pixels[1] floatValue]/photo.y)<.00001f);
+            float lo=(tile.anchor-tile.coverage)*photo.x,hi=tile.anchor*photo.x;
+            BOOL start=NO,end=NO;
+            for(NSNumber *b in strip[@"baysPx"]) {start|=fabsf(lo-b.floatValue)<.001f;end|=fabsf(hi-b.floatValue)<.001f;}
+            HCheck(start&&end);
+        } else {
+            NSArray *sw=strip[@"masonryPx"];
+            float swW=[sw[2] floatValue]-[sw[0] floatValue],swH=[sw[3] floatValue]-[sw[1] floatValue];
+            HCheck(fabsf(tile.coverage*swW*metresPerPixel-LCFacadeRectWidth(tile.area))<.001f);
+            HCheck(fabsf(tile.vertical*swH*metresPerPixel-LCFacadeRectHeight(tile.area))<.001f);
+            HCheck(tile.anchor==1 && tile.verticalOrigin==0);
         }
-        NSNumber *row = @(roundf(tile.area.b*64)), *column = @(roundf(tile.area.l*64));
-        if (!rows[row]) rows[row] = [NSMutableArray array];
-        if (!columns[column]) columns[column] = [NSMutableArray array];
-        [rows[row] addObject:tile];
-        [columns[column] addObject:tile];
+        LCPlate *plate=LCPhotoElevationPlate(tile,LCBuildingDetailClose);
+        HCheck(!tile.masonry || (plate.openings.length==0 && plate.balconies.length==0));
+        [openings appendData:plate.openings]; [balconies appendData:plate.balconies];
+        const LCPlateOpening *cuts=plate.openings.bytes;
+        for(NSUInteger i=0;i<plate.openings.length/sizeof(*cuts);i++){
+            LCFacadeRect rect=cuts[i].bay.rect;
+            if(isnan(head)){head=rect.t-bottom;sill=rect.b-bottom;glazing=LCFacadeRectWidth(rect);}
+            HCheck(fabsf(rect.t-bottom-head)<.001f && fabsf(rect.b-bottom-sill)<.001f);
+            HCheck(fabsf(glazing-LCFacadeRectWidth(rect))<.001f);
+        }
+        if(!floorTiles[@(floor)]) floorTiles[@(floor)]=[NSMutableArray array];
+        // All pieces on a floor must conserve area without overlap. This also
+        // covers the deliberately partial last sample at every pier boundary.
+        for(LCPhotoTile *other in floorTiles[@(floor)]){
+            float dx=fminf(tile.area.r,other.area.r)-fmaxf(tile.area.l,other.area.l);
+            float dy=fminf(tile.area.t,other.area.t)-fmaxf(tile.area.b,other.area.b);
+            HCheck(dx<.0001f || dy<.0001f);
+        }
+        [floorTiles[@(floor)] addObject:tile];
+        rowArea[@(floor)]=@([rowArea[@(floor)] doubleValue]+LCFacadeRectWidth(tile.area)*LCFacadeRectHeight(tile.area));
     }
-    float top = [plan floorBase:plan.floors], bottom = [plan floorBase:1];
-    for (NSArray<LCPhotoTile *> *column in columns.allValues) {
-        NSUInteger partial = 0;
-        float height = 0;
-        for (LCPhotoTile *tile in column) {
-            HCheck(tile.source.slot == column.firstObject.source.slot);
-            height += LCFacadeRectHeight(tile.area);
-            if (tile.vertical < 0.999f) {
-                partial++;
-                HCheck(fabsf(tile.area.t-top) < 0.05f);
-            }
-        }
-        HCheck(partial <= 1 && fabsf(height-(top-bottom)) < 0.05f);
-    }
-    BOOL varied = LCPhotoElevationChoices(plan, wall.runs.firstObject, floors).count > 1;
-    for (NSArray<LCPhotoTile *> *row in rows.allValues) {
-        NSArray<LCPhotoTile *> *ordered = [row sortedArrayUsingComparator:^NSComparisonResult(LCPhotoTile *a, LCPhotoTile *b) {
-            return [@(a.area.l) compare:@(b.area.l)];
-        }];
-        float width = 0;
-        for (NSUInteger i = 0; i < ordered.count; i++) {
-            LCPhotoTile *tile = ordered[i];
-            width += LCFacadeRectWidth(tile.area);
-            if (ordered.count > 1) {
-                HCheck(fabsf(tile.anchor-1) < 0.001f);
-                if (varied && i) HCheck(tile.source.slot != ordered[i-1].source.slot);
-            } else if (tile.coverage < 0.999f) {
-                LCPhotoRecord *record = tile.source.record;
-                float overlap = 0;
-                BOOL any = NO;
-                for (int j = 0; j < record.featureCount; j++) {
-                    LCFeatureMark mark = [record featureAtIndex:j];
-                    if (mark.kind != LCFeatureWindow) continue;
-                    any = YES;
-                    overlap += fmaxf(0,fminf(tile.anchor,mark.u1)-fmaxf(tile.anchor-tile.coverage,mark.u0));
-                }
-                HCheck(!any || overlap > 0);
-            }
-        }
-        HCheck(fabsf(width-wall.width) < 0.05f);
+    HCheck(slots.count==1 && rowArea.count==floors.length);
+    NSMutableArray *photographed=[NSMutableArray array],*piers=[NSMutableArray array];
+    for(LCPhotoTile *tile in tiles) [(tile.masonry?piers:photographed) addObject:tile];
+    for(NSNumber *key in rowArea){
+        float h=[plan floorBase:key.integerValue+1]-[plan floorBase:key.integerValue];
+        HCheck(fabs([rowArea[key] doubleValue]-wall.width*h)<.02);
     }
     const LCPlateOpening *cuts = openings.bytes;
     NSUInteger cutCount = openings.length/sizeof(*cuts);
     HCheck(cutCount > 0);
     for (NSUInteger i = 0; i < cutCount; i++) HCheckMeasuredOpening(plan, cuts[i].bay);
-    NSUInteger balconyCount = balconies.length/sizeof(LCPlateBalcony);
-    HCheck(balconyCount >= least && balconyCount <= most);
+
 
     for (NSUInteger i = 0; i < 3; i++) {
         LCBuildingDetail detail = HBuildingLevels[i];
         LCBuildingOutput *mesh = LCBuildingGenerateAtDetail(@[plan], detail);
-        HCheckBalconies(mesh.balconies, balconies, openings, detail);
-        NSUInteger count = HCheckPhotoMesh(mesh.shell, slots, tiles, nil, YES);
-        if (i == 2) HCheck(count == 6*tiles.count);
+        HCheckBalconies(mesh.balconies, balconies, openings);
+        NSUInteger count = HCheckPhotoMesh(mesh.shell, slots, photographed, nil, YES);
+        if (detail != LCBuildingDetailClose) {
+            HCheck(count == 6*photographed.count);
+            for (NSNumber *slot in slots) HCheck(!HBuildingGroup(mesh.upper,slot.integerValue));
+            LCMeshGroup *swatch=HBuildingGroup(mesh.shell,representative.source.masonrySlot);
+            HCheck(swatch.indices.length==piers.count*6*sizeof(uint32_t));
+        }
         else {
             HCheck(count > 6);
-            HCheck(HCheckPhotoMesh(mesh.upper, slots, tiles, i == 0 ? openings : nil, NO) == cutCount*(i == 0 ? 5 : 1)*6);
+            HCheck(HCheckPhotoMesh(mesh.upper, slots, photographed, openings, NO) == cutCount*5*6);
         }
         if (!damage || i == 2) continue;
         LCWindowBay bay = cuts[0].bay;
@@ -452,17 +482,43 @@ static NSSet<NSNumber *> *HCheckBuildingPlate(LCRegionalBuilding *plan, BOOL dam
         LCMesh *upper = LCBuildingGenerate(@[plan], @[@(detail)], broken, @[]).upper;
         __block NSUInteger bars = 0;
         LCWindowBayBars(bay, ^(LCFacadeRect rect, BOOL vertical) { bars++; });
-        NSUInteger backs = cutCount-1+panes.length/sizeof(hit)-1;
+        // Only the damaged bay needs a cut in the otherwise flat print.
+        NSUInteger backs = (i == 0 ? cutCount-1 : 0)+panes.length/sizeof(hit)-1;
         HCheck(HBuildingGroup(upper, LCMeshWindowRecess) != nil);
         NSUInteger samples = 0;
         const HBuildingVertex *vertices = upper.vertices.bytes;
         for (LCMeshGroup *group in upper.groups) if ([slots containsObject:@(group.slot)]) {
             const uint32_t *ids = group.indices.bytes;
-            for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++, samples++) HCheckPhotoSample(vertices[ids[j]],tiles);
+            for (NSUInteger j = 0; j < group.indices.length/sizeof(*ids); j++, samples++) HCheckPhotoSample(vertices[ids[j]],photographed);
         }
         HCheck(samples == 6*(backs+bars+(i == 0 ? 4*cutCount : 0)));
     }
     return slots;
+}
+
+static void HCheckFlatPhotoCuts(void) {
+    for (int shaded = 0; shaded < 2; shaded++) {
+        LCRegionalBuilding *plan = HConfiguredWallPlan(LCBuildingStyleModern, LCBuildingUseHotel, 3, 1, 0, 12, 0,
+                                                       (HWallPlanOptions){.shadedCorner = shaded});
+        LCBuildingWall *wall = plan.walls.firstObject;
+        LCFacadeRect area = {0, 12, 4, 8}, rect = {2, 4, 5, 7};
+        LCPlate *plate = [LCPlate new];
+        NSInteger slot = HWallTiles(plan, NSMakeRange(1,2)).firstObject.source.slot;
+        plate.photo = (LCPlatePhoto){slot, {1, 0}, {-1, 1}};
+        LCPlatePhoto crop = LCPlateCrop(plate.photo,rect,area);
+        for (int shifted = 0; shifted < 2; shifted++) {
+            plate.openings.length = 0;
+            crop.origin.x -= shifted*.05f;
+            [plate insert:rect depth:.2f photo:crop lining:NSNotFound area:area];
+            LCMeshBatch *shell = [LCMeshBatch new], *upper = [LCMeshBatch new];
+            LCElevation e = {.plan=plan,.wall=wall,.shell=shell,.upper=upper,.detail=LCBuildingDetailFlat};
+            LCUpperPhotoSurface(e,plate,area);
+            BOOL split = shaded || shifted;
+            HCheck(HBuildingGroup(shell.mesh,slot).indices.length == (split ? 24 : 6)*sizeof(uint32_t));
+            HCheck(HBuildingGroup(upper.mesh,slot).indices.length == (split ? 6 : 0)*sizeof(uint32_t));
+            HCheck(plate.openings.length == sizeof(LCPlateOpening));
+        }
+    }
 }
 
 static void HCheckPhotoElevations(void) {
@@ -481,15 +537,48 @@ static void HCheckPhotoElevations(void) {
         if (seed == 16) HCheck(wide.count == LCPhotoElevationChoices(plan, plan.walls.firstObject.runs.firstObject, NSMakeRange(1,5)).count);
         [slots unionSet:wide];
     }
-    NSMutableDictionary<NSString *, NSMutableArray<LCPhotoSource *> *> *series = [NSMutableDictionary dictionary];
-    for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
-        NSString *name = LCPhotoSeries(source.record.name);
-        if (!series[name]) series[name] = [NSMutableArray array];
-        [series[name] addObject:source];
-    }
     NSMutableSet<NSNumber *> *expected = [NSMutableSet set];
-    for (NSArray<LCPhotoSource *> *family in series.allValues) {
-        for (LCPhotoSource *source in LCPhotoRhythm(family)) [expected addObject:@(source.slot)];
+    for(LCPhotoSource *source in LCPhotoElevationCatalog()) [expected addObject:@(source.slot)];
+    // The calibrated hotel alias is deliberately never offered to the random
+    // historic/office portfolio. Exercise its dedicated authored style, not a
+    // hard-coded addition to the coverage set. Prove real visible panels and
+    // measured cut geometry at all three LODs before accounting for its slot.
+    LCRegionalBuilding *landmark=HWallPlan(LCBuildingStyleGrandHotel,LCBuildingUseHotel,8,1,0,57,0);
+    NSArray<LCPhotoTile *> *hotelTiles=HWallTiles(landmark,NSMakeRange(1,7));
+    HCheck(hotelTiles.count>0);
+    LCPhotoSource *hotelSource=hotelTiles.firstObject.source;
+    HCheck(hotelSource.landmarkOnly&&[hotelSource.record.name isEqual:@"limestone-facade"]);
+    NSUInteger hotelCuts=0;
+    for(LCPhotoTile *tile in hotelTiles) {
+        HCheck(tile.source==hotelSource);
+        LCPlate *plate=LCPhotoElevationPlate(tile,LCBuildingDetailClose);
+        if(!tile.masonry) hotelCuts+=plate.openings.length/sizeof(LCPlateOpening);
+    }
+    HCheck(hotelCuts>0);
+    for(NSUInteger i=0;i<3;i++) {
+        LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[landmark],HBuildingLevels[i]);
+        HCheck(HBuildingGroup(geometry.shell,hotelSource.slot).indices.length || HBuildingGroup(geometry.upper,hotelSource.slot).indices.length);
+    }
+    [slots addObject:@(hotelSource.slot)];
+    // Reach each actual family with its own floor/width eligibility. Do not
+    // mistake an arbitrary four seed examples for material coverage.
+    for(NSInteger seed=0;seed<256 && ![slots isEqualToSet:expected];seed++) {
+        for(NSNumber *kind in @[@(LCBuildingStyleHistoric),@(LCBuildingStyleOffice)]) {
+            // Cover every measured donor height; 7-storey frontages are
+            // not eligible for the short facade fixtures or the narrow towers.
+            for(NSNumber *h in @[@2,@3,@4,@5,@6,@7,@8,@9,@10,@11,@12,@13]) {
+                LCRegionalBuilding *plan=HWallPlan(kind.intValue,LCBuildingUseEnclosed,h.intValue,(uint8_t)seed,0,h.intValue>8?12:55,0);
+                LCBuildingRun *run=plan.walls.firstObject.runs.firstObject;
+                NSArray *almost=LCPhotoElevationChoices(plan,run,NSMakeRange(1,h.intValue-1));
+                HCheck([almost isEqual:LCPhotoElevationChoices(plan,run,NSMakeRange(1,1))]);
+                for(LCPhotoSource *source in almost){HCheck(!source.landmarkOnly);[slots addObject:@(source.slot)];}
+            }
+        }
+    }
+    if (![slots isEqualToSet:expected]) {
+        NSMutableSet *missing=[expected mutableCopy];[missing minusSet:slots];
+        NSMutableSet *extra=[slots mutableCopy];[extra minusSet:expected];
+        NSLog(@"Facade coverage mismatch: missing %@; extra %@",missing,extra);
     }
     HCheck([slots isEqualToSet:expected]);
     for (NSNumber *use in @[@(LCBuildingUseEnclosed),@(LCBuildingUseHotel)]) {
@@ -531,8 +620,8 @@ static void HCheckFacingRoofs(void) {
             painted++;
             float top = [plan floorBase:end];
             HCheck(art.bottom > roof && art.bottom+art.height < top);
-            HCheck(art.left > 0 && art.left+art.width < wall.width && art.width >= .72f &&
-                   art.width <= 3.35f && art.width == art.height && art.index >= 0 && art.index < 16);
+            HCheck(art.left > 0 && art.left+art.width < wall.width && art.width >= 4.f &&
+                   art.width <= 8.f && art.height > 0 && art.index >= 0 && art.index < 16);
             HCheck(LCBlindWallSlot(plan) == LCMeshWeatheredPlaster());
             for (NSUInteger i = 0; i < 3; i++) {
                 LCBuildingOutput *output = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]);
@@ -540,7 +629,7 @@ static void HCheckFacingRoofs(void) {
                 for (LCMeshGroup *group in output.shell.groups) storefront |= LCMeshIsStorefront(group.slot);
                 for (LCMeshGroup *group in output.street.groups) storefront |= LCMeshIsStorefront(group.slot);
                 HCheck(storefront && HBuildingGroup(output.shell, LCBlindWallSlot(plan)) != nil);
-                NSData *corners = HBuildingVertices(output.shell, LCMeshStreetArt);
+                NSData *corners = HBuildingVertices(output.shell, LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(art.index),NO));
                 const HBuildingVertex *p = corners.bytes;
                 HCheck(corners.length == 6*sizeof(*p) && p[0].u > p[2].u);
                 for (NSUInteger j = 0; j < 6; j++) HCheck(p[j].z < 0 && p[j].y > roof && p[j].y < top);
@@ -551,7 +640,7 @@ static void HCheckFacingRoofs(void) {
 }
 
 static void HCheckMuralPolicies(void) {
-    NSUInteger rough=0,modern=0,throwups=0,small=0;
+    NSUInteger rough=0,modern=0,fullWidth=0,minWidth=0;
     NSMutableIndexSet *tags=[NSMutableIndexSet indexSet];
     HWallPlanOptions blank={.blank=YES};
     for (uint16_t seed=0;seed<128;++seed) {
@@ -560,14 +649,17 @@ static void HCheckMuralPolicies(void) {
         if (LCBuildingWallMural(weathered.walls.firstObject,weathered,&art)) {
             ++rough;[tags addIndex:art.index];
             HCheck(art.index>=0 && art.index<20 && art.left>=.28f && art.left+art.width<9);
-            HCheck(art.bottom>weathered.street && art.bottom-weathered.street<=.98f && art.width==art.height);
-            HCheck(art.width>=.72f && art.width<=4.2f);
-            if (art.width>3.f) {
-                ++throwups;
-                HCheck(art.index==3 || art.index==4 || art.index==6 || art.index==9 || art.index==17 || art.index==18);
-            } else if (art.width<=2.45f) ++small;
+            HCheck(art.bottom>weathered.street && art.bottom-weathered.street<=.98f && art.width>art.height);
+            HCheck(art.width>=4.f && art.width<=8.f);
+            fullWidth += art.width==8.f;
+            minWidth += art.width==4.f;
+            float initialBottom=art.bottom, initialWidth=art.width;
+            weathered.siteGround=^float(simd_float2 pt){return 1.1f+.08f*pt.x;};
+            HCheck(LCBuildingWallMural(weathered.walls.firstObject,weathered,&art));
+            HCheck(art.bottom>initialBottom && art.width<=initialWidth && art.bottom>=1.35f+.08f*(art.left+art.width)-.001f);
+            weathered.siteGround=nil;
             LCBuildingOutput *output=LCBuildingGenerateAtDetail(@[weathered],LCBuildingDetailClose);
-            NSData *corners=HBuildingVertices(output.shell,LCMeshStreetArt);
+            NSData *corners=HBuildingVertices(output.shell,LCMeshStreetArtPageSlot(LCStreetArtPageForIndex(art.index),NO));
             HCheck(corners.length==6*sizeof(HBuildingVertex));
         }
         LCRegionalBuilding *office=HConfiguredWallPlan(LCBuildingStyleModern,LCBuildingUseEnclosed,3,seed,0,9,0,blank);
@@ -579,8 +671,11 @@ static void HCheckMuralPolicies(void) {
         LCRegionalBuilding *villa=HConfiguredWallPlan(LCBuildingStyleVilla,LCBuildingUseVilla,2,seed,0,9,0,blank);
         HCheck(!LCBuildingWallMural(villa.walls.firstObject,villa,&art));
     }
+    LCRegionalBuilding *narrow=HConfiguredWallPlan(LCBuildingStyleFactory,LCBuildingUseEnclosed,3,7,0,4.55f,0,blank);
+    LCBuildingMural reject;
+    HCheck(!LCBuildingWallMural(narrow.walls.firstObject,narrow,&reject));
     HCheck(rough>modern && modern>0 && tags.count>=16 && [tags containsIndex:16] && [tags containsIndex:17] &&
-           [tags containsIndex:18] && [tags containsIndex:19] && throwups>0 && small>throwups);
+           [tags containsIndex:18] && [tags containsIndex:19] && fullWidth>0 && minWidth>0);
 }
 
 static void HCheckRoofFittings(void) {
@@ -701,7 +796,9 @@ static void HCheckFacadeSelection(void) {
             LCRegionalBuilding *plan = HConfiguredWallPlan(style, LCBuildingUseHotel, floors, seed & 255, seed >> 8, 12, 0,
                                                           (HWallPlanOptions){.wear = 1});
             HCheck([facades[photo][@"family"] isEqual:families[i]]);
-            HCheck([entrances containsObject:LCStorefrontSelect(plan, 0, @"")]);
+            LCStorefrontPhoto *entry=LCStorefrontSelect(plan,0,@"");
+            HCheck(([entrances containsObject:entry] || [LCStorefronts(@"neutral entrance") containsObject:entry]) &&
+                   ![entry.name isEqual:@"lobby"]);
             HCheckFacadeFit(plan, photo);
             [buildings addObject:plan];
             [used addObject:@(photo)];
@@ -731,8 +828,9 @@ static void HCheckFacadeSelection(void) {
         float first = [plan floorBase:1];
         NSInteger source = HWallTiles(plan, NSMakeRange(1,plan.floors-1)).firstObject.source.slot;
         for (NSUInteger i = 0; i < 2; i++) {
-            LCMesh *upper = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]).upper;
-            HCheck(HBuildingGroup(upper, source) != nil);
+            LCBuildingOutput *geometry = LCBuildingGenerateAtDetail(@[plan], HBuildingLevels[i]);
+            LCMesh *upper = geometry.upper;
+            HCheck(HBuildingGroup(i == 0 ? upper : geometry.shell, source) != nil);
             const HBuildingVertex *p = upper.vertices.bytes;
             // A fascia touching the top of its photo ends exactly at the floor seam.
             for (NSUInteger j = 0; j < upper.vertices.length/sizeof(*p); j++) HCheck(p[j].y <= first || p[j].z >= 0);
@@ -755,6 +853,17 @@ static void HCheckFacadeSelection(void) {
     }
     HCheck(used.count >= 5);
 
+    NSSet *lodging=[NSSet setWithArray:LCStorefronts(@"hotel lobby")];
+    HCheck(lodging.count==4 && ![lodging intersectsSet:[NSSet setWithArray:LCStorefronts(@"bank")]]);
+    for (NSString *trade in @[@"hotel:court",@"hotel:arcade",@"hotel:marble",@"hotel:canopy"])
+        HCheck(LCStorefronts(trade).count==1 && [lodging containsObject:LCStorefrontSelect(namedHotel,0,trade)]);
+    HCheck([lodging containsObject:LCStorefrontSelect(namedHotel,0,@"lobby")]);
+    for (NSUInteger seed=0;seed<256;seed++) {
+        LCRegionalBuilding *p=HWallPlan(LCBuildingStyleTenement,LCBuildingUseRetail,2,seed,0,12,0);
+        HCheck(![LCStorefrontSelect(p,0,@"").name isEqual:@"lobby"]);
+        HCheck(![LCStorefrontSelect(p,0,@"entrance").name isEqual:@"lobby"]);
+        HCheck([LCStorefronts(@"bank") containsObject:LCStorefrontSelect(p,0,@"bank")]);
+    }
     for (NSString *trade in @[@"Pharmacy",@"Books",@"Video"]) {
         NSArray<LCStorefrontPhoto *> *photos = LCStorefronts(trade.lowercaseString);
         HCheck(photos.count >= 2);
@@ -1175,7 +1284,7 @@ static void HCheckWallProfiles(void) {
         for (NSUInteger i = 0; i < 3; i++) {
             LCBuildingOutput *geometry = LCBuildingGenerateAtDetail(@[surveyed], HBuildingLevels[i]);
             HCheck(HBuildingGroup(geometry.shell, photo) != nil);
-            if (i != 2) HCheck(HBuildingGroup(geometry.upper, photo) != nil);
+            HCheck((HBuildingGroup(geometry.upper, photo) != nil) == (i == 0));
             LCMesh *blind = LCBuildingGenerateAtDetail(@[blank], HBuildingLevels[i]).shell;
             NSData *mesh = HBuildingVertices(blind, finish);
             const HBuildingVertex *p = mesh.bytes;
@@ -1268,6 +1377,7 @@ static void HCheckWallContacts(void) {
     HCheckCombinedMesh(mixed.shell, near.shell, far.shell);
     HCheckCombinedMesh(mixed.upper, near.upper, far.upper);
     HCheckCombinedMesh(mixed.street, near.street, far.street);
+    HCheckCombinedMesh(mixed.balconies, near.balconies, far.balconies);
 
     LCRegionalBuilding *plan = HWallPlan(LCBuildingStyleStucco, LCBuildingUseEnclosed, 2, 1, 0, 12, 0);
     HCheckBuildingPlate(plan, NO);
@@ -1305,6 +1415,7 @@ void HCheckGeometry(void) {
     HCheckWallContacts();
     HCheckAuthoredAddress();
     HCheckPhotoElevations();
+    HCheckFlatPhotoCuts();
     HCheckFacingRoofs();
     HCheckMuralPolicies();
     HCheckRoofFittings();
@@ -1342,7 +1453,7 @@ static void HCheckVillaMeshes(LCCityMap *map) {
     for(NSInteger tile=0;tile<LCSurveyGridCount(map.grid);tile++) @autoreleasepool {
         for(LCRegionalBuilding *plan in [map.architecture plansForKey:tile error:NULL]) {
             if(plan.use!=LCBuildingUseVilla)continue;
-            houses++;family[LCFacadeMix(plan.seed^0x7d62a1)%3]++;
+            houses++;family[LCHouseVillaFamily(plan)]++;
             NSInteger finish=LCHouseWallSlot(plan);
             HCheck(finish==LCMeshCleanPlaster() || (finish>=LCMeshPanelStart() && finish<LCMeshWeatheredPlaster()));
             for(int detail=0;detail<3;detail++) {
@@ -1362,6 +1473,154 @@ static void HCheckVillaMeshes(LCCityMap *map) {
     printf("PASS: %lu actual villas, three consistent families %lu/%lu/%lu; skyline/flat/close tris %lu/%lu/%lu, per-home peaks %lu/%lu/%lu.\n",(unsigned long)houses,(unsigned long)family[0],(unsigned long)family[1],(unsigned long)family[2],(unsigned long)total[0],(unsigned long)total[1],(unsigned long)total[2],(unsigned long)peak[0],(unsigned long)peak[1],(unsigned long)peak[2]);
 }
 
+static float HLandmarkSurfaceArea(LCMesh *mesh, NSInteger slot) {
+    NSData *vertices=HBuildingVertices(mesh,slot);
+    const HBuildingVertex *v=vertices.bytes;
+    HCheck(vertices.length%(3*sizeof(*v))==0);
+    float area=0;
+    for(NSUInteger i=0;i<vertices.length/sizeof(*v);i+=3) {
+        simd_float3 a={v[i].x,v[i].y,v[i].z},b={v[i+1].x,v[i+1].y,v[i+1].z},c={v[i+2].x,v[i+2].y,v[i+2].z};
+        area+=.5f*simd_length(simd_cross(b-a,c-a));
+    }
+    return area;
+}
+
+// Check the actual cooked landmark records at every native detail level,
+// including the new fixed church glazing and existing measured photo windows.
+static BOOL HLandmarkMesh(LCRegionalBuilding *plan, float *crest) {
+    BOOL upper=NO;
+    float clockTrim[3]={0};
+    NSUInteger gothicTriangles[3]={0};
+    for (NSUInteger i=0;i<sizeof(HBuildingLevels)/sizeof(*HBuildingLevels);i++) {
+        @autoreleasepool {
+            LCBuildingOutput *geometry=LCBuildingGenerateAtDetail(@[plan],HBuildingLevels[i]);
+            NSInteger finish=LCBlindWallSlot(plan);
+            HCheck(geometry.shell);
+            if(!HBuildingGroup(geometry.shell,finish)) {
+                // Sub-four-metre complete photographic lantern panels have
+                // no reserved blind corner strips by the authored margin
+                // policy. Each actual full-width measured run must instead
+                // produce its own calibrated visible finish, at every LOD.
+                // This is not an allowance for missing solid/civic geometry.
+                HCheck(LCBuildingLandmarkMargins(plan.style) && !LCBuildingLandmarkSolid(plan.style) && plan.floors==1);
+                for(LCBuildingWall *wall in plan.walls) {
+                    HCheck(wall.width<4.f && !wall.front && wall.runs.count==1);
+                    LCBuildingRun *run=wall.runs.firstObject;
+                    HCheck(run.count && fabsf(run.left)<.003f && fabsf(run.right-wall.width)<.003f);
+                    NSRange range=[wall exposure:plan floor:0];HCheck(range.location==0 && range.length==1);
+                    NSArray<LCPhotoTile *> *tiles=LCPhotoElevationTiles(plan,run,range);HCheck(tiles.count);
+                    for(LCPhotoTile *tile in tiles) {
+                        NSInteger slot=tile.masonry?tile.source.masonrySlot:tile.source.slot;
+                        HCheck(LCMeshIsElevation(tile.source.slot));
+                        HCheck(HBuildingGroup(geometry.shell,slot).indices.length || HBuildingGroup(geometry.upper,slot).indices.length);
+                    }
+                }
+            }
+            // Fixed civic/industrial/harbour components intentionally
+            // have no fictional opening/premise in their raised volume.
+            if(LCBuildingLandmarkSolid(plan.style)) {
+                for(LCBuildingWall *wall in plan.walls) HCheck(!wall.front && !wall.runs.count);
+                HCheck(!geometry.street || !geometry.street.groups.count);
+                HCheck(!geometry.upper || !geometry.upper.groups.count);
+                if(plan.style==LCBuildingStyleCivicClock) {
+                    HCheck(HBuildingGroup(geometry.shell,LCMeshLandmarkClock()).indices.length==plan.walls.count*6*sizeof(uint32_t));
+                    clockTrim[HBuildingLevels[i]]=HLandmarkSurfaceArea(geometry.shell,LCMeshPlasterTrim());
+                }
+                if(plan.style==LCBuildingStyleMaritimeLantern) {
+                    HCheck(HBuildingGroup(geometry.shell,5).indices.length==plan.walls.count*3*6*sizeof(uint32_t));
+                    float glass=0;
+                    for(LCBuildingWall *wall in plan.walls) {
+                        // Two 25 mm jamb lips and two 70 mm solid mullions.
+                        glass+=(wall.width-2*fminf(.20f,wall.width*.16f)-.19f)*(wall.top-wall.base)*.63f;
+                    }
+                    HCheck(fabsf(HLandmarkSurfaceArea(geometry.shell,5)-glass)<.01f);
+                }
+            }
+            const HBuildingVertex *v=geometry.shell.vertices.bytes;
+            NSUInteger n=geometry.shell.vertices.length/sizeof(*v);
+            HCheck(n>0);
+            float high=-INFINITY;
+            for(NSUInteger j=0;j<n;j++) {
+                HCheck(isfinite(v[j].x) && isfinite(v[j].y) && isfinite(v[j].z) &&
+                       isfinite(v[j].nx) && isfinite(v[j].ny) && isfinite(v[j].nz) &&
+                       isfinite(v[j].u) && isfinite(v[j].v));
+                high=fmaxf(high,v[j].y);
+            }
+            HCheck(high>=plan.top-.02f);
+            *crest=fmaxf(*crest,high);
+            if(plan.style==LCBuildingStyleGothic) {
+                for(LCMeshGroup *group in geometry.shell.groups)
+                    gothicTriangles[HBuildingLevels[i]]+=group.indices.length/(3*sizeof(uint32_t));
+                for(LCBuildingWall *wall in plan.walls) if(wall.front.openings.count) {
+                    NSData *wood=HBuildingVertices(geometry.shell,LCMeshWoodWalk);
+                    HCheck(wood.length);
+                    const HBuildingVertex *door=wood.bytes;
+                    simd_float2 inward={-wall.along.y,wall.along.x};
+                    for(LCBuildingOpening *opening in wall.front.openings) {
+                        // The fitted Gothic oak is recessed 20 cm. Check both separate
+                        // leaves against the surveyed opening, not against the removed
+                        // single 10 cm panel or the metal/stone trim in front of it.
+                        const float center=(opening.left+opening.right)*.5f;
+                        const float half=(opening.right-opening.left)*.5f;
+                        const float seam=fminf(.018f,half*.025f);
+                        float low[2]={INFINITY,INFINITY},high[2]={-INFINITY,-INFINITY};
+                        float sill[2]={INFINITY,INFINITY},lintel[2]={-INFINITY,-INFINITY};
+                        NSUInteger vertices[2]={0,0};
+                        for(NSUInteger j=0;j<wood.length/sizeof(*door);j++) {
+                            simd_float2 delta=LC2(door[j].x,door[j].z)-wall.start;
+                            float x=simd_dot(delta,wall.along),depth=simd_dot(delta,inward);
+                            if(fabsf(depth-.20f)>.025f || x<opening.left-.025f || x>opening.right+.025f)continue;
+                            unsigned side=x>center;
+                            low[side]=fminf(low[side],x);high[side]=fmaxf(high[side],x);
+                            sill[side]=fminf(sill[side],door[j].y);lintel[side]=fmaxf(lintel[side],door[j].y);
+                            vertices[side]++;
+                        }
+                        HCheck(vertices[0]==6 && vertices[1]==6);
+                        HCheck(fabsf(low[0]-opening.left)<.025f && fabsf(high[1]-opening.right)<.025f);
+                        HCheck(fabsf(high[0]-(center-seam*.5f))<.003f && fabsf(low[1]-(center+seam*.5f))<.003f);
+                        for(unsigned side=0;side<2;side++) {
+                            HCheck(fabsf((high[side]-low[side])-(half-seam*.5f))<.025f);
+                            HCheck(fabsf(sill[side]-fmaxf(wall.base,opening.sill))<.025f &&
+                                   fabsf(lintel[side]-wall.front.lintel)<.025f);
+                        }
+                    }
+                    // No generic photo storefront was emitted on the church.
+                    HCheck(!geometry.street || geometry.street.groups.count==0);
+                }
+                NSData *glass=HBuildingVertices(geometry.shell,LCMeshLandmarkStainedGlass());
+                const HBuildingVertex *g=glass.bytes;
+                NSUInteger count=glass.length/sizeof(*g);
+                HCheck(count>=6 && count%3==0);
+                // Actual indexed geometry, not a painted masonry arch. Each
+                // recessed glazing triangle has finite area/facing.
+                for(NSUInteger j=0;j<count;j+=3) {
+                    simd_float3 a={g[j].x,g[j].y,g[j].z},b={g[j+1].x,g[j+1].y,g[j+1].z},c={g[j+2].x,g[j+2].y,g[j+2].z};
+                    simd_float3 normal={g[j].nx,g[j].ny,g[j].nz};
+                    HCheck(simd_length(simd_cross(b-a,c-a))>1.e-6f && simd_dot(simd_cross(b-a,c-a),normal)>0);
+                    upper |= g[j].y>[plan floorBase:1]+.05f;
+                }
+            }
+        }
+    }
+    if(LCBuildingLandmarkMargins(plan.style)) for(LCBuildingWall *wall in plan.walls) {
+        for(LCBuildingRun *run in wall.runs) if(run.count && wall.width>=4.f) {
+            float margin=(plan.style==LCBuildingStyleGrandHotel||plan.style==LCBuildingStyleSeasideHotel)?.48f:.36f;
+            HCheck(fabsf(run.left-margin)<.003f && fabsf(run.right-(wall.width-margin))<.003f);
+        }
+    }
+    HCheck(LCRoofEquipmentPlan(plan).length==0);
+    if(plan.style==LCBuildingStyleGothic) {
+        HCheck(gothicTriangles[LCBuildingDetailSkyline]*4 <= gothicTriangles[LCBuildingDetailFlat]*3);
+        HCheck(gothicTriangles[LCBuildingDetailFlat] <= gothicTriangles[LCBuildingDetailClose]);
+    }
+    if(plan.style==LCBuildingStyleCivicClock) {
+        HCheck(clockTrim[LCBuildingDetailSkyline]>0);
+        HCheck(clockTrim[LCBuildingDetailFlat]>clockTrim[LCBuildingDetailSkyline]);
+        HCheck(fabsf(clockTrim[LCBuildingDetailClose]-clockTrim[LCBuildingDetailFlat])<.01f);
+    }
+    return upper;
+}
+
 void HCheckBuildings(void) {
     LCCityMap *map = HTestCity();
     HWorld *world = HTestWorld();
@@ -1374,6 +1633,10 @@ void HCheckBuildings(void) {
     NSUInteger legacyShops=0, legacyBoards=0, expectedBoards=0, pavilionFaces=0, pavilionBoards=0;
     NSArray *bays=LCArchitectureCatalog()[@"bays"];
     NSUInteger addresses = 0, doorless = 0, topless = 0;
+    enum { LandmarkKinds=LCBuildingStyleCivicClock-LCBuildingStyleArtDeco+1 };
+    NSUInteger terraceLanterns=0;
+    NSUInteger landmarkCounts[LandmarkKinds]={0};float landmarkCrests[LandmarkKinds];
+    for (NSUInteger i=0;i<LandmarkKinds;i++) landmarkCrests[i]=-INFINITY;
     for (NSInteger key = 0; key < LCSurveyGridCount(map.grid); key++) {
         NSArray *plans = [map.architecture plansForKey:key error:NULL];
         HCheck(plans);
@@ -1381,6 +1644,28 @@ void HCheckBuildings(void) {
             // Every authored address must have a real visible door and, for
             // multi-storey buildings, an exposed last course of windows.
             BOOL authored = NO, matched = NO, upper = plan.floors == 1;
+            if(plan.style>=LCBuildingStyleArtDeco) {
+                NSUInteger kind=plan.style-LCBuildingStyleArtDeco;
+                HCheck(kind<LandmarkKinds);landmarkCounts[kind]++;
+                upper |= HLandmarkMesh(plan,&landmarkCrests[kind]);
+                if (plan.style==LCBuildingStyleModernGlass && plan.roofDetails.vertices.length &&
+                    fabsf(plan.low.x-665.f)<.01f && fabsf(plan.low.z-158.f)<.01f) {
+                    terraceLanterns++;
+                    HCheck(plan.floors==1 && plan.roofDetails.finish==LCBuildingRoofZinc);
+                    HCheck(fabsf(plan.bottom-53.4512f)<.01f && fabsf(plan.high.y-61.2512f)<.01f);
+                    for (LCBuildingWall *wall in plan.walls) HCheck(!wall.front);
+                    const vector_float3 *roof=plan.roofDetails.vertices.bytes;
+                    NSUInteger count=plan.roofDetails.vertices.length/sizeof(*roof), ridge=0, eave=0;
+                    for (NSUInteger i=0;i<count;i++) {
+                        if (fabsf(roof[i].y-4.7f)<.01f) {
+                            HCheck(fabsf(roof[i].x-670.5f)<.01f);
+                            ridge++;
+                        }
+                        if (fabsf(roof[i].y)<.01f) eave++;
+                    }
+                    HCheck(ridge>=2 && eave>=4);
+                }
+            }
             for (LCBuildingWall *wall in plan.walls) {
                 for (LCBuildingOpening *entry in wall.front.openings) {
                     if (entry.layout < 13 || entry.layout == LCBuildingOpeningShutter ||
@@ -1465,6 +1750,19 @@ void HCheckBuildings(void) {
     }
     printf("Addresses: %lu, missing rendered doors: %lu, missing top windows: %lu\n",(unsigned long)addresses,(unsigned long)doorless,(unsigned long)topless);
     HCheck(addresses>=400 && !doorless && !topless);
+    const NSUInteger expectedLandmarkCounts[]={7,6,6,5,5,5,10,2,2,7,3,1,1,1};
+    HCheck(terraceLanterns==1);
+    HCheck(sizeof(expectedLandmarkCounts)/sizeof(*expectedLandmarkCounts)==LandmarkKinds);
+    for(NSUInteger i=0;i<LandmarkKinds;i++) HCheck(landmarkCounts[i]==expectedLandmarkCounts[i]);
+    HCheck(landmarkCrests[0]>119.f && landmarkCrests[0]<121.f &&
+           landmarkCrests[1]>38.f && landmarkCrests[1]<40.f &&
+           landmarkCrests[2]>46.f && landmarkCrests[2]<49.f);
+    HCheck(landmarkCrests[LCBuildingStyleModernGlass-LCBuildingStyleArtDeco]>102.f &&
+           landmarkCrests[LCBuildingStyleCivicClock-LCBuildingStyleArtDeco]>55.f &&
+           landmarkCrests[LCBuildingStyleSeasideHotel-LCBuildingStyleArtDeco]>60.f &&
+           landmarkCrests[LCBuildingStyleIndustrialSilo-LCBuildingStyleArtDeco]>33.f &&
+           landmarkCrests[LCBuildingStyleMaritimeLantern-LCBuildingStyleArtDeco]>29.f);
+    printf("PASS: native 20 landmark designs, 61 authored volume plans with exact original three crests %.2f/%.2f/%.2f m.\n",landmarkCrests[0],landmarkCrests[1],landmarkCrests[2]);
     HCheck(legacyBoards==legacyShops && boards==expectedBoards && thin && thin<boards && corners);
     HCheck(pavilionFaces>=6 && pavilionBoards==pavilionFaces);
     printf("PASS: %lu whole shop photos, %lu measured marquees (%lu legacy), %lu slim boards, %lu joined corners; %lu single-sign cropped fronts.\n",
@@ -1491,11 +1789,13 @@ void HCheckBuildings(void) {
             for (LCMeshGroup *group in mesh.groups) HCheck(group.slot >= 0 && group.slot < LCMeshMaterialCount());
         }
         NSSet<NSNumber *> *upper = HElevationSlots(flat.upper), *shell = HElevationSlots(flat.shell);
-        HCheck(upper.count > 0 && [upper isEqualToSet:HElevationSlots(close.upper)]);
+        NSSet<NSNumber *> *windows = HElevationSlots(close.upper);
+        HCheck(windows.count > 0 && [upper isSubsetOfSet:windows]);
         HCheck([shell isEqualToSet:HElevationSlots(close.shell)] && [shell isEqualToSet:HElevationSlots(skyline.shell)]);
-        HCheck([upper isSubsetOfSet:shell]);
+        HCheck([windows isSubsetOfSet:shell]);
         HCheck(HBuildingIndexBytes(flat.upper) < HBuildingIndexBytes(close.upper));
     }
+    HCheckGroundCourses(map);
     HCheckVillaMeshes(map);
     HCheckInteriors();
     HCheckPlacement();

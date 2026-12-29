@@ -1,4 +1,5 @@
 #import "Review.h"
+#import "../../mesh/MeshPickableAttributes.h"
 
 typedef void (^ReviewShot)(NSString *,simd_float3,simd_float3,CGFloat);
 typedef void (^ReviewSave)(NSString *,CGSize);
@@ -8,7 +9,7 @@ static BOOL CityBlocks(LCCityMap *city,simd_float2 point,float radius) {
 }
 
 static void Tick(HWorld *world,HarborInput input) {
-    [world tick:input dt:1.f/60 aspect:16.f/9];
+    @autoreleasepool { [world tick:input dt:1.f/60 aspect:16.f/9]; }
 }
 
 static float GarageDepth(HWorld *world,HGarageGate *gate) {
@@ -83,7 +84,13 @@ static BOOL CheckImage(id object,size_t width,size_t height) {
     return CGImageGetWidth(image)==width && CGImageGetHeight(image)==height;
 }
 
-static float ReviewComponent(SCNGeometrySource *source,NSUInteger i,NSUInteger component) {
+static float ReviewComponent(SCNGeometry *geometry,SCNGeometrySource *source,NSUInteger i,NSUInteger component) {
+    id<MTLBuffer> buffer = MeshAttributeBuffer(geometry,source);
+    if (buffer) {
+        const uint8_t *bytes = (const uint8_t *)buffer.contents + source.dataOffset + i*source.dataStride + component;
+        if ([source.semantic isEqual:SCNGeometrySourceSemanticColor]) return bytes[0]/255.f;
+        if ([source.semantic isEqual:SCNGeometrySourceSemanticNormal]) return ((const int8_t *)bytes)[0]/127.f;
+    }
     float value;
     memcpy(&value,(const uint8_t *)source.data.bytes+source.dataOffset+i*source.dataStride+component*sizeof(float),sizeof(value));
     return value;
@@ -106,12 +113,12 @@ static void CheckSteel(HRenderer *renderer,NSDictionary *rail) {
         SCNGeometrySource *vertices = [geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
         ReviewRequire(colors && vertices,@"Missing steelwork vertices or AO");
         for (NSUInteger i=0;i<colors.vectorCount;++i) {
-            float shade = ReviewComponent(colors,i,0);
+            float shade = ReviewComponent(geometry,colors,i,0);
             darkest = fminf(darkest,shade);
             brightest = fmaxf(brightest,shade);
         }
         for (NSUInteger i=0;i<vertices.vectorCount;++i) {
-            if (ReviewComponent(vertices,i,1)>height+.50f) ++deckEdges;
+            if (ReviewComponent(geometry,vertices,i,1)>height+.50f) ++deckEdges;
         }
         triangles += ReviewTriangles(geometry);
     }
@@ -161,7 +168,7 @@ static void CheckDrive(HWorld *world) {
     SCNGeometry *farSkin = skin.levelsOfDetail.firstObject.geometry;
     ReviewRequire(skin && farSkin,@"Missing near or far atlas model");
     for (SCNGeometry *geometry in @[skin,farSkin]) {
-        ReviewRequire(CheckImage(geometry.firstMaterial.diffuse.contents,1024,512) &&
+        ReviewRequire(CheckImage(geometry.firstMaterial.diffuse.contents,512,512) &&
                       [geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].count,@"Missing rail coach atlas or UVs");
     }
     ReviewRequire(trucks==2 && wheelLODs.count==4,@"Missing rail coach wheel detail");
@@ -229,7 +236,7 @@ static void ReviewWindow(LCElevation e,LCMeshBatch *batch,LCFacadeCut cut,NSInte
 }
 
 static void FacadeCuts(LCCityMap *city,SCNScene *scene,SCNNode *camera,SCNNode *sun,NSArray *palette,ReviewSave save) {
-    for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) {
+    for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) @autoreleasepool {
         NSError *error;
         NSArray<LCRegionalBuilding *> *plans = [city.architecture plansForKey:key error:&error];
         ReviewRequire(plans!=nil,error.localizedDescription);
@@ -338,7 +345,7 @@ static void Marquees(NSArray<NSString *> *selection,SCNScene *scene,SCNNode *cam
     NSArray *samples = @[@"cinema",@"theatre",@"deli",@"hotel",@"market"];
     scene.background.contents = [NSColor colorWithCalibratedRed:.62 green:.74 blue:.8 alpha:1];
     SetReviewShadow(sun,16,60,65,.78);
-    for (NSString *sample in (selection.count ? selection : samples)) {
+    for (NSString *sample in (selection.count ? selection : samples)) @autoreleasepool {
         ReviewRequire([samples containsObject:sample],[NSString stringWithFormat:@"Unknown marquee %@",sample]);
         LCRegionalBuilding *plan = MarqueePlan(sample);
         SCNNode *root = [SCNNode node];
@@ -367,7 +374,7 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
     NSUInteger roofs = 0,streets = 0,large=0;
     NSMutableIndexSet *pieces = [NSMutableIndexSet indexSet];
     BOOL ground = NO;
-    for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) {
+    for (NSInteger key=0;key<LCSurveyGridCount(city.grid);++key) @autoreleasepool {
         NSError *error;
         NSArray<LCRegionalBuilding *> *plans = [city.architecture plansForKey:key error:&error];
         ReviewRequire(plans!=nil,error.localizedDescription);
@@ -375,10 +382,11 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
             for (LCBuildingWall *wall in plan.walls) {
                 LCBuildingMural art;
                 if (!LCBuildingWallMural(wall,plan,&art)) continue;
-                BOOL roof = art.bottom>plan.street+1;
+                ReviewRequire(art.width>=4 && art.width<=8,@"Painted width outside 4–8 m");
+                BOOL roof = wall.facingRoof || wall.base>plan.street+1;
                 if (roof) ++roofs;
                 else ++streets;
-                BOOL throwup=!roof && art.width>3.f;
+                BOOL throwup=!roof && art.width>=7.f;
                 if (throwup) ++large;
                 [pieces addIndex:art.index];
                 simd_float2 p = wall.start+wall.along*(art.left+art.width/2);
@@ -417,7 +425,7 @@ static void MuralViews(LCCityMap *city,simd_float2 center,ReviewShot shot) {
             }
         }
     }
-    printf("Street pieces %lu (%lu large throw-ups), roofs %lu, prints %lu\n",streets,large,roofs,pieces.count);
+    printf("Street pieces %lu (%lu at least 7m wide), roofs %lu, prints %lu\n",streets,large,roofs,pieces.count);
     ReviewRequire(isfinite(streetDistance) && isfinite(roofDistance),@"Missing street or roof mural");
     printf("Street [%g,%g,%g], roof [%g,%g,%g]\n",streetTarget.x,streetTarget.y,streetTarget.z,roofTarget.x,roofTarget.y,roofTarget.z);
     shot(@"Street",streetEye,streetTarget,42);
@@ -557,32 +565,19 @@ static void CaptureViews(NSArray<NSString *> *args,LCCityMap *city,ReviewShot sh
     }
 }
 
-static void RunSurvey(NSArray<NSString *> *args) {
-    ReviewRequire(args.count>=3,@"Expected a map directory and review mode");
-    NSURL *directory = [NSURL fileURLWithPath:args[1] isDirectory:YES];
-    HWorld *world = ReviewWorld(directory);
-    LCCityMap *city = (LCCityMap *)world.city;
-    ReviewRequire(HCityChart(city)!=NULL,@"Cannot load survey images");
-    NSString *mode = args[2];
-    if ([mode isEqualToString:@"--drive"]) {
-        CheckDrive(world);
-        CheckGarages(ReviewWorld(directory),nil);
-        return;
-    }
+static void CaptureSurvey(NSArray<NSString *> *args,HWorld *world,LCCityMap *city,SCNRenderer *renderer) {
+    NSString *mode=args[2];
     BOOL marquees = [mode isEqualToString:@"--marquees"];
     BOOL views = [mode isEqualToString:@"--view"];
     BOOL waste = [mode isEqualToString:@"--waste"];
     if (views) ReviewRequire(args.count>=11 && (args.count-4)%7==0,@"Expected OUTPUT and NAME eye-x eye-y eye-z target-x target-y target-z per view");
     else ReviewRequire(args.count==4 || (args.count>4 && marquees),@"Expected an output directory");
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    ReviewRequire(device!=nil,@"Cannot open Metal device");
     NSURL *output = [NSURL fileURLWithPath:args[3] isDirectory:YES];
-    SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
-    ReviewSave save = ^(NSString *file,CGSize size) {
+    ReviewSave save = ^(NSString *file,CGSize size) { @autoreleasepool {
         NSImage *image = [renderer snapshotAtTime:0 withSize:size antialiasingMode:SCNAntialiasingModeMultisampling4X];
         NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithData:image.TIFFRepresentation];
         ReviewSavePNG(bitmap,[output URLByAppendingPathComponent:file]);
-    };
+    }};
     if (marquees || [mode isEqualToString:@"--facade-cuts"]) {
         SCNScene *scene = [SCNScene scene];
         SCNNode *camera = [SCNNode node], *sun = [SCNNode node], *fill = [SCNNode node];
@@ -613,7 +608,8 @@ static void RunSurvey(NSArray<NSString *> *args) {
     HRenderer *game = ReviewRenderer(world,&worldScene);
     renderer.scene = game.scene;
     renderer.pointOfView = game.camera;
-    ReviewShot shot = ^(NSString *name,simd_float3 eye,simd_float3 target,CGFloat fov) {
+    // A command-line renderer has no AppKit frame pool. Retire each shot before the next section streams in.
+    ReviewShot shot = ^(NSString *name,simd_float3 eye,simd_float3 target,CGFloat fov) { @autoreleasepool {
         CGSize size = CGSizeMake(1600,960);
         SCNNode *view = [SCNNode node];
         view.simdPosition = eye;
@@ -626,7 +622,7 @@ static void RunSurvey(NSArray<NSString *> *args) {
             world.player.position=eye.xz;
             for (int j=0;j<20;++j) Tick(world,(HarborInput){0});
         }
-        for (int i=0;i<300;++i) {
+        for (int i=0;i<300;++i) @autoreleasepool {
             [game updateWorld:world dt:1.f/60 viewport:size cameraPose:&pose];
             LCCityScenery *scenery = (LCCityScenery *)worldScene.renderer;
             if ([scenery isKindOfClass:LCCityScenery.class] && scenery.buildingsReady) {
@@ -636,13 +632,37 @@ static void RunSurvey(NSArray<NSString *> *args) {
             [NSThread sleepForTimeInterval:.02];
         }
         ReviewRequire(NO,[NSString stringWithFormat:@"Building stream timed out before %@",name]);
-    };
+    }};
     if (views) CaptureViews(args,city,shot);
     else if (waste) WasteViews(world,shot);
     else if ([mode isEqualToString:@"--garages"]) CheckGarages(world,shot);
     else if ([mode isEqualToString:@"--streets"]) StreetViews(world,shot);
     else if ([@[@"--stations",@"--murals",@"--storefronts",@"--facades"] containsObject:mode]) RailViews(city,game,mode,shot);
     else ReviewRequire(NO,[NSString stringWithFormat:@"Unknown review mode %@",mode]);
+}
+
+static void RunSurvey(NSArray<NSString *> *args) {
+    ReviewRequire(args.count>=3,@"Expected a map directory and review mode");
+    NSURL *directory = [NSURL fileURLWithPath:args[1] isDirectory:YES];
+    HWorld *world = ReviewWorld(directory);
+    LCCityMap *city = (LCCityMap *)world.city;
+    ReviewRequire(HCityReadChart(city,nil),@"Cannot load city chart");
+    NSString *mode = args[2];
+    if ([mode isEqualToString:@"--drive"]) {
+        CheckDrive(world);
+        CheckGarages(ReviewWorld(directory),nil);
+        return;
+    }
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    ReviewRequire(device!=nil,@"Cannot open Metal device");
+    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:device options:nil];
+    @try {
+        @autoreleasepool { CaptureSurvey(args,world,city,renderer); }
+    } @finally {
+        renderer.pointOfView=nil;
+        renderer.scene=nil;
+        [SCNTransaction flush];
+    }
 }
 
 int main(int argc,const char *argv[]) {

@@ -1,1 +1,1 @@
-{"name": "bsp", "depends": [], "register": "BSPRegister"}
+{"name": "bsp", "depends": ["mesh"], "register": "BSPRegister"}

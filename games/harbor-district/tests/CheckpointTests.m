@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import "LocalPreviewStorage.h"
 #include <unistd.h>
 
 static NSArray *CheckpointDefinitions(void) {
@@ -213,10 +214,53 @@ static void CheckStorage(NSArray *definitions,NSDictionary *progress) {
     }
     puts("PASS: isolated campaign identity and cold store round-trip, actual atomic replacement and I/O failure, malformed/truncated/foreign/oversize/symlink rejection, reset isolation.");
 }
+static void CheckPreviewStorage(NSArray *definitions,NSDictionary *progress) {
+    NSFileManager *files=NSFileManager.defaultManager;
+    NSURL *root=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:[@"HarborPrivateCheckpoints-" stringByAppendingString:NSUUID.UUID.UUIDString] isDirectory:YES];
+    root=root.URLByResolvingSymlinksInPath;
+    NSString *identity=HCheckpointIdentity(definitions,@"smena");
+    NSString *name=[identity stringByAppendingPathExtension:@"json"];
+    NSURL *a=LocalPreviewDirectory(root,@"HarborDistrict",@"com.corepunch.harbor.qa-a");
+    NSURL *b=LocalPreviewDirectory(root,@"HarborDistrict",@"com.corepunch.harbor.qa-b");
+    HCheck(a&&b&&![a isEqual:b]&&!LocalPreviewDirectory(root,@"HarborDistrict",@"../foreign"));
+    NSURL *release=[[root URLByAppendingPathComponent:@"com.corepunch.harbor.qa-a" isDirectory:YES]
+        URLByAppendingPathComponent:@"HarborDistrict" isDirectory:YES];
+    NSURL *releaseFile=[release URLByAppendingPathComponent:name];
+    NSData *sentinel=[@"Release sentinel" dataUsingEncoding:NSUTF8StringEncoding];
+    HCheck([files createDirectoryAtURL:release withIntermediateDirectories:YES attributes:nil error:nil]);
+    HCheck([sentinel writeToURL:releaseFile atomically:YES]);
+    @try {
+        HCheckpointStore *first=[[HCheckpointStore alloc]initWithIdentity:identity directory:a strictDirectory:YES];
+        HCheckpointStore *second=[[HCheckpointStore alloc]initWithIdentity:identity directory:b strictDirectory:YES];
+        NSError *error=nil;
+        HCheck(first&&second&&![first read:&error]&&!error);
+        HCheck([first write:@{@"progress":progress} error:&error]&&!error);
+        HCheckpointStore *cold=[[HCheckpointStore alloc]initWithIdentity:identity directory:a strictDirectory:YES];
+        HCheck([[cold read:&error] isEqual:@{@"progress":progress}]&&!error);
+        HCheck(![second read:&error]&&!error&&[ReadFile(releaseFile) isEqual:sentinel]);
+        NSURL *redirect=[b URLByAppendingPathComponent:name];
+        HCheck([files createSymbolicLinkAtURL:redirect withDestinationURL:releaseFile error:nil]);
+        HCheck(![[HCheckpointStore alloc]initWithIdentity:identity directory:b strictDirectory:YES]);
+        error=nil;HCheck(![second read:&error]&&error);
+        error=nil;HCheck(![second write:@{} error:&error]&&error);
+        error=nil;HCheck(![second clear:&error]&&error&&[ReadFile(releaseFile) isEqual:sentinel]);
+        HCheck([files removeItemAtURL:redirect error:nil]);
+        HCheck([files createDirectoryAtURL:redirect withIntermediateDirectories:YES attributes:nil error:nil]);
+        HCheck(![[HCheckpointStore alloc]initWithIdentity:identity directory:b strictDirectory:YES]);
+        HCheck([files removeItemAtURL:b error:nil]);
+        HCheck([files createSymbolicLinkAtURL:b withDestinationURL:release error:nil]);
+        HCheck(!LocalPreviewDirectory(root,@"HarborDistrict",@"com.corepunch.harbor.qa-b"));
+        HCheck(![[HCheckpointStore alloc]initWithIdentity:identity directory:b strictDirectory:YES]);
+        HCheck([ReadFile(releaseFile) isEqual:sentinel]);
+    } @finally {[files removeItemAtURL:root error:nil];}
+    puts("PASS: explicitly selected local preview has distinct cold checkpoint storage; regular-file/location enforcement and release sentinel isolation.");
+}
 void HCheckCheckpoints(void) {
     @autoreleasepool {
         NSArray *definitions=CheckpointDefinitions();
         NSDictionary *progress=CheckMissionCodec(definitions);
         CheckStorage(definitions,progress);
+        CheckPreviewStorage(definitions,progress);
     }
 }

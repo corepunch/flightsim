@@ -1,0 +1,41 @@
+{
+  "archive/bronze": "archive-bronze.png",
+  "archive/cold": "archive-cold.png",
+  "archive/lane": "archive-lane.png",
+  "archive/rack-face": "archive-rack-face.png",
+  "archive/rack-top": "archive-rack-top.png",
+  "archive/slate": "archive-slate.png",
+  "archive/vault": "archive-vault.png",
+  "baseProfile": "cc0",
+  "samplers": {
+    "archive/bronze": [
+      "repeat",
+      "repeat"
+    ],
+    "archive/cold": [
+      "repeat",
+      "repeat"
+    ],
+    "archive/lane": [
+      "repeat",
+      "repeat"
+    ],
+    "archive/rack-face": [
+      "clamp",
+      "clamp"
+    ],
+    "archive/rack-top": [
+      "clamp",
+      "clamp"
+    ],
+    "archive/slate": [
+      "repeat",
+      "repeat"
+    ],
+    "archive/vault": [
+      "repeat",
+      "repeat"
+    ]
+  },
+  "schema": 1
+}

@@ -43,8 +43,8 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (id)copyWithZone:(NSZone *)zone {
     HCar *car = [[HCar alloc] initWithID:_identifier position:_position yaw:_yaw style:_style model:_model];
     car.speed = _speed; car.steering = _steering; car.travelHeight = _travelHeight;
-    car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
-    car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;
+    car.industrialDelivery=_industrialDelivery; car.patrol = [_patrol copy]; car.bus = [_bus copy]; car.damage = _damage;
+    car.civilianDriver=_civilianDriver;car.civilianPassenger=_civilianPassenger;car.cityServiceRole=_cityServiceRole;
     return car;
 }
 @end
@@ -53,8 +53,9 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (id)copyWithZone:(NSZone *)zone {
     HPatrol *path = [HPatrol new];
     path.route = _route; path.speed = _speed; path.next = _next; path.flow = _flow;path.circuit=_circuit;
-    path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;
-    path.crossing = _crossing; path.waiting = _waiting;
+    path.serviceSourceFlow=_serviceSourceFlow;path.serviceReturning=_serviceReturning;
+    path.heights = _heights;path.speedProfile=_speedProfile;path.yieldSegments=_yieldSegments;path.yieldScopes=_yieldScopes;
+    path.crossing = _crossing; path.waiting = _waiting;path.serviceDock=_serviceDock;
     path.journeyOrigin=_journeyOrigin; path.journeyDestination=_journeyDestination;
     path.dwellUntil=_dwellUntil; path.journeyCount=_journeyCount;
     return path;
@@ -69,7 +70,7 @@ static uint32_t HCivilianSeed(NSString *identity) {
     // never an overlapping deck later in the journey.
     float reach=fmaxf(45,self.postedSpeed*self.postedSpeed/4.5f+14);
     for (NSInteger i=MAX(1,_next-1);i<_route.count && run<reach;++i) {
-        simd_float2 a=HVec(_route[i-1]),v=HVec(_route[i])-a;
+        simd_float2 a=HRoutePointAt(_route,i-1),v=HRoutePointAt(_route,i)-a;
         float length2=simd_length_squared(v);
         if (length2<1e-6f) continue;
         float t=HClamp(simd_dot(point-a,v)/length2,0,1),d=simd_distance_squared(point,a+v*t);
@@ -87,13 +88,25 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (float)remainingFrom:(simd_float2)point maximum:(float)maximum {
     if (!_journeyDestination || _next<=0 || _next>=_route.count) return maximum;
     NSInteger i=_next;
-    simd_float2 previous=HVec(_route[i-1]), end=HVec(_route[i]);
+    simd_float2 previous=HRoutePointAt(_route,i-1), end=HRoutePointAt(_route,i);
     float length=simd_distance(previous,end);
     float total=length>.001f ? fmaxf(0,simd_dot(end-point,(end-previous))/length) : 0;
-    for (;i+1<_route.count && total<maximum;++i) total+=simd_distance(HVec(_route[i]),HVec(_route[i+1]));
+    for (;i+1<_route.count && total<maximum;++i) total+=simd_distance(HRoutePointAt(_route,i),HRoutePointAt(_route,i+1));
     return fminf(maximum,total);
 }
 - (BOOL)yielding { return _next>0 && [_yieldSegments containsIndex:_next-1]; }
+- (BOOL)yieldsAt:(simd_float2)point toHeading:(simd_float2)heading {
+    if(!self.yielding)return NO;
+    NSUInteger segment=(NSUInteger)_next-1, n=_yieldScopes.length/sizeof(LCYieldScope);
+    const LCYieldScope *rules=_yieldScopes.bytes;
+    for(NSUInteger i=0;i<n;++i){
+        LCYieldScope gate=rules[i];if(segment<gate.start||segment>=gate.end)continue;
+        simd_float2 d=point-gate.point,cross=(simd_float2){-gate.direction.y,gate.direction.x};
+        return simd_dot(heading,gate.direction)>.7071f && fabsf(simd_dot(d,gate.direction))<=gate.along &&
+               fabsf(simd_dot(d,cross))<=gate.across;
+    }
+    return YES; // Unscoped two-index yield remains compatible with every previous map.
+}
 - (float)postedSpeed {
     if (!_speedProfile || _speedProfile.length!=_route.count*sizeof(float) || _next<=0 || _next>=_route.count) return _speed;
     const float *v=_speedProfile.bytes;
@@ -103,15 +116,15 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (float)remainingTripTimeFrom:(simd_float2)point {
     if (!_speedProfile || _speedProfile.length!=_route.count*sizeof(float) || _next<=0 || _next>=_route.count) return NAN;
     const float *v=_speedProfile.bytes;NSInteger i=_next;
-    simd_float2 a=HVec(_route[i-1]),b=HVec(_route[i]),direction=b-a;
+    simd_float2 a=HRoutePointAt(_route,i-1),b=HRoutePointAt(_route,i),direction=b-a;
     float distance=fmaxf(0,simd_dot(b-point,direction)/fmaxf(.001f,simd_length(direction)));
     float time=distance/fmaxf(3,fminf(v[i-1],v[i])*.72f);
-    for (;i+1<_route.count;++i) time+=simd_distance(HVec(_route[i]),HVec(_route[i+1]))/fmaxf(3,fminf(v[i],v[i+1])*.72f);
+    for (;i+1<_route.count;++i) time+=simd_distance(HRoutePointAt(_route,i),HRoutePointAt(_route,i+1))/fmaxf(3,fminf(v[i],v[i+1])*.72f);
     return time;
 }
 - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake {
     NSInteger count = _route.count, i = _next;
-    simd_float2 start = HVec(_route[(i+count-1)%count]), end = HVec(_route[i]);
+    simd_float2 start = HRoutePointAt(_route,(i+count-1)%count), end = HRoutePointAt(_route,i);
     simd_float2 delta = end - start;
     float run = fmaxf(0, simd_dot(end-point,delta)/fmaxf(.001f,simd_length(delta)));
     float posted=self.postedSpeed,limit=posted*posted;
@@ -123,9 +136,9 @@ static uint32_t HCivilianSeed(NSString *identity) {
         // Future lower speed limits are braking constraints, just like
         // curve radii. Apply before reaching a sign or merging lane.
         if (speeds) limit=fminf(limit,speeds[i]*speeds[i]+approach);
-        simd_float2 a = HVec(_route[(i+count-1)%count]), b = HVec(_route[i]);
+        simd_float2 a = HRoutePointAt(_route,(i+count-1)%count), b = HRoutePointAt(_route,i);
         i = [self after:i];
-        simd_float2 c = HVec(_route[i]), u = b-a, v = c-b;
+        simd_float2 c = HRoutePointAt(_route,i), u = b-a, v = c-b;
         float cross = fabsf(u.x*v.y-u.y*v.x);
         if (cross > .00001f) {
             float radius = simd_length(u)*simd_length(v)*simd_length(c-a)/(2*cross);
@@ -136,20 +149,26 @@ static uint32_t HCivilianSeed(NSString *identity) {
     return sqrtf(limit);
 }
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres {
+    return [self lookAheadFrom:point metres:metres cursor:NULL];
+}
+- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger *)cursor {
+    NSInteger next=cursor ? *cursor : _next;
     NSInteger count = _route.count;
     simd_float2 origin = point;
     for (NSInteger n = 0; n < count; n++) {
-        simd_float2 start = HVec(_route[(_next+count-1)%count]), segment = HVec(_route[_next])-start;
+        simd_float2 start = HRoutePointAt(_route,(next+count-1)%count), segment = HRoutePointAt(_route,next)-start;
         float span = simd_length_squared(segment), projection = simd_dot(point-start,segment);
-        if (projection < span || self.lastLeg) {
+        if (projection < span || (_flow && !_circuit && next==count-1)) {
             origin = start + segment*fmaxf(0,projection/span);
             break;
         }
-        [self advance];
+        if (cursor) next=[self after:next];
+        else { [self advance]; next=_next; }
     }
-    NSInteger i = _next;
+    if (cursor) *cursor=next;
+    NSInteger i = next;
     for (NSInteger n = 0; n < count; n++) {
-        simd_float2 end = HVec(_route[i]), delta = end-origin;
+        simd_float2 end = HRoutePointAt(_route,i), delta = end-origin;
         float span = simd_length(delta);
         if (span >= metres) return origin + delta*(metres/span);
         if (_flow && !_circuit && i == count-1) return end;

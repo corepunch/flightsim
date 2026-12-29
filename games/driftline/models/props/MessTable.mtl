@@ -1,0 +1,8 @@
+newmtl PropMess
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-mess.jpg
+
+newmtl PropHeroMessTable0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propheromesstable0.jpg
+

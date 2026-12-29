@@ -307,12 +307,22 @@ void ApplyHullRolloff(SCNMaterial *m);
 // Space registers both renderers at engine startup. The scene does not link
 // against the implementations when a product has no Space package.
 @protocol FlightSkyRenderer <NSObject>
+// The infinite sky ignores translation in the shader. Orient this node to
+// carry a sector sky into a local scene frame; star and planet directions remain
+// in sky space. Recenter on the actual camera to prevent frustum culling.
 @property (nonatomic, readonly) SCNNode *node;
 @property (nonatomic, readonly) BOOL hdr;
 @property (nonatomic, readonly) simd_float3 sunDirection;
+@property (nonatomic, readonly) simd_float3 planetDirection;
 @property (nonatomic, readonly) NSArray<PlatformImage *> *lightingEnvironment;
 - (SCNNode *)makeDustNode;
 - (void)updateDust:(SCNNode *)dust cameraPosition:(simd_float3)cameraPosition velocity:(simd_float3)velocity;
+@end
+
+// Neutral shared procedural sky: tactical worlds need no flight, capital
+// vessel, mission or campaign assets to render the same infinite space.
+@protocol OrbitalSkyV1 <NSObject>
+- (id<FlightSkyRenderer>)makeSkyWithDevice:(id<MTLDevice>)device seed:(uint32_t)seed hdr:(BOOL)hdr;
 @end
 
 @protocol FlightCapitalRenderer <NSObject>
@@ -327,6 +337,14 @@ void ApplyHullRolloff(SCNMaterial *m);
 - (SCNNode *)prototypeForAsset:(NSString *)asset style:(NSString *)style;
 - (void)updateSharedMaterials:(double)time;
 @end
+
+// Both flight missions and local games use the inherited space provider.
+enum { FlightSpaceDefaultSkySeed = 1337 };
+static inline id<FlightSpaceV1> FlightSpaceForCurrentGame(NSError **error) {
+    NSString *identifier=FSGameProviderIdentifier(@"space");
+    return identifier ? [EngineRegistry.shared providerWithIdentifier:identifier
+                    interface:@protocol(FlightSpaceV1) version:PluginInterfaceV1 error:error] : nil;
+}
 
 // MARK: - FlightEnvironment
 
@@ -385,12 +403,20 @@ typedef struct {
 // A local game reuses the camera, effects renderer and SceneKit view without
 // creating the starfield, hundreds of flight bolts or a cockpit.
 - (void)buildLocalWorld;
+#if TARGET_OS_OSX
+// Explicit drawable owners pass points for layout and actual physical pixels for render targets.
+- (void)updateViewSize:(CGSize)points drawableSize:(CGSize)pixels;
+#endif
+// Display-ready local BSP game: preserve existing scene/depth/stencil passes,
+// then bloom only very bright practical lights. nil is an ordinary scene pass.
+- (void)enablePracticalBloomWithScene:(nullable NSDictionary *)sceneTechnique;
 @property (nonatomic, readonly) SCNNode *localWorld;
 @property (nonatomic, readonly) WorldScene *worldScene;
 @property (nonatomic, readonly) Effects *localEffects;
 
 @property (nonatomic, readonly) SCNScene *scene;
 @property (nonatomic, readonly) SCNNode *cameraNode;
+@property (nonatomic, readonly) id<MTLDevice> device;
 
 @end
 
@@ -405,9 +431,11 @@ typedef struct {
     float bloomKnee;    // brightness where light starts to bloom
     float vignette;     // darkening at the corners, 0 to 1
     float grade;        // strength of the colour filter, 0 to 1
+    BOOL practicals;    // narrow bright-source extraction, no scene-wide sky haze
 } PostSettings;
 
 @interface PostProcess : NSObject
 // Compiles Post.metal from the directory with the settings baked in; nil on failure.
 + (SCNTechnique *)techniqueWithDevice:(id<MTLDevice>)device shaderDirectory:(NSURL *)directory settings:(PostSettings)settings;
++ (SCNTechnique *)techniqueWithDevice:(id<MTLDevice>)device shaderDirectory:(NSURL *)directory settings:(PostSettings)settings sceneTechnique:(nullable NSDictionary *)sceneTechnique;
 @end

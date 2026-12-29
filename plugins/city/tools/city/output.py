@@ -74,12 +74,47 @@ def write_props(output,props,controls,walk,ramps,city,*,cable_context=None,trans
         print(f'Utility line spans: {len(spans)}',flush=True)
 
 
+def write_chart(path, frame, layers):
+    """HCP1: ordered RGB fills, signed winding rings, normalized U16 XY."""
+    from shapely.geometry.polygon import orient
+
+    bounds = np.array(frame.bounds)
+    span = bounds[2:] - bounds[:2]
+    # Subpixel at ordinary radar scale. Keep courtyards and block interiors.
+    tolerance = min(span) / 8192
+    data = bytearray(b'HCP1')
+    for color, shapes in layers:
+        surface = geo.union_all(shapes).intersection(frame).simplify(tolerance)
+        rings = bytearray()
+        for polygon in parts(surface):
+            polygon = orient(polygon)
+            for ring in (polygon.exterior, *polygon.interiors):
+                xy = geo.get_coordinates(ring)[:-1]
+                points = np.rint((xy - bounds[:2]) * (65535 / span))
+                if not ((points >= 0) & (points <= 65535)).all():
+                    raise ValueError('Chart vertex outside clipped frame')
+                rings.extend(struct.pack('<I', len(points)))
+                rings.extend(points.astype('<u2').tobytes())
+        if rings:
+            data.extend(struct.pack('<II', int(color[1:], 16), len(rings)))
+            data.extend(rings)
+    path.write_bytes(data)
+
+
 def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME,transport=None):
     low = np.array(frame.bounds[:2])
     span = np.array(frame.bounds[2:])-low
     def pixels(image,line):
         return [tuple(q) for q in (geo.get_coordinates(line)-low)*(np.asarray(image.size)/span)]
+    layers = []
+    def add_shape(color, geometry):
+        if not layers or layers[-1][0] != color:
+            layers.append((color, []))
+        layers[-1][1].append(geometry)
+
     def layer(image,g,color):
+        if image is radar:
+            add_shape(color, g)
         brush = ImageDraw.Draw(image)
         for p in parts(g):
             if not p.interiors:
@@ -94,6 +129,8 @@ def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME,transp
                 draw.polygon(pixels(image,r),0)
             image.paste(color,(0,0,*image.size),mask)
     background = '#d7d4be'
+    add_shape(background, frame)
+    # JPEG is the cook-time reference for cartography checks only.
     radar = Image.new('RGB',(1024,1024),background)
     for p in green:
         layer(radar,p,'#88a68a')
@@ -108,6 +145,7 @@ def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME,transp
     for p,h,b in buildings:
         layer(radar,p,'#657584')
     for line in rail:
+        add_shape('#9a6047', line.buffer(span[0] / 1024, cap_style='flat'))
         ImageDraw.Draw(radar).line(pixels(radar,line),
                                    fill='#9a6047',width=2)
     if transport:
@@ -119,7 +157,10 @@ def chart(output,road,walk,cover,buildings,rail=(),green=(),*,frame=FRAME,transp
             else:
                 p=transport_span.samples[:,:2]
                 for i in range(0,len(p)-1,3):
-                    brush.line(pixels(radar,geo.LineString(p[i:min(i+2,len(p))])),fill='#c0b9a2',width=4)
+                    dash = geo.LineString(p[i:i+2])
+                    add_shape('#c0b9a2', dash.buffer(span[0] / 512, cap_style='flat'))
+                    brush.line(pixels(radar,dash),fill='#c0b9a2',width=4)
+    write_chart(output/'radar.bin', frame, layers)
     radar.save(output/'radar.jpg',quality=92)
     # Unclassified land is neutral hardscape. Only explicit grass gets turf.
     background = '#ff0000'

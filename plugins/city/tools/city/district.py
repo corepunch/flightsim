@@ -295,7 +295,7 @@ def frontages(plan,road=None,walk=None,reserved=None,*,frame=FRAME):
                 corners = geo.extract_unique_points(geo.GeometryCollection(shapes))
                 shapes = geo.snap(shapes,geo.set_precision(corners,1e-8),1e-7)
             for shape,slot in zip(shapes,slots):
-                yield shape,use,rng.randint(*levels),roof,storey,slot
+                yield shape,use,rng.randint(*levels),roof,storey,district,slot
 
 
 def buildings(plan,survey,streets,road,walk,transport_lots=None):
@@ -303,6 +303,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
     objects,doors = [],[]
     addresses = []
     design = plan.get("urbanDesign", {})
+    from city.buildings.art_direction import district_styles
+    art = district_styles(plan)
     survey.entrance_paths, survey.corner_plazas, survey.corner_treatments = [],[],[]
     survey.addresses = []
     axes = geo.union_all([g for g,_ in streets])
@@ -321,7 +323,7 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
     excluded=[p for p,k in survey.cover if k!='grass']
     public = geo.union_all([road,walk,*parks,*excluded])
     geo.prepare(public)
-    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT,district=None):
+    def add(shape,levels,use,garages=(),*,platted=False,roof='flat',storey=STOREY_HEIGHT,district=None,facade_district=None):
         if not isinstance(levels,int) or not 1<=levels<=60:
             raise ValueError('Expected 1 to 60 floors')
         if use not in ('apartments','office','retail','industrial','hotel','villa','bungalow','cottage','shack'):
@@ -338,6 +340,11 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
         tags = {'building':use,'building:levels':str(levels),'height':levels*storey}
         if district is not None:
             tags['district']=district
+        if art:
+            name=facade_district or district
+            if name not in art:
+                raise ValueError(f'Missing facade district for authored building {shape.bounds}')
+            tags['district_art']=art[name]
         if design.get('addresses'):
             tags['authored_address'] = True
         if platted:
@@ -359,7 +366,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
             if court.is_empty or not shape.contains_properly(court):
                 raise ValueError('Invalid courtyard inset')
             shape = shape.difference(court)
-        add(shape,row['floors'],row['use'],row.get('garages',[]),district=row.get('district'))
+        add(shape,row['floors'],row['use'],row.get('garages',[]),district=row.get('district'),
+            facade_district=row.get('facadeDistrict'))
         for xy in row.get('garages',[]):
             entry = geo.Point(xy)
             if shape.exterior.distance(entry)>.01:
@@ -368,8 +376,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
             survey.ways.append((None,geo.shortest_line(axes,entry),dict(highway='service',width='4')))
     alleys = []
     reserved = geo.union_all([*parks,*(shape for shape,_ in objects)])
-    for shape,use,levels,roof,storey,slot in frontages(plan,road,walk,reserved,frame=survey.frame):
-        add(shape,levels,use,platted=True,roof=roof,storey=storey)
+    for shape,use,levels,roof,storey,district,slot in frontages(plan,road,walk,reserved,frame=survey.frame):
+        add(shape,levels,use,platted=True,roof=roof,storey=storey,facade_district=district)
         if slot is not None:
             alleys.append(slot)
     reserved = geo.union_all([*parks,*excluded,*(shape for shape,_ in objects)])
@@ -491,6 +499,8 @@ def buildings(plan,survey,streets,road,walk,transport_lots=None):
             survey.industrial_service_entries.append((service,entry))
             survey.industrial_service_stats[key]=dict(purpose=service['purpose'],box=list(shape.bounds),
                 door=list(entry.point.coords[0]),approachLength=round(entry.centerline.length,2))
+    from city.buildings.landmarks import reserve_ground
+    reserve_ground(plan,survey,objects,doors,road,walk,geo.union_all([*parks,*excluded]))
     for point in alley_bins(alleys,[shape for shape,_ in objects],random.Random(plan['seed'])):
         survey.uses.append((point,dict(amenity='waste_basket')))
     survey.set_buildings(objects)
@@ -613,6 +623,8 @@ def geometry(plan):
     lines,road,walk,trails,parking,trees,metro = streets(plan,survey)
     from city.transport import Transport, TUNNEL
     survey.transport = Transport(plan,city)
+    from city.traffic.layered_footing import verify_turning_heads
+    verify_turning_heads(plan,survey.transport.render_cut)
     lot_reserve = geo.union_all([q for span in survey.transport.spans if span.mode!=TUNNEL for q in span.quads()])
     geo.prepare(lot_reserve)
     volumes = buildings(plan,survey,lines,road,walk,lot_reserve)
@@ -646,7 +658,8 @@ def geometry(plan):
         # reserved pavement; otherwise a new curb would cross the ramp.
         cap_road = road.union(survey.transport.ground_reserve)
         survey.terminal_walks = terminal_walks(lines,cap_road,walk,survey.footprints.geometries,frame=survey.frame)
-    walk = geo.union_all([walk,*survey.entrance_paths,*survey.corner_plazas,survey.terminal_walks])
+    if survey.landmark_squares:trails=geo.union_all([trails,*survey.landmark_squares])
+    walk = geo.union_all([walk,*survey.entrance_paths,*survey.corner_plazas,*survey.landmark_squares,survey.terminal_walks])
     bays = garage_bays(survey,road,walk,volumes)
     if len(bays)!=sum(len(b.get('garages',[])) for b in plan.get('buildings',[])):
         raise ValueError('Garage requires a clear curb approach and 11.5 m of interior depth')
@@ -746,13 +759,21 @@ def cook(path,output):
         raise ValueError('Unsupported district version')
     output.mkdir(parents=True,exist_ok=True)
     g = geometry(plan)
-    play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
+    obstacles,pedestrians=play(output,g.survey,g.lines,g.sections,g.road,g.walk,g.volumes,g.trees,g.patches,g.ramps,g.bays,g.parking,g.metro,
          path.stem,g.city,f"{plan['name']} · {title}",fleet,anchors=plan.get('missionAnchors'),plan=plan,bus_models=bus_models)
     # Add only the newly fitted overhead structures after street activity
     # has been cooked. The roof and its four actual columns are real
     # collision volumes, but no original road, building or prop is moved.
     g.survey.carport_catalog={c.roof.wkb:c for c in getattr(g.survey,'carports',[])}
     g.volumes.extend(c.volume for c in g.survey.carport_catalog.values())
+    from city.buildings.landmarks import design
+    parts,styles,records=design(plan,g.survey,g.city,g.volumes,g.walk,g.road,g.bays)
+    g.survey.landmark_parts=parts;g.survey.landmark_base_styles=styles
+    g.volumes.extend(part.volume for part in parts.values())
+    if records:
+        layout_path=output/'layout.json'
+        layout=json.loads(layout_path.read_text());layout['landmarks']=records
+        layout_path.write_text(json.dumps(layout,separators=(',',':'))+'\n')
     g.patches.extend((bay.footprint(.18),WALK) for bay in g.bays)
     compiler = building_compiler(g)
     compiler.compile(output,g.volumes)
@@ -769,6 +790,14 @@ def cook(path,output):
 
     write_terrain(output,g.city,g.volumes,g.patches,ArcadePavement(compiler.arcades),g.ramps,wear,
                   ground=GROUND_CONCRETE)
+    if plan.get('yardDelivery'):
+        from city.traffic.delivery import bake_delivery
+        bake_delivery(output,plan,fleet,obstacles,pedestrians)
+    if plan.get('urbanDesign',{}).get('livingPeople'):
+        from city.public_seating import fit as fit_public_seating
+        fit_public_seating(output,fleet,g.city.elevation)
+        from city.traffic.approach_rooms import fit_final as fit_approach_rooms
+        fit_approach_rooms(output,fleet,obstacles,g.city.elevation)
 
 
 def building_compiler(g,cls=DistrictBuildings):

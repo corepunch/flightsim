@@ -26,6 +26,7 @@ enum { SCNVertexSemanticPosition = 0 };
 
 // Prepended by the host:
 //   constant bool kHDR;           the scene holds scene-linear light above white
+//   constant bool kPracticals;    narrow bloom of practical highlights in an LDR BSP scene
 //   constant float kBloom;        bloom intensity, the share of blurred light added back
 //   constant float kBloomKnee;    brightness where light starts to bloom
 //   constant float kVignette;     darkening at the corners, 0 to 1
@@ -60,9 +61,15 @@ fragment half4 postBright(QuadVarying in [[stage_in]],
     float2 px = 1.0 / float2(sceneMap.get_width(), sceneMap.get_height());
     float3 sum = 0.0;
     for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++)
-            sum += sceneMap.sample(postSampler, in.uv + float2(x, y) * 2.0 * px).rgb;
+        for (int x = -1; x <= 1; x++) {
+            float3 sample = max(sceneMap.sample(postSampler, in.uv + float2(x, y) * 2.0 * px).rgb, 0.0);
+            // Threshold each sample before filtering: thin luminous strips
+            // retain their halo without brightening ordinary matte pixels.
+            if (kPracticals) sample *= smoothstep(kBloomKnee - 0.10, kBloomKnee, peak(sample));
+            sum += sample;
+        }
     float3 c = max(sum / 9.0, 0.0);
+    if (kPracticals) return half4(half3(c), 1.0h);
     if (kHDR) {
         // What exceeds the knee blooms, by its strongest channel so a saturated bolt
         // glows as readily as white fire. The ceiling keeps one runaway pixel from
@@ -149,7 +156,7 @@ fragment half4 postFinal(QuadVarying in [[stage_in]],
     }
     float3 glow = glowMap.sample(postSampler, uv).rgb;
     float3 veil = veilMap.sample(postSampler, uv).rgb;
-    float3 col = max(scene, 0.0) + (glow * 0.55 + veil * 0.45) * kBloom;
+    float3 col = max(scene, 0.0) + (kPracticals ? glow * 0.85 + veil * 0.15 : glow * 0.55 + veil * 0.45) * kBloom;
     if (kHDR) {
         col += streakMap.sample(postSampler, uv).rgb * kStreakTint * kBloom;
         col = display(col);

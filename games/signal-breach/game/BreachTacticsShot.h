@@ -2,6 +2,7 @@
 #define BREACH_TACTICS_SHOT_H
 
 #include <float.h>
+#include "BreachBalance.h"
 #include <math.h>
 #include <simd/simd.h>
 #include <stdbool.h>
@@ -13,7 +14,7 @@ typedef struct {
 } BreachBullet;
 
 static inline float BreachBulletDuration(simd_float3 travel) {
-    return fmaxf(FLT_EPSILON,simd_length(travel)/26.f);
+    return fmaxf(FLT_EPSILON,simd_length(travel)/BreachTracerSpeed);
 }
 
 static inline BreachBullet BreachBulletLaunch(simd_float3 origin, simd_float3 target, float missOffset) {
@@ -45,8 +46,7 @@ static inline bool BreachBulletAdvance(BreachBullet *bullet, float dt, simd_floa
 
 // MARK: - Shot timing
 
-enum { BreachBurstCount=3 };
-static const float BreachBurstInterval=.10f;
+
 typedef enum { BreachShotIdle, BreachShotAim, BreachShotBurst, BreachShotHold } BreachShotPhase;
 typedef struct { BreachShotPhase phase; float elapsed, hold; int fired; } BreachShotClock;
 
@@ -54,7 +54,7 @@ typedef struct { BreachShotPhase phase; float elapsed, hold; int fired; } Breach
 static inline bool BreachShotAdvance(BreachShotClock *shot,float dt) {
     if (shot->phase==BreachShotIdle || !(dt>0) || !isfinite(dt)) return false;
     shot->elapsed+=dt;
-    if (shot->phase==BreachShotAim && shot->elapsed>=.5f) {
+    if (shot->phase==BreachShotAim && shot->elapsed>=BreachPulseAimSeconds) {
         shot->phase=BreachShotBurst;
         shot->fired=1;
         shot->elapsed=0;

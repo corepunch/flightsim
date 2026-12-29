@@ -1,0 +1,204 @@
+{
+  "description": "Original CC0 field recordings from Joseph SARDIN, edited locally for Harbor playback; no music, no title asset reuse. The source pages publish CC0 and the unprotected player MP3. Only compact derived non-musical audio is staged.",
+  "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "assets": [
+    {
+      "file": "motor-petrol.caf",
+      "source": "https://bigsoundbank.com/small-gasoline-engine-s0966.html",
+      "author": "Small gasoline engine, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "429f4da54f8c9b7391533cff8f3fa3a6a56953bb32f82aa0314d306650c4e7a6",
+      "trim_seconds": [
+        10.4,
+        13.4
+      ],
+      "crossfade_seconds": 0.08,
+      "filter": "highpass=f=35",
+      "gain": 3.10046,
+      "sample_rate": 24000,
+      "frames": 70080,
+      "bytes": 140289,
+      "sha256": "580f10b6a610d21173b54e16b9a931bbd166a26eaa6a51f76c87dfe77683c56b",
+      "seam_gap": 0.01718,
+      "derivative_p95": 0.110443,
+      "peak": 0.453634,
+      "rms": 0.105
+    },
+    {
+      "file": "motor-diesel.caf",
+      "source": "https://bigsoundbank.com/truck-engine-2-s1443.html",
+      "author": "Truck Engine #2, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "90eadeb86c4f63eda1302b756d2c9f4a9cdd39248bd68683c0b3c597fecf7d5b",
+      "trim_seconds": [
+        10.2,
+        13.5
+      ],
+      "crossfade_seconds": 0.08,
+      "filter": "highpass=f=25",
+      "gain": 0.826033,
+      "sample_rate": 24000,
+      "frames": 77280,
+      "bytes": 154689,
+      "sha256": "b4633435acce36d51682818ab906afb5680046c1857f037183b3ac8694a98345",
+      "seam_gap": 0.030075,
+      "derivative_p95": 0.04829,
+      "peak": 0.404387,
+      "rms": 0.11
+    },
+    {
+      "file": "road.caf",
+      "source": "https://bigsoundbank.com/car-interior-80km-h-s0505.html",
+      "author": "Car, Interior, 80km/h, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "168e0631f877ed26b9d46cc006f89794ba6aeba6dc00a5370cdb91175fcd0b77",
+      "trim_seconds": [
+        14.0,
+        20.0
+      ],
+      "crossfade_seconds": 0.4,
+      "filter": "highpass=f=180,lowpass=f=4500",
+      "gain": 1.831806,
+      "sample_rate": 24000,
+      "frames": 134400,
+      "bytes": 268929,
+      "sha256": "8a5f8f39e1681e529a5225c682ce3b778439ad31a48bb2d308ea0962d18749d5",
+      "seam_gap": 0.002139,
+      "derivative_p95": 0.015451,
+      "peak": 0.481848,
+      "rms": 0.1
+    },
+    {
+      "file": "town.caf",
+      "source": "https://bigsoundbank.com/street-and-roads-s0608.html",
+      "author": "Street and Roads, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "6fada1fad7bf131cc4d20c01c59d5efcecc798f00b4e2d2bf35155473409d770",
+      "trim_seconds": [
+        27.0,
+        34.8
+      ],
+      "crossfade_seconds": 0.7,
+      "filter": "highpass=f=45,lowpass=f=6000",
+      "gain": 4.085257,
+      "sample_rate": 24000,
+      "frames": 170400,
+      "bytes": 340929,
+      "sha256": "785206550af92405ffc18d26f0f19834bcc0fa85ba6633f637ae2460ef279d46",
+      "seam_gap": 0.009171,
+      "derivative_p95": 0.032119,
+      "peak": 0.621161,
+      "rms": 0.13
+    },
+    {
+      "file": "water.caf",
+      "source": "https://bigsoundbank.com/small-waves-and-beach-2-s1448.html",
+      "author": "Small waves and beach #2, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "7c81e051f39db09c009e7ff624e4bbbf3ebe625bef02eeddd3973f97f8f6f014",
+      "trim_seconds": [
+        50.0,
+        57.8
+      ],
+      "crossfade_seconds": 0.7,
+      "filter": "highpass=f=60,lowpass=f=7000",
+      "gain": 0.897752,
+      "sample_rate": 24000,
+      "frames": 170400,
+      "bytes": 340929,
+      "sha256": "1f0e234c2910d6f2bdae6211d0c640bfb05a44f3cf0271e36a2ffa1be6220b2d",
+      "seam_gap": 0.075747,
+      "derivative_p95": 0.07401,
+      "peak": 0.82,
+      "rms": 0.087367
+    },
+    {
+      "file": "step-1.caf",
+      "source": "https://bigsoundbank.com/footsteps-shoe-on-concrete-s0514.html",
+      "author": "Footsteps, Shoe on Concrete, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "a1ef81474981815bf31ec022cb8a338a454c0b5d40f3364ec0a2c662eb5f2bed",
+      "trim_seconds": [
+        2.5,
+        2.76
+      ],
+      "crossfade_seconds": 0,
+      "filter": "highpass=f=75",
+      "gain": 2.025296,
+      "sample_rate": 24000,
+      "frames": 6240,
+      "bytes": 12609,
+      "sha256": "01e94df8b0669343370656c95d9f902833b00894a4c16b97215a0ead70791e85",
+      "seam_gap": 0.0,
+      "derivative_p95": 0.013519,
+      "peak": 0.82,
+      "rms": 0.039467
+    },
+    {
+      "file": "step-2.caf",
+      "source": "https://bigsoundbank.com/footsteps-shoe-on-concrete-s0514.html",
+      "author": "Footsteps, Shoe on Concrete, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "a1ef81474981815bf31ec022cb8a338a454c0b5d40f3364ec0a2c662eb5f2bed",
+      "trim_seconds": [
+        3.55,
+        3.8099999999999996
+      ],
+      "crossfade_seconds": 0,
+      "filter": "highpass=f=75",
+      "gain": 5.668534,
+      "sample_rate": 24000,
+      "frames": 6240,
+      "bytes": 12609,
+      "sha256": "0ec5c42b327184e2185d50455e4eb61bf4671346a89e875d748236447d50d106",
+      "seam_gap": 0.0,
+      "derivative_p95": 0.045936,
+      "peak": 0.82,
+      "rms": 0.07759
+    },
+    {
+      "file": "step-3.caf",
+      "source": "https://bigsoundbank.com/footsteps-shoe-on-concrete-s0514.html",
+      "author": "Footsteps, Shoe on Concrete, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "a1ef81474981815bf31ec022cb8a338a454c0b5d40f3364ec0a2c662eb5f2bed",
+      "trim_seconds": [
+        5.32,
+        5.58
+      ],
+      "crossfade_seconds": 0,
+      "filter": "highpass=f=75",
+      "gain": 3.409938,
+      "sample_rate": 24000,
+      "frames": 6240,
+      "bytes": 12609,
+      "sha256": "7bda585723b5c32c65132a21a84abe51f7dce6610195e3b250805ac757c78ce0",
+      "seam_gap": 0.0,
+      "derivative_p95": 0.025338,
+      "peak": 0.82,
+      "rms": 0.058119
+    },
+    {
+      "file": "step-4.caf",
+      "source": "https://bigsoundbank.com/footsteps-shoe-on-concrete-s0514.html",
+      "author": "Footsteps, Shoe on Concrete, Joseph SARDIN",
+      "license": "CC0-1.0",
+      "source_mp3_sha256": "a1ef81474981815bf31ec022cb8a338a454c0b5d40f3364ec0a2c662eb5f2bed",
+      "trim_seconds": [
+        7.86,
+        8.120000000000001
+      ],
+      "crossfade_seconds": 0,
+      "filter": "highpass=f=75",
+      "gain": 3.73221,
+      "sample_rate": 24000,
+      "frames": 6240,
+      "bytes": 12609,
+      "sha256": "458fd8c97ff6d04e19185ba78947ba999742c673dea2f95bc3d929a4197d0313",
+      "seam_gap": 0.0,
+      "derivative_p95": 0.031442,
+      "peak": 0.82,
+      "rms": 0.063782
+    }
+  ]
+}

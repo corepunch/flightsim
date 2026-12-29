@@ -42,8 +42,8 @@
 Cold Return uses the Sentry beetle for all twelve defenders. Its mandibles
 open to spit and its legs fold under the shell during a fall. At a scale
 of 0.64 metres per model unit, the beetle spans 1.38 metres in its bind
-pose on a 1.5-metre tile. The other models are
-standalone studies.
+pose on a 1.5-metre tile. A mission selects each additional role explicitly;
+there is no fallback to a generic Sentry.
 
 | Enemy | Movement | Render class | Triangles |
 | --- | --- | --- | ---: |
@@ -52,40 +52,58 @@ standalone studies.
 | Sentry | Venom-spitting beetle with articulated wing covers | `BreachBeetle : BreachFlyingInsect` | 2,112 |
 | Roller | Pillbug-inspired rolling shell | `BreachRoller : BreachRollingMonster` | 180 |
 
-Each locomotion class inherits [`BreachMonster`](../cgame/BreachMonster.h)
-and uses its common placement and floor shadows. The base rebinds each
-cloned mesh to that instance's joints. The concrete classes supply
-the motion and silhouette settings for their rig. The [turn rules](../game/BreachTactics.m)
-return movement paths and shots for the native actors to play.
+The campaign presentation factory recognizes seven original arthropod roles.
+The five ground species all walk on **exactly four planted legs**. Distinct near-mouth
+claws are attack appendages and never carry weight. The rules decide when a species
+is introduced, and specify combat mode, cooldown, AP, range and damage separately.
 
-[`build-insects.py`](../tools/build-insects.py) contains the meshes and binds
-for Skitter, Sentry, and Roller. It shares the USDZ bake, unwrap, and packing
-code in [`enemy_mesh.py`](../tools/enemy_mesh.py) with the Titan builder.
-Skitter has five joints for the body and two pairs of wings. The Sentry
-has thirteen for its body, wings, wing covers, jaws and six legs. The
-Roller's single body joint spins according to distance traveled, uses the
-posed shell to find its ground height, and settles upright for the windup.
+| Role | Silhouette and motion | Footprint | Body span W × H × L, metres¹ | Tris / joints | Atlas |
+|---|---|---:|---|---:|---:|
+| Crawler | Compact, ivory-scythe quadruped; fast weak melee | 1×1 | 0.69 × 0.43 × 0.83 | 1,150 / 11 | 128² |
+| Lantern | Bioluminescent firefly; ranged support | 1×1 | 0.66 × 0.26 × 0.61 | 532 / 5 | 128² |
+| Clamp | Heavier four-leg plated bug; jaw closing melee | 2×2 | 2.10 × 1.07 × 1.97 | 1,240 / 11 | 128² |
+| Prism | Tall four-leg stationary artillery; held charge, visible iris and confirmed discharge | 1×1 | 0.80 × 1.02 × 0.76 | 1,194 / 13 | 128² |
+| Burrower | Low plate-bodied ambusher; separate jointed serrated shovel claws, no larva | 2×2 | 2.01 × 0.72 × 1.83 | 1,290 / 13 | 128² |
+| Harrier | Predatory hornet; four veined wings and close-range dive/sting | 1×1 | 1.30 × 0.34 × 0.83 | 798 / 6 | 128² |
+| Regent | Massive four-leg broodguard; six exposed brood capsules, dorsal crown and heavy mandible lunge | 3×3 | 3.18 × 2.31 × 3.09 | 1,582 / 12 | 256² |
 
-`art/SentryChitin.png` is the Sentry's local 1254 × 1254 diffuse paint master (ignored; not needed by the app build). The checked-in `art/SentryAtlas.png` and `models/Sentry.usdz` are the compact cooked assets. [`sentry_uv.py`](../tools/sentry_uv.py) projects the back,
-mantle and head from above in the bind pose. Paint the orange V across
-both wing covers in the [overhead guide](../art/SentryUV.png). The right
-column holds the wing membrane, leg, fang and belly textures. The old mechanical
-`art/SentryPaint.png` remains a source for the trooper studies.
-Skitter and Roller use their original `art/<Name>Paint.png` paintings.
-All three models embed their 256 × 256 `art/<Name>Atlas.png`.
-`--guide` writes the painting layout for Sentry and the packed UV layout
-for Skitter and Roller.
+¹ Rest bounds at tactical scale, not a second collision shape. Each occupied cell
+is **1.5 m**; the wider creatures require the rules to authorize all four or nine
+cells from their minimum-X/minimum-Z anchor. Position the art at the centre of
+that square. The factory refuses a mismatched declared footprint, including a
+single-cell request for the larger Titan, Clamp, Burrower or Regent. The lineup
+uses actual sizes rather than scaling every animal to fill a common thumbnail.
 
-Run the following from the Signal Breach folder.
+All seven packs together are **480,519 bytes**. This is smaller than the previous
+six pack total (482,671 bytes), despite adding Crawler. Each contains one indexed,
+rigidly skinned mesh and one original sRGB atlas. Original cross-sections use
+faceted tapered geometry but shared belt normals, UV islands with mip gutters,
+and overlapping body-side coxae with actual upper-leg sockets. Only the largest
+3×3 Regent needs 256². There are no donor models, pose sequences or animation clips.
 
-```sh
-python3 tools/build-insects.py skitter --paint art/SkitterPaint.png \
-  --atlas-output art/SkitterAtlas.png --guide art/SkitterUV.png --model models/Skitter.usdz
-python3 tools/build-insects.py sentry --paint art/SentryChitin.png \
-  --atlas-output art/SentryAtlas.png --guide art/SentryUV.png --model models/Sentry.usdz
-python3 tools/build-insects.py roller --paint art/RollerPaint.png \
-  --atlas-output art/RollerAtlas.png --guide art/RollerUV.png --model models/Roller.usdz
-```
+The attack clock consumes the authoritative melee-active flag and configured
+contact time; it does not change world position, cause damage or emit projectiles.
+Crawler scythes fold and strike; Clamp jaws spread and close; Burrower sweeps its
+jointed excavation arms and wrists; Regent braces all four feet and drives its
+mandibles forward. Titan's original four-leg chassis thrusts via the same contact
+solver, and Roller rolls forward against the floor through contact. Harrier
+raises its gaster then dives briefly at close range. Prism stays grounded and
+opens its refracting hood while commanded to charge; only the confirmed actual
+game discharge calls releaseCast, so a canceled target never fakes a shot.
+A per-actor strike clock samples one anticipation/contact/recovery sequence,
+with maximum extension at the configured impact. Geometry, atlas and bind data
+remain shared; each instance retains its own pose, contacts and reaction clock.
+
+Rebuild the original packages using tools/build-campaign-rigs.py (OpenUSD/Pillow).
+The portable asset test checks exact indexed geometry, skin and four ground
+supports, coxa-to-pivot attachment, footprint envelope and exposed brood nodules.
+See [field guide](../docs/review/campaign-arthropod-field-guide.jpg) and
+[actual-metre grid review](../docs/review/campaign-four-leg-grid.jpg). They are
+software-rendered rest poses of the real shipped geometry, not gameplay footage.
+The native check-campaign-rigs target additionally checks all eleven role
+factories, twenty-two independent clones, planted feet, repeated movement and
+attack/recovery/impact/death. It captures advance, windup, contact, and recovery
+boards via SceneKit/Metal; native test artifacts are retained by CI.
 
 ## Titan
 
@@ -130,7 +148,7 @@ positions to the floor shadow renderer.
 
 ## Marines
 
-The [squad armor guide](TACTICS-SOLDIER.md) covers the common skeleton
+The [squad armor guide](../docs/TACTICS-SOLDIER.md) covers the common skeleton
 and the clips used for movement, shooting and hit reactions.
 
 ## Check and package

@@ -1,4 +1,7 @@
 #import "Checks.h"
+#import "../cgame/HAction.h"
+#import "../cgame/HWalkEdge.h"
+static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p);
 
 static const float dt = 1.f/60;
 
@@ -448,6 +451,7 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
         }
         if (entry.progress) {
             HCarSample sample = entry.sample;
+            HCheck(!world.driverPose.seated && HCharacterActionForVehiclePose(world.driverPose,car.model).kind==HCharacterActionEnter);
             HCheck(simd_distance(world.player.position,[car worldPoint:sample.offset]) < 0.001);
             HCheck(fabsf(HShortAngle(world.player.yaw-car.yaw-M_PI_2)) < 0.001);
             opened |= sample.opening == 1;
@@ -456,7 +460,8 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
         Tick(world,disruptive);
     }
     HCheck(opened && closed && world.currentCar && simd_equal(world.currentCar.position,parkedPosition));
-    HCheck(world.driverPose.progress == 1 && world.driverPose.sample.opening == 0);
+    HCheck(world.driverPose.seated && world.driverPose.progress == 1 && world.driverPose.sample.opening == 0);
+    HCheck(HCharacterActionForVehiclePose(world.driverPose,car.model).kind==HCharacterActionSeatDriver);
     Tick(world,tap);
     HCarRide *ride = [world.physics rideFor:car.identifier];
     HCheck(ride);
@@ -484,7 +489,8 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
         HCarTransition *move = world.carTransition;
         if (!move) break;
         HCarPose *pose = world.driverPose;
-        HCheck(pose && pose.direction == HCarExit && pose.progress > elapsed);
+        HCheck(pose && !pose.seated && pose.direction == HCarExit && pose.progress > elapsed);
+        HCheck(HCharacterActionForVehiclePose(pose,car.model).kind==HCharacterActionExit && fabsf(HCharacterActionForVehiclePose(pose,car.model).progress-(1-pose.progress))<1e-6);
         elapsed = pose.progress;
         HCheck(world.currentCar && simd_equal(world.currentCar.position,parkedPosition) && world.currentCar.speed == 0);
         HCheck(!world.photoMode && !world.player.jumpElapsed);
@@ -512,14 +518,15 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
     for (int i = 0; i < 240 && world.carTransition; i++) {
         HCarPose *pose = world.driverPose;
         if (pose) {
-            HCheck(pose.side == HCarSideRight && pose.direction == HCarEntry);
+            HCheck(!pose.seated && pose.side == HCarSideRight && pose.direction == HCarEntry);
+            HCheck(HCharacterActionForVehiclePose(pose,car.model).anchor==HCharacterAnchorDoorRight);
             HCheck(fabsf(HShortAngle(world.player.yaw-car.yaw+M_PI_2)) < 0.001);
             passengerOpened |= pose.sample.opening == 1;
         }
         Tick(world,(HarborInput){0});
     }
     HCheck(passengerOpened && [world.occupiedCar isEqual:car.identifier]);
-    HCheck(world.driverPose);
+    HCheck(world.driverPose.seated && HCharacterActionForVehiclePose(world.driverPose,car.model).anchor==HCharacterAnchorSeat);
     HCarSample seat = world.driverPose.sample, expected = leftTrack.seat;
     HCheck(simd_equal(seat.offset,expected.offset) && seat.opening == expected.opening && seat.lift == expected.lift && seat.seatBlend==1 && expected.seatBlend==1);
     world.cars = @[other,car,leftBlocker];
@@ -540,11 +547,16 @@ static SCNAnimationPlayer *Motion(HSkinnedPerson *actor, NSString *slot) {
     return player;
 }
 
-static void CheckCharacterPlayback(void) {
+void HCheckAuthoredPlayback(void) {
     HSkinnedPerson *actor = [HSkinnedPerson make:@"woman"];
     HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"woman");
     SCNAnimationPlayer *idle = Motion(actor, @"idle");
-    HCheck(idle.speed == 1 && idle.blendFactor == 1);
+    HCheck(idle.speed == 0 && idle.blendFactor == 1);
+    // Idle has an explicit simulation-owned sample just like walk and run.
+    [actor apply:person driverTake:nil progress:0 dt:.1];
+    double idleBefore=idle.animation.timeOffset;
+    [actor apply:person driverTake:nil progress:0 dt:.2];
+    HCheck(fabs(remainder(idle.animation.timeOffset-idleBefore,idle.animation.duration)-.2)<1e-6);
     HCheck(fabs(idle.animation.duration-300.0/30)<.001);
     person.speed = 1.2;
     [actor apply:person driverTake:nil progress:0 dt:.07];
@@ -624,6 +636,7 @@ static void CheckCharacterPlayback(void) {
     person.swingAge = nil;
     [actor apply:person driverTake:nil progress:0 dt:.2];
     HCheck(Motion(actor, @"idle").blendFactor == 1);
+    puts("PASS: authored SceneKit playback clocks, outfit families, jumps and door clips.");
 }
 
 static void CheckCharacterModels(void) {
@@ -862,15 +875,12 @@ static void CheckRetreatBlockAge(void) {
 
 // These are test-only declarations of the existing native graph methods;
 // neither the production game nor UI depends on the packed graph internals.
-typedef struct {
-    int32_t node,goal,home,work,kind;uint32_t trips;float arrival;
-    BOOL pending,dwelling,visiting;
-} HTestRemoteWalker;
+
 @interface HWalkNetwork (DwellFixture)
 - (float)dwellForNode:(NSInteger)node kind:(HWalkPlace)kind seed:(NSInteger)seed trips:(NSUInteger)trips facing:(float *)facing;
 - (NSArray<NSValue *> *)path:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt;
 - (void)retire:(HPerson *)person time:(float)time;
-- (HTestRemoteWalker)state:(NSNumber *)seed time:(float)time;
+- (HRemoteWalker)state:(NSNumber *)seed time:(float)time;
 @end
 
 static NSDictionary *DwellGraph(id dwell) {
@@ -946,7 +956,7 @@ static void CheckPlaceDwell(void) {
     // must use exactly the same duration, without creating a new identity.
     HPerson *remote=DetourWalker(network);[remote.agenda setValue:@(HWalkPark) forKey:@"destination"];
     [network retire:remote time:0];
-    HTestRemoteWalker latent=[network state:@42 time:10.1f]; // 15m at 1.5m/s
+    HRemoteWalker latent=[network state:@42 time:10.1f]; // 15m at 1.5m/s
     HCheck(latent.node==2&&latent.trips==1&&!latent.pending&&latent.dwelling&&latent.visiting&&
            fabsf(latent.arrival-10-duration)<.001f);
     latent=[network state:@42 time:10+duration+.01f];
@@ -1275,6 +1285,26 @@ static NSInteger LinearStreetChoice(const simd_float2 *points,const int *roots,u
 // decoded edges and congestion snapshot. Compare the search state, not
 // merely its endpoint: tie order and the bounded failure must stay exact.
 typedef struct {uint32_t to;int32_t crossing;float cost;uint8_t lanes;} HSearchOracleEdge;
+// The independent old A* still uses its full-width record and heap. Only
+// this test boundary understands the storage layout it reads via KVC.
+static NSData *OracleEdges(HWalkNetwork *net) {
+    NSData *src=[net valueForKey:@"edges"];HCheck(src.length%sizeof(HWalkEdge)==0);
+    NSUInteger n=src.length/sizeof(HWalkEdge);const HWalkEdge *in=src.bytes;
+    NSMutableData *copy=[NSMutableData dataWithLength:n*sizeof(HSearchOracleEdge)];
+    HSearchOracleEdge *out=copy.mutableBytes;
+    NSData *table=[net valueForKey:@"crossingCosts"];
+    HCheck(table.length%sizeof(HWalkCrossing)==0);
+    const HWalkCrossing *crossings=table.bytes;
+    NSUInteger used=0;
+    for(NSUInteger i=0;i<n;++i) {
+        HCheck(!in[i].hasCrossing || in[i].crossingIndex<table.length/sizeof(*crossings));
+        used+=in[i].hasCrossing;
+        out[i]=(HSearchOracleEdge){in[i].to,HWalkCrossingID(in[i],crossings),HWalkCost(in[i],crossings),in[i].lanes};
+    }
+    HCheck(used==2*(table.length/sizeof(*crossings)));
+    HCheck(src.length+table.length<=12*n);
+    return copy;
+}
 typedef struct {int node;float score;} HSearchOracleItem;
 static void OraclePush(NSMutableData *heap,HSearchOracleItem item) {
     NSUInteger i=heap.length/sizeof(item);[heap appendBytes:&item length:sizeof(item)];
@@ -1290,16 +1320,166 @@ static int OraclePop(NSMutableData *heap) {
     if(n)q[i]=last;
     heap.length=n*sizeof(*q);return out.node;
 }
+static uint32_t WalkPacketStamp(NSData *data) {
+    const uint8_t *b=data.bytes;uint32_t h=2166136261u;
+    for(NSUInteger i=0;i<data.length;i++)h=(h^b[i])*16777619u;
+    return h;
+}
+static void CheckCompactFootwaySidecar(void) {
+    NSMutableDictionary *g=[DwellGraph(nil) mutableCopy];
+    NSData *encoded=[[NSData alloc] initWithBase64EncodedString:g[@"packed"] options:0];
+    NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw);
+    NSDictionary *valid=@{@"version":@1,@"edgeCount":@3,@"sourceStamp":@(WalkPacketStamp(raw)),@"bits":@"AQ=="};
+    for(int test=0;test<5;test++){
+        NSMutableDictionary *side=[valid mutableCopy];
+        if(test==1)side[@"sourceStamp"]=@0;if(test==2)side[@"edgeCount"]=@4;
+        if(test==3)side[@"bits"]=@"gQ==";if(test==4)side[@"bits"]=@"AAEA";
+        g[@"compactWalks"]=side;
+        HWalkNetwork *net=[[HWalkNetwork alloc]initWithData:g city:(id<HCity>)[HDetourCityFixture new]];HCheck(net);
+        __attribute__((objc_precise_lifetime)) NSData *info=OracleEdges(net),*offData=[net valueForKey:@"offsets"];
+        const uint32_t *off=offData.bytes;const HSearchOracleEdge *edges=info.bytes;int correct=0;
+        for(int a=0;a<4;a++)for(uint32_t j=off[a];j<off[a+1];j++){
+            uint8_t expected=(test||!((a==0&&edges[j].to==1)||(a==1&&edges[j].to==0)))?0:a==0?4:8;
+            HCheck(edges[j].lanes==expected);correct++;
+        }
+        HCheck(correct==6);
+    }
+}
+// Independent base-game oracle. A signed-stop waiting leaf is not a public
+// street destination. Reconstruct the entire pre-extension PWN1 from its
+// authenticated-by-structure immutable prefix; do not compare a second copy
+// of the new public/private filter against itself or silently skip queries.
+static NSDictionary *BaselinePublicWalkGraph(NSDictionary *g) {
+    NSArray *pads=g[@"busQueuePads"];if(!pads.count){
+        if(!g[@"compactWalks"]&&!g[@"groundApproachRooms"])return g;
+        NSMutableDictionary *base=[g mutableCopy];[base removeObjectForKey:@"compactWalks"];[base removeObjectForKey:@"groundApproachRooms"];return base.copy;
+    }
+    NSData *encoded=[[NSData alloc]initWithBase64EncodedString:g[@"packed"] options:0];
+    NSData *raw=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw.length>=16);
+    const uint8_t *base=raw.bytes,*p=base+4;HCheck(!memcmp(base,"PWN1",4));
+    uint32_t n=ChoiceRead(&p),e=ChoiceRead(&p),k=ChoiceRead(&p),extra=(uint32_t)pads.count;HCheck(n>extra&&e>extra);
+    uint32_t oldN=n-extra,oldE=e-extra;HCheck(raw.length==16+8ull*n+13ull*e+5ull*k);
+    const uint8_t *points=p,*edges=points+8ull*n,*places=edges+13ull*e;
+    p=edges;for(uint32_t i=0;i<e;i++){
+        uint32_t a=ChoiceRead(&p),b=ChoiceRead(&p),sig=ChoiceRead(&p);uint8_t flags=*p++;
+        if(i<oldE){HCheck(a<oldN&&b<oldN);continue;}
+        NSArray *row=pads[i-oldE];HCheck(row.count==2&&[row[0] unsignedIntValue]<oldN&&[row[1] unsignedIntValue]==oldN+i-oldE);
+        HCheck(a<oldN&&b==[row[1] unsignedIntValue]&&sig==UINT32_MAX&&flags==0);
+    }
+    p=places;for(uint32_t i=0;i<k;i++){HCheck(ChoiceRead(&p)<oldN);++p;}
+    uint32_t header[]={CFSwapInt32HostToLittle(oldN),CFSwapInt32HostToLittle(oldE),CFSwapInt32HostToLittle(k)};
+    NSMutableData *public=[NSMutableData data];[public appendBytes:base length:4];[public appendBytes:header length:sizeof(header)];
+    [public appendBytes:points length:8ull*oldN];[public appendBytes:edges length:13ull*oldE];[public appendBytes:places length:5ull*k];
+    NSData *compressed=[public compressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(compressed.length>0);
+    NSMutableDictionary *actual=[g mutableCopy];actual[@"packed"]=[compressed base64EncodedStringWithOptions:0];[actual removeObjectForKey:@"busQueuePads"];
+    // The full independent A* oracle below must see the *original* edge
+    // cost bits, not the geometry-only shortcut packet under test.
+    [actual removeObjectForKey:@"compactWalks"];[actual removeObjectForKey:@"groundApproachRooms"];return actual.copy;
+}
+static void ValidateActualCompactWalkEdges(HWalkNetwork *net,NSDictionary *g) {
+    NSDictionary *side=g[@"compactWalks"];if(!side)return;
+    NSData *enc=[[NSData alloc] initWithBase64EncodedString:g[@"packed"] options:0];
+    NSData *raw=[enc decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];HCheck(raw);
+    const uint8_t *p=(const uint8_t *)raw.bytes+4;uint32_t n=ChoiceRead(&p),e=ChoiceRead(&p);(void)ChoiceRead(&p);p+=8ull*n;
+    NSData *data=[[NSData alloc] initWithBase64EncodedString:side[@"bits"] options:0];
+    HCheck(data.length==(e+3)/4&&[side[@"sourceStamp"] isEqual:@(WalkPacketStamp(raw))]);
+    const uint8_t *mask=data.bytes;__attribute__((objc_precise_lifetime)) NSData *edgesData=OracleEdges(net),*offData=[net valueForKey:@"offsets"];
+    const HSearchOracleEdge *edges=edgesData.bytes;const uint32_t *off=offData.bytes;
+    NSMutableData *cursor=[offData mutableCopy];uint32_t *next=cursor.mutableBytes;
+    HCheck(offData.length==(n+1)*sizeof(*off)&&off[n]==2*e);
+    HCheck(edgesData.length==off[n]*sizeof(*edges));
+    NSUInteger compact=0;
+    for(uint32_t i=0;i<e;i++){
+        uint32_t a=ChoiceRead(&p),b=ChoiceRead(&p);int32_t crossing=(int32_t)ChoiceRead(&p);uint8_t orig=*p++;
+        unsigned extra=(mask[i>>2]>>(2*(i&3)))&3u;
+        HCheck(!(orig&extra)&&(!extra||crossing==-1));compact+=extra!=0;
+        uint8_t forward=orig|(extra<<2);
+        // Parse the original and additional masks independently: on the
+        // reverse adjacency a left becomes a right at each physical width.
+        uint8_t reverse=((orig&1u)<<1)|((orig&2u)>>1)|((extra&1u)<<3)|((extra&2u)<<1);
+        HCheck(next[a]<off[a+1]&&next[b]<off[b+1]);
+        HSearchOracleEdge ab=edges[next[a]++],ba=edges[next[b]++];
+        HCheck(ab.to==b&&ba.to==a&&ab.lanes==forward&&ba.lanes==reverse);
+        HCheck(ab.crossing==crossing&&ba.crossing==crossing&&ab.cost==ba.cost);
+    }
+    for(uint32_t i=0;i<n;++i)HCheck(next[i]==off[i+1]);
+    HCheck(compact>0);printf("PASS: %lu of %u public edges with compact passing geometry; every directed edge retains cooked adjacency order, crossing identity and lane mask.\n",(unsigned long)compact,e);
+}
+static void ValidateActualApproachRooms(HWalkNetwork *network,LCCityMap *city){
+    NSDictionary *packet=city.pedestrianNetwork[@"groundApproachRooms"];if(!packet)return;
+    NSDictionary *decoded=[network valueForKey:@"approachRooms"];NSArray *rows=packet[@"rows"];
+    HCheck(rows.count&&decoded.count==rows.count);
+    // Stale source, fake ordinary endpoint and invalid room lists fail
+    // closed; old graph remains readable and all stock routes remain.
+    for(int mode=0;mode<4;mode++){
+        NSMutableDictionary *d=[city.pedestrianNetwork mutableCopy],*bad=[packet mutableCopy];
+        if(mode==0)bad[@"sourceStamp"]=@([packet[@"sourceStamp"] unsignedIntValue]+1u);
+        else{
+            NSMutableArray *wrong=[rows mutableCopy],*row=[wrong[0] mutableCopy];
+            if(mode==1)row[1]=row[0];else if(mode==2)row[3]=@[@[@0,@0,@100]];
+            else {NSInteger badWalk=-1;for(LCLocalZebraCrossing *cross in city.localYieldCrossings)if(!cross.ground){badWalk=cross.walk;break;} HCheck(badWalk>=0);row[2]=@(badWalk);}
+            wrong[0]=row;bad[@"rows"]=wrong;
+        }
+        d[@"groundApproachRooms"]=bad;HWalkNetwork *fallback=[[HWalkNetwork alloc]initWithData:d city:city];HCheck(fallback&&![[(NSDictionary *)[fallback valueForKey:@"approachRooms"] allKeys] count]);
+    }
+    NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];HCheck(models.count);
+    NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
+    NSUInteger examined=0,samples=0;
+    for(NSArray *row in rows){
+        typedef struct {simd_float2 center;float radius;} HOracleLandingRoom;
+        NSData *bytes=decoded[row[0]];HCheck(bytes.length==[row[3] count]*sizeof(HOracleLandingRoom));NSUInteger index=0;
+        for(NSArray *room in row[3]){
+            simd_float2 center={[room[0] floatValue],[room[1] floatValue]};float radius=[room[2] floatValue];
+            HOracleLandingRoom native;memcpy(&native,(const uint8_t *)bytes.bytes+index++*sizeof(native),sizeof(native));
+            HCheck(simd_equal(native.center,center)&&native.radius==radius);
+            for(NSInteger j=0;j<city.parkingCount;++j){
+                simd_float3 pose=[city parkingPose:j];HCarModel *m=byID[[city parkingModel:j]];HCheck(m);
+                float search=radius+simd_length(m.halfSize)+.38f;if(simd_distance_squared(center,pose.xy)>search*search)continue;
+                simd_float2 u=HForward(pose.z),v={-u.y,u.x},d=center-pose.xy;
+                simd_float2 q=simd_abs((simd_float2){simd_dot(d,v),simd_dot(d,u)})-m.halfSize;
+                float clearance=simd_length(simd_max(q,(simd_float2){0,0}))+fminf(fmaxf(q.x,q.y),0);
+                HCheck(clearance>=radius+.37f); // native actual body, original .38m cooker margin (1cm float/quantization)
+            }
+            int rings=MAX(1,(int)ceilf(radius/.22f));
+            for(int j=0;j<=rings;++j){
+                float r=radius*j/rings;int steps=MAX(1,(int)ceilf(2*M_PI*r/.22f));
+                for(int k=0;k<steps;++k){
+                    float angle=2*M_PI*k/steps;simd_float2 p=center+r*(simd_float2){cosf(angle),sinf(angle)};
+                    NSNumber *ground=[city groundSurfaceAt:p];HCheck(ground&&![city blocks:p radius:.24f altitude:[city surface:p from:nil] travelHeight:nil]);samples++;
+                }
+            }
+            examined++;
+        }
+    }
+    printf("PASS: %lu actual physically certified ordinary ground dry approach rooms / %lu physical native ground and 24cm collision samples; every fitted public parked body retains surveyed room clearance.\n",(unsigned long)examined,(unsigned long)samples);
+}
+
 static void CheckSearchActual(void) {
     LCCityMap *city=HTestCity();if(!city.pedestrianNetwork)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];HCheck(network);
-    NSData *nodeData=[network valueForKey:@"nodes"],*edgeData=[network valueForKey:@"edges"],
-        *offData=[network valueForKey:@"offsets"],*rootData=[network valueForKey:@"components"];
+    ValidateActualCompactWalkEdges(network,city.pedestrianNetwork);
+    ValidateActualApproachRooms(network,city);
+    NSDictionary *baseGraph=BaselinePublicWalkGraph(city.pedestrianNetwork);
+    HWalkNetwork *reference=baseGraph==city.pedestrianNetwork?network:[[HWalkNetwork alloc]initWithData:baseGraph city:city];HCheck(reference);
+    __attribute__((objc_precise_lifetime)) NSData *nodeData=[reference valueForKey:@"nodes"],*edgeData=OracleEdges(reference),
+        *offData=[reference valueForKey:@"offsets"],*rootData=[reference valueForKey:@"components"];
+    // Every extra terminal really connects in both directions. The original
+    // 768 searches below run on exactly the old streets/indices, and the
+    // independent heap must match the new runtime on every original node.
+    for(NSArray *pair in city.pedestrianNetwork[@"busQueuePads"]) {
+        int canonical=[pair[0] intValue],pad=[pair[1] intValue];simd_int2 no={-1,-1};
+        HCheck([network searchFrom:canonical to:pad avoid:no]&&[network searchFrom:pad to:canonical avoid:no]);
+    }
     const simd_float2 *points=nodeData.bytes;int n=(int)(nodeData.length/sizeof(*points));
+    __attribute__((objc_precise_lifetime)) NSData *liveEdges=OracleEdges(network);
+    NSData *liveOffsets=[network valueForKey:@"offsets"];
+    const uint32_t *starts=liveOffsets.bytes;
+    uint32_t liveNodes=(uint32_t)(liveOffsets.length/sizeof(*starts)-1);
+    const HSearchOracleEdge *live=liveEdges.bytes;NSUInteger liveCount=liveEdges.length/sizeof(*live);
     const HSearchOracleEdge *edges=edgeData.bytes;const uint32_t *off=offData.bytes;const int *roots=rootData.bytes;
-    float *d=malloc(n*sizeof(*d));int *prev=malloc(n*sizeof(*prev));
+    float *d=malloc(n*sizeof(*d)),*oracleCongestion=malloc(n*sizeof(*oracleCongestion));int *prev=malloc(n*sizeof(*prev));
     HSearchOracleEdge *via=malloc(n*sizeof(*via));uint8_t *closed=malloc(n);
-    HCheck(d&&prev&&via&&closed);
+    HCheck(d&&oracleCongestion&&prev&&via&&closed);
     NSMutableArray<HPerson *> *people=[NSMutableArray array];
     [network setValue:people forKey:@"activePeople"];
     NSUInteger queries=0,failures=0,caps=0;uint64_t legacyWork=0,candidateWork=0;
@@ -1314,6 +1494,7 @@ static void CheckSearchActual(void) {
         // Actual adjacency and a valid current route index for all
         // sampled congestion locations. No city or live actor is moved.
         [people removeAllObjects];
+        memset(oracleCongestion,0,n*sizeof(*oracleCongestion));
         int a=from;
         for(int i=0;i<24;i++) {
             uint32_t count=off[a+1]-off[a];if(!count)break;
@@ -1324,16 +1505,17 @@ static void CheckSearchActual(void) {
             [agenda setValue:@{@1:@(b)} forKey:@"nodesAt"];
             walker.agenda=agenda;HPatrol *patrol=[HPatrol new];
             patrol.route=@[HBox(points[a]),HBox(points[b])];patrol.next=1;walker.patrol=patrol;
+            oracleCongestion[a]+=5;
+            oracleCongestion[b]+=2.5f;
             [people addObject:walker];a=b;
         }
         simd_int2 avoid=q%5==0?(simd_int2){from,(int)edges[off[from]].to}:(simd_int2){-1,-1};
         double start=CFAbsoluteTimeGetCurrent();
         BOOL found=[network searchFrom:from to:goal avoid:avoid];
         newTime+=CFAbsoluteTimeGetCurrent()-start;
-        NSData *congData=[network valueForKey:@"searchCongestion"],*actualDistance=[network valueForKey:@"searchDistance"],
-            *actualPrev=[network valueForKey:@"searchPrevious"],*actualVia=[network valueForKey:@"searchVia"],
-            *actualClosed=[network valueForKey:@"searchClosed"];
-        const float *congestion=congData.bytes;
+        NSData *actualState=[network valueForKey:@"searchState"],*actualDistance=[network valueForKey:@"searchDistance"],
+            *actualVia=[network valueForKey:@"searchVia"];
+        HCheck(actualState.length>=n);
         start=CFAbsoluteTimeGetCurrent();
         memset(closed,0,n);for(int i=0;i<n;++i)d[i]=INFINITY;
         d[from]=0;prev[from]=-1;NSMutableData *heap=[NSMutableData data];
@@ -1343,7 +1525,7 @@ static void CheckSearchActual(void) {
             a=OraclePop(heap);if(closed[a])continue;closed[a]=1;expanded++;
             if(a==goal)break;
             for(uint32_t j=off[a];j<off[a+1];j++) {
-                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,congestion[b]);
+                HSearchOracleEdge e=edges[j];int b=e.to;float cost=d[a]+e.cost+fminf(20,oracleCongestion[b]);
                 if(e.crossing<0)cost+=e.cost*(e.lanes==0?.45f:e.lanes==3?0:.15f);
                 if((a==avoid.x&&b==avoid.y)||(a==avoid.y&&b==avoid.x))continue;
                 if(cost>=d[b]||cost>440)continue;
@@ -1354,17 +1536,27 @@ static void CheckSearchActual(void) {
         BOOL expected=closed[goal]!=0;
         if(expected){float length=0;for(int i=goal;i!=from;i=prev[i])length+=via[i].cost;expected=!(length>310);}
         oldTime+=CFAbsoluteTimeGetCurrent()-start;
-        HCheck(expected==found&&!memcmp(closed,actualClosed.bytes,n)&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
-        const int *ap=actualPrev.bytes;const HSearchOracleEdge *av=actualVia.bytes;
-        for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i]))
-            HCheck(ap[i]==prev[i]&&av[i].to==via[i].to&&av[i].crossing==via[i].crossing&&av[i].cost==via[i].cost&&av[i].lanes==via[i].lanes);
+        HCheck(expected==found&&!memcmp(d,actualDistance.bytes,n*sizeof(*d)));
+        const uint8_t *state=actualState.bytes;
+        for(int i=0;i<n;i++) {
+            HCheck(((state[i]&0x80)!=0)==(closed[i]!=0));
+            HCheck(2.5f*(state[i]&0x0f)==fminf(20,oracleCongestion[i]));
+        }
+        const uint32_t *av=actualVia.bytes;
+        HCheck(actualVia.length>=n*sizeof(*av));
+        for(int i=0;i<n;i++)if(i!=from&&isfinite(d[i])){
+            HCheck(av[i]<liveCount); HSearchOracleEdge actual=live[av[i]];
+            HCheck(HWalkOrigin(starts,liveNodes,av[i])==(uint32_t)prev[i]);
+            HCheck(starts[prev[i]]<=av[i]&&av[i]<starts[prev[i]+1]);
+            HCheck(actual.to==via[i].to&&actual.crossing==via[i].crossing&&actual.cost==via[i].cost&&(actual.lanes&3u)==via[i].lanes);
+        }
         queries++;failures+=!found;caps+=expanded==3500;
         candidateWork+=expanded;legacyWork+=expanded*(found?1:2);
     }
     HCheck(queries>0);
     printf("Native exact A* oracle: %lu queries, %lu failed, %lu capped; old minimum work %llu vs %llu expansions; legacy single graph %.3fms, candidate graph+congestion %.3fms (not like-for-like).\n",
         (unsigned long)queries,(unsigned long)failures,(unsigned long)caps,(unsigned long long)legacyWork,(unsigned long long)candidateWork,oldTime*1000,newTime*1000);
-    free(d);free(prev);free(via);free(closed);
+    free(d);free(oracleCongestion);free(prev);free(via);free(closed);
     puts("PASS: native original A* exact graph costs, predecessor edges, queue tie/closed set and bounded failures retained.");
 }
 
@@ -1372,6 +1564,7 @@ static void CheckIndexedChoiceActual(void) {
     LCCityMap *city=HTestCity();NSDictionary *packed=city.pedestrianNetwork;
     if(!packed)return;
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:packed city:city];HCheck(network);
+    packed=BaselinePublicWalkGraph(packed); // independent actual old road/goal/lookup oracle; candidate remains full
     NSData *encoded=[[NSData alloc]initWithBase64EncodedString:packed[@"packed"] options:0];
     NSData *data=[encoded decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:nil];
     HCheck(data.length>=16&&!memcmp(data.bytes,"PWN1",4));
@@ -1474,12 +1667,15 @@ static void CheckActualDwellAnchors(void) {
             [foci addObject:facility[@"point"]];
         for(NSArray *focus in foci) focusSites[[NSString stringWithFormat:@"%.3f/%.3f",[focus[0] floatValue],[focus[1] floatValue]]]=name;
     }
+    NSMutableIndexSet *seating=[NSMutableIndexSet indexSet];
+    for(NSArray *row in packed[@"benchSeating"][@"anchors"]) [seating addIndex:[row[0] unsignedIntegerValue]];
     for(NSArray *row in dwell[@"anchors"]) {
         int node=[row[0] intValue],kind=[row[1] intValue];
         HCheck(node>=0&&node<n&&kind>=0&&kind<5&&degree[node]==1&&neighbor[node]>=0);
         simd_float2 point=points[node],focus={[row[2] floatValue],[row[3] floatValue]};
         HCheck(![city blocks:point radius:.24f altitude:[city surface:point from:nil] travelHeight:nil]);
         counts[kind]++;
+        if(kind==HWalkPark&&[seating containsIndex:node])continue;
         // Test actual shop/park/transit behavior using their genuine
         // surveyed leaf approach, not teleported or fabricated actors.
         NSString *site=kind==HWalkPark ? focusSites[[NSString stringWithFormat:@"%.3f/%.3f",focus.x,focus.y]] : nil;
@@ -1946,7 +2142,7 @@ static void CheckPurposefulCrowd(void) {
         NSUInteger near=0;
         for(NSUInteger i=0;i<people.count;i++){
             HPerson *p=people[i];near+=simd_distance(p.position,focus.position)<50;typed+=p.agenda.destination!=HWalkStreet;steps++;
-            blocked+=[map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+            blocked+=ActualCrowdBlocked(map,p);
             for(NSUInteger j=0;j<i;j++){
                 float gap=simd_distance(p.position,people[j].position);minimum=fminf(gap,minimum);
                 closePairs+=gap<.47f;
@@ -1968,6 +2164,11 @@ static void CheckPurposefulCrowd(void) {
 // Exercise the off-camera admission ring over the actual connected map. Cold
 // teleports are a stress case; continuous travel verifies the density fix is
 // useful during ordinary gameplay, not just after the camera sits still.
+static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p){
+    if(p.benchProgress){HCheck(p.benchFixture&&p.benchFloor&&HBenchMotionForAppearance(p.appearance));
+        HCheck(p.agenda.destination==HWalkPark);return ![map publicBench:p.benchFixture.unsignedIntegerValue clearAt:p.position radius:.34f floor:p.benchFloor.floatValue];}
+    return [map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+}
 static void CheckCrowdLeg(HWalkNetwork *network,LCCityMap *map,NSMutableArray<HPerson *> *people,
                           simd_float2 from,simd_float2 to,float *time,float duration,const char *label,
                           NSUInteger minimum50,NSUInteger minimum80,NSMutableDictionary *identities,NSMutableDictionary *trips) {
@@ -1990,7 +2191,7 @@ static void CheckCrowdLeg(HWalkNetwork *network,LCCityMap *map,NSMutableArray<HP
         for(HPerson *p in people)[p followObjective:.1f time:*time];
         if(tick%10==0)for(NSUInteger i=0;i<people.count;i++) {
             HPerson *p=people[i];
-            blocked+=[map blocks:p.position radius:.24f altitude:[map surface:p.position from:nil] travelHeight:nil];
+            blocked+=ActualCrowdBlocked(map,p);
             for(NSUInteger j=0;j<i;j++)overlaps+=simd_distance_squared(p.position,people[j].position)<.47f*.47f;
         }
         *time+=.1f;
@@ -2328,8 +2529,393 @@ static void CheckRealLaneCrossing(void) {
         stopped|=car.speed<.2f;
         if(walker.position.x<intersection.x-2.f && simd_distance(car.position,carStart)>6){crossed=YES;break;}
     }
-    HCheck(crossed && stopped && minGap>=.24f);
+    NSCAssert(crossed && stopped && minGap>=.24f,
+              @"Zebra flow %ld crossed=%d stopped=%d gap=%.3f pedestrian offset=%.3f car travel=%.3f speed=%.3f",
+              (long)flow,crossed,stopped,minGap,walker.position.x-intersection.x,simd_distance(car.position,carStart),car.speed);
     printf("PASS: actual flow %ld yields on its green pedestrian zebra and both resume naturally; min body gap %.2fm.\n",(long)flow,minGap);
+}
+
+// Actual authored deck-edge lowered curbs must be real physical mesh
+// support, not merely a graph/paint record. Probe both foot-width edges.
+static void CheckNativeLocalRampCurbSupport(void) {
+    NSDictionary *layout=LCReadCityJSON(HTestSurvey().directory,@"layout.json",NULL);
+    NSArray *rows=layout[@"transportWayfinding"][@"crossings"];
+    if(!rows.count)return;
+    LCCityMap *city=HTestCity();
+    for(NSDictionary *row in rows){
+        NSArray *slopes=row[@"curbRamps"];HCheck(slopes.count==2);
+        NSInteger w=[row[@"walk"] integerValue];
+        HCheck(w>=0&&w<city.walkCount&&![city crossing:w]);
+        NSArray<NSValue *> *loop=[city walkPoints:w];HCheck(loop.count>=4&&loop.count%2==0);
+        NSArray<NSValue *> *zebra=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
+        float maxStep=0;NSUInteger deckOnly=0,probes=0;
+        simd_float2 dir=simd_normalize(HVec(zebra.lastObject)-HVec(zebra.firstObject)),across={-dir.y,dir.x};
+        for(int lateral=-1;lateral<=1;lateral++){
+            float prev=NAN;
+            for(NSUInteger i=0;i+1<zebra.count;i++){
+                simd_float2 a=HVec(zebra[i])+across*(.35f*lateral),b=HVec(zebra[i+1])+across*(.35f*lateral);
+                int steps=MAX(1,(int)ceilf(simd_distance(a,b)/.10f));
+                for(int j=0;j<=steps;j++){
+                    simd_float2 p=a+(b-a)*((float)j/steps);
+                    NSNumber *ground=[city groundSurfaceAt:p],*deck=[city deckSurfaceAt:p elevation:[city bed:p] tolerance:.22f];
+                    HCheck(ground||deck);
+                    float y=[city surface:p from:nil];
+                    HCheck((deck&&fabsf(y-deck.floatValue)<.025f)||(ground&&fabsf(y-ground.floatValue)<.025f));
+                    HCheck(![city blocks:p radius:lateral==0?.38f:.038f altitude:-INFINITY travelHeight:@(y)]);
+                    if(!ground&&deck)deckOnly++;
+                    if(isfinite(prev))maxStep=fmaxf(maxStep,fabsf(y-prev));
+                    prev=y;probes++;
+                }
+            }
+        }
+        HCheck(deckOnly>45);
+        for(NSArray *slope in slopes){
+            HCheck(slope.count==5&&fabsf([slope[4] floatValue]-.78f)<.001f);
+            simd_float2 edge={[slope[0] floatValue],[slope[1] floatValue]},v={[slope[2] floatValue],[slope[3] floatValue]},side={-v.y,v.x};
+            HCheck(fabsf(simd_length(v)-1.f)<.001f);
+            NSNumber *d=[city deckSurfaceAt:edge elevation:[city bed:edge] tolerance:.22f];
+            // Quantized boundary can fall a millimetre outside the triangle.
+            if(!d)d=[city deckSurfaceAt:edge-v*.012f elevation:[city bed:edge] tolerance:.22f];
+            HCheck(d!=nil);
+            for(int lateral=-1;lateral<=1;lateral++){
+                float previous=d.floatValue,first=NAN,last=NAN,firstRise=NAN,lastRise=NAN,step=0;
+                for(int i=1;i<=16;i++){
+                    simd_float2 p=edge+v*(1.56f*i/16.f)+side*(.35f*lateral);
+                    NSNumber *ground=[city groundSurfaceAt:p];HCheck(ground);
+                    float y=ground.floatValue;
+                    HCheck(![city blocks:p radius:lateral==0?.38f:.038f altitude:-INFINITY travelHeight:@(y)]);
+                    if(!isfinite(first)){first=y;firstRise=y-[city trafficGround:p];}last=y;lastRise=y-[city trafficGround:p];step=fmaxf(step,fabsf(y-previous));previous=y;
+                }
+                printf("ACTUAL_NATIVE_CURB edge=(%.3f,%.3f) lateral=%d deck=%.4f firstWalk=%.4f farWalk=%.4f maxPhysicalStep=%.4fm.\n",edge.x,edge.y,lateral,d.floatValue,first,last,step);
+                HCheck(step<=.12f&&lastRise-firstRise>.045f);
+            }
+        }
+        printf("ACTUAL_LOWERED_RAMP_SUPPORT walk=%ld probes=%lu deckOnly=%lu maxPhysicalStep=%.4fm.\n",(long)w,(unsigned long)probes,(unsigned long)deckOnly,maxStep);fflush(stdout);
+        HCheck(maxStep<=.12f);
+    }
+}
+
+@interface HWalkNetwork (HLocalRampWitness)
+- (simd_float2)point:(int)i;
+- (BOOL)searchFrom:(int)from to:(int)goal avoid:(simd_int2)avoid;
+- (NSArray<NSValue *> *)geometryFrom:(int)from to:(int)goal gates:(NSMutableDictionary *)gates nodesAt:(NSMutableDictionary *)nodesAt lanes:(BOOL)lanes;
+@end
+
+// Physical new local zebra: actual map, signed stop/curb metadata, actual
+// graded portal lane/native fleet, ordinary unsignalized walking. Include a
+// full-visibility normal arrival and the precise prior late-contact conflict
+// without deleting the failing state. No actor is repositioned after setup.
+static BOOL CheckLocalRampArrival(LCCityMap *city,HWorld *world,NSDictionary *row,NSDictionary *approach,
+                                 NSArray<NSValue *> *zebra,BOOL reverse,int scenario) {
+    NSInteger flow=[approach[@"flow"] integerValue];
+    HCheck(flow>=0&&flow<city.flowCount);
+    NSArray<NSValue *> *lane=[city flowPoints:flow];
+    NSUInteger zebraSegment=0,laneSegment=0;
+    simd_float2 hit=0;BOOL found=NO;
+    for(NSUInteger i=0;i+1<zebra.count&&!found;i++)
+        for(NSUInteger j=0;j+1<lane.count&&!found;j++)
+            if(CrossSegments(HVec(zebra[i]),HVec(zebra[i+1]),HVec(lane[j]),HVec(lane[j+1]),&hit)) {
+                zebraSegment=i;laneSegment=j;found=YES;
+            }
+    HCheck(found);
+    simd_float2 first=HVec(zebra.firstObject),last=HVec(zebra.lastObject);
+    simd_float2 walkDir=simd_normalize(last-first);
+    simd_float2 laneDir=simd_normalize(HVec(lane[laneSegment+1])-HVec(lane[laneSegment]));
+    NSUInteger carNext=0,pedNext=1;
+    float legal=[approach[@"speed"] floatValue],sight=[approach[@"brakingSight"] floatValue];
+    HCheck(legal>0&&legal<=10.05f&&sight>=legal*legal/4.5f+2.99f);
+    BOOL emergency=scenario==2,ground=[row[@"surface"] isEqual:@"ground"];
+    float arrivalDistance=ground?sight+([approach[@"centerAt"] floatValue]-[approach[@"stopAt"] floatValue]):sight;
+    simd_float2 carStart=BackFromIntersection(lane,laneSegment,hit,emergency?4.4f:arrivalDistance,&carNext);
+    if(!emergency) {
+        NSArray *reported=approach[@"approach"];
+        simd_float2 expected={ [reported[0] floatValue], [reported[1] floatValue] };
+        HCheck(simd_distance(carStart,expected)<.09f);
+    } else HCheck(simd_distance(carStart,hit)>4.3f);
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
+    NSMutableArray *route=[zebra mutableCopy];
+    if(scenario==1) {
+        // Start on the actual original safe sidewalk node and traverse its
+        // certified connector into the same curb; this creates a genuinely
+        // later arrival without teleporting the pedestrian into the lane.
+        int side=reverse?1:0;
+        int from=[row[@"connectedOldNodes"][side] intValue],curb=[row[@"curbNodes"][side] intValue];
+        NSMutableDictionary *gates=[NSMutableDictionary dictionary],*nodes=[NSMutableDictionary dictionary];
+        HCheck([network searchFrom:from to:curb avoid:(simd_int2){-1,-1}]);
+        NSArray<NSValue *> *access=[network geometryFrom:from to:curb gates:gates nodesAt:nodes lanes:NO];
+        HCheck(access.count>=2&&gates.count==0&&simd_distance(HVec(access.lastObject),first)<.005f);
+        float len=0;for(NSUInteger i=1;i<access.count;i++)len+=simd_distance(HVec(access[i]),HVec(access[i-1]));
+        HCheck(len>.05f&&len<8.f);
+        route=[access mutableCopy];
+        [route addObjectsFromArray:[zebra subarrayWithRange:NSMakeRange(1,zebra.count-1)]];
+        printf("Native actual sidewalk approach node%d→curb%d %.3fm.\n",from,curb,len);
+    }
+    simd_float2 pedStart=HVec(route.firstObject);
+    if(emergency)pedStart=BackFromIntersection(zebra,zebraSegment,hit,1.25f,&pedNext);
+    // Initial observation position is selected on actual collision-clear
+    // ground outside the route. No movement of either actor after setup.
+    BOOL observer=NO;
+    for(int radius=10;radius<=20&&!observer;radius+=2)for(int a=0;a<16&&!observer;a++){
+        float angle=(float)a*(float)M_PI/8;
+        simd_float2 p=hit+((simd_float2){cosf(angle),sinf(angle)})*radius;
+        NSNumber *y=[city groundSurfaceAt:p];
+        if(y&&fabsf(simd_dot(p-hit,walkDir))>7.f&&![city blocks:p radius:.38f altitude:-INFINITY travelHeight:y]){
+            [world.player enter:HActivityOnFoot vehicle:nil at:p];observer=YES;
+        }
+    }
+    HCheck(observer);
+    HPerson *walker=Person(@"actual-ramp-zebra-walker",pedStart,HBearing(HVec(route[pedNext])-pedStart),@"local");
+    HWalkAgenda *agenda=[HWalkAgenda new];
+    [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"retreat"];
+    walker.agenda=agenda;
+    HPatrol *walk=Patrol(route,1.5,(int)pedNext);
+    walk.crossing=nil;walk.waiting=NO;walker.patrol=walk;
+    HCar *car=Car(@"actual-ramp-zebra-driver",carStart,HBearing(HVec(lane[carNext])-carStart),1);
+    car.speed=emergency?fminf(8,legal):legal;
+    float initial=car.speed;
+    HPatrol *drive=Patrol(lane,emergency?initial:[city flowSpeed:flow],(int)carNext);
+    drive.flow=@(flow);car.patrol=drive;
+    // The full normal route uses the exact legal speed and grade profile.
+    // The emergency case deliberately retains the original reviewed late
+    // fixture's native patrol setup to reproduce its precise failure.
+    if(!emergency){
+        drive.heights=[city flowHeights:flow];drive.speedProfile=[city flowSpeedProfile:flow];
+        drive.yieldSegments=[city flowYieldSegments:flow];
+    }
+    car.travelHeight=@([city surface:carStart from:nil]);
+    world.cars=@[car];world.npcs=@[walker];
+    float minGap=INFINITY,furthestCar=-INFINITY,furthestPed=-INFINITY,minCarSpeed=INFINITY;
+    BOOL stopped=NO,yielded=NO,passed=NO;
+    float clear=ground?simd_dot(last-hit,walkDir)-.18f:fminf(1.7f,simd_dot(last-hit,walkDir)-.18f);
+    HCheck(clear>.8f);
+    for(int i=1;i<=1800;i++) {
+        Tick(world,(HarborInput){0});
+        minGap=fminf(minGap,[car bodySignedDistanceTo:walker.position]);
+        furthestCar=fmaxf(furthestCar,simd_dot(car.position-hit,laneDir));
+        furthestPed=fmaxf(furthestPed,simd_dot(walker.position-hit,walkDir));
+        if(furthestPed<clear) {
+            minCarSpeed=fminf(minCarSpeed,car.speed);
+            stopped|=car.speed<.2f;
+            yielded|=car.speed<initial-1.f;
+        }
+        if(i%300==0) {
+            simd_float2 nose=HForward(car.yaw),right={-nose.y,nose.x},delta=walker.position-car.position;
+            printf("Ramp native trace scenario%d reverse%d tick%d walker=(%.3f,%.3f) car=(%.3f,%.3f) speed %.3f/%.3f longitudinal %.3f lateral %.3f body %.3f.\n",
+                   scenario,reverse,i,walker.position.x,walker.position.y,car.position.x,car.position.y,walker.speed,car.speed,simd_dot(delta,nose),simd_dot(delta,right),[car bodySignedDistanceTo:walker.position]);
+        }
+        if(furthestPed>=clear&&furthestCar>4.0f){passed=YES;break;}
+    }
+    printf("%s walk=%ld scenario=%d reverse=%d flow=%ld legal=%.3f sight=%.3f initial=%.3f minCarspeed=%.3f minBodyGap=%.3f stopped=%d yielded=%d pedAdvance=%.3f carAdvance=%.3f bothResumed=%d elapsed=%.3f.\n",
+           ground?"GROUND_ZEBRA_RESULT":"RAMP_RESULT",(long)[row[@"walk"] integerValue],scenario,reverse,(long)flow,legal,sight,initial,minCarSpeed,minGap,stopped,yielded,furthestPed,furthestCar,passed,world.elapsed);
+    fflush(stdout);
+    // A normal crossing that harmlessly clears before the driver reaches it
+    // need not force a full stop. The exact emergency witness must stop and
+    // resume; the same collision safety bound is retained for every case.
+    return passed&&minGap>=.24f&&(!emergency||stopped);
+}
+static void CheckRealLocalRampCrossings(void) {
+    NSDictionary *layout=LCReadCityJSON(HTestSurvey().directory,@"layout.json",NULL);
+    NSArray *rows=layout[@"transportWayfinding"][@"crossings"];
+    if(NSProcessInfo.processInfo.environment[@"HARBOR_REQUIRE_RAMP_CROSSING"])HCheck(rows.count>0);
+    NSArray<LCLocalZebraCrossing *> *controls=HTestCity().localYieldCrossings;
+    NSUInteger decks=0;for(LCLocalZebraCrossing *cross in controls)if(!cross.ground)decks++;
+    HCheck(rows.count==decks);
+    BOOL all=YES,witnessed=NO;
+    for(NSDictionary *row in rows) {
+        LCCityMap *city=HTestCity();
+        NSInteger w=[row[@"walk"] integerValue];
+        HCheck(w>=0&&w<city.walkCount&&![city crossing:w]);
+        LCLocalZebraCrossing *actual=nil;
+        for(LCLocalZebraCrossing *z in controls)if(z.walk==w){actual=z;break;}
+        HCheck(actual&&actual.approaches.count==[row[@"actualApproaches"] count]);
+        for(LCLocalZebraApproach *stop in actual.approaches){
+            NSDictionary *src=nil;for(NSDictionary *candidate in row[@"actualApproaches"])if([candidate[@"flow"] integerValue]==stop.flow){src=candidate;break;}
+            HCheck(src&&stop.sight>=[src[@"speed"] floatValue]*[src[@"speed"] floatValue]/4.5f+2.99f&&fabsf(stop.sight-[src[@"brakingSight"] floatValue])<.003f&&stop.stopSegment>=0);
+            NSArray *point=src[@"stopPoint"];
+            HCheck(simd_distance(stop.stopPoint,((simd_float2){[point[0] floatValue],[point[1] floatValue]}))<.018f);
+            printf("NATIVE_LOCAL_ZEBRA_STOP walk=%ld flow=%ld segment=%ld offset=%.4fm stop=(%.4f,%.4f) normal=(%.4f,%.4f) sight=%.3fm.\n",
+                   (long)w,(long)stop.flow,(long)stop.stopSegment,stop.stopOffset,stop.stopPoint.x,stop.stopPoint.y,stop.normal.x,stop.normal.y,stop.sight);
+        }
+        NSArray<NSValue *> *loop=[city walkPoints:w];
+        HCheck(loop.count>=4&&loop.count%2==0);
+        NSArray<NSValue *> *zebra=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
+        simd_float2 first=HVec(zebra.firstObject),last=HVec(zebra.lastObject);
+        HCheck([city groundSurfaceAt:first]&&[city groundSurfaceAt:last]);
+        NSUInteger actualDeckPoints=0,probes=0;float maxGradeStep=0,previous=NAN;
+        for(NSUInteger i=0;i+1<zebra.count;i++) {
+            simd_float2 a=HVec(zebra[i]),b=HVec(zebra[i+1]);
+            int steps=MAX(1,(int)ceilf(simd_distance(a,b)/.10f));
+            for(int j=0;j<=steps;j++) {
+                simd_float2 p=a+(b-a)*((float)j/steps);
+                NSNumber *ground=[city groundSurfaceAt:p],*deck=[city deckSurfaceAt:p elevation:[city bed:p] tolerance:.21f];
+                HCheck(ground||deck);
+                float y=[city surface:p from:nil];
+                HCheck((deck&&fabsf(y-deck.floatValue)<.025f)||(ground&&fabsf(y-ground.floatValue)<.025f));
+                HCheck(![city blocks:p radius:.38f altitude:-INFINITY travelHeight:@(y)]);
+                if(!ground&&deck)actualDeckPoints++;
+                if(isfinite(previous))maxGradeStep=fmaxf(maxGradeStep,fabsf(y-previous));
+                previous=y;probes++;
+            }
+        }
+        HCheck(actualDeckPoints>15&&maxGradeStep<=.12f);
+        printf("RAMP_SUPPORT walk=%ld probes=%lu deckOnly=%lu maxStep=%.4fm.\n",(long)w,(unsigned long)probes,(unsigned long)actualDeckPoints,maxGradeStep);
+        NSArray *approaches=row[@"actualApproaches"];HCheck(approaches.count>0);
+        for(NSDictionary *approach in approaches)for(int reverse=0;reverse<2;reverse++){
+            NSArray *path=reverse?[[zebra reverseObjectEnumerator] allObjects]:zebra;
+            for(int scenario=0;scenario<3;scenario++) {
+                if(scenario==2&&reverse)continue; // exact prior late failure, no duplicate
+                HWorld *world=HTestWorld();
+                BOOL passed=CheckLocalRampArrival((LCCityMap *)world.city,world,row,approach,path,reverse,scenario);
+                all&=passed;witnessed=YES;
+            }
+        }
+    }
+    if(NSProcessInfo.processInfo.environment[@"HARBOR_REQUIRE_RAMP_CROSSING"])HCheck(witnessed);
+    HCheck(all);
+}
+
+// Normal vehicle and two ordinary opposite walkers on the *actual* source
+// zebra and its actual verified passing lanes from the no-progress receipt.
+// Test IDs only select the reproduced fixture; source/runtime fit is generic.
+static BOOL CheckObservedGroundZebraPair(LCCityMap *city,LCLocalZebraCrossing *z,LCLocalZebraApproach *stop) {
+    HWorld *world=HTestWorld();
+    NSArray<NSValue *> *loop=[city walkPoints:z.walk];
+    NSArray<NSValue *> *cross=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
+    NSArray<NSValue *> *lane=[city flowPoints:stop.flow];
+    NSUInteger j=stop.stopSegment+1;
+    simd_float2 initial=BackFromIntersection(lane,stop.stopSegment,stop.stopPoint,stop.sight,&j);
+    HCheck(j>0&&j<lane.count&&simd_distance(initial,stop.stopPoint)>21.f);
+    HCarModel *model=nil;
+    for(HCarModel *m in [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil])
+        if(simd_distance(m.halfSize,(simd_float2){.934f,2.766f})<.004f){HCheck(!model);model=m;}
+    HCheck(model!=nil);
+    HCar *car=[[HCar alloc]initWithID:@"actual-ordinary-zebra-body" position:initial yaw:HBearing(HVec(lane[j])-initial) style:1 model:model];
+    car.speed=[city flowSpeed:stop.flow];
+    HCheck(car.speed>9.6f&&car.speed<9.8f);
+    HPatrol *drive=Patrol(lane,car.speed,(int)j);
+    drive.flow=@(stop.flow);drive.heights=[city flowHeights:stop.flow];drive.speedProfile=[city flowSpeedProfile:stop.flow];
+    drive.yieldSegments=[city flowYieldSegments:stop.flow];car.patrol=drive;
+    car.travelHeight=@([city surface:initial from:nil]);
+
+    NSMutableArray *otherSide=[NSMutableArray arrayWithCapacity:cross.count];
+    for(NSValue *v in cross.reverseObjectEnumerator){
+        simd_float2 q=HVec(v)-z.normal*.68f;NSNumber *floor=[city groundSurfaceAt:q];
+        HCheck(floor&&![city blocks:q radius:.24f altitude:-INFINITY travelHeight:floor]);
+        [otherSide addObject:HBox(q)];
+    }
+    HPerson *east=Person(@"actual-zebra-center-walker",HVec(cross.firstObject),HBearing(z.direction),@"local");
+    HPerson *west=Person(@"actual-zebra-opposite-lane-walker",HVec(otherSide.firstObject),HBearing(-z.direction),@"local");
+    HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
+    NSMutableArray *people=[NSMutableArray arrayWithObjects:east,west,nil];
+    [network setValue:people forKey:@"activePeople"];
+    for(HPerson *p in people){
+        HWalkAgenda *agenda=[HWalkAgenda new];
+        [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"retreat"];
+        p.agenda=agenda;p.patrol=Patrol(p==east?cross:otherSide,p==east?1.82f:1.73f,1);
+    }
+    // A real clear observer does not create another crossing hazard.
+    simd_float2 middle=(z.first+z.last)*.5f;BOOL observed=NO;
+    for(int radius=20;radius<=30&&!observed;radius+=2)for(int a=0;a<16&&!observed;a++){
+        float theta=a*(float)M_PI/8;simd_float2 q=middle+(simd_float2){cosf(theta),sinf(theta)}*radius;
+        NSNumber *floor=[city groundSurfaceAt:q];
+        if(floor&&fabsf(simd_dot(q-middle,z.direction))>15.f&&![city blocks:q radius:.38f altitude:-INFINITY travelHeight:floor]){
+            [world.player enter:HActivityOnFoot vehicle:nil at:q];observed=YES;
+        }
+    }
+    HCheck(observed);world.cars=@[car];world.npcs=people;
+    float minGap=INFINITY,minPeople=INFINITY,minStop=INFINITY,maxForward=-INFINITY;
+    BOOL stopped=NO,eastDone=NO,westDone=NO,passed=NO;
+    for(int tick=1;tick<=2100;tick++){
+        Tick(world,(HarborInput){0});
+        minGap=fminf(minGap,fminf([car bodySignedDistanceTo:east.position],[car bodySignedDistanceTo:west.position]));
+        minPeople=fminf(minPeople,simd_distance(east.position,west.position));
+        eastDone|=simd_distance(east.position,HVec(cross.lastObject))<.20f;
+        westDone|=simd_distance(west.position,HVec(otherSide.lastObject))<.20f;
+        float eastAlong=simd_dot(east.position-z.first,z.direction),westAlong=simd_dot(west.position-z.first,z.direction);
+        BOOL activePaint=(eastAlong>=z.deckMin-.38f&&eastAlong<=z.deckMax+.38f)||
+                         (westAlong>=z.deckMin-.38f&&westAlong<=z.deckMax+.38f);
+        if(activePaint){
+            simd_float2 f=HForward(car.yaw),r={-f.y,f.x};
+            float extent=fabsf(simd_dot(f,stop.normal))*model.halfSize.y+fabsf(simd_dot(r,stop.normal))*model.halfSize.x;
+            minStop=fminf(minStop,simd_dot(stop.stopPoint-car.position,stop.normal)-extent);
+            stopped|=car.speed<.2f;
+        }
+        maxForward=fmaxf(maxForward,simd_dot(car.position-stop.stopPoint,stop.normal));
+        if(eastDone&&westDone&&maxForward>7.f){passed=YES;break;}
+    }
+    printf("ACTUAL_GROUND_OPPOSING_PAIR walk=%ld flow=%ld model=%s carStopped=%d eastFarCurb=%d westFarCurb=%d continued=%d bodyGap=%.3fm pedestrianGap=%.3fm upstreamNose=%.3fm elapsed=%.3fs.\n",
+           (long)z.walk,(long)stop.flow,model.identifier.UTF8String,stopped,eastDone,westDone,passed,minGap,minPeople,minStop,world.elapsed);fflush(stdout);
+    return passed&&stopped&&minGap>=.365f&&minPeople>=.63f&&minStop>=.05f;
+}
+
+static void CheckSeaLevelTriangleContact(LCCityMap *city) {
+    // Exact 14 real packed curb-edge probes revealed by the native audit:
+    // chosen physical WALK triangles have Y=(.125,0,0), a rounding-only
+    // negative barycentric weight <6e-8, adjacent ROAD/STRIPE triangles Y=0.
+    // Their physical support is zero metres, not sea/water/hidden terrain.
+    const float z[]={129.1f,200.9f,219.1f,265.9f,284.1f,400.9f,419.1f};
+    const float x[]={-641.5f,-648.5f};
+    NSUInteger supported=0;
+    for(int i=0;i<7;i++)for(int j=0;j<2;j++){
+        simd_float2 point={x[j],z[i]};NSNumber *ground=[city groundSurfaceAt:point];
+        HCheck(ground&&ground.floatValue>=0&&ground.floatValue<.00001f);
+        HCheck(![city blocks:point radius:.38f altitude:-INFINITY travelHeight:ground]);
+        ++supported;
+    }
+    // Existing independently verified actual MissionLayerReview sites:
+    // a real water bridge and hidden cut remain non-ground, while the
+    // real ground surface high above the Summit tunnel remains valid.
+    simd_float2 water={918,-700},cut={-650,-972},underpass={-120,-968};
+    HCheck(![city groundSurfaceAt:water]&&[city deckSurfaceAt:water elevation:10.5f tolerance:.5f]);
+    HCheck(![city groundSurfaceAt:cut]&&[city deckSurfaceAt:cut elevation:17.8f tolerance:2.f]);
+    NSNumber *ground=[city groundSurfaceAt:underpass],*tunnel=[city deckSurfaceAt:underpass elevation:15.02f tolerance:.5f];
+    HCheck(ground&&tunnel&&ground.floatValue-tunnel.floatValue>10.f);
+    printf("ACTUAL_SEA_LEVEL_CONTACT corrected=%lu/14 exact physical curb samples; real water/hidden cut rejected and separated tunnel retained.\n",(unsigned long)supported);fflush(stdout);
+}
+
+static void CheckRealOrdinaryGroundZebras(void) {
+    LCCityMap *city=HTestCity();
+    NSDictionary *layout=LCReadCityJSON(HTestSurvey().directory,@"layout.json",nil);
+    NSArray *rows=layout[@"transportWayfinding"][@"groundCrossings"];
+    if(!rows.count)return;
+    CheckSeaLevelTriangleContact(city);
+    NSMutableArray<LCLocalZebraCrossing *> *grounds=[NSMutableArray array];
+    for(LCLocalZebraCrossing *z in city.localYieldCrossings)if(z.ground)[grounds addObject:z];
+    HCheck(rows.count==grounds.count);
+    // All source certificates must bind to actual old walk slots, not any
+    // newly authored route or signed signal. Verify native spatial lookup.
+    for(LCLocalZebraCrossing *z in grounds){
+        HCheck(![city crossing:z.walk]&&z.approaches.count&&[[city localYieldCrossingsAt:z.first] containsObject:z]&&[[city localYieldCrossingsAt:z.last] containsObject:z]);
+        // Previously certified survey-only but *actual packed native*
+        // grade spans .546/.494/.478m exceeded the shared .47m limit.
+        // Generic source must independently refuse those steep corridors.
+        HCheck(z.walk!=2816&&z.walk!=2987&&z.walk!=3040);
+        for(LCLocalZebraApproach *a in z.approaches)HCheck(isfinite(a.sight)&&a.sight<=45.f&&[city groundSurfaceAt:a.stopPoint]);
+    }
+    LCLocalZebraCrossing *observed=nil;
+    for(LCLocalZebraCrossing *z in grounds)if(z.walk==3117){observed=z;break;}
+    HCheck(observed!=nil);LCLocalZebraApproach *flow=nil;
+    for(LCLocalZebraApproach *a in observed.approaches)if(a.flow==16){flow=a;break;}
+    HCheck(flow!=nil&&CheckObservedGroundZebraPair(city,observed,flow));
+    // Stable geometry/order representatives at three independent ends of
+    // the certified catalogue, not hand-picked successful actor IDs.
+    NSMutableArray *others=[grounds mutableCopy];[others removeObject:observed];
+    if(others.count){
+        NSUInteger indices[]={0,others.count/2,others.count-1};
+        NSMutableSet *done=[NSMutableSet set];
+        for(int i=0;i<3;i++){
+            LCLocalZebraCrossing *z=others[indices[i]];if([done containsObject:z])continue;[done addObject:z];
+            NSDictionary *row=nil;for(NSDictionary *v in rows)if([v[@"walk"] integerValue]==z.walk){row=v;break;}
+            HCheck(row!=nil);NSDictionary *approach=[row[@"actualApproaches"] firstObject];
+            NSArray<NSValue *> *loop=[city walkPoints:z.walk];
+            NSArray<NSValue *> *zebra=[loop subarrayWithRange:NSMakeRange(0,loop.count/2+1)];
+            for(int side=0;side<2;side++){
+                HWorld *world=HTestWorld();
+                NSArray *path=side?[[zebra reverseObjectEnumerator] allObjects]:zebra;
+                HCheck(CheckLocalRampArrival((LCCityMap *)world.city,world,row,approach,path,side,0));
+            }
+        }
+    }
 }
 
 void HCheckPedestrianTrafficWorld(void) {
@@ -2377,6 +2963,9 @@ void HCheckPedestrianTrafficWorld(void) {
     HCheck(simd_distance(start,walker.position)>.15f && walker.patrol==route);
     puts("PASS: actual surveyed crossing, native approaching car advances, pedestrian waits and resumes the same route when passage clears.");
     CheckRealLaneCrossing();
+    CheckNativeLocalRampCurbSupport();
+    CheckRealLocalRampCrossings();
+    CheckRealOrdinaryGroundZebras();
 }
 
 static void CheckPedestrianTrafficBudget(void) {
@@ -2441,6 +3030,7 @@ void HCheckPedestrianTraffic(void) {
     CheckSpatialIdentityReindex();
     CheckIndexedChoiceBounds();
     CheckIndexedChoiceActual();
+    CheckCompactFootwaySidecar();
     CheckSearchActual();
     CheckActualDwellAnchors();
     CheckActualIndustrialWorkVisits();
@@ -2456,7 +3046,6 @@ void HCheckPedestrians(void) {
     CheckPurposefulCrowd();
     CheckNeighborhoodArrivals();
     CheckCharacterModels();
-    CheckCharacterPlayback();
     CheckVisibility();
     CheckTurns();
     CheckThroughTraffic();

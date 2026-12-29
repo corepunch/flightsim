@@ -5,8 +5,9 @@
 #import <SpriteKit/SpriteKit.h>
 #import <ImageIO/ImageIO.h>
 #import <simd/simd.h>
+#import <CommonCrypto/CommonDigest.h>
 
-enum { BreachSectorCount = 4 };
+
 
 static SKColor *DepotColor(uint32_t rgb) {
     return [SKColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
@@ -50,105 +51,79 @@ static SCNNode *DepotLight(SCNNode *root, SCNLightType type, uint32_t rgb, float
     return n;
 }
 
-// Cold Return uses private materials staged outside the application bundle.
-static NSURL *DepotStudyRoot(void) {
-#if TARGET_OS_OSX
-    NSArray<NSString *> *args=NSProcessInfo.processInfo.arguments;
-    NSUInteger index=[args indexOfObject:@"--breach-study"];
-    if (index==NSNotFound) {
-        NSURL *build=NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent;
-        return [build URLByAppendingPathComponent:@"SignalBreach/Private/Andromeda-v1" isDirectory:YES];
-    }
-    if (index+1>=args.count) return nil;
-    NSString *path=args[index+1];
-    if (!path.length || [path hasPrefix:@"-"] || [path hasPrefix:@"+"]) return nil;
-    return [NSURL fileURLWithPath:path isDirectory:YES];
-#else
-    NSSearchPathDirectory directory=TARGET_OS_SIMULATOR ? NSApplicationSupportDirectory : NSLibraryDirectory;
-    NSURL *support=[NSFileManager.defaultManager URLsForDirectory:directory inDomains:NSUserDomainMask].firstObject;
-    return [support URLByAppendingPathComponent:@"Andromeda-v1" isDirectory:YES];
-#endif
+// The clean installation contains one authoritative battlefield. The grid
+// and mission script stay separate from the shared, versioned BSP provider.
+static NSDictionary *DepotJSON(NSString *directory, NSString *name) {
+    NSURL *url=FSURL(directory,name,@"json");
+    NSData *data=url ? [NSData dataWithContentsOfURL:url] : nil;
+    id object=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+    return [object isKindOfClass:NSDictionary.class] ? object : nil;
 }
-
-static NSDictionary *BreachDepotStudyPlan(void) {
-#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
-    NSBundle *bundle=NSBundle.mainBundle;
-    NSString *receipt=bundle.appStoreReceiptURL.path;
-    if (![[bundle objectForInfoDictionaryKey:@"ColdReturnDevelopment"] isEqual:@YES] ||
-        ![bundle URLForResource:@"embedded" withExtension:@"mobileprovision"] ||
-        (receipt && [NSFileManager.defaultManager fileExistsAtPath:receipt])) return nil;
-#endif
-    NSURL *root=DepotStudyRoot();
-    if (!root) return nil;
-#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
-    if (![root setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL]) return nil;
-#endif
-    NSData *source=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"cold-return.json"]];
-    id result=source?[NSJSONSerialization JSONObjectWithData:source options:0 error:NULL]:nil;
-    if (![result isKindOfClass:NSDictionary.class] || ![result[@"schema"] isEqual:@2]) return nil;
-    if (![result[@"location"] isKindOfClass:NSString.class] || ![result[@"briefing"] isKindOfClass:NSString.class]) return nil;
-    NSArray *sectors=JSONArray(result,@"sectorNames");
-    if (sectors.count!=BreachSectorCount) return nil;
-    for (id label in sectors) if (![label isKindOfClass:NSString.class]) return nil;
-    return result;
-}
-
-static NSDictionary<NSString *,NSURL *> *DepotStudyURLs(NSDictionary *plan) {
-    NSURL *root=DepotStudyRoot();
-    NSData *manifest=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"materials.json"]];
-    id spec=manifest?[NSJSONSerialization JSONObjectWithData:manifest options:0 error:NULL]:nil;
-    if (![spec isKindOfClass:NSDictionary.class]) return nil;
-    NSMutableSet *required=[NSMutableSet set];
-    if (plan[@"propMeshes"]) [required addObject:@"industrial/prop-detail"];
-    for (id row in JSONArray(plan,@"art")) {
-        if (![row isKindOfClass:NSArray.class] || ![row count] || ![row[0] isKindOfClass:NSString.class]) return nil;
-        NSString *role=row[0];
-        [required addObject:role];
-        if ([role hasPrefix:@"lights/"] || [role hasPrefix:@"andromeda-lamp/"])
-            [required addObject:[role stringByAppendingString:@"-emit"]];
+// Only authored, catalogued level identifiers can select a paired BSP/sidecar.
+// An unbaked descriptor is not offered in the chooser; an explicit invalid
+// selection fails instead of silently substituting Cold Return.
+static NSDictionary *DepotLevelCatalog(void) {
+    NSDictionary *catalog=DepotJSON(@"environment",@"levels");
+    NSArray *rows=JSONArray(catalog,@"levels");
+    if (![catalog[@"schema"] isEqual:@1] || !rows.count || rows.count>64) return nil;
+    NSMutableSet *seen=[NSMutableSet new];
+    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-"] invertedSet];
+    for (id row in rows) {
+        if (![row isKindOfClass:NSDictionary.class]) return nil;
+        NSString *identifier=row[@"id"],*title=row[@"title"];
+        if (![identifier isKindOfClass:NSString.class] || !identifier.length || identifier.length>64 ||
+            [identifier rangeOfCharacterFromSet:invalid].location!=NSNotFound || [seen containsObject:identifier] ||
+            ![title isKindOfClass:NSString.class] || !title.length || title.length>64) return nil;
+        id surfacePalette=row[@"surfacePalette"];
+        if (surfacePalette && ![surfacePalette isEqual:@"original-overlay-v1"] &&
+            ![surfacePalette isEqual:@"andromeda-wip"]) return nil;
+        [seen addObject:identifier];
     }
-    NSMutableDictionary *urls=[NSMutableDictionary dictionary];
-    for (NSString *role in required) {
-        NSString *file=spec[role];
-        if (![file isKindOfClass:NSString.class] || ![file isEqualToString:file.lastPathComponent] ||
-            !([file.pathExtension isEqualToString:@"jpg"] || [file.pathExtension isEqualToString:@"png"])) return nil;
-        NSURL *url=[root URLByAppendingPathComponent:file];
-        NSNumber *regular=nil, *bytes=nil;
-        if (![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL] || !regular.boolValue ||
-            ![url getResourceValue:&bytes forKey:NSURLFileSizeKey error:NULL] || bytes.longLongValue<=0) return nil;
-        urls[role]=url;
-    }
-    return urls;
+    if (![seen containsObject:catalog[@"default"] ?: @""]) return nil;
+    return catalog;
 }
-
-static SCNMaterial *DepotTextureMaterial(NSString *name, NSDictionary *study) {
-    SCNMaterial *material=DepotMaterial(0x34434a,0);
-    material.diffuse.contents=study[name];
-    material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeRepeat;
-    material.diffuse.mipFilter=SCNFilterModeLinear;
-    material.diffuse.maxAnisotropy=4;
-    NSURL *glow=study[[name stringByAppendingString:@"-emit"]];
-    if (glow) {
-        material.emission.contents=glow;
-        material.emission.mipFilter=SCNFilterModeLinear;
-        material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
-        material.emission.wrapS=material.emission.wrapT=SCNWrapModeClamp;
-    }
-    return material;
+static NSString *DepotLevelDirectory(NSString *identifier) {
+    return [@"environment" stringByAppendingPathComponent:identifier];
 }
-
-static SCNMaterial *DepotServiceSheet(NSURL *image) {
-    SCNMaterial *material=DepotMaterial(0x51585a,0);
-    material.diffuse.contents=image;
-    material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;
-    // The inserts sample atlas sub-rectangles, not repeating tiles.
-    material.diffuse.mipFilter=SCNFilterModeNone;
-    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-        @"#pragma body\n"
-         "if (_surface.diffuse.a < 0.5) discard_fragment();\n"
-         // Soft bounce keeps the weathering legible outside the existing work-light cones.
-         "_surface.emission.rgb += _surface.diffuse.rgb * float3(.13,.18,.19);"};
-    return material;
+static NSDictionary *DepotLevelDescriptor(NSString *identifier) {
+    for (NSDictionary *row in JSONArray(DepotLevelCatalog(),@"levels"))
+        if ([row[@"id"] isEqual:identifier]) return row;
+    return nil;
+}
+static BOOL DepotAssetMatchesSHA256(NSURL *url,NSString *sha) {
+    if (![sha isKindOfClass:NSString.class] || sha.length!=64) return NO;
+    NSCharacterSet *invalid=[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet];
+    if ([sha rangeOfCharacterFromSet:invalid].location!=NSNotFound || !url) return NO;
+    // Stream the compiled file instead of allocating another full BSP copy.
+    NSInputStream *stream=[NSInputStream inputStreamWithURL:url];uint8_t bytes[65536],digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_CTX hash;CC_SHA256_Init(&hash);[stream open];NSInteger n;
+    while ((n=[stream read:bytes maxLength:sizeof(bytes)])>0) CC_SHA256_Update(&hash,bytes,(CC_LONG)n);
+    [stream close];if (n<0) return NO;CC_SHA256_Final(digest,&hash);
+    NSMutableString *actual=[NSMutableString stringWithCapacity:64];
+    for (NSUInteger i=0;i<sizeof(digest);++i) [actual appendFormat:@"%02x",digest[i]];
+    return [sha isEqual:actual];
+}
+static BOOL DepotLevelReady(NSString *identifier) {
+    NSDictionary *descriptor=DepotLevelDescriptor(identifier);
+    if (!descriptor) return NO;
+    NSString *directory=DepotLevelDirectory(identifier);
+    NSDictionary *plan=DepotJSON(directory,@"battlefield");
+    if (![plan[@"schema"] isEqual:@3] || ![plan[@"unitsPerMeter"] isEqual:@32]) return NO;
+    if (![identifier isEqual:@"cold-return"] && (![plan[@"levelID"] isEqual:identifier] ||
+         ![plan[@"bspSHA256"] isKindOfClass:NSString.class] || [plan[@"bspSHA256"] length]!=64)) return NO;
+    id palette=descriptor[@"surfacePalette"];
+    if ((palette || plan[@"surfacePalette"]) && ![plan[@"surfacePalette"] isEqual:palette]) return NO;
+    if (palette && (![plan[@"surfacePalette"] isEqual:palette] ||
+                    ![plan[@"surfacePins"] isKindOfClass:NSDictionary.class] || ![plan[@"surfacePins"] count] ||
+                    ([palette isEqual:@"original-overlay-v1"] &&
+                     !DepotJSON([directory stringByAppendingPathComponent:@"surfaces"],@"materials")))) return NO;
+    return FSURL(directory,identifier,@"bsp")!=nil;
+}
+static NSURL *DepotImage(NSDictionary *registry, NSString *role, NSString *directory) {
+    NSString *file=registry[role];
+    if (![file isKindOfClass:NSString.class] || ![file isEqual:file.lastPathComponent] ||
+        ![@[@"png",@"jpg",@"jpeg"] containsObject:file.pathExtension.lowercaseString]) return nil;
+    return FSURL(directory,file.stringByDeletingPathExtension,file.pathExtension);
 }
 
 // MARK: - Tactical grid
@@ -193,6 +168,15 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
     if (!isfinite(map->originX) || !isfinite(map->originZ)) return NO;
     memcpy(storage->tiles,ascii.bytes,ascii.length);
     map->tiles=storage->tiles; map->edgeMask=storage->movement; map->requireExtraction=true;
+    id elevation=grid[@"elevation"];
+    if(elevation) {
+        if(![elevation isKindOfClass:NSArray.class]||[elevation count]!=(NSUInteger)count)return NO;
+        for(int i=0;i<count;i++){
+            int h=GridNumber(elevation[i],-1);if(h<0||h>BreachElevationMax)return NO;
+            storage->elevation[i]=(uint8_t)h;
+        }
+        map->elevation=storage->elevation;
+    }
     if (grid[@"sightEdges"]) {
         if (!GridMask(grid[@"sightEdges"],count,storage->sight)) return NO;
         map->sightMask=storage->sight;
@@ -203,6 +187,8 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
     map->destinationCount=(int)[destinations count];
     for (int i=0;i<map->destinationCount;i++)
         if (!ParseDepotCell(destinations[i],&map->destinations[i]) || [destinations[i] count]!=3) return NO;
+    NSArray *roles=grid[@"roles"];
+    if(roles && (![roles isKindOfClass:NSArray.class] || roles.count!=[units count]))return NO;
     map->unitCount=(int)[units count];
     for (int i=0;i<map->unitCount;i++) {
         id row=units[i];
@@ -210,14 +196,40 @@ static BOOL LoadGrid(id object, BreachTacticsMap *map, BreachBoardStorage *stora
         if (!ParseDepotCell(row,&cell) || [row count]!=4) return NO;
         int enemy=GridNumber(row[3],-1);
         if (enemy<0 || enemy>1) return NO;
-        map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?3:BreachTacticsMaxHP,
+        map->starts[i]=(BreachTacticsUnit){.cell=cell,.hp=enemy?BreachRoles[BreachSentryRole].hp:BreachMarineHP,
                                           .ap=enemy?0:BreachTacticsMaxAP,.enemy=enemy!=0};
+    }
+    for(int i=0;roles&&i<map->unitCount;i++) {
+        id key=roles[i];
+        if(!map->starts[i].enemy){if(key!=NSNull.null)return NO;continue;}
+        if(![key isKindOfClass:NSString.class])return NO;
+        int role=0;while(role<BreachRoleCount && ![key isEqual:@(BreachRoles[role].key)])role++;
+        if(role==BreachRoleCount)return NO;
+        map->starts[i].role=(uint8_t)role;map->starts[i].hp=BreachRoles[role].hp;
+    }
+    NSArray *goals=grid[@"objectives"];
+    if(goals) {
+        if(![goals isKindOfClass:NSArray.class] || goals.count!=(NSUInteger)map->destinationCount)return NO;
+        map->telegraphArrivals=true;
+        for(int i=0;i<map->destinationCount;i++) {
+            NSDictionary *row=goals[i];if(![row isKindOfClass:NSDictionary.class])return NO;
+            NSString *kind=row[@"kind"],*label=row[@"label"];
+            if(![label isKindOfClass:NSString.class]||!label.length||label.length>80)return NO;
+            if([kind isEqual:@"secure"]) {
+                int target=GridNumber(row[@"target"],-1);
+                if(target<0 || target>=map->unitCount || !map->starts[target].enemy)return NO;
+                map->objectives[i]=(BreachObjective){BreachSecure,(uint8_t)target};
+            } else if([kind isEqual:@"rally"])map->objectives[i].kind=BreachRally;
+            else if([kind isEqual:@"use"])map->objectives[i].kind=BreachUse;
+            else if(![kind isEqual:@"visit"]&&![kind isEqual:@"extract"])return NO;
+            if([kind isEqual:@"extract"]!=(i+1==map->destinationCount))return NO;
+        }
     }
     map->corporal=GridNumber(grid[@"corporal"],-1);
     return map->corporal>=0 && map->corporal<map->unitCount && !map->starts[map->corporal].enemy;
 }
 
-static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float *result) {
+static BOOL DepotNumbers(NSArray *row, NSUInteger start, NSUInteger count, float *result) {
     if (![row isKindOfClass:NSArray.class] || row.count!=start+count) return NO;
     for (NSUInteger i=0;i<count;++i) {
         id n=row[i+start];
@@ -228,130 +240,24 @@ static BOOL StudyNumbers(NSArray *row, NSUInteger start, NSUInteger count, float
     return YES;
 }
 
-static void DepotEnableEffects(SCNMaterial *material, BOOL grille, float range, NSMutableArray *activeMaterials) {
+static void DepotEnableEffects(SCNMaterial *material, BOOL grille, float range, NSArray *paint, NSMutableArray *activeMaterials) {
     material.lightingModelName=SCNLightingModelConstant;
-    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:BreachBakedSurfaceShader(grille,range)};
+    NSString *surface=BreachBakedSurfaceShader(grille,range);
+    if (paint.count==2) {
+        simd_float3 tint=BreachLightRGB([paint[0] unsignedIntValue]);
+        surface=[surface stringByAppendingFormat:@"\n_surface.diffuse.rgb *= float3(%.6f,%.6f,%.6f);",tint.x,tint.y,tint.z];
+        if ([paint[1] boolValue]) surface=[surface stringByAppendingFormat:@"\n_surface.emission.rgb += float3(%.6f,%.6f,%.6f);",tint.x*.8,tint.y*.8,tint.z*.8];
+    }
+    material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:surface};
     NSValue *off=[NSValue valueWithSCNVector4:SCNVector4Make(0,0,0,0)];
     [material setValue:off forKey:BreachEffectLightPositionKey];
     [material setValue:off forKey:BreachEffectLightColorKey];
     [activeMaterials addObject:material];
 }
 
-static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSString *,SCNMaterial *> *palette,
-                            NSMutableArray<SCNMaterial *> *activeMaterials) {
-    NSArray *art=JSONArray(plan,@"art"), *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
-    NSArray *charts=JSONArray(plan[@"radiosity"],@"charts");
-    const float lightmapRange=JSONFloat(plan[@"radiosity"],@"range",1);
-    if (!isfinite(lightmapRange) || lightmapRange<=0) return NO;
-    if (art.count<1 || art.count>2304 || spots.count>48 || signs.count!=BreachSectorCount ||
-        charts.count!=art.count || ![plan[@"radiosity"][@"version"] isEqual:@1]) return NO;
-    NSURL *url=[DepotStudyRoot() URLByAppendingPathComponent:@"cold-return-lightmap.png"];
-    CGImageSourceRef imageSource=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
-    if (!imageSource) return NO;
-    CGImageRef image=CGImageSourceCreateImageAtIndex(imageSource,0,NULL);
-    CFRelease(imageSource);
-    if (!image) return NO;
-    CGColorSpaceRef linear=CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
-    CGImageRef tagged=CGImageCreateCopyWithColorSpace(image,linear);
-    CGImageRelease(image);
-    CGColorSpaceRelease(linear);
-    if (!tagged) return NO;
-    id atlas=(__bridge_transfer id)tagged;
-    NSMutableDictionary<NSString *,DepotBatch *> *batches=[NSMutableDictionary dictionary];
-    for (NSUInteger i=0;i<art.count;++i) {
-        id row=art[i];
-        if (![row isKindOfClass:NSArray.class] || [row count]<2) return NO;
-        NSString *name=row[0], *shape=row[1];
-        if (![name isKindOfClass:NSString.class] || ![shape isKindOfClass:NSString.class] || !palette[name]) return NO;
-        BOOL fit=[shape isEqualToString:@"fit"] || [shape isEqualToString:@"yawFit"];
-        NSString *key=fit ? [name stringByAppendingString:@"|fit"] : name;
-        DepotBatch *batch=batches[key];
-        if (!batch) {
-            batch=batches[key]=[DepotBatch new];
-            batch.fitsTextureToBoxFaces=fit;
-        }
-        const BOOL deckTrim=[shape isEqualToString:@"deckTrim"];
-        BOOL faces=deckTrim || [@[@"box",@"fit",@"slope",@"yawFit"] containsObject:shape];
-        id faceCharts=charts[i];
-        if (![faceCharts isKindOfClass:NSArray.class]) return NO;
-        // Previously staged drums share one constant sample across the mesh.
-        NSUInteger chartCount=faces ? 6 : 1;
-        if ([shape isEqualToString:@"drum"] && [faceCharts count]!=1) chartCount=DepotDrumSides+2;
-        if ([faceCharts count]!=chartCount) return NO;
-        for (id c in faceCharts) {
-            float uv[4];
-            if (!StudyNumbers(c,0,4,uv) || uv[0]<0 || uv[1]<0 || uv[2]>1 || uv[3]>1 ||
-                uv[0]>uv[2] || uv[1]>uv[3]) return NO;
-        }
-        batch.bakedCharts=faceCharts;
-        float f[10];
-        if (deckTrim || [shape isEqualToString:@"box"] || [shape isEqualToString:@"fit"]) {
-            if (!StudyNumbers(row,2,deckTrim ? 10 : 6,f)) return NO;
-            if (deckTrim && (!(f[6]==0 || f[6]==1) || f[7]<=0 || f[9]<=0)) return NO;
-            batch.deckTrimChart=deckTrim ? (simd_float4){f[6],f[7],f[8],f[9]} : (simd_float4){0};
-            simd_float3 a={f[0],f[1],f[2]}, b={f[3],f[4],f[5]};
-            if (!simd_all(a<b)) return NO;
-            [batch boxAt:(a+b)*.5f size:b-a];
-            batch.deckTrimChart=(simd_float4){0};
-        } else if ([shape isEqualToString:@"slope"] || [shape isEqualToString:@"yawFit"]) {
-            if (!StudyNumbers(row,2,7,f) || f[3]<=0 || f[4]<=0 || f[5]<=0) return NO;
-            [batch boxAt:(simd_float3){f[0],f[1],f[2]} size:(simd_float3){f[3],f[4],f[5]}
-                rotation:simd_quaternion(f[6],fit ? (simd_float3){0,1,0} : (simd_float3){0,0,1})];
-        } else if ([shape isEqualToString:@"pipe"]) {
-            if (!StudyNumbers(row,2,7,f) || f[6]<=0) return NO;
-            simd_float3 points[]={{f[0],f[1],f[2]},{f[3],f[4],f[5]}};
-            if (simd_length_squared(points[1]-points[0])<.0001f) return NO;
-            simd_float3 t=simd_normalize(points[1]-points[0]), tangents[]={t,t};
-            [batch pipeThrough:points tangents:tangents count:2 radius:f[6]];
-        } else if ([shape isEqualToString:@"screen"]) {
-            if (!StudyNumbers(row,2,7,f) || f[3]<=0 || f[4]<=0 || f[5]<0 || f[5]>3 || floorf(f[5])!=f[5] ||
-                f[6]<0 || f[6]>3 || floorf(f[6])!=f[6]) return NO;
-            const simd_float3 p={f[0],f[1],f[2]}, v={0,f[4]*.5f,0};
-            simd_float3 u=((int)f[5]&1) ? (simd_float3){0,0,-f[3]*.5f} : (simd_float3){f[3]*.5f,0,0};
-            if (f[5]>=2) u=-u;
-            const simd_float3 points[]={p-u-v,p+u-v,p+u+v,p-u+v};
-            const float pad=3.f/512, l=(int)f[6]%2*.5f+pad, t=(int)f[6]/2*.5f+pad;
-            const float r=l+.5f-2*pad, b=t+.5f-2*pad;
-            const simd_float2 uv[]={{l,b},{r,b},{r,t},{l,t}};
-            [batch quad:points textureCoordinates:uv];
-        } else if ([shape isEqualToString:@"drum"]) {
-            if (!StudyNumbers(row,2,5,f) || f[4]<=0 || f[3]<=f[1]) return NO;
-            [batch drumAt:(simd_float3){f[0],(f[1]+f[3])*.5f,f[2]} radius:f[4] height:f[3]-f[1]];
-        } else return NO;
-    }
-    for (NSString *key in batches) {
-        NSString *name=[key componentsSeparatedByString:@"|"].firstObject;
-        SCNMaterial *material=[palette[name] copy];
-        if ([name hasPrefix:@"andromeda-trim/"]) material.diffuse.wrapT=SCNWrapModeClamp;
-        material.multiply.contents=atlas;
-        material.multiply.mappingChannel=1;
-        material.multiply.wrapS=material.multiply.wrapT=SCNWrapModeClamp;
-        material.multiply.minificationFilter=material.multiply.magnificationFilter=SCNFilterModeLinear;
-        material.multiply.mipFilter=SCNFilterModeNone;
-        if ([name hasPrefix:@"andromeda-lamp/guide-"]) material.emission.intensity=3.5;
-        else if ([name hasPrefix:@"andromeda-lamp/"] || [name hasPrefix:@"lights/"])
-            material.emission.intensity=2.1;
-        BOOL grille=[name isEqualToString:@"industrial/service-panels"];
-        DepotEnableEffects(material,grille,lightmapRange,activeMaterials);
-        [root addChildNode:[batches[key] nodeWithMaterial:material]];
-    }
-    if (plan[@"propMeshes"]) {
-        NSArray *meshes=JSONArray(plan,@"propMeshes");
-        SCNMaterial *finish=palette[@"industrial/prop-detail"];
-        if (!finish || !meshes.count || meshes.count>32) return NO;
-        // The diffuse atlas is modulated by vertex RGB. Only the shot flash
-        // varies at runtime, so the shared shader's multiply input is unity.
-        finish.multiply.contents=SKColor.whiteColor;
-        DepotEnableEffects(finish,NO,1,activeMaterials);
-        for (id mesh in meshes) {
-            SCNGeometry *geometry=DepotPropGeometry(mesh);
-            if (!geometry) return NO;
-            geometry.firstMaterial=finish;
-            SCNNode *equipment=[SCNNode nodeWithGeometry:geometry];
-            equipment.name=@"Cold Return / Equipment";
-            [root addChildNode:equipment];
-        }
-    }
+static BOOL DepotBuildLightsAndSigns(SCNNode *root, NSDictionary *plan,NSString *directory) {
+    NSArray *spots=JSONArray(plan,@"spots"), *signs=JSONArray(plan,@"signs");
+    if (spots.count>48 || signs.count>BreachTacticsMaxDestinations) return NO;
     NSArray *shadowSpots=JSONArray(plan,@"shadowSpots");
     if (shadowSpots.count>2) return NO;
     // Wall and overhead cones overlap at actor height. Keep a typical
@@ -359,7 +265,7 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     const float actorSpotScale = .32f;
     for (NSUInteger i=0;i<spots.count;++i) {
         float f[9];
-        if (!StudyNumbers(spots[i],0,9,f) || f[6]<0 || f[6]>0xffffff || f[7]<=0 || f[8]<=0) return NO;
+        if (!DepotNumbers(spots[i],0,9,f) || f[6]<0 || f[6]>0xffffff || f[7]<=0 || f[8]<=0) return NO;
         SCNNode *fixture=DepotLight(root,SCNLightTypeSpot,(uint32_t)f[6],f[7]*actorSpotScale,
                                     (simd_float3){f[0],f[1],f[2]},(simd_float3){0,0,0},f[8]);
         fixture.light.spotInnerAngle=33;
@@ -376,10 +282,10 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
     }
     for (id row in signs) {
         float f[6];
-        if (!StudyNumbers(row,1,6,f) || f[3]<=0 || f[4]<=0) return NO;
+        if (!DepotNumbers(row,1,6,f) || f[3]<=0 || f[4]<=0) return NO;
         NSString *idName=row[0];
         if (![idName isKindOfClass:NSString.class] || ![idName isEqualToString:idName.lastPathComponent]) return NO;
-        NSURL *image=FSURL(@"environment/cold-return/signage",idName,@"png");
+        NSURL *image=FSURL([directory stringByAppendingPathComponent:@"signage"],idName,@"png");
         if (!image) return NO;
         SCNMaterial *m=[SCNMaterial material];
         m.lightingModelName=SCNLightingModelConstant;
@@ -400,44 +306,197 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
 
 // MARK: - Scenery
 
+// A wide body needs more than a soldier-centre trace along each grid edge:
+// include the direct diagonal and the present door position in the solid sweep.
+static bool WideHullBlocked(const BreachTacticsMap *map,int side,GridCell from,GridCell to) {
+    BreachDepot *depot=(__bridge BreachDepot *)map->hullContext;
+    float half=side*.5f*BreachTacticsCellMeters;
+    simd_float3 start=BreachActorCenter(map,from,side,0),end=BreachActorCenter(map,to,side,0);
+    WorldTrace tr=[depot.collision traceFrom:start to:end mins:(simd_float3){-half,.02f,-half}
+                                     maxs:(simd_float3){half,1.82f,half} purpose:WorldTraceSolid];
+    return tr.hit || tr.startSolid;
+}
+
 @implementation BreachDepot {
-    SCNNode *_beacons[BreachSectorCount];
-    NSArray<SCNMaterial *> *_studyEffectMaterials;
+    NSArray<SCNNode *> *_beacons;
+    WorldPipeEffects *_pipeEffects;
+    NSArray<SCNMaterial *> *_bspEffectMaterials;
     BOOL _effectActive;
+    id<WorldRenderer> _levelRenderer;
+    id<WorldAssetV1> _levelAsset;
+    NSArray<SCNNode *> *_moverNodes;
+}
++ (NSString *)defaultLevelIdentifier { return DepotLevelCatalog()[@"default"]; }
++ (NSArray<NSDictionary *> *)availableLevels {
+    NSMutableArray *ready=[NSMutableArray new];
+    for (NSDictionary *row in JSONArray(DepotLevelCatalog(),@"levels"))
+        if (DepotLevelReady(row[@"id"])) [ready addObject:row];
+    return ready.copy;
 }
 - (instancetype)initWithColdReturnMap:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage {
-    if (!(self=[super init])) return nil;
-    NSDictionary *plan=BreachDepotStudyPlan();
+    return [self initWithLevelIdentifier:@"cold-return" map:map storage:storage];
+}
+- (instancetype)initWithLevelIdentifier:(NSString *)identifier map:(BreachTacticsMap *)map storage:(BreachBoardStorage *)storage {
+    NSDictionary *descriptor=DepotLevelDescriptor(identifier);
+    if (!descriptor || !DepotLevelReady(identifier) || !(self=[super init])) return nil;
+    NSString *directory=DepotLevelDirectory(identifier);
+    NSDictionary *plan=DepotJSON(directory,@"battlefield");
+    if (![plan[@"schema"] isEqual:@3] || ![plan[@"unitsPerMeter"] isEqual:@32] ||
+        (plan[@"levelID"] ? ![plan[@"levelID"] isEqual:identifier] : ![identifier isEqual:@"cold-return"])) return nil;
+    _levelIdentifier=[identifier copy];_levelTitle=[descriptor[@"title"] copy];
+    if (plan[@"orbitalBackdrop"]) {
+        if (![plan[@"orbitalBackdrop"] isKindOfClass:NSDictionary.class]) return nil;
+        _orbitalBackdrop=[plan[@"orbitalBackdrop"] copy];
+    }
     NSDictionary *grid=plan[@"tactics"];
     if (!LoadGrid(grid,map,storage)) return nil;
+    _objectiveLabels=[[grid[@"objectives"] valueForKey:@"label"] copy];
+    NSURL *eventURL=FSURL(directory,@"world-events",@"json");
+    if(eventURL) {
+        _worldEvents=[[BreachWorldEvents alloc] initWithDocument:DepotJSON(directory,@"world-events")
+                                                  battlefield:plan map:map];
+        if(!_worldEvents){NSLog(@"Signal Breach: invalid world events in %@",identifier);return nil;}
+    }
     NSArray *armor=JSONArray(grid,@"escortArmor");
     for (id slot in armor)
         if (![@[@"Mantis",@"Bulwark",@"Relay",@"Riptide",@"Warden"] containsObject:slot]) return nil;
     _escortArmor=[armor copy];
     _node=[SCNNode node];
-    NSDictionary *study=DepotStudyURLs(plan);
-    if (!study) {
-        NSLog(@"SignalBreach: Cold Return materials are missing or incomplete.");
-        return nil;
+    NSString *baseDirectory=@"industrial-surfaces",*overlayDirectory=nil;
+    NSDictionary *registry=DepotJSON(baseDirectory,@"materials"),*overlay=nil,*pins=nil;
+    BOOL privateArt=[descriptor[@"surfacePalette"] isEqual:@"andromeda-wip"];
+    if (privateArt != [registry[@"profile"] isEqual:@"andromeda-wip"]) return nil;
+    if (privateArt) {
+        // Every private role, including former level overlays, uses one pinned pack.
+        pins=plan[@"surfacePins"];
+        if (![pins isKindOfClass:NSDictionary.class] || !pins.count) return nil;
+    } else if (descriptor[@"surfacePalette"]) {
+        overlayDirectory=[directory stringByAppendingPathComponent:@"surfaces"];
+        overlay=DepotJSON(overlayDirectory,@"materials");pins=plan[@"surfacePins"];
+        if (![overlay[@"schema"] isEqual:@1] || ![overlay[@"baseProfile"] isEqual:@"cc0"] ||
+            ![pins isKindOfClass:NSDictionary.class] || !pins.count) return nil;
+        for (NSString *key in overlay)
+            if ([key containsString:@"/"] && registry[key]) return nil;
     }
+    NSDictionary *roles=plan[@"shaders"];
+    if (![roles isKindOfClass:NSDictionary.class] || !roles.count || !registry) return nil;
     NSMutableDictionary *palette=[NSMutableDictionary dictionary];
-    for (NSString *role in study) {
-        if ([role hasSuffix:@"-emit"]) continue;
-        palette[role]=[role isEqualToString:@"industrial/service-panels"]
-            ? DepotServiceSheet(study[role]) : DepotTextureMaterial(role,study);
+    NSMutableSet *verified=[NSMutableSet new];
+    for (NSString *key in roles) {
+        NSString *role=roles[key]; if (![role isKindOfClass:NSString.class]) return nil;
+        NSDictionary *bindings=overlay[role] ? overlay : registry;
+        NSString *materialDirectory=overlay[role] ? overlayDirectory : baseDirectory;
+        NSURL *diffuse=DepotImage(bindings,role,materialDirectory);if (!diffuse) return nil;
+        if (pins && ![verified containsObject:role]) {
+            if (!DepotAssetMatchesSHA256(diffuse,pins[role])) return nil;
+            [verified addObject:role];
+        }
+        SCNMaterial *m=[SCNMaterial material];
+        m.diffuse.contents=diffuse;
+        NSArray *sampler=bindings[@"samplers"][role];
+        if (![sampler isKindOfClass:NSArray.class] || sampler.count!=2 ||
+            ![@[@"repeat",@"clamp"] containsObject:sampler[0]] || ![@[@"repeat",@"clamp"] containsObject:sampler[1]]) return nil;
+        m.diffuse.wrapS=[sampler[0] isEqual:@"repeat"] ? SCNWrapModeRepeat : SCNWrapModeClamp;
+        m.diffuse.wrapT=[sampler[1] isEqual:@"repeat"] ? SCNWrapModeRepeat : SCNWrapModeClamp;
+        m.diffuse.mipFilter=SCNFilterModeLinear;m.diffuse.maxAnisotropy=4;
+        NSString *emission=[role stringByAppendingString:@"-emit"];
+        if (bindings[emission]) {
+            NSURL *image=DepotImage(bindings,emission,materialDirectory);if (!image) return nil;
+            if (pins && ![verified containsObject:emission]) {
+                if (!DepotAssetMatchesSHA256(image,pins[emission])) return nil;
+                [verified addObject:emission];
+            }
+            m.emission.contents=image;m.emission.mipFilter=SCNFilterModeLinear;
+            m.emission.intensity=[role hasPrefix:@"andromeda-lamp/guide-"] ? 3.5 : 2.1;
+            m.diffuse.wrapS=m.diffuse.wrapT=m.emission.wrapS=m.emission.wrapT=SCNWrapModeClamp;
+        }
+        m.name=key;palette[[@"textures/" stringByAppendingString:key]]=m;
     }
+    if (pins && ![verified isEqual:[NSSet setWithArray:pins.allKeys]]) return nil;
+    NSError *error=nil;
+    id<WorldLoaderV1> loader=[EngineRegistry.shared providerWithIdentifier:FSGameProviderIdentifier(@"world")
+        interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:&error];
+    NSURL *url=FSURL(directory,identifier,@"bsp");
+    if (plan[@"bspSHA256"] && !DepotAssetMatchesSHA256(url,plan[@"bspSHA256"])) {
+        NSLog(@"Signal Breach: selected BSP does not match %@ sidecar",identifier);return nil;
+    }
+    if (!loader || !url) {NSLog(@"Signal Breach: missing selected BSP or loader: %@",error); return nil;}
+    _levelAsset=[loader loadWorldAtURL:url unitsPerMeter:32.f error:&error];
+    __block BOOL unknown=NO;
+    _levelRenderer=[_levelAsset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size) {
+        SCNMaterial *m=palette[name]; if (!m) unknown=YES;
+        // Q3 load uses normalized authored UVs, not image pixel dimensions.
+        if (size) *size=CGSizeMake(256,256); return m;
+    } error:&error];
+    if (!_levelAsset.collision || !_levelRenderer.node || unknown) {
+        NSLog(@"Signal Breach: invalid selected world or material: %@",error);return nil;
+    }
+    if(map->elevation) {
+        // Admit only an exact physical support surface at every stored
+        // terrain centre. A corrupt height map cannot create floating units.
+        for(int z=0;z<map->height;z++)for(int x=0;x<map->width;x++){
+            GridCell c={x,z,0};BreachTacticsTile tile=BreachTacticsTileAt(map,c);
+            if(tile!=BreachTacticsFloor&&tile!=BreachTacticsExit)continue;
+            simd_float3 at=BreachBoardCenter(map,c,0),high=at+(simd_float3){0,.12f,0},low=at-(simd_float3){0,.16f,0};
+            WorldTrace support=[_levelAsset.collision traceFrom:high to:low mins:0 maxs:0 purpose:WorldTraceSolid];
+            if(!support.hit||support.startSolid||support.normal.y<.8f||
+               fabsf(high.y+(low.y-high.y)*support.fraction-at.y)>.035f)return nil;
+        }
+    }
+    map->hullBlocked=WideHullBlocked;map->hullContext=(__bridge const void *)self;
+    [_node addChildNode:_levelRenderer.node];
+    if(_worldEvents) {
+        NSMutableArray *nodes=[NSMutableArray arrayWithCapacity:_worldEvents.doorCount];
+        for(NSUInteger i=0;i<_worldEvents.doorCount;i++) {
+            NSString *role=[_worldEvents surfaceForDoor:i];
+            NSURL *diffuse=DepotImage(registry,role,baseDirectory);
+            if(!diffuse)return nil;
+            WTBox b=[_worldEvents boundsForDoor:i];
+            SCNBox *slab=[SCNBox boxWithWidth:(b.max.x-b.min.x)*.001 height:(b.max.y-b.min.y)*.001
+                                       length:(b.max.z-b.min.z)*.001 chamferRadius:.018];
+            SCNMaterial *surface=[SCNMaterial material];surface.lightingModelName=SCNLightingModelLambert;
+            surface.diffuse.contents=diffuse;surface.diffuse.wrapS=SCNWrapModeRepeat;
+            surface.diffuse.wrapT=SCNWrapModeRepeat;surface.diffuse.mipFilter=SCNFilterModeLinear;
+            slab.firstMaterial=surface; SCNNode *door=[SCNNode nodeWithGeometry:slab];
+            door.name=[NSString stringWithFormat:@"World mover %lu",(unsigned long)i];
+            [nodes addObject:door];[_node addChildNode:door];
+        }
+        _moverNodes=nodes.copy;[self syncMovers];
+    }
+    // Configure the actual static world bindings once; the provider owns
+    // shader/lightmap sharing across spatial batches for every map.
+    NSArray *equipment=JSONArray(plan,@"wallEquipment");
+    if (equipment.count>WorldPipeMountLimit) return nil;
+    WorldPipeMount mounts[WorldPipeMountLimit];
+    for (NSUInteger i=0;i<equipment.count;i++) {
+        NSDictionary *row=equipment[i];
+        int turns=JSONInt(row,@"quarterTurns",-1);
+        simd_float3 origin=JSONVec3(row,@"origin",(simd_float3){NAN,NAN,NAN});
+        if (![JSONString(row,@"model") isEqual:@"lower_bank"] || turns<0 || turns>3 ||
+            !isfinite(simd_length(origin))) return nil;
+        mounts[i]=(WorldPipeMount){origin,turns*(float)M_PI_2};
+    }
+    if (equipment.count) {
+        _pipeEffects=[[WorldPipeEffects alloc] initWithMounts:mounts count:equipment.count louvres:NO];
+        [_node addChildNode:_pipeEffects.node];
+    }
+    NSMutableArray *materialsWithEffects=[NSMutableArray array];
+    WorldEnumerateStaticMaterials(_levelRenderer,^(NSString *sourceName, SCNMaterial *m) {
+        if (!m.multiply.contents) return;
+        DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects);
+    });
+    if (!materialsWithEffects.count || !DepotBuildLightsAndSigns(_node,plan,directory)) return nil;
+    _bspEffectMaterials=[materialsWithEffects copy];
     SCNMaterial *beaconMaterial=DepotMaterial(0x73c5ac,0x64b5a2);
-    NSMutableArray<SCNMaterial *> *materialsWithEffects=[NSMutableArray array];
-    if (!DepotBuildStudy(_node,plan,palette,materialsWithEffects)) return nil;
-    _studyEffectMaterials=[materialsWithEffects copy];
-    _node.name=@"Cold Return / Service deck";
+    _node.name=[identifier isEqual:@"cold-return"] ? @"Cold Return / Service deck" : _levelTitle;
     NSArray *gates=JSONArray(plan[@"route"],@"gates");
-    if (gates.count!=BreachSectorCount) return nil;
-    for (int i=0;i<BreachSectorCount;++i) {
+    if (gates.count>BreachTacticsMaxDestinations) return nil;
+    NSMutableArray *beacons=[NSMutableArray arrayWithCapacity:gates.count];
+    for (NSUInteger i=0;i<gates.count;++i) {
         NSArray *gate=gates[i];
         float f[5];
         if (![gate isKindOfClass:NSArray.class] || gate.count<5 ||
-            !StudyNumbers([gate subarrayWithRange:NSMakeRange(0,5)],0,5,f)) return nil;
+            !DepotNumbers([gate subarrayWithRange:NSMakeRange(0,5)],0,5,f)) return nil;
         DepotBatch *markers=[DepotBatch new];
         for (int side=-1;side<=1;side+=2) {
             float offset=side*(f[4]+.08f);
@@ -445,12 +504,46 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
                       size:(simd_float3){.29f,.20f,.105f}];
         }
         SCNNode *beacon=[markers nodeWithMaterial:beaconMaterial];
-        _beacons[i]=beacon;
+        [beacons addObject:beacon];
         [_node addChildNode:beacon];
     }
+    _beacons=beacons.copy;
     DepotLight(_node,SCNLightTypeDirectional,0xfff1dc,830,
                             (simd_float3){0,24,-17},(simd_float3){-M_PI_2,0,0},0);
     return self;
+}
+
+- (void)syncMovers {
+    for(NSUInteger i=0;i<_moverNodes.count;i++) {
+        WTBox b=[_worldEvents boundsForDoor:i];
+        _moverNodes[i].simdPosition=(simd_float3){((double)b.min.x+b.max.x)*.0005,
+            ((double)b.min.y+b.max.y)*.0005,((double)b.min.z+b.max.z)*.0005};
+    }
+}
+static BOOL Millimeters(simd_float3 p,WTPoint *out) {
+    if(!isfinite(p.x)||!isfinite(p.y)||!isfinite(p.z)||fabsf(p.x)>1000000||fabsf(p.y)>1000000||fabsf(p.z)>1000000)return NO;
+    *out=(WTPoint){(int32_t)llround(p.x*1000.),(int32_t)llround(p.y*1000.),(int32_t)llround(p.z*1000.)};return YES;
+}
+- (id<WorldCollisionV1>)staticCollision { return _levelAsset.collision; }
+- (id<WorldCollisionV1>)collision { return _worldEvents?self:_levelAsset.collision; }
+- (WorldTrace)traceFrom:(simd_float3)start to:(simd_float3)end mins:(simd_float3)mins
+                   maxs:(simd_float3)maxs purpose:(WorldTracePurpose)purpose {
+    WorldTrace trace=[_levelAsset.collision traceFrom:start to:end mins:mins maxs:maxs purpose:purpose];
+    WTPoint a,z,lo,hi;if(!Millimeters(start,&a)||!Millimeters(end,&z)||!Millimeters(mins,&lo)||!Millimeters(maxs,&hi))return trace;
+    for(NSUInteger i=0;i<_worldEvents.doorCount;i++) {
+        WTHit hit;
+        if(!WTMoverHit([_worldEvents boundsForDoor:i],a,z,lo,hi,&hit))continue;
+        if(!trace.hit||hit.fraction<trace.fraction||(!trace.startSolid&&hit.startSolid))
+            trace=(WorldTrace){.hit=YES,.startSolid=hit.startSolid,.fraction=(float)hit.fraction,
+                .normal=(simd_float3){hit.normal.x,hit.normal.y,hit.normal.z}};
+    }
+    return trace;
+}
+
+- (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time {
+    [_pipeEffects updateAtTime:time];
+    if ([_levelRenderer respondsToSelector:@selector(updateForCamera:viewport:time:)])
+        [_levelRenderer updateForCamera:camera viewport:viewport time:time];
 }
 
 - (void)updateEffectLight:(BreachEffectLight)light
@@ -466,14 +559,14 @@ static BOOL DepotBuildStudy(SCNNode *root, NSDictionary *plan, NSDictionary<NSSt
         color=SCNVector4Make(rgb.x,rgb.y,rgb.z,0);
     }
     NSValue *position=[NSValue valueWithSCNVector4:pos], *intensity=[NSValue valueWithSCNVector4:color];
-    for (SCNMaterial *m in _studyEffectMaterials) {
+    for (SCNMaterial *m in _bspEffectMaterials) {
         [m setValue:position forKey:BreachEffectLightPositionKey];
         [m setValue:intensity forKey:BreachEffectLightColorKey];
     }
 }
 
 - (void)updateSector:(int)sector {
-    for (int i=0;i<BreachSectorCount;i++)
+    for (int i=0;i<(int)_beacons.count;i++)
         _beacons[i].opacity=i==sector ? 1 : .25;
 }
 @end

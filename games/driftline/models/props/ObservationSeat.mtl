@@ -1,0 +1,23 @@
+newmtl Trim
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
+
+newmtl PropIron
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propiron.jpg
+
+newmtl PropSteel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsteel.jpg
+
+newmtl PropSilver
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsilver.jpg
+
+newmtl PropBlue
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propblue.jpg
+
+newmtl PropRubber
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/proprubber.jpg

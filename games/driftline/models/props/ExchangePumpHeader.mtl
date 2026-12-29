@@ -1,0 +1,11 @@
+newmtl PropSteel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsteel.jpg
+
+newmtl PropIron
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propiron.jpg
+
+newmtl PropOchre
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propochre.jpg

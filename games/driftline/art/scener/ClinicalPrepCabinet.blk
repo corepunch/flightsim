@@ -1,0 +1,49 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="sample-preparation-cabinet">
+    <shape name="PropIron_prep_floor_base" pos="0 5.4 0" rot="90 0 0" v="-99.5 -33.5 99.5 -33.5 105.0 -28.0 105.0 28.0 99.5 33.5 -99.5 33.5 -105.0 28.0 -105.0 -28.0" closed="1" color=".21 .26 .27">
+      <extrude amount="10.8" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <shape name="PropTeal_prep_cabinet_shell" pos="0 46.2 0" v="-100.0 -35.75 100.0 -35.75 105.5 -30.25 105.5 30.25 100.0 35.75 -100.0 35.75 -105.5 30.25 -105.5 -30.25" closed="1" color=".24 .39 .38">
+      <extrude amount="65.8" />
+      <bevel amount="1.2" bevelSegments="1" />
+    </shape>
+    <shape name="PropIvory_prep_door" pos="-53 43.0 33.1" v="-44.9 -34.1 44.9 -34.1 49.1 -29.900000000000002 49.1 29.900000000000002 44.9 34.1 -44.9 34.1 -49.1 29.900000000000002 -49.1 -29.900000000000002" closed="1" color=".59 .63 .60">
+      <extrude amount="1.6" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <box name="PropClinic_CABINET-L" pos="-53 66.0 33.93" size="74 16.4 0.22" color=".49 .56 .52" />
+    <shape name="PropIvory_prep_door" pos="53 43.0 33.1" v="-44.9 -34.1 44.9 -34.1 49.1 -29.900000000000002 49.1 29.900000000000002 44.9 34.1 -44.9 34.1 -49.1 29.900000000000002 -49.1 -29.900000000000002" closed="1" color=".59 .63 .60">
+      <extrude amount="1.6" />
+      <bevel amount="0.7" bevelSegments="1" />
+    </shape>
+    <box name="PropClinic_CABINET-R" pos="53 66.0 33.93" size="74 16.4 0.22" color=".49 .56 .52" />
+    <box name="PropIron_prep_handle_mount" pos="-81 18 35.6" size="10 7 5.4" color=".21 .26 .27" />
+    <box name="PropIron_prep_handle_mount" pos="-81 61 35.6" size="10 7 5.4" color=".21 .26 .27" />
+    <shape name="PropSilver_prep_pull_handle" pos="-81 39.5 37.5" v="-0.6999999999999997 -25.5 0.6999999999999997 -25.5 3.3 -22.9 3.3 22.9 0.6999999999999997 25.5 -0.6999999999999997 25.5 -3.3 22.9 -3.3 -22.9" closed="1" color=".64 .69 .65">
+      <extrude amount="2.7" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+    <box name="PropIron_prep_handle_mount" pos="79 18 35.6" size="10 7 5.4" color=".21 .26 .27" />
+    <box name="PropIron_prep_handle_mount" pos="79 61 35.6" size="10 7 5.4" color=".21 .26 .27" />
+    <shape name="PropSilver_prep_pull_handle" pos="79 39.5 37.5" v="-0.6999999999999997 -25.5 0.6999999999999997 -25.5 3.3 -22.9 3.3 22.9 0.6999999999999997 25.5 -0.6999999999999997 25.5 -3.3 22.9 -3.3 -22.9" closed="1" color=".64 .69 .65">
+      <extrude amount="2.7" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+  </group>
+  <group name="sealed-laboratory-worktop">
+    <shape name="PropIron_prep_upper_bearing" pos="0 85 0" rot="90 0 0" v="-109.5 -40.5 109.5 -40.5 115.5 -34.5 115.5 34.5 109.5 40.5 -109.5 40.5 -115.5 34.5 -115.5 -34.5" closed="1" color=".21 .26 .27">
+      <extrude amount="6" />
+      <bevel amount="0.75" bevelSegments="1" />
+    </shape>
+    <shape name="PropSilver_prep_top_seal" pos="0 90.0 0" rot="90 0 0" v="-109.5 -40.7 109.5 -40.7 115.5 -34.7 115.5 34.7 109.5 40.7 -109.5 40.7 -115.5 34.7 -115.5 -34.7" closed="1" color=".64 .69 .65">
+      <extrude amount="4" />
+      <bevel amount="0.55" bevelSegments="1" />
+    </shape>
+    <shape name="PropClinic_PREP-TOP_top" pos="0 95.0 0" rot="90 0 0" v="-109.85 -40.85 109.85 -40.85 115.85 -34.85 115.85 34.85 109.85 40.85 -109.85 40.85 -115.85 34.85 -115.85 -34.85" closed="1" color=".49 .56 .52">
+      <extrude amount="6" />
+      <bevel amount="0.75" bevelSegments="1" />
+    </shape>
+  </group>
+</prefab>

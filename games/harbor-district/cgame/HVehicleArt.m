@@ -1,7 +1,7 @@
 #import "Harbor.h"
+#import "../../../sources/render/ReviewModels.h"
 #import <ImageIO/ImageIO.h>
 #import <CoreText/CoreText.h>
-#import <stdlib.h>
 #import "../../../plugins/buildings/src/LCBuilding.h"
 #import "../../../plugins/mesh/Mesh.h"
 
@@ -61,14 +61,20 @@ static NSString *const CoatShader =
 @"        _output.color.rgb = mix(_output.color.rgb,_surface.reflective.rgb,gloss);\n"
 ;
 
+static NSString *const SignUniformsShader =
+@"    texture2d<float> companySign;\n"
+@"    float3 signRect;\n"
+;
+
 static NSString *const SignShader =
-@"    float3 signRect = panelLayout[3].xyz;\n"
+@"if (signRect.z > 0.0) {\n"
 @"    float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;\n"
 @"    constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);\n"
 @"    float4 ink = companySign.sample(signSampler,signUV);\n"
 @"    if (abs(panelPoint.x)>0.68) {\n"
 @"        _surface.diffuse.rgb = mix(_surface.diffuse.rgb,ink.rgb,ink.a*printOpacity);\n"
 @"    }\n"
+@"}\n"
 ;
 
 static NSString *const PaintShader =
@@ -89,10 +95,13 @@ static NSString *const PaintShader =
 @"vehicleShade = mix(vehicleShade,1.0,hardware.a);\n"
 ;
 
+static NSString *const LampUniformsShader =
+@"float vehicleNight;\n"
+@"float4 lampRows;\n"
+@"float4 frontBeams;\n";
+
 static NSString *const LampShader =
 @"if (vehicleNight > 0.001 && paintUV.y > 0.625) {\n"
-@"    float4 lampRows = panelLayout[0];\n"
-@"    float4 frontBeams = panelLayout[1];\n"
 @"    float u=abs(paintUV.x-0.25)*(256.0/62.0);\n"
 @"    float front=step(lampRows.x,paintUV.y)*step(paintUV.y,lampRows.y)*step(paintUV.x,0.5);\n"
 @"    float lenses=max(step(frontBeams.x,u)*step(u,frontBeams.y),step(frontBeams.z,u)*step(u,frontBeams.w));\n"
@@ -102,10 +111,14 @@ static NSString *const LampShader =
 @"    _surface.emission.rgb += (float3(1.16,1.08,.88)*white+float3(.88,.045,.02)*red)*vehicleNight*hardware.a;\n"
 @"}\n";
 
+static NSString *const WearUniformsShader =
+@"    texture2d<float> roadGrain;\n"
+@"    float4 roadProfile;\n"
+@"    float sillHeight;\n"
+;
+
 static NSString *const WearShader =
 @"    constexpr sampler roadSampler(filter::linear,mip_filter::linear,address::repeat);\n"
-@"    float4 roadProfile = panelLayout[2];\n"
-@"    float sillHeight = panelLayout[3].w;\n"
 @"    float age = roadProfile.w;\n"
 @"    float r = roadProfile.z;\n"
 @"    float2 offsets = abs(panelPoint.z-roadProfile.xy);\n"
@@ -164,6 +177,7 @@ static NSInteger AllowedWear(NSInteger wear, NSInteger livery) {
 }
 
 HVehicleFinish HVehicleFinishForCar(HCar *car) {
+    if (car.cityServiceRole && [car.model.identifier isEqualToString:@"regent"]) return (HVehicleFinish){LiveryPaint[4],6,4,0};
     if (car.bus) return (HVehicleFinish){car.style == 1 ? 0x008C94 : 0xD54D2C,6,-1,0};
     // Stable version-one finish seed: identity and style persist in a story
     // checkpoint; process entropy would repaint the same car on cold launch.
@@ -210,6 +224,7 @@ CGColorRef HVehicleCreatePaintColor(uint32_t rgb) {
 static id Paint(uint32_t rgb) { return CFBridgingRelease(HVehicleCreatePaintColor(rgb)); }
 static id Gray(CGFloat gray) { return CFBridgingRelease(CGColorCreateGenericGray(gray,1)); }
 static SCNVector3 S(simd_float3 v) { return SCNVector3Make(v.x,v.y,v.z); }
+static simd_float3 V(SCNVector3 v) { return (simd_float3){v.x,v.y,v.z}; }
 static simd_float3 Vector(NSArray<NSNumber *> *a, NSUInteger i) {
     return (simd_float3){a[i].floatValue,a[i+1].floatValue,a[i+2].floatValue};
 }
@@ -328,19 +343,16 @@ static void Triangle(NSMutableData *indices, uint16_t a, uint16_t b, uint16_t c)
 }
 
 typedef struct {
-    float position[3], normal[3], uv[2];
-} HWheelVertex;
-typedef struct {
     NSUInteger count;
-    HWheelVertex vertices[256];
+    SCNVector3 vertices[256], normals[256];
+    CGPoint uv[256];
 } HWheelVertices;
 
 static uint16_t WheelVertex(HWheelVertices *vertices, simd_float3 p, simd_float3 n, CGPoint uv) {
     uint16_t i = vertices->count++;
-    HWheelVertex *v = &vertices->vertices[i];
-    v->position[0]=p.x; v->position[1]=p.y; v->position[2]=p.z;
-    v->normal[0]=n.x; v->normal[1]=n.y; v->normal[2]=n.z;
-    v->uv[0]=uv.x/128; v->uv[1]=uv.y/128;
+    vertices->vertices[i] = S(p);
+    vertices->normals[i] = S(n);
+    vertices->uv[i] = CGPointMake(uv.x/128,uv.y/128);
     return i;
 }
 static void WheelRing(HWheelVertices *v, uint16_t *ring, simd_float3 *directions, int count,
@@ -352,7 +364,7 @@ static void WheelRing(HWheelVertices *v, uint16_t *ring, simd_float3 *directions
         ring[i] = WheelVertex(v,MeshWheelRingPoint(x,radius*scale,radial),normal,uv);
     }
 }
-static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials) {
+static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials, NSHashTable<NSData *> *pool) {
     HWheelVertices vertices = {0};
     NSMutableData *indices = [NSMutableData data];
     simd_float3 directions[24];
@@ -404,14 +416,11 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
             Triangle(indices,center,rim[side > 0 ? i : j],rim[side > 0 ? j : i]);
         }
     }
-    NSData *vertexData = [NSData dataWithBytes:vertices.vertices length:vertices.count*sizeof(HWheelVertex)];
-    NSUInteger stride = sizeof(HWheelVertex);
-    NSArray *sources = @[
-        MeshFloatSource(vertexData,SCNGeometrySourceSemanticVertex,3,offsetof(HWheelVertex,position),stride),
-        MeshFloatSource(vertexData,SCNGeometrySourceSemanticNormal,3,offsetof(HWheelVertex,normal),stride),
-        MeshFloatSource(vertexData,SCNGeometrySourceSemanticTexcoord,2,offsetof(HWheelVertex,uv),stride)
-    ];
-    NSArray *elements = @[MeshTriangleElement16(indices)];
+    NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
+                         [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
+                         [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
+    sources = MeshInterleaveFloatSources(sources);
+    NSArray *elements = @[MeshPooledTriangleElement16(pool,indices)];
     NSMutableArray *result = [NSMutableArray array];
     for (SCNMaterial *material in materials) {
         SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
@@ -471,6 +480,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 @interface HArtPart : NSObject
 @property SCNGeometry *geometry;
+@property simd_float3 lowBounds, highBounds, centerCrown;
 @property NSDictionary<NSNumber *,NSData *> *sections;
 @property NSArray<SCNGeometryElement *> *twoTone;
 @end
@@ -479,11 +489,14 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 @interface HVehicleMounted ()
 @property(nonatomic) SCNNode *near, *far;
+@property(nonatomic) BOOL nearDeferred;
+@property(nonatomic, strong) NSArray<NSArray<SCNGeometry *> *> *surfaces;
 @property(nonatomic) SCNNode *transitSigns;
 @property(nonatomic,copy) NSString *transitFrontText,*transitSideText;
 @property(nonatomic) NSArray<SCNNode *> *wheels;
 @property(nonatomic, readwrite) HVehicleFinish finish;
 @property uint32_t damage;
+@property BOOL lampsPowered;
 @property HVehicleDent *dent;
 @property NSMutableDictionary<NSNumber *,NSMutableArray<SCNNode *> *> *panels;
 @property NSMutableDictionary<NSNumber *,NSNumber *> *opening;
@@ -494,6 +507,10 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @interface HVehicleArtLibrary ()
 @property NSMutableDictionary<NSString *,HVehicleArt *> *models;
 @property NSMutableDictionary<NSURL *,id> *images;
+@property NSMutableDictionary<NSURL *,NSArray *> *reflections;
+@property NSHashTable<NSData *> *indices16;
+@property NSMutableDictionary<NSURL *,NSArray<SCNMaterial *> *> *wheelMaterials;
+@property NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *wheelSets;
 @property VehicleImpactStamps *stamps;
 @property NSArray<SCNMaterialProperty *> *signs;
 @property SCNMaterialProperty *road;
@@ -512,6 +529,10 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     if ((self = [super init])) {
         _models = [NSMutableDictionary dictionary];
         _images = [NSMutableDictionary dictionary];
+        _reflections = [NSMutableDictionary dictionary];
+        _indices16 = MeshCreateIndexPool16();
+        _wheelMaterials = [NSMutableDictionary dictionary];
+        _wheelSets = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -528,6 +549,55 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     }
     return image;
 }
+// SceneKit keys a cube map by the face objects. Re-cropping the same strip
+// for each vehicle creates distinct textures even when the pixels match.
+- (NSArray *)reflectionFaces:(NSURL *)url {
+    NSArray *faces = _reflections[url];
+    if (faces) return faces;
+    id strip = Image(url,384,64);
+    if (!strip) return nil;
+    NSMutableArray *parts = [NSMutableArray arrayWithCapacity:6];
+    for (int i = 0; i < 6; ++i) {
+        id face = Crop(strip,CGRectMake(64*i,0,64,64));
+        if (!face) return nil;
+        [parts addObject:face];
+    }
+    faces = [parts copy];
+    _reflections[url] = faces;
+    return faces;
+}
+// Dimensions and tessellation determine both immutable wheel meshes. The
+// texture directory distinguishes custom packs even if their dimensions match.
+// Each mount still owns its four hubs and the transforms that articulate them.
+- (NSArray<SCNGeometry *> *)wheelsAt:(NSURL *)shared radius:(float)radius width:(float)width
+                        nearSegments:(NSInteger)nearCount farSegments:(NSInteger)farCount error:(NSError **)error {
+    NSArray *key = @[shared,@(radius),@(width),@(nearCount),@(farCount)];
+    NSArray *cached = _wheelSets[key];
+    if (cached) return cached;
+    NSArray *materials = _wheelMaterials[shared];
+    if (!materials) {
+        NSMutableArray *discs = [NSMutableArray arrayWithCapacity:10];
+        for (int i = 0; i < 10; i++) {
+            NSURL *url = [shared URLByAppendingPathComponent:[NSString stringWithFormat:@"wheels/%d.png",i]];
+            id image = [self image:url width:128 height:128];
+            if (!image) { ArtError(error,MissingAtlas,url); return nil; }
+            SCNMaterial *material = BaseMaterial();
+            material.diffuse.contents = image;
+            material.diffuse.mipFilter = SCNFilterModeLinear;
+            material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeClamp;
+            material.specular.contents = Gray(.10);
+            material.shininess = .35;
+            [discs addObject:material];
+        }
+        _wheelMaterials[shared] = materials = discs.copy;
+    }
+    NSArray<SCNGeometry *> *near = Wheels(radius,width,(int)nearCount,YES,materials,_indices16);
+    NSArray *far = Wheels(radius,width,(int)farCount,NO,materials,_indices16);
+    for (NSUInteger i = 0; i < near.count; i++)
+        near[i].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:far[i] worldSpaceDistance:28]];
+    _wheelSets[key] = near;
+    return near;
+}
 - (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error {
     NSURL *folder = [model.identifier isEqual:HCarModel.sedan.identifier] ? directory : [directory URLByAppendingPathComponent:@"lineup"];
     NSURL *url = [folder URLByAppendingPathComponent:[model.identifier stringByAppendingPathExtension:@"json"]];
@@ -540,7 +610,9 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 }
 - (HVehicleArt *)required:(HCarModel *)model {
     HVehicleArt *art = _models[model.identifier];
-    if (!art) {
+    if (!art) @autoreleasepool {
+        // Parse and cook one model at a time; the library retains its actual
+        // geometry and materials, not all prior models' JSON import scratch.
         NSError *error;
         art = [self loadDirectory:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] profile:model error:&error];
         if (!art) [NSException raise:NSInternalInconsistencyException format:@"Invalid vehicle %@: %@",model.identifier,error];
@@ -553,7 +625,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 
 static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, NSSet *hinges,
                            NSDictionary *textures, NSArray *environment, id tint, BOOL smoked,
-                           NSMutableDictionary *palette) {
+                           NSMutableDictionary *palette, NSHashTable<NSData *> *pool) {
     if (![part isKindOfClass:NSDictionary.class]) return nil;
     NSString *name = part[@"material"];
     NSUInteger surface = [SurfaceNames() indexOfObject:name ?: @""];
@@ -586,8 +658,8 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         if (surface == Body && (split <= 0 || split >= (NSInteger)indices.count || split % 3)) return nil;
         split = MAX(0,MIN(split,(NSInteger)indices.count));
         if (surface == Body) {
-            result.twoTone = @[MeshTriangleElement16([indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
-                               MeshTriangleElement16([indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
+            result.twoTone = @[MeshPooledTriangleElement16(pool,[indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
+                               MeshPooledTriangleElement16(pool,[indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
         }
         NSMutableDictionary *groups = [NSMutableDictionary dictionary];
         NSInteger cursor = 0;
@@ -605,50 +677,56 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
         result.sections = groups;
     }
 
-    // All parts carry visibility. Only glass, authored UVs and the bus
-    // body need texture coordinates. Share the stream across all attributes.
-    BOOL project = bus && surface == Body && !uvs;
-    BOOL hasUV = uvs || project || surface == Window;
-    NSUInteger stride = hasUV ? 12 : 10;
-    float *vertices = malloc(count*stride*sizeof(float));
-    if (!vertices) return nil;
+    NSMutableData *vertices = [NSMutableData dataWithLength:count*sizeof(SCNVector3)];
+    NSMutableData *normals = [NSMutableData dataWithLength:vertices.length];
+    SCNVector3 *p = vertices.mutableBytes, *n = normals.mutableBytes;
     simd_float3 low = {INFINITY,INFINITY,INFINITY}, high = -low;
-    for (NSUInteger i=0; i<count; ++i) {
-        float *v = vertices+i*stride;
-        simd_float3 p = Vector(pos,3*i), n = Vector(norms,3*i);
-        v[0]=p.x; v[1]=p.y; v[2]=p.z;
-        v[3]=n.x; v[4]=n.y; v[5]=n.z;
-        float light = ao ? [ao[i] floatValue] : 1.f;
-        v[6]=v[7]=v[8]=light; v[9]=1;
-        if (uvs) {
-            v[10] = [uvs[2*i] floatValue];
-            v[11] = [uvs[2*i+1] floatValue];
-        } else if (project) {
-            low = simd_min(low,p);
-            high = simd_max(high,p);
-        }
+    simd_float3 crown = {0,-INFINITY,0};
+    for (NSUInteger i = 0; i < count; i++) {
+        simd_float3 point = Vector(pos,3*i);
+        p[i] = S(point);
+        n[i] = S(Vector(norms,3*i));
+        low = simd_min(low,point);
+        high = simd_max(high,point);
+        if (point.x == 0 && point.y > crown.y) crown = point;
     }
+    result.lowBounds = low;
+    result.highBounds = high;
+    result.centerCrown = crown;
+    NSMutableArray *sources = [NSMutableArray arrayWithArray:@[[SCNGeometrySource geometrySourceWithVertices:p count:count],
+                                                               [SCNGeometrySource geometrySourceWithNormals:n count:count]]];
     if (surface == Window) {
-        VehicleDamageWriteGlassUVs(vertices,vertices+3,vertices+10,count,stride);
-    } else if (project) {
+        [sources addObject:VehicleDamageGlassCoordinates(p,n,count)];
+    } else if (uvs || (bus && surface == Body)) {
+        NSMutableData *coordinates = [NSMutableData dataWithLength:count*sizeof(CGPoint)];
+        CGPoint *uv = coordinates.mutableBytes;
         simd_float3 size = simd_max(high-low,(simd_float3){.001,.001,.001});
-        for (NSUInteger i=0; i<count; ++i) {
-            float *v = vertices+i*stride;
-            simd_float3 t = ((simd_float3){v[0],v[1],v[2]}-low)/size;
-            float y = 2+92*(1-t.y);
-            BOOL end = fabsf(v[5]) > .7f;
-            v[10] = end ? (v[5]>0 ? 130+124*t.x : 2+124*(1-t.x))/256.f : (2+252*t.z)/256.f;
-            v[11] = (end ? 160+y : y)/256.f;
+        for (NSUInteger i = 0; i < count; i++) {
+            if (uvs) {
+                uv[i] = CGPointMake([uvs[2*i] doubleValue],[uvs[2*i+1] doubleValue]);
+            } else {
+                simd_float3 t = (V(p[i])-low)/size;
+                CGFloat v = 2+92*(1-t.y);
+                uv[i] = fabs(n[i].z) > .7
+                    ? CGPointMake((n[i].z > 0 ? 130+124*t.x : 2+124*(1-t.x))/256,(160+v)/256)
+                    : CGPointMake((2+252*t.z)/256,v/256);
+            }
         }
+        [sources addObject:[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:count]];
     }
-    NSUInteger bytes = stride*sizeof(float);
-    NSData *data = [NSData dataWithBytesNoCopy:vertices length:count*bytes freeWhenDone:YES];
-    NSMutableArray *sources = [NSMutableArray arrayWithCapacity:4];
-    [sources addObject:MeshFloatSource(data,SCNGeometrySourceSemanticVertex,3,0,bytes)];
-    [sources addObject:MeshFloatSource(data,SCNGeometrySourceSemanticNormal,3,3*sizeof(float),bytes)];
-    if (hasUV) [sources addObject:MeshFloatSource(data,SCNGeometrySourceSemanticTexcoord,2,10*sizeof(float),bytes)];
-    [sources addObject:MeshFloatSource(data,SCNGeometrySourceSemanticColor,4,6*sizeof(float),bytes)];
-    result.geometry = [SCNGeometry geometryWithSources:sources elements:@[MeshTriangleElement16(indexData)]];
+    // Every imported surface has a defined visibility varying, including
+    // unoccluded windows/trim. Wheel geometry uses the separate BaseMaterial.
+    {
+        NSMutableData *data = [NSMutableData dataWithLength:count*sizeof(simd_float4)];
+        simd_float4 *color = data.mutableBytes;
+        for (NSUInteger i = 0; i < count; i++) {
+            float value = ao ? [ao[i] floatValue] : 1.0f;
+            color[i] = (simd_float4){value,value,value,1};
+        }
+        [sources addObject:[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticColor
+            vectorCount:count floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(*color)]];
+    }
+    result.geometry = [SCNGeometry geometryWithSources:MeshInterleaveFloatSources(sources) elements:@[MeshPooledTriangleElement16(pool,indexData)]];
     SCNMaterial *material = palette[name];
     if (!material) palette[name] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
     result.geometry.firstMaterial = material;
@@ -657,6 +735,7 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
 }
 
 static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+    if (HReviewSkip(HReviewTextures)) return [SCNMaterialProperty materialPropertyWithContents:HReviewWhitePixel()];
     NSString *name = @"concrete_wall_006.jpg";
     NSURL *data = directory.URLByDeletingLastPathComponent;
     // A vehicle pack may override the shared material.
@@ -698,11 +777,20 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     simd_float3 _roof, _side, _centers[4];
     BOOL _hasSide;
     simd_float2 _axles;
-    NSMutableDictionary<NSString *,NSArray<NSArray<SCNGeometry *> *> *> *_finishes;
+    NSMapTable<NSString *,NSArray<NSArray<SCNGeometry *> *> *> *_finishes;
+    // Worn molding is independent of paint/livery and electrical state.
+    // Bounded by three wear levels and this model's actual factory parts:
+    // keep the same immutable geometry/material owners across finish eviction.
+    NSMapTable<SCNGeometry *,SCNGeometry *> *_wornTrimGeometry[3];
+    NSMapTable<SCNMaterial *,SCNMaterial *> *_wornTrimMaterial[3];
     SCNNode *_beacon;
     simd_float4 _lampRows,_frontBeams;
     float _night;
-    NSHashTable<SCNMaterial *> *_lampMaterials; // includes live copies for damage & opened panels
+    NSHashTable<SCNMaterial *> *_lampMaterials; // powered copies, including actual opened/damaged panels
+    NSHashTable<SCNMaterial *> *_darkLampMaterials;
+    // The cheap SCNGeometry wrappers share underlying sources and elements;
+    // only lamp-bearing materials differ. Weak variants follow live mounts.
+    NSMapTable<SCNGeometry *,SCNGeometry *> *_lampOnVariants,*_lampOffVariants;
 }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
@@ -711,6 +799,9 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 - (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library error:(NSError **)error {
     if (!(self = [super init])) return nil;
     _lampMaterials=[NSHashTable weakObjectsHashTable];
+    _darkLampMaterials=[NSHashTable weakObjectsHashTable];
+    _lampOnVariants=[NSMapTable weakToWeakObjectsMapTable];
+    _lampOffVariants=[NSMapTable weakToWeakObjectsMapTable];
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
     if (!data) return nil;
     NSDictionary *mesh = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
@@ -815,13 +906,12 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
     NSURL *atlasURL = [directory URLByAppendingPathComponent:mesh[@"atlas"]];
     NSURL *probeURL = [directory URLByAppendingPathComponent:mesh[@"reflectionMap"]];
-    id atlas = [library image:atlasURL width:256 height:128], probe = [library image:probeURL width:384 height:64];
-    if (!atlas || !probe) {
+    id atlas = [library image:atlasURL width:256 height:128];
+    NSArray *environment = [library reflectionFaces:probeURL];
+    if (!atlas || !environment) {
         ArtError(error,MissingAtlas,atlas ? probeURL : atlasURL);
         return nil;
     }
-    NSMutableArray *environment = [NSMutableArray array];
-    for (int i = 0; i < 6; i++) [environment addObject:Crop(probe,CGRectMake(64*i,0,64,64))];
     if (finish) {
         if (![finish isKindOfClass:NSDictionary.class] || !LocalFilename(finish[@"shade"]) || !LocalFilename(finish[@"detail"])
             || !IsNumber(finish[@"floor"]) || !([finish[@"floor"] floatValue] >= .1f && [finish[@"floor"] floatValue] <= .6f)) {
@@ -866,10 +956,17 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     _impact = library.stamps;
     if (!library.signs) {
-        id sheet = sharedMap(@"Logos.png",512,1024);
-        if (!sheet) { ArtError(error,MissingAtlas,shared); return nil; }
-        NSMutableArray *signs = [NSMutableArray array];
-        for (int i = 0; i < 16; i++) [signs addObject:Map(Crop(sheet,CGRectMake(i%2*256,i/2*128,256,128)))];
+        id first = sharedMap(@"Logos-0.png",512,512), second = sharedMap(@"Logos-1.png",512,512);
+        if (!first || !second) { ArtError(error,MissingAtlas,shared); return nil; }
+        NSArray *pages = @[first,second];
+        NSMutableArray *signs = [NSMutableArray arrayWithCapacity:16];
+        for (int i = 0; i < 16; i++) {
+            // Each page owns four rows in the original stable livery index.
+            // Keep the 256x128 crop and its alpha-safe mip behaviour.
+            id sign = Crop(pages[i/8],CGRectMake(i%2*256,(i%8)/2*128,256,128));
+            if (!sign) { ArtError(error,MissingAtlas,shared); return nil; }
+            [signs addObject:Map(sign)];
+        }
         library.signs = signs;
     }
     _signs = library.signs;
@@ -907,7 +1004,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         NSMutableSet *materials = [NSMutableSet set];
         NSInteger trims = 0;
         for (NSDictionary *part in parts) {
-            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette);
+            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library.indices16);
             if (!built) { ArtError(error,MalformedMesh,url); return nil; }
             [geometries addObject:built];
             [materials addObject:part[@"material"]];
@@ -942,37 +1039,20 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     if (!finish) _sill = _floorPan.center.y;
     roof = roof ?: painted;
-    _roof = (simd_float3){0,-INFINITY,0};
-    SCNGeometrySource *roofPoints = [roof.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-    for (NSInteger i = 0; i < roofPoints.vectorCount; ++i) {
-        const float *p = roofPoints.data.bytes + roofPoints.dataOffset + i*roofPoints.dataStride;
-        if (p[0] == 0 && p[1] > _roof.y) _roof = (simd_float3){p[0],p[1],p[2]};
-    }
+    if (!roof) { ArtError(error,MalformedMesh,url); return nil; }
+    _roof = roof.centerCrown;
     if (!isfinite(_roof.y)) { ArtError(error,MalformedMesh,url); return nil; }
 
-    NSMutableArray *discs = [NSMutableArray array];
-    for (int i = 0; i < 10; i++) {
-        id image = sharedMap([NSString stringWithFormat:@"wheels/%d.png",i],128,128);
-        if (!image) { ArtError(error,MissingAtlas,shared); return nil; }
-        SCNMaterial *material = BaseMaterial();
-        material.diffuse.contents = image;
-        material.diffuse.mipFilter = SCNFilterModeLinear;
-        material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeClamp;
-        material.specular.contents = Gray(.10);
-        material.shininess = .35;
-        [discs addObject:material];
-    }
-    _wheelStyles = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsNear,YES,discs);
-    NSArray *farWheels = Wheels(_radius,_wheelWidth,(int)_wheelSegmentsFar,NO,discs);
-    for (NSUInteger i = 0; i < _wheelStyles.count; i++) {
-        _wheelStyles[i].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:farWheels[i] worldSpaceDistance:28]];
-    }
-    _finishes = [NSMutableDictionary dictionary];
+    _wheelStyles = [library wheelsAt:shared radius:_radius width:_wheelWidth
+                         nearSegments:_wheelSegmentsNear farSegments:_wheelSegmentsFar error:error];
+    if (!_wheelStyles) return nil;
+    // A paint can disappear and return while other cars still use it.
+    // Index live recipes without retaining past repaints or flushing live ones.
+    _finishes = [NSMapTable strongToWeakObjectsMapTable];
     for (SCNMaterial *material in palette.allValues) [self trackNightMaterial:material];
     if (bus) for (HArtPart *part in _body) if ([part.geometry.name isEqual:@"Vehicle:fascia"]) {
         // The coach has a dedicated mirrored headlamp strip; find its actual face.
-        SCNVector3 lo, hi;
-        if (![part.geometry getBoundingBoxMin:&lo max:&hi]) { ArtError(error,MalformedMesh,url); return nil; }
+        simd_float3 lo=part.lowBounds, hi=part.highBounds;
         _headLamp=(simd_float3){hi.x*.69f,(lo.y+hi.y)*.5f,lo.z-.025f};
         break;
     }
@@ -1012,11 +1092,50 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     return simd_distance((simd_float2){pivot.x,pivot.z},model.hinge) < .001f;
 }
 
-- (void)trackNightMaterial:(SCNMaterial *)material {
-    if (![material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]) return;
-    [_lampMaterials addObject:material];
-    [material setValue:@(_night) forKey:@"vehicleNight"];
+- (BOOL)isLampMaterial:(SCNMaterial *)material {
+    return [material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"];
 }
+- (void)trackNightMaterial:(SCNMaterial *)material powered:(BOOL)powered {
+    if(![self isLampMaterial:material])return;
+    if(powered){[_darkLampMaterials removeObject:material];[_lampMaterials addObject:material];}
+    else{[_lampMaterials removeObject:material];[_darkLampMaterials addObject:material];}
+    [material setValue:@(powered?_night:0) forKey:@"vehicleNight"];
+}
+- (void)trackNightMaterial:(SCNMaterial *)material {
+    [self trackNightMaterial:material powered:YES];
+}
+// A parked and an occupied copy can share paint, topology, textures and
+// vertex/index buffers, but never share the electrical lamp uniform.
+// A geometry wrapper exists only if a lamp material actually needs another
+// state; no per-frame material creation or remount of doors/wheels.
+- (SCNGeometry *)geometry:(SCNGeometry *)source powered:(BOOL)powered {
+    BOOL differs=NO,allOpposite=YES;
+    for(SCNMaterial *m in source.materials)if([self isLampMaterial:m]){
+        BOOL active=![_darkLampMaterials containsObject:m];
+        if(active!=powered)differs=YES;else allOpposite=NO;
+    }
+    if(!differs)return source;
+    NSMapTable *cache=powered?_lampOnVariants:_lampOffVariants;
+    SCNGeometry *copy=[cache objectForKey:source];if(copy)return copy;
+    copy=[source copy];
+    NSMutableArray *materials=[source.materials mutableCopy];
+    for(NSUInteger i=0;i<materials.count;++i){
+        SCNMaterial *base=materials[i];if(![self isLampMaterial:base])continue;
+        BOOL active=![_darkLampMaterials containsObject:base];if(active==powered)continue;
+        SCNMaterial *m=[base copy];[self trackNightMaterial:m powered:powered];materials[i]=m;
+    }
+    copy.materials=materials;[cache setObject:copy forKey:source];
+    if(allOpposite)[(powered?_lampOffVariants:_lampOnVariants) setObject:source forKey:copy];
+    return copy;
+}
+- (void)setLampPower:(BOOL)powered on:(HVehicleMounted *)mounted {
+    if(mounted.lampsPowered==powered)return;
+    mounted.lampsPowered=powered;
+    for(SCNNode *root in @[mounted.near,mounted.far])
+        for(SCNNode *node in root.childNodes)if(node.geometry)
+            node.geometry=[self geometry:node.geometry powered:powered];
+}
+
 - (void)applyNightLighting:(float)amount {
     _night=amount;
     for (SCNMaterial *material in _lampMaterials) [material setValue:@(amount) forKey:@"vehicleNight"];
@@ -1024,23 +1143,16 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
 - (void)applyFinish:(HVehicleFinish)finish material:(SCNMaterial *)material trimOnly:(BOOL)trimOnly {
     NSMutableString *uniforms = [NSMutableString string], *graphics = [NSMutableString string];
-    BOOL sign = !trimOnly && finish.livery >= 0 && _hasSide;
-    BOOL lamps = _lampRows.y > _lampRows.x;
-    BOOL weathered = !trimOnly && finish.wear;
-    // Keep the finish in one uniform buffer. Only vehicleNight changes with time.
-    if (sign || lamps || weathered) {
-        simd_float3 rect = _side;
-        if (finish.livery == 4) rect.z = fminf(rect.z,.42f);
-        simd_float4x4 layout = { .columns = {
-            _lampRows, _frontBeams, {_axles.x,_axles.y,_radius,finish.wear/3.f},
-            {rect.x,rect.y,rect.z,_sill}
-        }};
-        [material setValue:[NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(layout)] forKey:@"panelLayout"];
-        [uniforms appendString:@"float4x4 panelLayout;\n"];
-    }
-    if (sign) {
-        [material setValue:_signs[finish.livery] forKey:@"companySign"];
-        [uniforms appendString:@"texture2d<float> companySign;\n"];
+    if (_hasSide) {
+        // Keep one paint program for plain and signed panels. Zero width
+        // skips the projection and texture sample, including two-tone trim.
+        // Reuse an already bound map for the inactive texture slot.
+        BOOL signedPanel = !trimOnly && finish.livery >= 0;
+        simd_float3 rect = signedPanel ? _side : (simd_float3){0,0,0};
+        if (finish.livery == 4) rect.z = fminf(rect.z,.42);
+        [material setValue:(signedPanel ? _signs[finish.livery] : _detail) forKey:@"companySign"];
+        [material setValue:[NSValue valueWithSCNVector3:S(rect)] forKey:@"signRect"];
+        [uniforms appendString:SignUniformsShader];
         [graphics appendString:SignShader];
     }
     if (_shade) {
@@ -1054,15 +1166,19 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     // indirect relief layer, not body color. Hardware and wear remain
     // albedo and specular work; no baked shadow can multiply direct sun.
     [graphics appendFormat:PaintShader,_shade ? @"vehicleShade = panelShade.sample(paintSampler,paintUV).r*1.35;" : @""];
-    if (lamps) {
-        [uniforms appendString:@"float vehicleNight;\n"];
+    if (_lampRows.y>_lampRows.x) {
+        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_lampRows.x,_lampRows.y,_lampRows.z,_lampRows.w)] forKey:@"lampRows"];
+        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_frontBeams.x,_frontBeams.y,_frontBeams.z,_frontBeams.w)] forKey:@"frontBeams"];
+        [uniforms appendString:LampUniformsShader];
         [graphics appendString:LampShader];
     }
     NSString *layers = graphics;
-    if (weathered) {
+    if (!trimOnly && finish.wear) {
         if (!_road) [NSException raise:NSInternalInconsistencyException format:@"Missing vehicle weathering texture concrete_wall_006.jpg"];
+        [material setValue:@(_sill) forKey:@"sillHeight"];
+        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_axles.x,_axles.y,_radius,finish.wear/3.f)] forKey:@"roadProfile"];
         [material setValue:_road forKey:@"roadGrain"];
-        [uniforms appendString:@"texture2d<float> roadGrain;\n"];
+        [uniforms appendString:WearUniformsShader];
         layers = [NSString stringWithFormat:WearShader,graphics];
     }
     NSMutableDictionary *shaders = [material.shaderModifiers mutableCopy];
@@ -1071,47 +1187,82 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     material.shaderModifiers = shaders;
     [self trackNightMaterial:material];
 }
+- (SCNGeometry *)wornTrim:(SCNGeometry *)source wear:(NSInteger)wear {
+    NSParameterAssert(wear>0&&wear<=3&&[source.name isEqual:@"Vehicle:molding"]&&source.materials.count==1);
+    NSUInteger slot=(NSUInteger)(wear-1);
+    if(!_wornTrimGeometry[slot]){
+        _wornTrimGeometry[slot]=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+        _wornTrimMaterial[slot]=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+    }
+    SCNGeometry *geometry=[_wornTrimGeometry[slot] objectForKey:source];
+    if(geometry)return geometry;
+    SCNMaterial *factory=source.firstMaterial;
+    SCNMaterial *material=[_wornTrimMaterial[slot] objectForKey:factory];
+    if(!material){
+        material=[factory copy];material.diffuse.contents=Paint(Molding[wear]);
+        [_wornTrimMaterial[slot] setObject:material forKey:factory];
+    }
+    // Same exact source and index elements as the old per-finish wrapper.
+    // Dents build another geometry. Opened/departing panels copy materials
+    // before setting doubleSided; no intact shared trim is mutated.
+    geometry=[SCNGeometry geometryWithSources:source.geometrySources elements:source.geometryElements];
+    geometry.name=source.name;geometry.firstMaterial=material;
+    [_wornTrimGeometry[slot] setObject:geometry forKey:source];
+    return geometry;
+}
 - (NSArray<NSArray<SCNGeometry *> *> *)surfaces:(HVehicleFinish)finish {
     uint32_t color = finish.livery < 0 ? (finish.paint&0xFFFFFF) : LiveryPaint[finish.livery];
     NSString *key = [NSString stringWithFormat:@"%u/%ld/%ld",color,(long)finish.livery,(long)finish.wear];
-    NSArray *cached = _finishes[key];
+    NSArray *cached = [_finishes objectForKey:key];
     if (cached) return cached;
-    // Both LODs use the same material palette and share the night update.
-    NSArray<SCNMaterial *> *body = nil, *twoTone = nil, *molding = nil;
-    NSMutableArray *pair = [NSMutableArray arrayWithCapacity:2];
+    NSMutableArray *pair = [NSMutableArray array];
+    // Build the finish's material sets once, keyed by their actual factory
+    // material. The imported near/far parts already share that factory
+    // palette and paint shaders take the same model-local parameters. A
+    // patrol split has a distinct two-material set; damage, electrical state
+    // and opened/departing panels still produce their own instance copies.
+    NSMapTable<SCNMaterial *,NSArray<SCNMaterial *> *> *ordinary = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+    NSMapTable<SCNMaterial *,NSArray<SCNMaterial *> *> *twoTone = nil;
     for (NSArray<HArtPart *> *parts in @[_body,_distant]) {
         NSMutableArray *geometries = [NSMutableArray array];
         for (HArtPart *part in parts) {
             SCNGeometry *source = part.geometry;
-            BOOL faded = finish.wear && [source.name isEqual:@"Vehicle:molding"];
-            if (!faded && ![source.name isEqual:@"Vehicle:body"]) {
+            if (finish.wear && [source.name isEqual:@"Vehicle:molding"]) {
+                [geometries addObject:[self wornTrim:source wear:finish.wear]];
+                continue;
+            }
+            if (![source.name isEqual:@"Vehicle:body"]) {
                 [geometries addObject:source];
                 continue;
             }
             NSArray *patrol = finish.livery == 4 ? part.twoTone : nil;
             SCNGeometry *geometry = [SCNGeometry geometryWithSources:source.geometrySources elements:patrol ?: source.geometryElements];
             geometry.name = source.name;
-            NSArray *materials = faded ? molding : patrol ? twoTone : body;
+            if (patrol && !twoTone) twoTone = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+            NSMapTable *sets = patrol ? twoTone : ordinary;
+            SCNMaterial *factory = source.firstMaterial;
+            NSArray<SCNMaterial *> *materials = [sets objectForKey:factory];
             if (!materials) {
-                SCNMaterial *base = [source.firstMaterial copy];
-                base.diffuse.contents = Paint(faded ? Molding[finish.wear] : color);
-                if (!faded) [self applyFinish:finish material:base trimOnly:patrol != nil];
-                if (faded) materials = molding = @[base];
-                else if (patrol) {
-                    SCNMaterial *cabin = [source.firstMaterial copy];
+                SCNMaterial *base = [factory copy];
+                base.diffuse.contents = Paint(color);
+                [self applyFinish:finish material:base trimOnly:patrol != nil];
+                materials = @[base];
+                if (patrol) {
+                    SCNMaterial *cabin = [factory copy];
                     cabin.diffuse.contents = Paint(0xF5F6F5);
                     [self applyFinish:finish material:cabin trimOnly:NO];
-                    materials = twoTone = @[base,cabin];
-                } else materials = body = @[base];
+                    materials = @[base,cabin];
+                }
+                [sets setObject:materials forKey:factory];
             }
             geometry.materials = materials;
             [geometries addObject:geometry];
         }
-        [pair addObject:geometries];
+        [pair addObject:geometries.copy];
     }
-    if (_finishes.count >= 32) [_finishes removeAllObjects];
-    _finishes[key] = pair;
-    return pair;
+    NSArray *result = pair.copy;
+    [_finishes setObject:result forKey:key];
+    return result;
 }
 - (SCNNode *)beacon {
     if (_beacon) return _beacon;
@@ -1224,9 +1375,7 @@ static SCNGeometry *TransitSignGeometry(NSDictionary *face,HVehicleDent *dent) {
         SCNNode *node=mounted.transitSigns.childNodes[i];node.geometry.firstMaterial=TransitSignMaterial(lateral?side:front,lateral);
     }
 }
-static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
-    SCNNode *group = [SCNNode node];
-    group.name = name;
+static void InstallParts(SCNNode *group, NSArray<SCNGeometry *> *geometries) {
     for (SCNGeometry *geometry in geometries) {
         SCNNode *node = [SCNNode nodeWithGeometry:geometry];
         node.hidden = [geometry.name isEqual:@"Vehicle:engine"];
@@ -1236,6 +1385,11 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
         }
         [group addChildNode:node];
     }
+}
+static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSString *name) {
+    SCNNode *group = [SCNNode node];
+    group.name = name;
+    InstallParts(group,geometries);
     [root addChildNode:group];
     return group;
 }
@@ -1243,13 +1397,20 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     return [self mountOn:root finish:(HVehicleFinish){paint,disc,livery,wear}];
 }
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish {
+    return [self mountOn:root finish:finish lazyNear:NO];
+}
+- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear {
     HVehicleMounted *m = [HVehicleMounted new];
     finish.wear = AllowedWear(finish.wear,finish.livery);
     m.finish = finish;
+    m.lampsPowered=YES; // art-review callers retain their normal lighting; game sets actual power
     m.panels = [NSMutableDictionary dictionary];
     m.opening = [NSMutableDictionary dictionary];
-    NSArray *surfaces = [self surfaces:finish];
-    m.near = Install(root,surfaces[0],@"Vehicle:near");
+    NSArray *surfaces = m.surfaces = [self surfaces:finish];
+    // Keep the transform node for suspension and occupants. Part nodes are
+    // mutable per car, but both sets of mesh recipes stay shared by finish.
+    m.nearDeferred = lazyNear;
+    m.near = Install(root,lazyNear ? @[] : surfaces[0],@"Vehicle:near");
     m.far = Install(root,surfaces[1],@"Vehicle:far");
     m.far.hidden = YES;
     [self prepareTransitSigns:m root:root];
@@ -1267,6 +1428,13 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     }
     m.wheels = wheels;
     return m;
+}
+- (void)ensureNear:(HVehicleMounted *)mounted {
+    if (!mounted.nearDeferred) return;
+    InstallParts(mounted.near,mounted.surfaces[0]);
+    if (!mounted.lampsPowered) for (SCNNode *node in mounted.near.childNodes)
+        node.geometry = [self geometry:node.geometry powered:NO];
+    mounted.nearDeferred = NO;
 }
 - (void)pose:(HVehicleMounted *)mounted {
     for (NSNumber *key in mounted.panels) {
@@ -1324,7 +1492,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
                 geometry.name = source.name;
                 SCNMaterial *material = [(key.integerValue%2 ? source.materials.lastObject : source.firstMaterial) copy];
                 material.doubleSided = YES;
-                [self trackNightMaterial:material];
+                [self trackNightMaterial:material powered:mounted.lampsPowered&&!debris];
                 geometry.firstMaterial = material;
                 SCNNode *piece = [SCNNode nodeWithGeometry:geometry];
                 piece.renderingOrder = node.renderingOrder;
@@ -1350,6 +1518,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
 - (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^)(HVehiclePanel, SCNNode *))departing {
     uint32_t old = mounted.damage;
     if (old == damage) return;
+    [self ensureNear:mounted];
     mounted.damage = damage;
     HVehicleDent *dent = damage ? [[HVehicleDent alloc] initWithDamage:damage model:model crown:_roof.y stamps:_impact
                                                                   tint:(__bridge CGColorRef)_glassTint] : nil;
@@ -1363,17 +1532,17 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
         SCNNode *beacon = [mounted.near.parentNode childNodeWithName:@"Vehicle:beacon" recursively:NO];
         beacon.simdPosition = dent ? [dent point:_roof] : _roof;
     }
-    NSArray *pair = [self surfaces:mounted.finish];
+    NSArray *pair = mounted.surfaces;
     for (int lod = 0; lod < 2; lod++) {
         NSArray<HArtPart *> *parts = lod ? _distant : _body;
         NSArray<SCNNode *> *nodes = (lod ? mounted.far : mounted.near).childNodes;
         NSArray *geometries = pair[lod];
         for (NSUInteger i = 0; i < parts.count; i++) {
-            SCNGeometry *base = geometries[i];
+            SCNGeometry *base = [self geometry:geometries[i] powered:mounted.lampsPowered];
             if (dent) {
                 SCNGeometry *bent = [dent bend:base];
                 bent.materials = [dent materialsFor:base];
-                for (SCNMaterial *m in bent.materials) [self trackNightMaterial:m];
+                for (SCNMaterial *m in bent.materials) [self trackNightMaterial:m powered:mounted.lampsPowered];
                 nodes[i].geometry = bent;
             } else {
                 nodes[i].geometry = base;
@@ -1399,6 +1568,7 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
     float amount = fminf(1,fmaxf(0,fraction));
     float previous = mounted.opening[@(panel)].floatValue;
     if (previous == amount) return;
+    [self ensureNear:mounted];
     mounted.opening[@(panel)] = amount > 0 ? @(amount) : nil;
     if (previous == 0 || amount == 0) [self separate:mounted departing:nil];
     else [self pose:mounted];
@@ -1406,18 +1576,19 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint {
     HVehicleFinish finish = mounted.finish;
     if (finish.livery >= 0) return;
+    [self ensureNear:mounted];
     finish.paint = paint;
     mounted.finish = finish;
-    NSArray *pair = [self surfaces:finish];
+    NSArray *pair = mounted.surfaces = [self surfaces:finish];
     for (int lod = 0; lod < 2; lod++) {
         NSArray<SCNNode *> *nodes = (lod ? mounted.far : mounted.near).childNodes;
         NSArray<SCNGeometry *> *geometries = pair[lod];
         for (NSUInteger i = 0; i < geometries.count; i++) {
-            SCNGeometry *geometry = geometries[i];
+            SCNGeometry *geometry = [self geometry:geometries[i] powered:mounted.lampsPowered];
             if (![geometry.name isEqual:@"Vehicle:body"]) continue;
             if (mounted.dent) {
                 nodes[i].geometry.materials = [mounted.dent materialsFor:geometry];
-                for (SCNMaterial *m in nodes[i].geometry.materials) [self trackNightMaterial:m];
+                for (SCNMaterial *m in nodes[i].geometry.materials) [self trackNightMaterial:m powered:mounted.lampsPowered];
             } else nodes[i].geometry = geometry;
         }
     }

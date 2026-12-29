@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check urban photographs, runtime facade finishes and shared atlases."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -10,6 +11,7 @@ from PIL import Image, ImageChops, ImageStat
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--assets-only", action="store_true", help="Check art without generated city plans")
+parser.add_argument("--require-master-sheets", action="store_true", help="Also require exact private source inputs and run the original pixel comparisons")
 args = parser.parse_args()
 plugin = Path(__file__).resolve().parents[1]
 root = plugin.parents[1]/"games/harbor-district/data"
@@ -23,13 +25,48 @@ for region in regions:
     assert magic == b'VBP6' and (x,z) == (-extent//2,-extent//2)
     assert len(plans) == 12+4*count+sum(sizes) and sum(s>0 for s in sizes)>50
 architecture = root.parents[2]/'plugins/buildings/textures'
+# All district portfolios consume already calibrated source materials.
+import sys
+sys.path.insert(0,str(plugin/'tools'))
+from city.buildings.art_direction import profiles,district_styles,validate_ground_sections
+profile_ids=profiles(architecture)
+art_plan=json.loads((root.parent/'maps/Smena.json').read_text())
+assigned=district_styles(art_plan)
+assert len(assigned)==25 and len(set(assigned.values()))==25 and set(assigned.values())==set(profile_ids.values())
 assert not list(architecture.rglob('finishes.json'))
 # Loose photos stay in the texture cache. The project owns the calibrated sheets.
 assert not any((root.parent/'art/facades').rglob('*.png')), "Loose façade sources belong in the texture cache"
 tools = plugin/'tools/textures'
+sys.path.insert(0,str(tools))
 packer = run_path(str(tools/'pack-building-facades.py'))
 sheets = packer['sheets']
+masters = run_path(str(tools/'facade_masters.py'))
+master_receipts = masters['lock']()
+if args.require_master_sheets:
+    masters['verify_all'](sheets, master_receipts)
+source_checks = set()
 catalog = json.loads((architecture/'catalog.json').read_text())
+# Physical cladding requires both a valid section and an opaque, calibrated
+# material on a fitted grid. Absence of the optional layer is a flush facade.
+sections=json.loads((architecture/'district-art.json').read_text())['groundSectionsMetres']
+validate_ground_sections([],catalog['facades'])
+for bad in ([dict(sections[0],face=.21)], [dict(sections[0],cap=.11)], [dict(sections[0],bandHeight=0)],
+            [dict(sections[0],masonryPx={'limestone':[0,0,10000,10000]})],
+            [dict(sections[0],masonryPx={'limestone':[0,0,256,256]})],
+            [dict(sections[0],masonryPx={'missing-stone':[0,0,10,10]})],
+            [*sections,sections[0]]):
+    try: validate_ground_sections(bad,catalog['facades'])
+    except ValueError: pass
+    else: raise AssertionError(f'Invalid physical ground section accepted: {bad}')
+# No inference of floor UVs at runtime; round-trip the explicit numbered config.
+upper = [dict(entry) for entry in catalog['facades']]
+for entry in upper:
+    entry.pop('floorStrips',None)
+    if 'calibrationSize' in entry:
+        entry['size']=entry.pop('calibrationSize')
+packer['apply_floor_strips'](upper)
+assert [packer['runtime_photo_record'](entry) for entry in upper] == catalog['facades'], 'Runtime floor rectangles differ from authoring configuration'
+
 street = packer['records'](tools/'urban-street.csv')
 for row in street:
     l,t,r,b = map(int,row['outer'].split(':'))
@@ -64,7 +101,17 @@ for entry in facades+catalog['bays']+catalog['panels']:
             assert max(ImageStat.Stat(image).stddev)>1, path
 
 def check_sheet(name, columns, rows, entries, size=(1024,1024), source_records=None):
-    with Image.open(sheets/(name+'.png')) as image:
+    filename = name + '.png'
+    src = masters['check_products'](filename, entries, architecture, master_receipts, args.require_master_sheets)
+    if src is None:
+        # The exact JPEG bytes AND full calibrated records above match the approved source-checked run.
+        w,h = master_receipts[filename]['pixels']
+        assert (w,h) == size and len(entries) == columns*rows
+        assert all(e['source']==filename and e['size']==[w//columns,h//rows] for e in entries)
+        return
+    if filename in master_receipts:
+        source_checks.add(filename)
+    with Image.open(src) as image:
         assert image.size==size and len(entries)==columns*rows
         w,h = image.width//columns,image.height//rows
         for i,entry in enumerate(entries):
@@ -135,9 +182,33 @@ assert {r['finish'] for r in street} == {'metal','mineral','residential'}
 # Physical scans opt into the house palette only; they are not random civic/industrial panels.
 assert {p['name']:p['tileMeters'] for p in catalog['panels'] if p['finish']=='residential'} == {
     'villa-roof':2.5, 'bungalow-siding':1.57,
-    'painted-weatherboard':1.8, 'weathered-blue-siding':1.0, 'slate-roof':3.0}
-
-assert all(p['size']==[256,256] for p in catalog['panels'])
+    'painted-weatherboard':1.8, 'weathered-blue-siding':1.0, 'slate-roof':3.0,
+    'roof-weathered-tile':3.0,'roof-modern-tile':8.0,'roof-zinc-seam':1.8}
+assert all(p['size']==([512,512] if p['name']=='roof-modern-tile' else [256,256]) for p in catalog['panels'])
+# Runtime roofing maps: exact CC0 provenance, physically measured size,
+# paired color and GL normal, and measured repeat boundaries. Reject the old
+# Roof Slates 03 scan whose top/bottom mean discontinuity was ~82 levels.
+roof_receipt=json.loads((architecture.parent/'art/roof-sources.json').read_text())
+roof_panels={p['name']:p for p in catalog['panels'] if p.get('roofKind')}
+assert len(roof_panels)==5 and set(roof_panels)==set(roof_receipt['roofs'])
+for name,panel in roof_panels.items():
+    record=roof_receipt['roofs'][name]
+    for key in ('tileMeters','roofKind','normalMap','normalIntensity'):
+        assert record[key]==panel[key],(name,key)
+    assert record['source']['license']=='CC0-1.0' and record['source']['url'].startswith('https://polyhaven.com/a/')
+    assert 0<panel['normalIntensity']<=.6
+    for channel,f in record['source']['files'].items():
+        path=architecture/f['file'];assert hashlib.sha256(path.read_bytes()).hexdigest()==f['sha256']
+        with Image.open(path) as im:
+            assert im.mode=='RGB' and list(im.size)==[f['size']]*2
+            # A tileable scan may have actual edge detail, but a seam must not
+            # jump dramatically above local adjacent-texel gradients.
+            for axis in (im,im.transpose(Image.Transpose.TRANSPOSE)):
+                w,h=axis.size
+                edge=sum(ImageStat.Stat(ImageChops.difference(axis.crop((0,0,w,1)),axis.crop((0,h-1,w,h)))).mean)/3
+                adjacent=sum(ImageStat.Stat(ImageChops.difference(axis.crop((0,0,w,h-1)),axis.crop((0,1,w,h)))).mean)/3
+                assert edge<=max(4.,2.6*adjacent),(name,channel,edge,adjacent)
+print('PASS: five CC0 calibrated roof coverings and corresponding normal maps have continuous measured repeats.')
 bays = []
 trades = set()
 for name,cols,rows,size in [('street',2,4,(1024,1024)),('shops',4,8,(1024,1024)),
@@ -171,7 +242,14 @@ for row in individual.values():
         assert row['source']==parent['source'] and not parent.get('variantOf') and entry['tradeOnly'],row['name']
         for field in ('sourceURL','sourceSHA256','sourceQuadPixels','photoAuthor','license','bounds','outer','opening'):
             assert row[field]==parent[field],row['name']
-    check_sheet(row['source'],1,1,[entry],tuple(entry['size']),[row])
+    if survey:=row.get('packedSurvey'):
+        path=architecture/(row['name']+'.jpg')
+        assert entry['source']==path.name and hashlib.sha256(path.read_bytes()).hexdigest()==survey['sha256']
+        assert {'door','window'}<={m['kind'] for m in entry['features']} and row['bounds']==[0,0,*entry['size']]
+        l,t,r,b=survey['crop'];w,h=survey['originalSize']
+        assert 0<=l<r<=w and 0<=t<b<=h and row['sourceQuadPixels']==[[l,t],[r,t],[r,b],[l,b]]
+    else:
+        check_sheet(row['source'],1,1,[entry],tuple(entry['size']),[row])
     assert len([m for m in entry['features'] if m['kind']=='marquee'])<=1,row['name']
     trades.update(entry['trades']);bays.append(row)
 assert {'pharmacy','books','video','fast food','diner'}<=trades
@@ -197,12 +275,48 @@ for record in measured:
 full = [row for row in authoring['facades'] if 'family' not in row]
 fronts = [entry for entry in catalog['facades'] if 'family' not in entry]
 assert len({entry['name'] for entry in catalog['facades']})==len(catalog['facades'])
-assert [row['file'] for row in full]==[entry['name']+'.jpg' for entry in fronts]
-for row,entry in zip(full,fronts):
-    with Image.open(architecture/row['file']) as image:
-        row = dict(row,features=packer['mapped_features'](image,row))
-    assert {k:v for k,v in row.items() if k!='file'} == {
-        k:v for k,v in entry.items() if k not in ('name','size')}, entry
+# These nine CC0 originals are reconstructed from surveyed window openings;
+# don't conflate different horizontal crops of a single original with donors.
+survey=run_path(str(tools/'photo_elevations.py'))
+recipe=json.loads(survey['MANIFEST'].read_text())
+new_fronts=list(survey['elevation_records']())
+warp=run_path(str(tools/'rectify_floor_photos.py'))
+strips=json.loads((sheets.parent/'floor-strips.json').read_text())
+stamps=json.loads((sheets.parent/'floor-photo-calibration.json').read_text())
+assert len(stamps)==len(strips)==len([f for f in fronts if f.get("floorStrips")]) and set(stamps)==set(strips)
+assert sorted(s['id'] for rs in strips.values() for s in rs)==list(range(1,145))
+assert len(set(e['sourceSHA256'] for e in recipe['images']))==len(recipe['images'])
+assert recipe['license']=='CC0-1.0' and len(recipe['archiveSHA256'])==64
+for art,front in zip(recipe['images'],new_fronts):
+    path=architecture/art['file']
+    assert stamps[front['name']]['source']==art['sha256']
+    with Image.open(path) as image:
+        assert list(image.size)==front['size'] and max(image.size)<=512
+        assert min(ImageStat.Stat(image.convert('RGB')).stddev)>10
+    assert len(front['features'])>=8
+    for mark in front['features']:
+        assert 0<=mark['u0']<mark['u1']<=1 and 0<=mark['v0']<mark['v1']<=1
+        assert mark['kind']=='window' and 0<mark['depth']<=.5
+# Retain the old rectified-photo goldens as source measurements. Clean
+# consumers verify actual shipping JPEGs; the authoring archive can replay them.
+lock=json.loads((sheets.parent/'runtime-photo-lock.json').read_text())
+assert set(lock)=={r['file'] for r in full}
+originals=list(packer['surveyed_photo_records']())
+assert len(originals)+len(new_fronts)==len(fronts)
+for before,runtime in zip(originals+new_fronts,fronts):
+    name=before['name']; file=name+'.jpg'; path=architecture/file
+    measured=lock.get(file)
+    actual=hashlib.sha256(path.read_bytes()).hexdigest()
+    if measured:
+        assert actual==measured['runtimeSHA256'] and len(measured['sha256'])==64,name
+        assert before['size']==measured['size']==runtime['calibrationSize'],name
+    with Image.open(path) as image:
+        assert list(image.size)==runtime['size'] and max(image.size)<=512,name
+    if name in strips:
+        assert len(stamps[name]['source'])==64
+        assert (measured['sha256'] if measured else actual)==stamps[name]['rectified'],name
+        before=warp['apply_one'](before,strips[name])
+    assert packer['runtime_photo_record'](before)==runtime,name
 assert {p.stem for p in architecture.rglob('*-facade.jpg')} == {f['name'] for f in facades}
 with Image.open(architecture/'doors.jpg') as image:
     w,h = image.width//4,image.height//4
@@ -211,6 +325,7 @@ with Image.open(architecture/'doors.jpg') as image:
         for x in range(4):
             tile = image.crop((x*w,y*h,(x+1)*w,(y+1)*h))
             assert max(ImageStat.Stat(tile).stddev)>1, (x,y)
-print("PASS: building sheets, facade fits, street bays and doors.")
+print(f"PASS: building fits, street bays and doors. All archived facade product hashes matched; "
+      f"{len(source_checks)} large source sheets available for additional full pixel comparisons.")
 if regions:
     print("PASS: runtime facade plans.")

@@ -23,8 +23,7 @@ static HSession *Session(NSURL *map,NSData *pack,NSURL *directory,SCNScene **sce
 static void LocalizedLayout(NSURL *map){
     HSurvey *survey=[[HSurvey alloc]initWithDirectory:map error:nil];HCheck(survey);
     HCheck([L10n(@"harbor.map.restart") isEqual:@"Restart story..."]);
-    CGImageRef chart=HCityChart(survey.city);HCheck(chart);
-    HHUD *hud=[[HHUD alloc]initWithChart:chart low:CGPointMake(survey.city.low.x,survey.city.low.y)
+    HHUD *hud=[[HHUD alloc]initWithCity:survey.city low:CGPointMake(survey.city.low.x,survey.city.low.y)
         high:CGPointMake(survey.city.high.x,survey.city.high.y) credit:survey.credit];
     [hud setCheckpointResetAvailable:YES];
     HarborHUDFrame frame={.viewport=Viewport,.position=CGPointMake(survey.spawn.x,survey.spawn.y)};

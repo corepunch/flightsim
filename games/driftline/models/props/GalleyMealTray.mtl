@@ -1,0 +1,8 @@
+newmtl PropGalley
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-galley.jpg
+
+newmtl PropHeroGalleyMealTray0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherogalleymealtray0.jpg
+

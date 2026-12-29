@@ -1,11 +1,23 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion procedural capture capture-video
-check: mesh vehicle tracks grid vehicle-damage locomotion procedural capture
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry bsp-visibility
+check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry bsp-visibility
 
 mesh: $(out)/MeshTests
 	@$<
 $(out)/MeshTests: plugins/mesh/tests/MeshTests.m plugins/mesh/MeshBuilder.m plugins/mesh/Mesh.h
+
+bsp-geometry: $(out)/BSPDrawBatchTests
+	@$<
+$(out)/BSPDrawBatchTests: plugins/bsp/tests/BSPDrawBatchTests.m plugins/bsp/render/BSPGeometry.m plugins/bsp/render/BSPGeometry.h plugins/bsp/render/BSPFormat.h plugins/mesh/Mesh.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -framework CoreGraphics -o $@
+
+bsp-visibility: $(out)/BSPVisibilityTests
+	@$<
+$(out)/BSPVisibilityTests: plugins/bsp/tests/BSPVisibilityTests.m plugins/bsp/render/BSPVisibility.m plugins/bsp/render/BSPQuake3Visibility.m plugins/bsp/render/BSPVisibilityBatches.m plugins/bsp/render/BSPFormat.h plugins/bsp/render/BSPGeometry.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
 
 vehicle: $(out)/VehicleTests
 	@$<
@@ -22,6 +34,12 @@ $(out)/GridTests: plugins/grid/tests/GridTests.c plugins/grid/game/Grid.m plugin
 locomotion: $(out)/LocomotionTests
 	@$<
 $(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
+
+sandbox: $(out)/SandboxTests
+	@$<
+$(out)/SandboxTests: plugins/sandbox/tests/SandboxTests.m $(wildcard plugins/sandbox/*.m) plugins/sandbox/Sandbox.h plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Iplugins/sandbox -Iplugins/locomotion -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
 
 $(out)/GridTests $(out)/LocomotionTests:
 	@mkdir -p $(@D)
@@ -43,6 +61,12 @@ capture-video: $(out)/CaptureTests
 	@$< --video
 $(out)/CaptureTests: frameworks := -framework AVFoundation -framework CoreVideo -framework CoreMedia -framework CoreGraphics
 $(out)/CaptureTests: plugins/capture/tests/CaptureTests.m plugins/capture/Capture.m plugins/capture/Capture.h
+
+# Shared, actual SceneKit material/uniform binding used in Driftline and Harbor interiors.
+.PHONY: world-probe
+world-probe: $(out)/WorldProbeMaterialTests
+	@$<
+$(out)/WorldProbeMaterialTests: plugins/bsp/tests/WorldProbeMaterialTests.m sources/world/WorldProbeMaterial.m sources/world/WorldProbeMaterial.h
 
 $(out)/%Tests:
 	@mkdir -p $(@D)

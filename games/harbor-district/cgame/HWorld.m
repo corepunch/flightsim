@@ -1,4 +1,97 @@
 #import "Harbor.h"
+#import "HCityResponse.h"
+#import "HResponseRoster.h"
+#import "HServiceDock.h"
+#import "HDelivery.h"
+
+
+// Occupation of a real unsignalized local crossing (including only its
+// certified curb approaches when the current trip actually enters it).
+// A nearby unrelated sidewalk visitor must never become a traffic signal.
+static float HZebraSegmentDistance(simd_float2 p,simd_float2 a,simd_float2 b) {
+    simd_float2 v=b-a;
+    float t=HClamp(simd_dot(p-a,v)/fmaxf(.0001f,simd_length_squared(v)),0,1);
+    return simd_distance(p,a+v*t);
+}
+static BOOL HZebraPathIntends(LCLocalZebraCrossing *cross,HPatrol *path,simd_float2 p,
+                                BOOL reverse,float distance,float maxOffset) {
+    // Exact upcoming crossing waypoints, never merely a person facing a road.
+    simd_float2 prior=p;float walk=0;
+    for(NSUInteger i=path.next;i<path.route.count;i++){
+        simd_float2 q=HRoutePointAt(path.route,i),v=q-prior,z=q-cross.first;
+        float len=simd_length(v);walk+=len;
+        if(walk>distance)break;
+        float x=simd_dot(z,cross.direction),offset=fabsf(simd_dot(z,cross.normal));
+        float intended=simd_dot(v,cross.direction)*(reverse?-1.f:1.f);
+        if(len>.015f&&x>=cross.deckMin+.05f&&x<=cross.deckMax-.05f&&offset<maxOffset&&intended/len>.7f)return YES;
+        prior=q;
+    }
+    return NO;
+}
+static BOOL HZebraPedestrianEngaged(LCLocalZebraCrossing *cross,HPerson *person,float level) {
+    if(person.activity!=HActivityOnFoot||!isfinite(level)||fabsf(level-cross.level)>.5f)return NO;
+    simd_float2 p=person.position,delta=p-cross.first;
+    float along=simd_dot(delta,cross.direction),side=fabsf(simd_dot(delta,cross.normal));
+    const float radius=.38f;
+    if(along>=cross.deckMin-radius&&along<=cross.deckMax+radius&&side<=cross.paintHalfWidth+radius)return YES;
+    HPatrol *path=person.patrol;
+    if(!path||path.next<0||path.next>=path.route.count)return NO;
+    if(cross.ground){
+        // Original ground walk already extended from real painted road to
+        // its two safe sidewalk endpoints. Its existing .68m legal passing
+        // lanes fit inside the actual paint; a parallel sidewalk route
+        // whose next points never enter it does not reserve anything.
+        const float allowed=cross.paintHalfWidth-radius;
+        if(along< -radius||along>cross.length+radius||side>allowed)return NO;
+        BOOL reverse=along>cross.deckMax;
+        float reach=reverse?along-cross.deckMax:cross.deckMin-along;
+        return HZebraPathIntends(cross,path,p,reverse,fmaxf(0,reach)+2.5f+radius,allowed);
+    }
+    for(NSUInteger curb=0;curb<cross.curbApproaches.count;curb++){
+        NSArray<NSValue *> *access=cross.curbApproaches[curb];float accessLength=0,near=INFINITY;
+        for(NSUInteger i=1;i<access.count;i++){
+            simd_float2 a=HVec(access[i-1]),b=HVec(access[i]);
+            accessLength+=simd_distance(a,b);near=fminf(near,HZebraSegmentDistance(p,a,b));
+        }
+        if(near>radius+.015f)continue;
+        // Preserve the verified deck sidewalk and actual centerline contract.
+        if(HZebraPathIntends(cross,path,p,curb!=0,accessLength+2.5f+radius,.12f))return YES;
+    }
+    return NO;
+}
+
+// Use the same approach/brake/clearance contract as a normal signed stop,
+// but derive an oriented physical front plane from the actual zebra paint.
+// A car already through the line is not told to reverse or freeze there;
+// ordinary real body/pedestrian contact rules still apply throughout.
+static NSNumber *HZebraVehicleLimit(LCLocalZebraCrossing *cross,LCLocalZebraApproach *approach,
+                                    HCar *car) {
+    HPatrol *path=car.patrol;
+    if(!path.flow||path.flow.integerValue!=approach.flow||path.serviceDock||path.next<=0||path.next>=path.route.count)return nil;
+    NSInteger i=path.next-1,stop=approach.stopSegment;
+    if(stop<i||stop+1>=path.route.count||simd_distance(car.position,approach.stopPoint)>45.f)return nil;
+    simd_float2 a=HRoutePointAt(path.route,i),v=HRoutePointAt(path.route,i+1)-a;
+    float segmentLength=simd_length(v);if(segmentLength<.015f)return nil;
+    simd_float2 lane=v/segmentLength;
+    float at=simd_dot(car.position-a,lane),remaining=approach.stopOffset-at;
+    for(NSInteger j=i;j<stop;j++){
+        remaining+=simd_distance(HRoutePointAt(path.route,j),HRoutePointAt(path.route,j+1));
+        if(remaining>50.f)return nil;
+    }
+    simd_float2 nose=HForward(car.yaw),right={-nose.y,nose.x},half=car.model.halfSize;
+    float routeFront=fabsf(simd_dot(nose,lane))*half.y+fabsf(simd_dot(right,lane))*half.x;
+    float gap=remaining-routeFront;
+    if(gap<0||gap>=fminf(45.f,approach.sight))return nil;
+    // Near the real stop line enforce the entire oriented front/corner
+    // support, not Euclidean distance to the currently observed walker.
+    float normalAlong=simd_dot(lane,approach.normal);
+    if(remaining<half.y*2+cross.paintHalfWidth&&normalAlong>.5f){
+        float front=fabsf(simd_dot(nose,approach.normal))*half.y+fabsf(simd_dot(right,approach.normal))*half.x;
+        float plane=simd_dot(approach.stopPoint-car.position,approach.normal)-front;
+        gap=fminf(gap,plane/normalAlong);
+    }
+    return @(fmaxf(0,gap-.4f));
+}
 
 static HPatrol *Route(NSArray<NSValue *> *points, float speed, NSInteger next) {
     HPatrol *path = [HPatrol new];
@@ -19,10 +112,24 @@ static NSNumber *QuestLevel(id<HCity> city,simd_float2 point,NSDictionary *defin
 }
 
 static const NSInteger FirstParkingStyle = 2;
+// Fitted identity is the actual site address, never its current array
+// position. Keep the existing saved style range and original public IDs.
+static NSInteger FittedParkingStyle(NSUInteger address){return 50000+(NSInteger)(address%49999);}
+static NSNumber *FittedParkingGenerationKey(NSUInteger address){return @(UINT64_C(0x80000000)|address);}
 
 // Supplemental vehicles lead genuine directed through trips. An offscreen
 // portion of a trip can be simulated as travel time instead of a renderable
 // body, but a vehicle inside the observer's area always uses normal physics.
+// A task belongs to one existing physical car. A background service round
+// is not an incident response; the record never changes its meaning.
+@interface HCivicDuty:NSObject
+@property(nonatomic,strong) HCar *actor;
+@property(nonatomic,strong) HPatrol *route;
+@property(nonatomic) uint64_t eventID;
+@property(nonatomic) BOOL atStop;
+@end
+@implementation HCivicDuty @end
+
 @interface HThroughSlot : NSObject
 @property(nonatomic) HCar *car;
 @property(nonatomic) float ready;
@@ -31,16 +138,41 @@ static const NSInteger FirstParkingStyle = 2;
 @implementation HThroughSlot
 @end
 
+// Pilot stages are not mission rides. One existing resident is retained
+// while moving through an original scheduled vehicle's actual door.
+typedef NS_ENUM(NSInteger,HTransitPilotPhase) { HTransitPilotNone,HTransitPilotApproach,HTransitPilotBoard,
+    HTransitPilotRide,HTransitPilotExit,HTransitPilotLeave,HTransitPilotRetreat };
+@interface HTransitPassengerPilot : NSObject
+@property(nonatomic,strong) HPerson *person;
+@property(nonatomic,strong) HCar *car;
+@property(nonatomic,strong) NSArray<NSValue *> *route;
+@property(nonatomic,strong) NSNumber *flow,*origin,*destination,*landingNode;
+@property NSInteger boardingStop,alightingStop;
+@property HTransitPilotPhase phase;
+@property(nonatomic,strong) NSArray<NSValue *> *path,*approach,*leave;
+@property(nonatomic,strong) NSValue *approachOrigin;
+@property NSUInteger next;
+@property simd_float2 lastCarPosition;
+@property float lastCarYaw;
+@end
+@implementation HTransitPassengerPilot
+@end
+
 static const float StreamEntryNear = 252, StreamEntryFar = 425;
 static const float StreamExit = 480, StreamCatchment = 84;
 
 @interface HWorld ()
+- (BOOL)transitHasFreeVestibule:(HCar *)bus;
 - (BOOL)entryClear:(simd_float2)point excluding:(nullable HCar *)car;
 @end
 
 @implementation HWorld {
     NSArray<HCarModel *> *_models, *_parkedModels;
+    NSArray<NSDictionary *> *_fittedParking;
+    NSMutableDictionary<NSNumber *,NSNumber *> *_fittedAvailability;
+    NSInteger _publicParkingCount;
     NSDictionary *_vehicleJourneys;
+    HDeliveryService *_delivery;
     NSArray<HCarModel *> *_journeyModels;
     NSDictionary<NSString *,NSArray<HCarTracks *> *> *_tracks;
     NSMutableArray<HCar *> *_fleet, *_arrivals;
@@ -50,8 +182,8 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableArray<HPerson *> *_people;
     HWalkNetwork *_walkNetwork;
     float _nextPedestrians;
-    NSMutableData *_carObstacles, *_walkerPositions;
-    BOOL _gradeTraffic;
+    NSMutableData *_carObstacles, *_walkerPositions, *_laneStorage;
+    BOOL _gradeTraffic, _pedestrianContact;
     NSMutableSet<NSString *> *_missionActors, *_carIDs, *_persistent;
     NSMapTable<NSDictionary *,NSNumber *> *_questLevels; // exact authored option identity → validated surface
     NSMutableDictionary<NSString *,NSNumber *> *_damage;
@@ -63,12 +195,31 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSInteger _misses;
     HPerson *_ward, *_pike;
     HCarTransition *_civilianExit;
+    HTransitPassengerPilot *_transitPassenger;
+    NSUInteger _transitBoardedCount,_transitAlightedCount,_transitMatchedWaits,_transitRejectedGeometry,_transitRejectedTime;
+    BOOL _transitPilotFault;
+    float _nextTransitOffer;
+    NSMutableDictionary<NSString *,HWalkTransitOffer *> *_transitLegs;
+    NSDictionary<NSString *,NSArray<HWalkTransitOffer *> *> *_commuteLegs;
+    NSArray<HCar *> *_scheduledCoaches;
     HPerson *_civilianExitActor;
     NSValue *_civilianDestination;
     simd_float2 _civilianPlannedStance;
     float _exchangeStart, _wrapAt;
     BOOL _checkpointPending,_trafficStarted;
     NSDictionary *_completedCheckpoint;
+    BOOL _servicePilot;
+    HCityResponseState _responseState;
+    uint64_t _responseSequence;
+    NSArray<NSString *> *_serviceRoles;
+    NSMutableArray<HCivicDuty *> *_serviceDuties;
+    uint64_t _pendingCivicEvent;double _nextCivicAttempt;HResponsePoint _pendingCivicPlace;
+    NSMutableSet<NSString *> *_serviceStoryPeople,*_serviceStoryCars;
+    NSUInteger _serviceContacts,_serviceUnseen,_serviceReports,_serviceDeferred,_serviceReleased;
+    NSDictionary *_serviceLastReport;
+    NSUInteger _serviceDockStops,_serviceDockReturns,_serviceAssignments,_serviceReportedStops,_serviceReportedReturns;
+    float _nextCivicSight;
+    float _nextCivicRound;
 }
 
 - (instancetype)initWithDirectory:(NSURL *)directory content:(NSData *)content error:(NSError **)error {
@@ -81,6 +232,8 @@ static const float StreamExit = 480, StreamCatchment = 84;
     if (!content) content = [survey missions:error];
     if (!content) return nil;
     _city = survey.city; _credit = survey.credit; _gates = survey.gates;
+    _pedestrianContact=[_city respondsToSelector:@selector(pedestrianStepFrom:to:height:radius:)] &&
+                       [_city respondsToSelector:@selector(pedestrianSurface:from:)];
     _gradeTraffic=[_city respondsToSelector:@selector(hasGradeTraffic)] && _city.hasGradeTraffic &&
                   [_city respondsToSelector:@selector(trafficGround:)];
     if (![_city contains:survey.spawn margin:.38f]) { HInvalid(error, @"Start outside city bounds"); return nil; }
@@ -105,6 +258,15 @@ static const float StreamExit = 480, StreamCatchment = 84;
         [parking addObject:model];
     }
     _parkedModels = parking;
+    _fittedParking=[_city respondsToSelector:@selector(fittedParking)]?[_city.fittedParking copy]:nil;
+    if(_fittedParking.count>parking.count){HInvalid(error,@"Invalid supplemental parking index");return nil;}
+    _publicParkingCount=parking.count-_fittedParking.count;
+    _fittedAvailability=[NSMutableDictionary dictionary];
+    if ([_city respondsToSelector:@selector(yardService)] && _city.yardService) {
+        NSDictionary *record=_city.yardService;
+        _delivery=[[HDeliveryService alloc]initWithRecord:record city:_city model:byID[record[@"model"]] error:error];
+        if(!_delivery)return nil;
+    }
     if ([_city respondsToSelector:@selector(vehicleTrips)]) _vehicleJourneys=_city.vehicleTrips;
     if (_vehicleJourneys) {
         NSMutableArray *local=[NSMutableArray array];
@@ -125,7 +287,10 @@ static const float StreamExit = 480, StreamCatchment = 84;
     _missions = [[HMissionLog alloc] initWithDefinitions:@[]];
     self.ambientPopulationEnabled=YES;
     if (_city.pedestrianNetwork) {
-        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+        // Drain graph validation scratch before populating the fleet.
+        @autoreleasepool {
+            _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+        }
         if (!_walkNetwork) { HInvalid(error,@"Invalid pedestrian network");return nil; }
     }
     [self populate:YES];
@@ -139,7 +304,9 @@ static const float StreamExit = 480, StreamCatchment = 84;
     [self seedTrafficStream];
     [self seedLocalTraffic];
     if(![self seedBusServices:error])return NO;
-    _trafficStarted=YES;return YES;
+    _trafficStarted=YES;
+    if(_servicePilot)[self allocateServiceRoles];
+    return YES;
 }
 
 - (HCarPhysics *)physics {
@@ -149,13 +316,39 @@ static const float StreamExit = 480, StreamCatchment = 84;
 @synthesize physics = _physics;
 - (NSArray *)cars { return _fleet; }
 - (void)setCars:(NSArray *)cars {
+    [self discardFixtureTransitUnlessPeople:_people cars:cars];
     _fleet = [cars mutableCopy];
     // Explicit fleets (review and authored simulation fixtures) stay exact.
     _streams=nil; _throughSlots=nil;
+    // The test/authoring fleet override never inherits a live role or pass.
+    for(HCar *car in _fleet)car.cityServiceRole=NO;
+    _serviceRoles=nil;
+    _serviceReleased+=_serviceDuties.count;[_serviceDuties removeAllObjects];_pendingCivicEvent=0;
 }
 - (NSArray *)npcs { return _people; }
-- (void)setNpcs:(NSArray *)npcs { _people = [npcs mutableCopy]; self.ambientPopulationEnabled=NO; }
-- (float)playerBase { return [_city surface:_player.position from:_travelHeight]; }
+- (void)setNpcs:(NSArray *)npcs {
+    [self discardFixtureTransitUnlessPeople:npcs cars:_fleet];
+    _people=[npcs mutableCopy];self.ambientPopulationEnabled=NO;
+}
+- (void)discardFixtureTransitUnlessPeople:(NSArray *)people cars:(NSArray *)cars {
+    // Explicit authored/test roster replacement, never ordinary streaming.
+    // If both pinned objects survive, finish their physical transfer; do not
+    // append the old ambient roster to a deliberately replaced fixture.
+    HTransitPassengerPilot *s=_transitPassenger;
+    if(s&&(![people containsObject:s.person]||![cars containsObject:s.car])){
+        s.person.transitPilot=NO;s.person.transitHeight=nil;s.person.transitLanding=nil;
+        if(![cars containsObject:s.car]&&[people containsObject:s.person])[_people removeObjectIdenticalTo:s.person];
+        _transitPassenger=nil;
+    }
+    _scheduledCoaches=nil;_transitLegs=nil;_commuteLegs=nil;_transitPilotFault=NO;
+    self.transitPassengerPilotEnabled=NO;self.transitSchedulePilotEnabled=NO;
+    [_walkNetwork updateTransitOffers:@[] time:_elapsed];
+}
+- (float)playerBase {
+    if(_pedestrianContact&&_player.activity==HActivityOnFoot)
+        return [_city pedestrianSurface:_player.position from:_travelHeight];
+    return [_city surface:_player.position from:_travelHeight];
+}
 - (NSString *)occupiedCar { return _player.activity == HActivityDriving ? _player.vehicleIdentifier : nil; }
 - (HCar *)carNamed:(NSString *)name {
     if (name) for (HCar *car in _fleet) if ([car.identifier isEqual:name]) return car;
@@ -317,7 +510,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         HCar *car = self.currentCar;
         if (!car) return nil;
         pose.identifier = car.identifier; pose.side = HCarSideLeft; pose.direction = HCarEntry;
-        pose.sample = _tracks[car.model.identifier][HCarSideLeft].seat; pose.progress = 1;
+        pose.sample = _tracks[car.model.identifier][HCarSideLeft].seat; pose.progress = 1; pose.seated = YES;
     }
     return pose;
 }
@@ -337,6 +530,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     path.flow=@(flow);
     if (_gradeTraffic) path.heights=[_city flowHeights:flow];
     if ([_city respondsToSelector:@selector(flowSpeedProfile:)]) path.speedProfile=[_city flowSpeedProfile:flow];
+    if ([_city respondsToSelector:@selector(flowYieldScopes:)]) path.yieldScopes=[_city flowYieldScopes:flow];
     if ([_city respondsToSelector:@selector(flowYieldSegments:)]) path.yieldSegments=[_city flowYieldSegments:flow];
     return path;
 }
@@ -349,12 +543,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
 }
 - (HCar *)trafficCar:(NSInteger)flow style:(NSInteger)style start:(NSInteger)start {
     NSArray *points = [_city flowPoints:flow];
-    simd_float2 pos = HVec(points[start]);
+    simd_float2 pos = HRoutePointAt(points,start);
     HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"through-%ld",(long)style]
-        position:pos yaw:HBearing(HVec(points[start+1])-pos) style:style model:_models[style%_models.count]];
+        position:pos yaw:HBearing(HRoutePointAt(points,start+1)-pos) style:style model:_models[style%_models.count]];
     car.patrol=[self flowRoute:flow next:start+1];
     [self updateRouteHeight:car];
     [car assignCivilianOccupants];
+    if(_servicePilot&&[_serviceRoles containsObject:car.identifier])car.cityServiceRole=YES;
+    car.industrialDelivery=_delivery && [car.model.identifier isEqual:@"muelle"] && car.civilianDriver!=nil;
     return car;
 }
 
@@ -375,14 +571,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
         NSArray *points = [_city flowPoints:i];
         NSArray<NSNumber *> *spawns=[_city respondsToSelector:@selector(flowSpawns:)] ? [_city flowSpawns:i] : nil;
         if (spawns) {
-            for (NSNumber *j in spawns) if ([self available:HVec(points[j.integerValue])])
+            for (NSNumber *j in spawns) if ([self available:HRoutePointAt(points,j.integerValue)])
                 [self seedThrough:i style:style++ start:j.integerValue];
             continue;
         }
         float spacing = [_city flowSpacing:i], remaining = spacing*.5f;
         for (NSInteger j = 1; j < points.count; j++) {
-            simd_float2 p = HVec(points[j-1]);
-            remaining -= simd_distance(p,HVec(points[j]));
+            simd_float2 p = HRoutePointAt(points,j-1);
+            remaining -= simd_distance(p,HRoutePointAt(points,j));
             if (remaining > 0) continue;
             if ([self available:p]) [self seedThrough:i style:style++ start:j-1];
             remaining += spacing;
@@ -410,7 +606,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             // All service vehicles seed once at load, after ordinary traffic.
             for (NSInteger n=0;n<count;++n) {
                 NSInteger step=(n+1)/2*(n%2?1:-1),i=(preferred+step+count)%count;
-                simd_float2 p=HVec(points[i]),u=simd_normalize(HVec(points[i+1])-p);
+                simd_float2 p=HRoutePointAt(points,i),u=simd_normalize(HRoutePointAt(points,i+1)-p);
                 at=p+u*model.rearOffset;yaw=HBearing(u);
                 if ([self available:at]) {start=i;break;}
             }
@@ -444,6 +640,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         slot.car=[[HCar alloc] initWithID:identifier
                                     position:(simd_float2){0,0} yaw:0 style:style model:_models[style%_models.count]];
         [slot.car assignCivilianOccupants];
+        slot.car.industrialDelivery=_delivery && [slot.car.model.identifier isEqual:@"muelle"] && slot.car.civilianDriver!=nil;
         [slots addObject:slot]; _throughSlots[slot.car.identifier]=slot;
     }
     _streams=[slots copy];
@@ -471,6 +668,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         HCar *car=slot.car;
         if (slot.active) {
             HPatrol *path=car.patrol;
+            if(car==_delivery.owner){++nearby;continue;} // whole private gate reserved until moving handoff
             // A player-owned car is never recycled, including after parking.
             if (!path.flow || [_persistent containsObject:car.identifier] || [_carTransition.identifier isEqual:car.identifier]) continue;
             float distance=simd_distance(car.position,observer);
@@ -479,7 +677,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             // retire only far outside even the follow camera's visibility.
             float length=0;BOOL returns=NO;simd_float2 previous=car.position;
             for (NSInteger i=path.next;i<path.route.count;++i) {
-                simd_float2 point=HVec(path.route[i]);length+=simd_distance(previous,point);previous=point;
+                simd_float2 point=HRoutePointAt(path.route,i);length+=simd_distance(previous,point);previous=point;
                 if (length<800 && simd_distance(point,observer)<StreamEntryFar) { returns=YES;break; }
             }
             if (returns) { ++nearby;continue; }
@@ -498,7 +696,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
         float metres=INFINITY; NSInteger routeLoad=0;
         for (HCar *other in _fleet) if ([other.flow isEqual:@(flow)] && simd_distance(other.position,observer)<StreamExit) ++routeLoad;
         for (NSInteger i=(NSInteger)route.count-3;i>1;--i) {
-            simd_float2 at=HVec(route[i]), forward=HVec(route[i+1])-at;
+            simd_float2 at=HRoutePointAt(route,i), forward=HRoutePointAt(route,i+1)-at;
             float step=simd_length(forward),distance=simd_distance(at,observer);
             if (distance<StreamCatchment) {
                 BOOL reachesLevel=YES;
@@ -517,7 +715,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
             if (simd_dot(forward,observer-at)<distance*.28f) continue;
             // Mount on straight lane segments with clear spacing, not inside
             // a tight turn or alongside a stopped car at a junction.
-            simd_float2 before=HVec(route[i-2]),after=HVec(route[i+2]);
+            simd_float2 before=HRoutePointAt(route,i-2),after=HRoutePointAt(route,i+2);
             if (simd_dot(simd_normalize(at-before),forward)<.985f || simd_dot(simd_normalize(after-at),forward)<.985f) continue;
             float gap=85; BOOL blocked=NO;
             for (HCar *other in _fleet) {
@@ -541,7 +739,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     }
     if (bestFlow<0) return;
     NSArray *points=[_city flowPoints:bestFlow];HCar *car=available.car;
-    car.position=HVec(points[bestPoint]);car.yaw=HBearing(HVec(points[bestPoint+1])-car.position);
+    car.position=HRoutePointAt(points,bestPoint);car.yaw=HBearing(HRoutePointAt(points,bestPoint+1)-car.position);
     car.speed=0;car.steering=0;car.travelHeight=nil;
     car.patrol=[self flowRoute:bestFlow next:bestPoint+1];[self updateRouteHeight:car];
     available.active=YES;[_fleet addObject:car];
@@ -580,17 +778,17 @@ static const float StreamExit = 480, StreamCatchment = 84;
             float best=INFINITY;
             NSInteger phase=(points.count*(26+style*23%48))/100;
             for (NSInteger i=12;i+12<points.count;i+=4) {
-                simd_float2 p=HVec(points[i]);
+                simd_float2 p=HRoutePointAt(points,i);
                 float distance=fabsf((float)i-phase);
                 if (distance<best && [self available:p]) { best=distance; begin=i; }
             }
         }
-        simd_float2 at=HVec(points[begin]);
+        simd_float2 at=HRoutePointAt(points,begin);
         if (![self available:at] || ![self journeyFree:path.journeyDestination excluding:nil]) continue;
         NSString *identifier=[NSString stringWithFormat:@"commuter-%ld",(long)style];
         if([_persistent containsObject:identifier]){++style;continue;}
         HCar *car=[[HCar alloc] initWithID:identifier position:at
-                                      yaw:HBearing(HVec(points[begin+1])-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
+                                      yaw:HBearing(HRoutePointAt(points,begin+1)-at) style:style+300 model:_journeyModels[style%_journeyModels.count]];
         path.next=begin+1;car.patrol=path;[self updateRouteHeight:car];
         [car assignCivilianOccupants];
         [_fleet addObject:car];
@@ -629,13 +827,14 @@ static const float StreamExit = 480, StreamCatchment = 84;
     NSMutableArray *waiting = [NSMutableArray array], *departed=[NSMutableArray array];
     for (HCar *slot in _arrivals) {
         NSInteger flow = slot.flow.integerValue;
-        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HVec(slot.patrol.route[0])]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
+        if ((!slot.patrol.dwellUntil || _elapsed>=slot.patrol.dwellUntil) && [self available:HRoutePointAt(slot.patrol.route,0)]) [_fleet addObject:[self trafficCar:flow style:slot.style start:0]];
         else [waiting addObject:slot];
     }
     for (HCar *car in _fleet) {
         HPatrol *path = car.patrol;
+        if(car==_delivery.owner)continue;
         if (path.journeyDestination) { [self advanceJourney:car]; continue; }
-        if (path.lastLeg && simd_distance(car.position,HVec(path.route[path.next])) < 2.5f) {
+        if (path.lastLeg && simd_distance(car.position,HRoutePointAt(path.route,path.next)) < 2.5f) {
             HThroughSlot *stream=_throughSlots[car.identifier];
             if (stream) { [self finishStream:stream remaining:0];[departed addObject:car];continue; }
             [waiting addObject:car];
@@ -666,6 +865,11 @@ static const float StreamExit = 480, StreamCatchment = 84;
     _arrivals = waiting;
     if (departed.count) [_fleet removeObjectsInArray:departed];
     [self updateTrafficStream];
+    if(_delivery && !_delivery.owner)for(HCar *car in _fleet){
+        if(!car.industrialDelivery || ![car.flow isEqual:@(_delivery.sourceFlow)] || [_persistent containsObject:car.identifier] || [_carIDs containsObject:car.identifier] || [_carTransition.identifier isEqual:car.identifier] || [_civilianExit.identifier isEqual:car.identifier])continue;
+        if(car.patrol.next<_delivery.sourceBegin || car.patrol.next>_delivery.sourceBegin+1)continue;
+        if([_delivery consider:car city:_city path:[self flowRoute:_delivery.flow next:1] time:_elapsed])break;
+    }
 }
 
 - (void)populate:(BOOL)initial {
@@ -687,26 +891,45 @@ static const float StreamExit = 480, StreamCatchment = 84;
         NSArray *points = [_city walkPoints:i];
         id<HSignal> cycle = [_city crossing:i];
         NSInteger start = cycle ? (i%2)*(points.count/2) : i%points.count;
-        simd_float2 pos = HVec(points[start]);
+        simd_float2 pos = HRoutePointAt(points,(NSUInteger)start);
         if (simd_distance(here,pos) >= 160) continue;
         NSString *name = [NSString stringWithFormat:@"walker-%ld",(long)i];
         if ([self personNamed:name]) continue;
         HPerson *walker = [[HPerson alloc] initWithID:name position:pos yaw:0 appearance:cast[i%cast.count]];
-        HPatrol *path = Route(points,1.25f+(i%4)*.17f,(start+1)%points.count);
+        // Only a genuinely spawned actor needs the legacy mutable patrol
+        // sequence. The complete surveyed walk table stays compact.
+        NSArray *patrolPoints=[points isKindOfClass:HRoutePointPath.class]?[(HRoutePointPath *)points boxedPoints]:points;
+        HPatrol *path = Route(patrolPoints,1.25f+(i%4)*.17f,(start+1)%points.count);
         path.crossing = cycle; path.waiting = cycle != nil;
         [walker startPatrol:path];
         [_people addObject:walker];
     }
+    // A cached public route table says nothing about the time of its live forecasts.
+    // Publish ordinary dated offers before this neighborhood assigns new trips.
+    if(self.ambientPopulationEnabled && self.transitSchedulePilotEnabled && _trafficStarted) [self refreshTransitOffers];
     if(self.ambientPopulationEnabled)[_walkNetwork populate:_people near:here initial:initial time:_elapsed];
     _nextPedestrians=_elapsed+3.0f;
     [self populateParking:initial];
 }
 
+- (NSDictionary *)fittedParkingAt:(NSInteger)i {
+    return i>=_publicParkingCount&&i<_parkedModels.count?_fittedParking[i-_publicParkingCount]:nil;
+}
+- (NSNumber *)parkingGenerationKey:(NSInteger)i {
+    NSNumber *address=[self fittedParkingAt:i][@"address"];
+    return address?FittedParkingGenerationKey(address.unsignedIntegerValue):@(i);
+}
+- (NSString *)parkingIdentifier:(NSInteger)i generation:(NSInteger)generation {
+    NSNumber *address=[self fittedParkingAt:i][@"address"];
+    NSString *name=address?[NSString stringWithFormat:@"sitepark-%@",address]:[NSString stringWithFormat:@"parked-%ld",(long)i];
+    if(generation)name=[name stringByAppendingFormat:@"-%ld",(long)generation];
+    return name;
+}
 - (HCar *)parkedCar:(NSInteger)i generation:(NSInteger)generation {
     simd_float3 pose = [_city parkingPose:i];
-    NSString *name = [NSString stringWithFormat:@"parked-%ld",(long)i];
-    if (generation) name = [name stringByAppendingFormat:@"-%ld",(long)generation];
-    return [[HCar alloc] initWithID:name position:pose.xy yaw:pose.z style:i+FirstParkingStyle model:_parkedModels[i]];
+    NSNumber *address=[self fittedParkingAt:i][@"address"];
+    NSInteger style=address?FittedParkingStyle(address.unsignedIntegerValue):i+FirstParkingStyle;
+    return [[HCar alloc] initWithID:[self parkingIdentifier:i generation:generation] position:pose.xy yaw:pose.z style:style model:_parkedModels[i]];
 }
 
 - (BOOL)spaceFor:(HCar *)car excluding:(HCar *)original {
@@ -721,17 +944,38 @@ static const float StreamExit = 480, StreamCatchment = 84;
     simd_float2 here = _player.position;
     NSMutableDictionary<NSString *, HCar *> *active = [NSMutableDictionary dictionaryWithCapacity:_fleet.count];
     for (HCar *car in _fleet) active[car.identifier] = car;
+    float hour=_fittedParking.count&&[_city respondsToSelector:@selector(hourAtSimulationTime:)]?[_city hourAtSimulationTime:_elapsed]:12;
     for (NSInteger i = 0; i < _city.parkingCount; i++) {
-        NSInteger generation = _generations[@(i)].integerValue;
-        HCar *car = [self parkedCar:i generation:generation];
-        float range = simd_distance(here,car.position);
-        HCar *incumbent = active[car.identifier];
+        simd_float3 pose=[_city parkingPose:i];float range=simd_distance(here,pose.xy);
+        // No need to construct a vehicle model instance at every one of the
+        // city's latent addresses every time the observer moves.
+        NSNumber *address=i>=_publicParkingCount?[self fittedParkingAt:i][@"address"]:nil;
+        if(address&&range>205)[_fittedAvailability removeObjectForKey:address];
+        if(range>=155&&(range<=205||!_persistent.count))continue;
+        NSNumber *key=[self parkingGenerationKey:i];
+        NSInteger generation = _generations[key].integerValue;
+        NSString *identifier=[self parkingIdentifier:i generation:generation];
+        HCar *incumbent = active[identifier];
         if (incumbent) {
-            if (range > 205 && [_persistent containsObject:car.identifier] && ![incumbent overlaps:car margin:1])
-                _generations[@(i)] = @(generation+1);
+            if (range > 205 && [_persistent containsObject:identifier] &&
+                ![incumbent overlaps:[self parkedCar:i generation:generation] margin:1])
+                _generations[key] = @(generation+1);
             continue;
         }
         if (range >= 155) continue;
+        if(address){
+            // Freeze the remote schedule for this area admission, even for
+            // an empty slot. Crossing a clock boundary cannot make a parked
+            // car appear/disappear while its district is still in view.
+            NSNumber *present=_fittedAvailability[address];
+            if(!present){
+                NSArray *away=[self fittedParkingAt:i][@"away"];BOOL missing=NO;
+                if(away.count==2){float lo=[away[0] floatValue],hi=[away[1] floatValue];missing=lo<hi?(hour>=lo&&hour<hi):(hour>=lo||hour<hi);}
+                _fittedAvailability[address]=present=@(!missing);
+            }
+            if(!present.boolValue)continue;
+        }
+        HCar *car = [self parkedCar:i generation:generation];
         if ((!initial && range <= 14) || [car bodyDistanceTo:here] <= .42f || ![self spaceFor:car excluding:nil]) {
             _retry = _elapsed+1;
             continue;
@@ -761,6 +1005,31 @@ static const float StreamExit = 480, StreamCatchment = 84;
     BOOL onDeck=isfinite(upper)&&(!isfinite(ground)||fabsf(upper-base)<fabsf(ground-base));
     if (!onDeck&&!isfinite(ground)) return nil;
     return @{@"position":@[@(p.x),@(p.y)],@"yaw":@(HShortAngle(yaw)),@"level":@(onDeck?upper:ground),@"deck":@(onDeck)};
+}
+// A station landing is not a drivable "deck". Mark only on-foot player
+// poses; strict readback rejects missing treads, a track coordinate or
+// a pedestrian-only pose offered as a vehicle/contact checkpoint.
+- (float)stationCheckpointAt:(simd_float2)p height:(float)height {
+    if(!_pedestrianContact||!isfinite(height)||![_city contains:p margin:.38f])return NAN;
+    float ordinary=[_city surface:p from:@(height)];
+    if(fabsf(ordinary-height)<.08f)return NAN;
+    float foot=[_city pedestrianStepFrom:p to:p height:height radius:.38f];
+    return isfinite(foot)&&fabsf(foot-height)<.035f?foot:NAN;
+}
+- (NSDictionary *)playerCheckpointPose {
+    simd_float2 p=_player.position;float y=self.playerBase;
+    if(_player.activity==HActivityOnFoot&&isfinite([self stationCheckpointAt:p height:y]))
+        return @{@"position":@[@(p.x),@(p.y)],@"yaw":@(HShortAngle(_player.yaw)),@"level":@(y),@"station":@YES};
+    return [self checkpointPose:p yaw:_player.yaw base:y];
+}
+- (BOOL)decodePlayerCheckpoint:(NSDictionary *)row position:(simd_float2 *)p yaw:(float *)yaw level:(float *)level {
+    if(![row isKindOfClass:NSDictionary.class]||!row[@"station"])
+        return [self decodeCheckpointPose:row position:p yaw:yaw level:level];
+    if(!HCheckpointKeys(row,@[@"position",@"yaw",@"level",@"station"],@[])||!HBoolean(row[@"station"])||
+       ![row[@"station"] boolValue]||!HPoint(row[@"position"],p)||!HNumber(row[@"level"])||
+       !HNumber(row[@"yaw"])||fabsf([row[@"yaw"] floatValue])>(float)M_PI+.001f)return NO;
+    *yaw=[row[@"yaw"] floatValue];*level=[self stationCheckpointAt:*p height:[row[@"level"] floatValue]];
+    return isfinite(*level);
 }
 - (BOOL)decodeCheckpointPose:(NSDictionary *)row position:(simd_float2 *)p yaw:(float *)yaw level:(float *)level {
     if (!HCheckpointKeys(row,@[@"position",@"yaw",@"level",@"deck"],@[]) || !HPoint(row[@"position"],p) ||
@@ -812,11 +1081,11 @@ static const float StreamExit = 480, StreamCatchment = 84;
     [self collectMissionIDs:_missions from:_missions.missionIndex actors:actorIDs cars:carIDs];
     if (self.occupiedCar) [carIDs addObject:self.occupiedCar];
     if (_lastCar) [carIDs addObject:_lastCar];
-    for (HPerson *p in _people) if (p.activity==HActivityRiding) {
+    for (HPerson *p in _people) if (p.activity==HActivityRiding && !p.transitPilot) {
         if (!p.vehicleIdentifier) return nil;
         [actorIDs addObject:p.identifier];[carIDs addObject:p.vehicleIdentifier];
     }
-    NSDictionary *player=[self checkpointPose:_player.position yaw:_player.yaw base:self.playerBase];
+    NSDictionary *player=[self playerCheckpointPose];
     if (!player) return nil;
     NSMutableArray *cars=[NSMutableArray array],*actors=[NSMutableArray array];
     for (NSString *identifier in [carIDs.allObjects sortedArrayUsingSelector:@selector(compare:)]) {
@@ -880,10 +1149,22 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     if (!HString(identifier))return NO;
     NSArray *parts=[identifier componentsSeparatedByString:@"-"];
     NSUInteger index=0,generation=0;
-    if (parts.count<2 || !CheckpointIDPart(parts[1],100000,&index))return NO;
+    if(parts.count<2)return NO;
+    if([parts[0] isEqual:@"sitepark"]){
+        if(!CheckpointIDPart(parts[1],INT32_MAX,&index)||parts.count>3||
+           (parts.count==3&&(!CheckpointIDPart(parts[2],100000,&generation)||!generation))||
+           style!=FittedParkingStyle(index)||![_models containsObject:model])return NO;
+        // A later city cook may fit another car at this address or lose the
+        // site entirely. Preserve an already acquired real model and style;
+        // a future latent slot independently checks current physical clearance.
+        NSNumber *key=FittedParkingGenerationKey(index);
+        generations[key]=@(MAX(generation,[generations[key] unsignedIntegerValue]));
+        return YES;
+    }
+    if (!CheckpointIDPart(parts[1],100000,&index))return NO;
     if ([parts[0] isEqual:@"parked"]) {
         if (parts.count>3 || (parts.count==3&&(!CheckpointIDPart(parts[2],100000,&generation)||!generation)) ||
-            index>=_parkedModels.count || model!=_parkedModels[index] || style!=index+FirstParkingStyle)return NO;
+            index>=_publicParkingCount || model!=_parkedModels[index] || style!=index+FirstParkingStyle)return NO;
         generations[@(index)]=@(MAX(generation,[generations[@(index)] unsignedIntegerValue]));
         return YES;
     }
@@ -914,7 +1195,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     simd_float2 playerPosition;
     HMissionLog *progress=[_missions restoredBoundary:row[@"progress"] time:time error:error];
     if (!progress) return NO;
-    if (![self decodeCheckpointPose:row[@"player"] position:&playerPosition yaw:&yaw level:&level])
+    if (![self decodePlayerCheckpoint:row[@"player"] position:&playerPosition yaw:&yaw level:&level] ||
+        (row[@"current"]&&row[@"player"][@"station"]))
         return HInvalid(error,@"Checkpoint player has no matching physical floor");
     NSMutableSet *allActors=[NSMutableSet set],*neededActors=[NSMutableSet set],*neededCars=[NSMutableSet set];
     [self collectMissionIDs:progress from:0 actors:allActors cars:nil];
@@ -946,7 +1228,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         (row[@"last"]&&!last) || ![neededCars isSubsetOfSet:[NSSet setWithArray:cars.allKeys]])
         return HInvalid(error,@"Missing or inconsistent checkpoint mission car");
     if (!current) {
-        if (![self checkpointPointClear:playerPosition level:level radius:.38f])return HInvalid(error,@"Checkpoint player intersects the city");
+        if (!row[@"player"][@"station"]&&![self checkpointPointClear:playerPosition level:level radius:.38f])return HInvalid(error,@"Checkpoint player intersects the city");
         for(HCar *car in cars.allValues)
             if(fabsf(car.travelHeight.floatValue-level)<2.25f&&[car bodyDistanceTo:playerPosition]<.38f)
                 return HInvalid(error,@"Checkpoint player intersects a saved car");
@@ -980,7 +1262,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
                 // still on its original segment. A moved contact remains
                 // stationed rather than walking straight through a block.
                 NSArray *route=original.patrol.route;
-                simd_float2 a=HVec(route[(next+route.count-1)%route.count]),b=HVec(route[next]),ab=b-a;
+                simd_float2 a=HRoutePointAt(route,(next+route.count-1)%route.count),b=HRoutePointAt(route,next),ab=b-a;
                 float t=HClamp(simd_dot(p-a,ab)/fmaxf(.0001f,simd_length_squared(ab)),0,1);
                 if(simd_distance(a+t*ab,p)<.65f){contact.patrol=[original.patrol copy];contact.patrol.next=next;}
             }
@@ -1008,7 +1290,9 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     // against these actual poses, never delete an already seeded service.
     for (NSInteger i=(NSInteger)_fleet.count-1;i>=0;--i) {
         HCar *other=_fleet[i];
-        BOOL remove=cars[other.identifier]!=nil;
+        // These initial optional sites were admitted before the restored
+        // clock/player position was known. Only restored owned cars survive.
+        BOOL remove=cars[other.identifier]!=nil||[other.identifier hasPrefix:@"sitepark-"];
         float base=[_city surface:other.position from:other.travelHeight];
         if(!current&&fabsf(base-level)<2.25f&&[other bodyDistanceTo:playerPosition]<.42f)remove=YES;
         for(HCar *car in cars.allValues)if(fabsf(car.travelHeight.floatValue-base)<2.25f&&[car overlaps:other margin:.15f])remove=YES;
@@ -1024,10 +1308,13 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     _ward=_pike=nil;_exchangeStart=_wrapAt=0;
     for(NSString *identifier in [actors.allKeys sortedArrayUsingSelector:@selector(compare:)])
         [_people addObject:actors[identifier]];
-    if(_city.pedestrianNetwork)_walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+    if (_city.pedestrianNetwork) @autoreleasepool {
+        _walkNetwork=[[HWalkNetwork alloc]initWithData:_city.pedestrianNetwork city:_city];
+    }
     [self retainMissionActors];[self beginStep];
     // #88's day clock derives from elapsed; re-seed fresh schedules at the
     // restored simulation hour, not a copied ambient fleet or wall clock.
+    [_fittedAvailability removeAllObjects];
     [self populate:YES];
     _nextTrafficStream=_elapsed+.85f;
     return YES;
@@ -1073,13 +1360,17 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     }
     _questLevels=levels;
     _missions = [[HMissionLog alloc] initWithDefinitions:combined];
+    if(_servicePilot&&_serviceStoryPeople){
+        [_serviceStoryPeople removeAllObjects];[_serviceStoryCars removeAllObjects];
+        [self collectMissionIDs:_missions from:0 actors:_serviceStoryPeople cars:_serviceStoryCars];
+    }
     [self retainMissionActors];
     [self beginStep];
     return YES;
 }
 - (void)retainMissionActors {
     [_missionActors removeAllObjects];
-    for(HPerson *person in _people)if(person.activity==HActivityRiding)[_missionActors addObject:person.identifier];
+    for(HPerson *person in _people)if(person.activity==HActivityRiding&&!person.transitPilot)[_missionActors addObject:person.identifier];
     [self collectMissionIDs:_missions from:_missions.missionIndex actors:_missionActors cars:_persistent];
 }
 - (BOOL)installQuestPack:(NSData *)data error:(NSError **)error {
@@ -1095,7 +1386,12 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     return [self unobstructed:p radius:radius] && [_city surface:p from:_travelHeight] >= 0;
 }
 - (BOOL)walkStepFrom:(simd_float2)from to:(simd_float2)point level:(float)level {
-    if (![self clear:point radius:.38f]) return NO;
+    float next=level;
+    if(_pedestrianContact){
+        next=[_city pedestrianStepFrom:from to:point height:level radius:.38f];
+        if(!isfinite(next))return NO;
+        for(HGarageGate *gate in _gates)if(fabsf(gate.floor-next)<=2.25f&&[gate blocks:point radius:.38f])return NO;
+    }else if (![self clear:point radius:.38f]) return NO;
     for (HCar *car in _fleet) {
         float reach=simd_length(car.model.halfSize)+.38f;
         if (simd_distance_squared(point,car.position)>reach*reach) continue;
@@ -1106,13 +1402,14 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         if (_gradeTraffic && fabsf([_city surface:car.position from:car.travelHeight]-level)>2.25f) continue;
         return NO;
     }
+    if(_pedestrianContact)_travelHeight=@(next);
     return YES;
 }
 
 - (simd_float2)slide:(simd_float2)p delta:(simd_float2)d {
-    float level=_gradeTraffic ? self.playerBase : 0;
+    float level=(_gradeTraffic||_pedestrianContact)?self.playerBase:0;
     simd_float2 q = {p.x+d.x,p.y};
-    if ([self walkStepFrom:p to:q level:level]) p=q;
+    if ([self walkStepFrom:p to:q level:level]) { p=q; if(_pedestrianContact)level=_travelHeight.floatValue; }
     q = (simd_float2){p.x,p.y+d.y};
     return [self walkStepFrom:p to:q level:level] ? q : p;
 }
@@ -1150,11 +1447,11 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
 - (void)recoverCar:(HCar *)car {
     if (!car || fabsf(self.currentCar.speed) >= 2) { [self notice:@"harbor.notice.stop_for_tow"]; return; }
     NSInteger index = car.style - FirstParkingStyle;
-    if (index < 0 || index >= _city.parkingCount) return;
+    if (index < 0 || index >= _publicParkingCount) return;
     HCar *spot = [self parkedCar:index generation:0];
     simd_float2 home = spot.position;
-    for (NSInteger i = 0; i < _city.parkingCount; ++i) {
-        simd_float3 pose = [_city parkingPose:(index+i)%_city.parkingCount];
+    for (NSInteger i = 0; i < _publicParkingCount; ++i) {
+        simd_float3 pose = [_city parkingPose:(index+i)%_publicParkingCount];
         if (simd_distance(home,pose.xy) > 40) continue;
         spot.position = pose.xy;
         spot.yaw = pose.z;
@@ -1392,6 +1689,13 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     [self notice:@"harbor.notice.civilian_car_clear"];
 }
 
+- (HPerson *)reachableMissionContact {
+    if (![_missions.step[@"kind"] isEqual:@"talk"]) return nil;
+    HPerson *person=[self personNamed:self.targetID];
+    return person&&person.activity==HActivityOnFoot&&simd_distance(person.position,_player.position)<3.2f&&[self personSharesPlayerLevel:person]?person:nil;
+}
+- (BOOL)hasReachableMissionContact {return [self reachableMissionContact]!=nil;}
+
 - (void)interact {
     if (_photoMode) { _photoMode = NO; _cameraPitch = 0; return; }
     HCar *car = self.currentCar;
@@ -1407,18 +1711,15 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         [self notice:@"harbor.notice.no_room_to_exit"];
         return;
     }
-    if ([_missions.step[@"kind"] isEqual:@"talk"]) {
-        HPerson *p = [self personNamed:self.targetID];
-        if (p && p.activity == HActivityOnFoot && simd_distance(p.position,_player.position) < 3.2f && [self personSharesPlayerLevel:p]) {
-            [p react:HReactionTalking];
-            [self advance:@"talk" actor:p.identifier seen:nil];
-            return;
-        }
+    HPerson *missionPerson=[self reachableMissionContact];
+    if (missionPerson) {
+        [missionPerson react:HReactionTalking];
+        [self advance:@"talk" actor:missionPerson.identifier seen:nil];return;
     }
     float nearest = 4.5f,civilianDistance=4.5f;
     HCar *civilian=nil;
     for (HCar *candidate in _fleet) {
-        if (candidate.bus) continue; // public service boarding is not the sedan door take
+        if (candidate.bus || candidate==_delivery.owner) continue; // public service boarding is not the sedan door take
         float d = simd_distance(candidate.position,_player.position);
         if(d<nearest && fabsf(candidate.speed)<1.2f && [_carIDs containsObject:candidate.identifier] &&
            [self carSharesPlayerLevel:candidate]) {car=candidate;nearest=d;}
@@ -1460,6 +1761,11 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     }
     NSString *parked = _carTransition.needsSuspension ? _carTransition.identifier : nil;
     [self advanceTraffic];
+    HCar *serviceCar=_delivery.owner;float serviceCap=INFINITY;
+    if(serviceCar){
+        serviceCap=[_delivery speedCapIn:_city cars:_fleet people:_people player:_player playerLevel:self.playerBase dt:dt];
+        if(_delivery.readyToResume && [_delivery resumeIfReady:[self flowRoute:_delivery.sourceFlow next:_delivery.sourceRejoin+1] time:_elapsed]){serviceCap=INFINITY;serviceCar=nil;}
+    }
     HTrafficSnapshot traffic = {.driver=driver ? car : nil,.gradeCity=_gradeTraffic ? _city : nil,
                                 .playerLevel=_gradeTraffic ? self.playerBase : 0};
     NSMutableDictionary *stops = [NSMutableDictionary dictionary];
@@ -1475,6 +1781,25 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         simd_float2 *walkers = _walkerPositions.mutableBytes;
         traffic.cars = cars;
         traffic.walkers = walkers;
+        NSArray<LCLocalZebraCrossing *> *local=[_city respondsToSelector:@selector(localYieldCrossings)]?_city.localYieldCrossings:nil;
+        NSMutableArray<LCLocalZebraCrossing *> *occupied=nil;
+        if(local.count){
+            occupied=[NSMutableArray array];
+            NSMutableSet<LCLocalZebraCrossing *> *seen=[NSMutableSet set];
+            BOOL spatial=[_city respondsToSelector:@selector(localYieldCrossingsAt:)];
+            void (^inspect)(HPerson *)=^(HPerson *person){
+                if(person.activity!=HActivityOnFoot)return;
+                NSArray<LCLocalZebraCrossing *> *near=spatial?[self->_city localYieldCrossingsAt:person.position]:local;
+                if(!near.count)return;
+                float level=NAN;
+                for(LCLocalZebraCrossing *cross in near){
+                    if([seen containsObject:cross]||simd_distance(person.position,cross.first)>cross.length+34.f)continue;
+                    if(!isfinite(level))level=person==self->_player?self.playerBase:(person.transitHeight?person.transitHeight.floatValue:[self->_city surface:person.position from:nil]);
+                    if(HZebraPedestrianEngaged(cross,person,level)){[seen addObject:cross];[occupied addObject:cross];}
+                }
+            };
+            inspect(_player);for(HPerson *person in _people)inspect(person);
+        }
         for (HCar *other in _fleet) {
             if (_gradeTraffic && other.patrol.heights && !other.travelHeight) [self updateRouteHeight:other];
             // NAN denotes ordinary ground traffic; resolve height only for
@@ -1482,8 +1807,14 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             float level=_gradeTraffic && other.travelHeight ? other.travelHeight.floatValue : NAN;
             cars[traffic.carCount++] = (HCarObstacle){other.position,other.model.halfSize,other,level};
             if (other.flow && _city.hasSignals) stops[other.identifier] = [other signalLimitIn:_city time:_elapsed];
+            if(other.flow)for(LCLocalZebraCrossing *cross in occupied)for(LCLocalZebraApproach *approach in cross.approaches){
+                NSNumber *stop=HZebraVehicleLimit(cross,approach,other);
+                NSNumber *old=stops[other.identifier];
+                if(stop&&(!old||stop.floatValue<old.floatValue))stops[other.identifier]=stop;
+            }
         }
-        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity];
+        if (!_laneStorage) _laneStorage=[NSMutableData data];
+        limits=[HCar approachLimits:_fleet signals:stops gradeCity:traffic.gradeCity laneStorage:_laneStorage];
         for (HPerson *p in _people) if (p.activity == HActivityOnFoot) {
             walkers[traffic.walkerCount++] = p.position;
             walkers[traffic.walkerCount++] = p.position + HForward(p.yaw)*(p.speed*1.1f);
@@ -1493,7 +1824,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     int carLinks[MAX(1,traffic.carCount)], walkerLinks[MAX(1,traffic.walkerCount)];
     HIndexTraffic(trafficIndex,traffic,carLinks,walkerLinks);
     HPhysicsStreet *street = [HPhysicsStreet new];
-    street.city = _city; street.driving = driver; street.level = _travelHeight;
+    street.city = _city; street.driving = driver; street.level = _travelHeight; street.serviceVehicle=serviceCar.identifier;
+    street.playerPosition = _player.position; street.suspensionVehicle = parked; street.maxChassis = 12;
     NSValue *pedestrian = driver ? nil : HBox(_player.position);
     for (HGarageGate *gate in _gates) [gate updateCars:_fleet pedestrian:pedestrian dt:dt];
     [self.physics step:_fleet dt:dt driver:load street:street gates:_gates controls:^BOOL(HCar *c, HCarControls *out) {
@@ -1505,22 +1837,591 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
             simd_float2 nearbyWalkers[MAX(1,traffic.walkerCount)];
             HTrafficSnapshot near=HNearbyTraffic(trafficIndex,traffic,c,nearbyCars,nearbyWalkers);
             *out = [c trafficControls:dt player:self->_player.position traffic:near approach:limits[c.identifier]];
+            if(c==serviceCar && isfinite(serviceCap)){float effort=fminf(out->drive-out->brake,HClamp((serviceCap-c.speed)/dt,-7.5f,2.6f));out->drive=fmaxf(0,effort);out->brake=fmaxf(0,-effort);}
         }
         return YES;
     }];
     if (_gradeTraffic) for (HCar *other in _fleet) [self updateRouteHeight:other];
     HPhysicsStrike *hit = _physics.strike;
-    if (hit) [_city strike:hit.origin direction:hit.direction reach:hit.reach height:self.playerBase+1.05f time:_elapsed];
+    if(hit){
+        [_city strike:hit.origin direction:hit.direction reach:hit.reach height:self.playerBase+1.05f time:_elapsed];
+        if(_servicePilot&&driver)[self reportCivicStrike:hit car:[self carNamed:driver] demand:input.gas-input.brake];
+    }
+}
+
+// MARK: - Opt-in fictional city service; no NPCs are spawned or repositioned
+- (BOOL)enableServiceResponsePilot {
+    if(_trafficStarted||_servicePilot||!_gradeTraffic||![_city respondsToSelector:@selector(serviceBays)]||!_city.serviceBays.count)return NO;
+    _servicePilot=YES;
+    HCityResponseReset(&_responseState);
+    return YES;
+}
+- (BOOL)serviceEligible:(HCar *)car {
+    return car && [car.model.identifier isEqualToString:@"regent"] &&
+        car.civilianDriver && !car.bus && !car.damage && car.flow &&
+        car.flow.integerValue>=0 && car.flow.integerValue<self.throughFlowCount &&
+        !car.patrol.circuit && !car.patrol.journeyDestination &&
+        ![_persistent containsObject:car.identifier] && ![_carIDs containsObject:car.identifier] &&
+        ![_carTransition.identifier isEqual:car.identifier] &&
+        ![_civilianExit.identifier isEqual:car.identifier] &&
+        ![self.occupiedCar isEqual:car.identifier] &&
+        [car.identifier hasPrefix:@"through-"] && !_throughSlots[car.identifier] &&
+        [_fleet indexOfObjectIdenticalTo:car]!=NSNotFound;
+}
+- (void)allocateServiceRoles {
+    _serviceStoryPeople=[NSMutableSet set];_serviceStoryCars=[NSMutableSet set];_serviceDuties=[NSMutableArray arrayWithCapacity:2];
+    [self collectMissionIDs:_missions from:0 actors:_serviceStoryPeople cars:_serviceStoryCars];
+    NSMutableData *rows=[NSMutableData dataWithLength:_fleet.count*sizeof(HServiceRoleCandidate)];
+    HServiceRoleCandidate *candidates=rows.mutableBytes;
+    for(NSUInteger i=0;i<_fleet.count;i++){
+        HCar *car=_fleet[i];
+        BOOL eligible=[self serviceEligible:car];
+        if(eligible&&[_city respondsToSelector:@selector(serviceBays)]&&_city.serviceBays.count){
+            // Actual city-service beats are independent of incidents/player input.
+            BOOL served=NO;for(NSDictionary *bay in _city.serviceBays)if([bay[@"flow"] isEqual:car.flow]&&[bay[@"enter"] integerValue]>car.patrol.next){served=YES;break;}
+            eligible=served;
+        }
+        NSNumber *ground=eligible?[_city groundSurfaceAt:car.position]:nil;
+        BOOL groundCar=ground&&(!car.travelHeight||fabsf(car.travelHeight.floatValue-ground.floatValue)<=.5f);
+        candidates[i]=(HServiceRoleCandidate){(uint64_t)car.style+1,car.position.x,car.position.y,groundCar&&eligible};
+        // Only eligible actors participate in the uniqueness check; local/bus
+        // style namespaces are unrelated to ordinary through vehicles.
+        if(!candidates[i].eligible)candidates[i].identity=0;
+    }
+    uint64_t ids[HServiceRoleLimit];
+    simd_float2 lo=_city.low,hi=_city.high;
+    float half=fmaxf(fmaxf(fabsf(lo.x),fabsf(lo.y)),fmaxf(fabsf(hi.x),fabsf(hi.y)));
+    size_t count=HServiceRoles(candidates,_fleet.count,half,ids);
+    NSMutableArray *roles=[NSMutableArray array];
+    for(size_t n=0;n<count;n++)for(NSUInteger i=0;i<_fleet.count;i++)
+        if(candidates[i].eligible&&candidates[i].identity==ids[n]){HCar *car=_fleet[i];car.cityServiceRole=YES;[roles addObject:car.identifier];break;}
+    _serviceRoles=[roles copy];
+}
+- (unsigned)civicAlert {return _servicePilot?_responseState.level:0;}
+- (NSDictionary *)serviceResponseReview {
+    NSMutableArray *roles=[NSMutableArray array];
+    for(NSString *identifier in _serviceRoles){
+        HCar *car=[self carNamed:identifier];
+        [roles addObject:@{@"id":identifier,@"active":@([self serviceEligible:car]&&car.cityServiceRole),
+            @"flow":car.flow?:@(-1),@"next":@(car.patrol.next),@"x":@(car?car.position.x:0),@"z":@(car?car.position.y:0)}];
+    }
+    HCivicDuty *active=_serviceDuties.firstObject;for(HCivicDuty *d in _serviceDuties)if(d.eventID){active=d;break;}
+    NSMutableArray *duties=[NSMutableArray array];for(HCivicDuty *d in _serviceDuties)[duties addObject:@{@"id":d.actor.identifier,@"event":@(d.eventID),@"bay":@[@(d.route.serviceDock.destination.x),@(d.route.serviceDock.destination.y)],@"atStop":@(d.atStop)}];
+    return @{@"duties":duties,@"enabled":@(_servicePilot),@"roles":roles,@"contacts":@(_serviceContacts),@"unseen":@(_serviceUnseen),
+        @"reports":@(_serviceReports),@"deferred":@(_serviceDeferred),@"released":@(_serviceReleased),
+        @"dockEvent":@(active.eventID),@"reportedDockStops":@(_serviceReportedStops),@"reportedDockReturns":@(_serviceReportedReturns), @"routineBay":active.route.serviceDock?@[ @(active.route.serviceDock.destination.x),@(active.route.serviceDock.destination.y) ]:@[], @"dockStops":@(_serviceDockStops),@"dockReturns":@(_serviceDockReturns),@"assignments":@(_serviceAssignments),@"level":@(_responseState.level),@"assignment":active.actor.identifier?:@"",@"lastReport":_serviceLastReport?:@{}};
+}
+- (BOOL)serviceOrdinaryPerson:(HPerson *)p {
+    return p && p.activity==HActivityOnFoot && p!=_ward && p!=_pike && (p.agenda||p.patrol) &&
+        ![_missionActors containsObject:p.identifier] && ![_serviceStoryPeople containsObject:p.identifier];
+}
+- (BOOL)serviceClearSight:(simd_float2)a level:(float)ay to:(simd_float2)b level:(float)by excluding:(HCar *)ignored {
+    if(!isfinite(ay)||!isfinite(by)||fabsf(ay-by)>1.5f)return NO;
+    simd_float3 eye={a.x,ay+1.55f,a.y}, target={b.x,by+1.35f,b.y};
+    if([_city cameraScale:eye boom:target-eye]<.999f || [_city cameraScale:target boom:eye-target]<.999f)return NO;
+    // City camera geometry is static; closed gates and actual vehicle bodies
+    // must also obstruct the scene observation.
+    int steps=MAX(1,(int)ceilf(simd_distance(a,b)*4));
+    for(int i=1;i<steps;i++){
+        float t=(float)i/steps;simd_float2 q=a+(b-a)*t;float y=eye.y+(target.y-eye.y)*t;
+        for(HGarageGate *gate in _gates)if(fabsf(gate.floor-y)<2.25f&&[gate blocks:q radius:.05f])return NO;
+    }
+    // Analytic ray in each nearby vehicle's oriented frame: one test per
+    // body, rather than a full fleet scan for every quarter metre of ray.
+    float length=simd_distance(a,b);
+    for(HCar *car in _fleet){
+        if(car==ignored||simd_distance_squared(a,car.position)<.0001f||
+           simd_distance(a,car.position)>length+simd_length(car.model.halfSize)+.1f)continue;
+        float floor=car.travelHeight?car.travelHeight.floatValue:[_city bed:car.position];
+        float h=car.model.height*.5f,mid=floor+h;
+        simd_float2 f=HForward(car.yaw),r={-f.y,f.x},da=a-car.position,db=b-car.position;
+        const float u[]={simd_dot(da,r),eye.y-mid,simd_dot(da,f)},v[]={simd_dot(db,r),target.y-mid,simd_dot(db,f)};
+        const float half[]={car.model.halfSize.x+.05f,h,car.model.halfSize.y+.05f};
+        if(HCitySightCrossesBox(u,v,half))return NO;
+    }
+    return YES;
+}
+// Select an ordinary municipal service round before/independently of any
+// simulated incident, or a nearby public bay for a reported game event.
+// A miss simply defers: never spawn, teleport, change layers or waive traffic.
+- (HCivicDuty *)chooseServiceDock:(HResponsePoint)place routine:(BOOL)routine {
+    NSUInteger responders=0;for(HCivicDuty *d in _serviceDuties)responders+=(d.eventID!=0);
+    if(!routine&&responders<HCityResponseBudget(&_responseState)){
+        for(HCivicDuty *d in _serviceDuties){
+            HCar *car=d.actor;HServiceDock *dock=d.route.serviceDock;
+            if(d.eventID||d.atStop||!dock||car.patrol!=d.route||!car.cityServiceRole||!car.civilianDriver)continue;
+            simd_float2 q=dock.destination;float remaining=simd_distance(car.position,q);
+            if(remaining<8.f||remaining>205.f||fabsf([_city trafficGround:q]-place.elevation)>1.5f||simd_distance(q,(simd_float2){place.x,place.z})>28.f)continue;
+            if([dock acceptReportBeforeStopping]){d.eventID=_responseState.latestEventID;return d;}
+        }
+    }
+    if(_serviceDuties.count>=2||(routine&&_serviceDuties.count)||(!routine&&responders>=HCityResponseBudget(&_responseState))||
+       ![_city respondsToSelector:@selector(serviceBays)]||!_city.serviceBays.count)return nil;
+    NSInteger bestStyle=NSIntegerMax;float bestDistance=INFINITY;NSDictionary *chosen=nil;HCar *actor=nil;
+    for(NSString *identifier in _serviceRoles){
+        HCar *car=[self carNamed:identifier];if(![self serviceEligible:car]||!car.cityServiceRole||car.patrol.serviceDock)continue;
+        for(NSDictionary *bay in _city.serviceBays){
+            if(![car.flow isEqual:bay[@"flow"]])continue;simd_float2 q=HVec(bay[@"stop"]);
+            if(!routine&&(simd_distance(q,(simd_float2){place.x,place.z})>28.f||fabsf([_city trafficGround:q]-place.elevation)>1.5f||simd_distance(car.position,q)>205))continue;
+            NSInteger entry=[bay[@"enter"] integerValue],next=car.patrol.next;
+            if(next<1||entry<=next||entry+1>=car.patrol.route.count)continue;
+            float run=simd_distance(car.position,HRoutePointAt(car.patrol.route,next));
+            for(NSInteger j=next;j<entry&&run<300;j++)run+=simd_distance(HRoutePointAt(car.patrol.route,j),HRoutePointAt(car.patrol.route,j+1));
+            if(run<8||run>300||run>bestDistance+.01f||(fabsf(run-bestDistance)<.01f&&car.style>=bestStyle))continue;
+            BOOL free=YES;for(HCar *other in _fleet)if(other!=car&&simd_distance(other.position,q)<7){free=NO;break;}
+            for(HCivicDuty *d in _serviceDuties)if(simd_distance(d.route.serviceDock.destination,q)<8)free=NO;
+            if(!free)continue;chosen=bay;actor=car;bestDistance=run;bestStyle=car.style;
+        }
+    }
+    if(!actor)return nil;HPatrol *branch=[HServiceDock branch:actor.patrol bay:chosen];if(!branch||(!routine&&![branch.serviceDock acceptReportBeforeStopping]))return nil;
+    HCivicDuty *d=[HCivicDuty new];d.actor=actor;d.route=branch;d.eventID=routine?0:_responseState.latestEventID;
+    [_serviceDuties addObject:d];actor.patrol=branch;++_serviceAssignments;return d;
+}
+- (void)updateServicePass {
+    // Retry an active original report at most once per simulated second. No
+    // teleport/spawn on a miss. Once decay clears it there is no stale dispatch.
+    if(_pendingCivicEvent&&(!_responseState.level||_pendingCivicEvent!=_responseState.latestEventID))_pendingCivicEvent=0;
+    if(_pendingCivicEvent&&_elapsed>=_nextCivicAttempt){_nextCivicAttempt=_elapsed+1;
+        HCivicDuty *d=[self chooseServiceDock:_pendingCivicPlace routine:NO];if(d){_pendingCivicEvent=0;NSMutableDictionary *r=[_serviceLastReport mutableCopy];r[@"actor"]=d.actor.identifier;_serviceLastReport=[r copy];}}
+    if(!_serviceDuties.count&&!_responseState.level&&_elapsed>=_nextCivicRound){_nextCivicRound=_elapsed+120;[self chooseServiceDock:(HResponsePoint){0} routine:YES];}
+    for(NSInteger n=(NSInteger)_serviceDuties.count-1;n>=0;n--){HCivicDuty *d=_serviceDuties[n];HCar *car=d.actor;HPatrol *path=car.patrol;
+        BOOL valid=path==d.route&&[self carNamed:car.identifier]==car&&car.civilianDriver&&car.cityServiceRole&&path.serviceDock;
+        if(!valid){++_serviceReleased;[_serviceDuties removeObjectAtIndex:n];continue;}
+        // Cosmetic body wear cannot strand a car half way through a maneuver.
+        HServiceDock *dock=path.serviceDock;
+        if(dock.stopped&&!d.atStop){++_serviceDockStops;if(d.eventID)++_serviceReportedStops;d.atStop=YES;}
+        if([dock rejoined:path car:car]){car.patrol=dock.original;++_serviceDockReturns;if(d.eventID)++_serviceReportedReturns;++_serviceReleased;[_serviceDuties removeObjectAtIndex:n];}
+    }
+}
+- (void)reportCivicStrike:(HPhysicsStrike *)hit car:(HCar *)car demand:(float)demand {
+    unsigned severity=HCityStaticContactSeverity(hit.newBarrier,hit.otherVehicle,hit.damageAdvanced,hit.priorSpeed,hit.normalLoss,demand);
+    if(!severity||!car||![self.occupiedCar isEqual:car.identifier]||_carTransition||_civilianExit||
+       [_serviceStoryCars containsObject:car.identifier]||[self.missions.step[@"requireCar"] isEqual:car.identifier])return;
+    simd_float2 point=car.position;NSNumber *ground=[_city groundSurfaceAt:point];
+    if(!ground||fabsf(self.playerBase-ground.floatValue)>.5f)return;
+    ++_serviceContacts;HPerson *witness=nil;
+
+    for(HPerson *person in _people){
+        if(![self serviceOrdinaryPerson:person]||simd_distance_squared(point,person.position)>18*18)continue;
+        NSNumber *height=[_city groundSurfaceAt:person.position];if(!height||fabsf(height.floatValue-ground.floatValue)>1.5f||
+            simd_dot(HForward(person.yaw),point-person.position)<=0)continue;
+        if([self serviceClearSight:person.position level:height.floatValue to:point level:ground.floatValue excluding:car]){witness=person;break;}
+    }
+    if(!witness){++_serviceUnseen;return;}
+    // Use real logical vehicle identity, not collision position or an array slot.
+    uint64_t subject=14695981039346656037ull;for(const unsigned char *c=(const unsigned char *)car.identifier.UTF8String;*c;c++)subject=(subject^*c)*1099511628211ull;
+    HResponsePoint place={point.x,point.y,ground.floatValue};HCityIncident event={++_responseSequence,subject?:1,HIncidentDamage,severity,true,true,true,false,place};
+    if(!HCityResponseReport(&_responseState,event))return;++_serviceReports;HCivicDuty *duty=[self chooseServiceDock:place routine:NO];_pendingCivicEvent=duty?0:event.eventID;if(!duty){++_serviceDeferred;_pendingCivicPlace=place;_nextCivicAttempt=_elapsed+1;}
+    _serviceLastReport=@{@"event":@(event.eventID),@"kind":@"static game contact",@"severity":@(severity),@"subject":car.identifier,@"witness":witness.identifier,
+        @"x":@(point.x),@"z":@(point.y),@"actor":duty.actor.identifier?:@""};
 }
 
 // A fresh local index after physics keeps the pedestrians' decisions based
 // on actual current vehicle poses. Mission characters keep their authored
 // behavior and cold itineraries remain analytical, not part of this update.
+// Optional first passenger pilot. The only paths outside the coach are
+// short connectors from/to exact authored off-through walk anchors; every
+// sample is tested against the actual collision map and nearby actors.
+// This neither changes a bus schedule nor adds a population/traffic slot.
+static NSValue *TransitPoint(simd_float2 point,float y) {
+    return [NSValue valueWithSCNVector3:SCNVector3Make(point.x,y,point.y)];
+}
+static simd_float3 TransitPosition(NSValue *value) {
+    SCNVector3 p=value.SCNVector3Value;return (simd_float3){p.x,p.y,p.z};
+}
+static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float yaw) {
+    float seconds=0;
+    for(NSValue *value in path) {
+        simd_float3 next=TransitPosition(value),delta=next-origin;
+        if(simd_length_squared(delta.xz)>.0001f) {
+            float bearing=HBearing(delta.xz);
+            seconds+=fabsf(HShortAngle(bearing-yaw))/5.f;yaw=bearing;
+        }
+        seconds+=simd_length(delta)/1.75f;origin=next;
+    }
+    return seconds+.12f; // fixed-step margin
+}
+- (NSUInteger)transitBoardedCount {return _transitBoardedCount;}
+- (NSUInteger)transitAlightedCount {return _transitAlightedCount;}
+- (NSUInteger)transitMatchedWaits {return _transitMatchedWaits;}
+- (NSUInteger)transitRejectedGeometry {return _transitRejectedGeometry;}
+- (NSUInteger)transitRejectedTime {return _transitRejectedTime;}
+- (NSString *)transitPilotResident {return _transitPassenger.person.identifier;}
+- (NSString *)transitPilotBus {return _transitPassenger.car.identifier;}
+- (NSInteger)transitPilotPhase {return _transitPassenger.phase;}
+- (BOOL)transitPilotFault {return _transitPilotFault;}
+- (BOOL)transitClear:(simd_float3)p person:(HPerson *)person bus:(HCar *)bus outside:(BOOL)outside {
+    NSNumber *ground=[_city groundSurfaceAt:p.xz];
+    if(!ground||fabsf(p.y-ground.floatValue)>.75f||![_city contains:p.xz margin:.24f]||
+       [_city blocks:p.xz radius:.24f altitude:p.y+.25f travelHeight:ground])return NO;
+    if(outside&&[bus bodyDistanceTo:p.xz]<.31f)return NO;
+    if(_player.activity==HActivityOnFoot&&simd_distance(_player.position,p.xz)<.85f&&fabsf(self.playerBase-ground.floatValue)<1.2f)return NO;
+    for(HCar *car in _fleet)if(car!=bus&&[car bodyDistanceTo:p.xz]<.35f&&
+        fabsf([_city surface:car.position from:car.travelHeight]-ground.floatValue)<1.2f)return NO;
+    for(HPerson *other in _people)if(other!=person&&other.activity==HActivityOnFoot&&simd_distance(other.position,p.xz)<.50f&&
+        fabsf([_city surface:other.position from:nil]-ground.floatValue)<1.2f)return NO;
+    return YES;
+}
+- (BOOL)transitPathClear:(NSArray<NSValue *> *)path from:(simd_float3)origin person:(HPerson *)person bus:(HCar *)bus outside:(BOOL)outside {
+    for(NSValue *value in path) {
+        simd_float3 end=TransitPosition(value);int checks=MAX(1,(int)ceilf(simd_distance(origin,end)/.12f));
+        for(int i=1;i<=checks;++i)if(![self transitClear:simd_mix(origin,end,(float)i/checks) person:person bus:bus outside:outside])return NO;
+        origin=end;
+    }
+    return YES;
+}
+// A short outside connector is fitted to actual native support and
+// collision geometry, never to a manufactured sign or pose. Existing
+// straight path remains first choice. Alternatives are measured local
+// deviations around a real pole and cannot cross the projected bus side.
+- (BOOL)transitStaticConnector:(NSArray<NSValue *> *)path from:(simd_float3)origin level:(float)level
+                   sideOrigin:(simd_float2)sideOrigin side:(simd_float2)side minimum:(float)minimum {
+    for(NSValue *value in path){
+        simd_float3 target=TransitPosition(value);int checks=MAX(1,(int)ceilf(simd_distance(origin.xz,target.xz)/.12f));
+        for(int i=0;i<=checks;++i){
+            simd_float2 point=simd_mix(origin.xz,target.xz,(float)i/checks);NSNumber *ground=[_city groundSurfaceAt:point];
+            if(!ground||fabsf(ground.floatValue-level)>.3f||![_city contains:point margin:.24f]||
+               [_city blocks:point radius:.24f altitude:ground.floatValue+.25f travelHeight:ground]||
+               (minimum>0&&simd_dot(point-sideOrigin,side)<minimum-.0001f))return NO;
+        }
+        origin=target;
+    }
+    return YES;
+}
+- (NSArray<NSValue *> *)transitBendFrom:(simd_float3)origin to:(simd_float3)target level:(float)level
+                    sideOrigin:(simd_float2)sideOrigin side:(simd_float2)side minimum:(float)minimum
+                    person:(HPerson *)person bus:(HCar *)bus {
+    if(!self.transitBendConnectorsEnabled)return nil;
+    simd_float2 d=target.xz-origin.xz;float distance=simd_length(d);if(distance<.45f||distance>4.f)return nil;
+    simd_float2 u=d/distance,lateral={-u.y,u.x};NSArray<NSValue *> *best=nil;float bestLength=INFINITY;
+    // Same finite candidate set as the packed-geometry feasibility audit.
+    // Keep shortest clear path; do not modify radius, physical door or dwell.
+    for(int k=0;k<5;++k)for(int sign=-1;sign<=1;sign+=2)for(int shape=0;shape<4;++shape){
+        float offset=(.30f+.15f*k)*sign;NSMutableArray *path=[NSMutableArray array];BOOL valid=YES;
+        float f[2]={shape==3?.32f:(.35f+.15f*shape),.68f};int bends=shape==3?2:1;
+        for(int j=0;j<bends;++j){simd_float2 p=origin.xz+d*f[j]+lateral*offset;NSNumber *ground=[_city groundSurfaceAt:p];
+            if(!ground){valid=NO;break;}[path addObject:TransitPoint(p,ground.floatValue)];}
+        if(!valid)continue;[path addObject:TransitPoint(target.xz,target.y)];
+        float length=0;simd_float3 previous=origin;for(NSValue *value in path){simd_float3 point=TransitPosition(value);length+=simd_distance(previous.xz,point.xz);previous=point;}
+        if(length>=bestLength||length>distance+1.6f||![self transitStaticConnector:path from:origin level:level sideOrigin:sideOrigin side:side minimum:minimum])continue;
+        if(person&&bus&&![self transitPathClear:path from:origin person:person bus:bus outside:YES])continue;
+        best=path.copy;bestLength=length;
+    }
+    return best;
+}
+- (NSArray<NSValue *> *)transitOutsideFrom:(simd_float3)origin to:(simd_float3)target level:(float)level
+                    person:(HPerson *)person bus:(HCar *)bus {
+    // Preserve original exact direct native path and dynamic gate first.
+    NSArray *straight=@[TransitPoint(target.xz,target.y)];if([self transitPathClear:straight from:origin person:person bus:bus outside:YES])return straight;
+    simd_float2 nose=HForward(bus.yaw),side={-nose.y,nose.x};
+    return [self transitBendFrom:origin to:target level:level sideOrigin:bus.position side:side minimum:bus.model.halfSize.x+.31f person:person bus:bus];
+}
+- (NSArray<NSValue *> *)transitDoorPath:(HCar *)bus sign:(simd_float2)sign {
+    // bus.py's original shell: door center along hinge+.5m, two measured
+    // tread surfaces .35/.49m and contiguous aisle floor .61m. The front
+    // right first row has no seat, leaving this exact standing vestibule.
+    if(!bus.bus||(![bus.model.identifier isEqual:@"bus1"]&&![bus.model.identifier isEqual:@"bus2"])||
+       fabsf(bus.speed)>.05f||bus.bus.opening<.96f||bus.damage)return nil;
+    float w=bus.model.halfSize.x,z=bus.model.hinge.y+.5f;
+    simd_float2 nose=HForward(bus.yaw),right={-nose.y,nose.x},door=[bus worldPoint:(simd_float2){w,z}],
+        delta=sign-door,stance=[bus worldPoint:(simd_float2){w+.36f,z}];
+    NSNumber *base=[_city groundSurfaceAt:bus.position],*kerb=[_city groundSurfaceAt:stance];
+    if(!base||!kerb||fabsf(base.floatValue-kerb.floatValue)>.25f||
+       fabsf([_city surface:bus.position from:bus.travelHeight]-base.floatValue)>.35f||
+       simd_dot(delta,right)<.25f||simd_dot(delta,right)>4.4f||fabsf(simd_dot(delta,nose))>.55f)return nil;
+    return @[TransitPoint(stance,kerb.floatValue),
+             TransitPoint([bus worldPoint:(simd_float2){w-.14f,z}],base.floatValue+.35f),
+             TransitPoint([bus worldPoint:(simd_float2){w-.37f,z}],base.floatValue+.49f),
+             TransitPoint([bus worldPoint:(simd_float2){0,z}],base.floatValue+.61f)];
+}
+- (void)transitSetPath:(NSArray<NSValue *> *)path phase:(HTransitPilotPhase)phase {
+    _transitPassenger.path=path;_transitPassenger.next=0;_transitPassenger.phase=phase;
+}
+- (simd_float3)transitPersonPoint:(HPerson *)person {
+    return (simd_float3){person.position.x,person.transitHeight?person.transitHeight.floatValue:[_city bed:person.position],person.position.y};
+}
+- (BOOL)transitStep:(float)dt outside:(BOOL)outside {
+    HTransitPassengerPilot *s=_transitPassenger;HPerson *p=s.person;
+    if(s.next>=s.path.count)return YES;
+    simd_float3 origin=[self transitPersonPoint:p],target=TransitPosition(s.path[s.next]),delta=target-origin;
+    float remain=simd_length(delta);
+    if(remain<.012f) { // terminal tolerance: <= one centimetre
+        if(![self transitClear:target person:p bus:s.car outside:outside]){p.speed=0;return NO;}
+        p.position=target.xz;p.transitHeight=@(target.y);s.next++;p.speed=0;return s.next>=s.path.count;
+    }
+    float bearing=HBearing(delta.xz);[p turnToward:bearing dt:dt];
+    if(fabsf(HShortAngle(bearing-p.yaw))>.23f){p.speed=0;return NO;}
+    float step=fminf(remain,1.75f*dt);simd_float3 point=origin+delta*(step/remain);
+    if(![self transitClear:point person:p bus:s.car outside:outside]){p.speed=0;return NO;}
+    p.position=point.xz;p.transitHeight=@(point.y);p.speed=step/dt;
+    return NO;
+}
+- (void)transitResumeAt:(NSNumber *)node alighted:(BOOL)alighted {
+    HTransitPassengerPilot *s=_transitPassenger;HPerson *p=s.person;
+    // Both arrival and cancelled approach rejoin the ordinary agenda only
+    // at the exact graph node physically reached through the connector.
+    if(![_walkNetwork resumeTransitPerson:p node:node time:_elapsed]){_transitPilotFault=YES;return;}
+    [p enter:HActivityOnFoot vehicle:nil at:p.position];p.transitPilot=NO;p.transitHeight=nil;p.transitLanding=nil;
+    if(alighted)++_transitAlightedCount;
+    _transitPassenger=nil;
+}
+// A projected future door position is a static preflight, not a rider
+// spawn or a forced bus pose. The real stop must still pass dynamic checks
+// on actual arrival. Excludes through-pole connectors before boarding.
+- (NSArray<NSValue *> *)transitProjectedConnector:(HBusStop *)stop anchor:(NSNumber *)node model:(HCarModel *)model {
+    simd_float2 u=stop.direction,right={-u.y,u.x},stance=stop.doorLanePoint+right*(model.halfSize.x+.36f),
+        goal=[_walkNetwork transitAnchorPosition:node];
+    NSNumber *level=[_city groundSurfaceAt:stance],*goalLevel=[_city groundSurfaceAt:goal];if(!level||!goalLevel)return nil;
+    simd_float3 origin={goal.x,goalLevel.floatValue,goal.y},target={stance.x,level.floatValue,stance.y};
+    NSArray *straight=@[TransitPoint(stance,level.floatValue)];
+    // Original preflight exact support and collision checks (minimum zero
+    // preserves existing direct allowance). No changed central route.
+    if([self transitStaticConnector:@[TransitPoint(goal,goalLevel.floatValue)] from:target level:level.floatValue sideOrigin:stop.doorLanePoint side:right minimum:0])return straight;
+    return [self transitBendFrom:origin to:target level:level.floatValue sideOrigin:stop.doorLanePoint side:right minimum:model.halfSize.x+.31f person:nil bus:nil];
+}
+- (BOOL)transitFutureStop:(HBusStop *)stop anchor:(NSNumber *)node model:(HCarModel *)model {
+    return [self transitProjectedConnector:stop anchor:node model:model]!=nil;
+}
+- (NSArray<NSDictionary *> *)transitConnectorReview {
+    // Actual native model, stop and graph attachment; static path only.
+    NSMutableArray *rows=[NSMutableArray array];
+    for(HCar *bus in _fleet)if(bus.bus)for(NSUInteger i=0;i<bus.bus.stops.count;++i){
+        HBusStop *stop=bus.bus.stops[i];NSNumber *node=[_walkNetwork transitAnchorAtSign:stop.sign];if(!node)continue;
+        NSArray *path=[self transitProjectedConnector:stop anchor:node model:bus.model];simd_float2 origin=[_walkNetwork transitAnchorPosition:node];
+        NSMutableArray *points=[NSMutableArray arrayWithObject:@[@(origin.x),@(origin.y)]];float metres=0;simd_float2 previous=origin;
+        for(NSValue *value in path){simd_float3 p=TransitPosition(value);[points addObject:@[@(p.x),@(p.z)]];metres+=simd_distance(previous,p.xz);previous=p.xz;}
+        [rows addObject:@{@"vehicle":bus.identifier,@"model":bus.model.identifier,@"sign":@[@(stop.sign.x),@(stop.sign.y)],@"node":node,
+                          @"valid":@(path!=nil),@"bends":@(path.count?path.count-1:0),@"points":points,@"length":@(metres)}];
+    }
+    return rows;
+}
+// Geometry-only: neither a preflight query nor a review may publish service or alter residents.
+- (NSMutableDictionary<NSString *,HWalkTransitOffer *> *)boardableTransitPairsFor:(NSArray<HCar *> *)fleet {
+    NSMutableDictionary *pairs=[NSMutableDictionary dictionary];
+    for(HCar *bus in fleet)if(bus.bus)for(NSUInteger i=0;i<bus.bus.stops.count;++i){
+        HBusStop *stop=bus.bus.stops[i];NSNumber *origin=[_walkNetwork transitAnchorAtSign:stop.sign];if(!origin)continue;
+        // Bound by the real service topology, not an arbitrary number of
+        // metres: exactly the next scheduled stop, including across its seam.
+        if(bus.bus.stops.count<2)continue;
+        NSUInteger nextIndex=(i+1)%bus.bus.stops.count;
+        HBusStop *next=bus.bus.stops[nextIndex];NSNumber *destination=[_walkNetwork transitAnchorAtSign:next.sign];
+        if(!destination||[destination isEqual:origin]||![self transitFutureStop:stop anchor:origin model:bus.model]||![self transitFutureStop:next anchor:destination model:bus.model])continue;
+        HWalkTransitOffer *pair=[HWalkTransitOffer new];pair.vehicle=bus.identifier;pair.serviceNumber=bus.bus.serviceNumber;pair.origin=origin;pair.destination=destination;
+        NSNumber *reserve=[_walkNetwork reservePadAtStop:origin];
+        if(reserve&&[self transitFutureStop:stop anchor:reserve model:bus.model])pair.alternateOrigin=reserve;
+        pairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]]=pair;
+    }
+    return pairs;
+}
+- (void)prepareTransitLegs {
+    if(_transitLegs)return;
+    _transitLegs=[self boardableTransitPairsFor:(_scheduledCoaches?:_fleet)];
+    if(self.transitSchedulePilotEnabled) {
+        [_walkNetwork publishTransitLegs:_transitLegs.allValues];
+        NSMutableDictionary *byDeparture=[NSMutableDictionary dictionary];NSMutableArray *all=[NSMutableArray array];
+        for(HCar *bus in (_scheduledCoaches?:_fleet))if(bus.bus.stops.count>=2&&bus.patrol.speed>0){
+            NSArray *stops=bus.bus.stops;NSMutableDictionary *signedNodes=[NSMutableDictionary dictionary];
+            for(NSUInteger i=0;i<stops.count;i++){
+                HBusStop *stop=stops[i];NSNumber *node=[_walkNetwork transitAnchorAtSign:stop.sign];
+                if(node&&[self transitFutureStop:stop anchor:node model:bus.model])signedNodes[@(i)]=node;
+            }
+            for(NSUInteger i=0;i<stops.count;i++){
+                NSNumber *origin=signedNodes[@(i)];if(!origin)continue;
+                NSNumber *pad=[_walkNetwork reservePadAtStop:origin];
+                if(pad&&![self transitFutureStop:stops[i] anchor:pad model:bus.model])pad=nil;
+                NSMutableArray *reachable=[NSMutableArray array];
+                for(NSUInteger n=1;n<stops.count;n++){
+                    NSUInteger j=(i+n)%stops.count;NSNumber *dest=signedNodes[@(j)];
+                    if(!dest||[dest isEqual:origin])continue;
+                    float ride=[bus.bus rideSecondsFrom:i to:j cruise:bus.patrol.speed];if(!isfinite(ride)||ride<=0)continue;
+                    HWalkTransitOffer *l=[HWalkTransitOffer new];l.commuteOnly=YES;l.vehicle=bus.identifier;l.serviceNumber=bus.bus.serviceNumber;
+                    l.origin=origin;l.alternateOrigin=pad;l.destination=dest;l.alightingIndex=j;l.rideSeconds=ride;[reachable addObject:l];[all addObject:l];
+                }
+                if(reachable.count)byDeparture[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]]=reachable.copy;
+            }
+        }
+        _commuteLegs=byDeparture.copy;[_walkNetwork publishCommuterLegs:all];
+    }
+}
+- (NSArray<NSDictionary *> *)transitBoardableLegs {
+    NSDictionary *pairs=_transitLegs?:[self boardableTransitPairsFor:_fleet];
+    NSMutableArray *arcs=[NSMutableArray array];
+    for(HCar *bus in _fleet)if(bus.bus)for(NSUInteger i=0;i<bus.bus.stops.count;i++){
+        HWalkTransitOffer *pair=pairs[[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i]];if(!pair)continue;
+        NSUInteger next=(i+1)%bus.bus.stops.count;HBusStop *a=bus.bus.stops[i],*b=bus.bus.stops[next];
+        [arcs addObject:@{@"bus":bus.identifier,@"service":pair.serviceNumber?:@"",@"fromStop":@(i),@"nextStop":@(next),@"stopCount":@(bus.bus.stops.count),
+            @"origin":pair.origin,@"destination":pair.destination,@"alternateOrigin":pair.alternateOrigin?:NSNull.null,@"chord":@(simd_distance(a.sign,b.sign))}];
+    }return arcs;
+}
+// Timetables are derived exclusively from original live coaches. Population
+// may stream before the post-physics observation; let a new neighborhood see
+// the same dated offers without recording a fake door or an arrival sample.
+- (NSArray<HWalkTransitOffer *> *)liveTransitOffers {
+    if(!self.transitSchedulePilotEnabled)return @[];
+    NSMutableArray<HWalkTransitOffer *> *offers=[NSMutableArray array];
+    for(HCar *bus in (_scheduledCoaches ?: _fleet)){
+        HBusRun *run=bus.bus;if(![self transitHasFreeVestibule:bus])continue;
+        simd_float2 rear=bus.position-HForward(bus.yaw)*bus.model.rearOffset;
+        for(NSUInteger i=0;i<run.stops.count;++i){
+            NSString *key=[NSString stringWithFormat:@"%@/%lu",bus.identifier,(unsigned long)i];
+            HWalkTransitOffer *pair=_transitLegs[key];NSArray *through=_commuteLegs[key];if(!pair&&!through.count)continue;
+            float eta=[run predictedArrivalAtStop:i path:bus.patrol rear:rear time:_elapsed];if(!isfinite(eta)||eta>220.f)continue;
+            if(pair)[offers addObject:[pair datedAt:_elapsed+eta]];
+            for(HWalkTransitOffer *l in through){
+                float at=_elapsed+eta;NSInteger dest=l.alightingIndex;HPatrol *patrol=bus.patrol;
+                HWalkTransitOffer *date=[l datedAt:at];
+                // Price later only if a real social walk is otherwise viable.
+                date.rideForecast=^float{return [run forecastRideFrom:(NSInteger)i to:dest path:patrol boardingTime:at];};
+                [offers addObject:date];
+            }
+        }
+    }
+    [offers sortUsingComparator:^NSComparisonResult(HWalkTransitOffer *a,HWalkTransitOffer *b){if(a.arrival<b.arrival)return NSOrderedAscending;if(a.arrival>b.arrival)return NSOrderedDescending;return [a.vehicle compare:b.vehicle];}];
+    return offers;
+}
+- (BOOL)startScheduledPassengers {
+    if(!_trafficStarted || !_walkNetwork || !self.ambientPopulationEnabled || _scheduledCoaches)return NO;
+    NSMutableArray *coaches=[NSMutableArray array];
+    for(HCar *c in _fleet)if(c.bus.stops.count>=2&&c.bus.serviceNumber.length&&c.flow&&c.patrol&&c.civilianDriver)[coaches addObject:c];
+    if(!coaches.count)return NO;
+    _scheduledCoaches=coaches.copy;
+    _transitLegs=nil;_commuteLegs=nil; // a prior unscheduled pilot is not this restored roster
+    self.transitPassengerPilotEnabled=YES;self.transitSchedulePilotEnabled=YES;self.transitBendConnectorsEnabled=YES;
+    // The full authored roster now exists. Publish its immutable route graph before
+    // assigning the next neighborhood. Keep initial actor/fleet placement and
+    // restored addresses intact; no passenger or departure is created here.
+    [self prepareTransitLegs];
+    return YES;
+}
+- (void)refreshTransitOffers {
+    if(!self.transitPassengerPilotEnabled || !_walkNetwork || _elapsed<_nextTransitOffer)return;
+    _nextTransitOffer=_elapsed+.25f;[self prepareTransitLegs];
+    [_walkNetwork updateTransitOffers:[self liveTransitOffers] time:_elapsed];
+}
+- (BOOL)transitHasFreeVestibule:(HCar *)bus {
+    if(!bus||!bus.bus||!bus.civilianDriver||!bus.patrol||!bus.flow||bus.damage||
+       bus.civilianPassenger||_transitPassenger.car==bus)return NO;
+    if(_player.activity!=HActivityOnFoot&&[_player.vehicleIdentifier isEqual:bus.identifier])return NO;
+    for(HPerson *person in _people)
+        if(person.activity!=HActivityOnFoot&&[person.vehicleIdentifier isEqual:bus.identifier])return NO;
+    return YES;
+}
+- (void)beginTransitPassenger {
+    if(!self.transitPassengerPilotEnabled||_transitPilotFault||!_walkNetwork||_transitPassenger)return;
+    // One resident at a time, actual bus dwell and matched original anchor.
+    // A long wait never creates a passenger or moves the bus/actor.
+    for(HCar *bus in (_scheduledCoaches ?: _fleet)) {
+        HBusRun *run=bus.bus;if(!run||run.dwell<4.05f||run.opening<.96f||run.next<0||run.next>=(NSInteger)run.stops.count||![self transitHasFreeVestibule:bus])continue;
+        // An existing active resident and real bus meeting physically suffice;
+        // the player's range does not determine whether a ticket is valid.
+        [self prepareTransitLegs];
+        NSString *key=[NSString stringWithFormat:@"%@/%ld",bus.identifier,(long)run.next];
+        HWalkTransitOffer *adjacent=_transitLegs[key];NSArray *through=_commuteLegs[key];if(!adjacent&&!through.count)continue;
+        HBusStop *stop=run.stops[run.next];
+        NSArray<NSValue *> *door=[self transitDoorPath:bus sign:stop.sign];
+        for(HPerson *p in _people) {
+            if([_missionActors containsObject:p.identifier]||![p.identifier hasPrefix:@"resident-"])continue;
+            NSNumber *origin=[_walkNetwork waitingTransitPerson:p sign:stop.sign time:_elapsed];if(!origin)continue;
+            HWalkTransitOffer *ticket=[_walkNetwork commuterLegFor:p from:through],*leg=ticket?:adjacent;
+            if(!leg||(![origin isEqual:leg.origin]&&![origin isEqual:leg.alternateOrigin])||![_walkNetwork transitPerson:p acceptsLeg:leg])continue;
+            NSUInteger nextIndex=ticket?(NSUInteger)ticket.alightingIndex:((NSUInteger)run.next+1)%run.stops.count;NSNumber *destination=leg.destination;
+            ++_transitMatchedWaits;if(!door){++_transitRejectedGeometry;continue;}
+            simd_float3 point=[self transitPersonPoint:p];
+            // No dwell extension/forced stop. Admit only if the entire
+            // preflight route plus turn margin fits genuine remaining dwell.
+            // The original direct central connector stays the first choice.
+            // Its time gate is an inexpensive lower bound on every detour.
+            if(TransitPathTime(point,door,p.yaw)>run.dwell-.80f){++_transitRejectedTime;continue;}
+            simd_float3 stance=TransitPosition(door.firstObject);NSArray *inside=[door subarrayWithRange:NSMakeRange(1,door.count-1)];
+            NSArray *approach=[self transitOutsideFrom:point to:stance level:stance.y person:p bus:bus];
+            if(!approach||![self transitPathClear:inside from:stance person:p bus:bus outside:NO]){++_transitRejectedGeometry;continue;}
+            if(TransitPathTime(point,[approach arrayByAddingObjectsFromArray:inside],p.yaw)>run.dwell-.80f){++_transitRejectedTime;continue;}
+            HTransitPassengerPilot *s=[HTransitPassengerPilot new];s.person=p;s.car=bus;s.route=bus.patrol.route;s.flow=bus.flow;
+            s.origin=origin;s.destination=destination;s.boardingStop=run.next;s.alightingStop=(NSInteger)nextIndex;
+            s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;_transitPassenger=s;
+            simd_float2 anchorPoint=[_walkNetwork transitAnchorPosition:origin];
+            s.approach=approach;s.approachOrigin=TransitPoint(anchorPoint,[_city bed:anchorPoint]);
+            p.transitPilot=YES;p.transitHeight=@(point.y);[self transitSetPath:approach phase:HTransitPilotApproach];return;
+        }
+    }
+}
+- (void)updateTransitPassenger:(float)dt {
+    if(!_transitPassenger){[self beginTransitPassenger];return;}
+    HTransitPassengerPilot *s=_transitPassenger;HCar *bus=s.car;HPerson *p=s.person;HBusRun *run=bus.bus;
+    if(![_fleet containsObject:bus]||![_people containsObject:p]||!run||bus.patrol.route!=s.route||![bus.flow isEqual:s.flow]) {
+        // Explicit fault, never manufacture a replacement or teleport to a
+        // distant footway. A corrupted route cannot authorize a transfer.
+        _transitPilotFault=YES;return;
+    }
+    BOOL moved=simd_distance(bus.position,s.lastCarPosition)>.055f||fabsf(HShortAngle(bus.yaw-s.lastCarYaw))>.035f;
+    if(s.phase==HTransitPilotApproach) {
+        NSArray *door=[self transitDoorPath:bus sign:run.stops[s.boardingStop].sign];
+        NSArray *remaining=door;
+        if(door&&s.approach.count>1){
+            NSArray *tail=s.next<s.approach.count?[s.approach subarrayWithRange:NSMakeRange(s.next,s.approach.count-s.next)]:@[];
+            remaining=[tail arrayByAddingObjectsFromArray:[door subarrayWithRange:NSMakeRange(1,door.count-1)]];
+        }
+        if(moved||!door||run.next!=s.boardingStop||TransitPathTime([self transitPersonPoint:p],remaining,p.yaw)>run.dwell-.70f) {
+            // Retrace precisely the already traversed outside segments, not
+            // a diagonal through the pole or a synthetic graph rejoin.
+            NSMutableArray *back=[NSMutableArray array];
+            for(NSInteger j=(NSInteger)MIN(s.next,s.approach.count)-1;j>=0;--j)[back addObject:s.approach[j]];
+            [back addObject:s.approachOrigin];[self transitSetPath:back phase:HTransitPilotRetreat];return;
+        }
+        if([self transitStep:dt outside:YES]) {
+            [self transitSetPath:[door subarrayWithRange:NSMakeRange(1,door.count-1)] phase:HTransitPilotBoard];
+            s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;
+        }
+    } else if(s.phase==HTransitPilotBoard) {
+        if(moved||run.next!=s.boardingStop||run.opening<.89f||fabsf(bus.speed)>.05f) {_transitPilotFault=YES;return;}
+        if([self transitStep:dt outside:NO]) {
+            [p enter:HActivityRiding vehicle:bus.identifier at:p.position];s.phase=HTransitPilotRide;++_transitBoardedCount;
+        }
+    } else if(s.phase==HTransitPilotRide) {
+        // Exact same resident and agenda, attached to original standing
+        // vestibule. World logical pose follows actual native vehicle.
+        p.position=[bus worldPoint:(simd_float2){0,bus.model.hinge.y+.5f}];p.yaw=bus.yaw;
+        p.transitHeight=@([_city surface:bus.position from:bus.travelHeight]+.61f);p.speed=0;
+        if(run.next!=s.alightingStop||run.dwell<3.4f||run.opening<.96f)return;
+        // The ticket retains the actual contracted stop. When obstructed,
+        // remain aboard the real coach and try this stop on a later circuit.
+        NSNumber *anchor=[_walkNetwork transitAnchorAtSign:run.stops[run.next].sign];if(!anchor||![anchor isEqual:s.destination]||[anchor isEqual:s.origin])return;
+        NSArray *door=[self transitDoorPath:bus sign:run.stops[run.next].sign];if(!door)return;
+        NSArray *exit=[[[door subarrayWithRange:NSMakeRange(0,door.count-1)] reverseObjectEnumerator] allObjects];
+        simd_float3 point=[self transitPersonPoint:p];simd_float2 goal=[_walkNetwork transitAnchorPosition:anchor];
+        simd_float3 stance=TransitPosition(door.firstObject),target={goal.x,[_city bed:goal],goal.y};
+        NSArray *leave=[self transitOutsideFrom:stance to:target level:stance.y person:p bus:bus];
+        if(TransitPathTime(point,exit,p.yaw)>run.dwell-.80f||![self transitPathClear:exit from:point person:p bus:bus outside:NO])return;
+        NSNumber *landing=anchor;
+        if(!leave){
+            // A signed stop can own a second, separately certified physical
+            // pad. Keep the ticket's stop/route canonical. No alternate station,
+            // through-walk waypoint, occupied pad or synthesized curb is legal.
+            NSNumber *other=[_walkNetwork availableLandingForStop:anchor except:p];
+            if(!other)return;
+            simd_float2 alt=[_walkNetwork transitAnchorPosition:other];
+            leave=[self transitOutsideFrom:stance to:(simd_float3){alt.x,[_city bed:alt],alt.y} level:stance.y person:p bus:bus];
+            if(!leave)return;landing=other;
+        }
+        s.landingNode=landing;p.transitLanding=landing;
+        s.leave=leave;
+        s.destination=anchor;s.alightingStop=run.next;s.lastCarPosition=bus.position;s.lastCarYaw=bus.yaw;
+        [p enter:HActivityOnFoot vehicle:nil at:p.position];[self transitSetPath:exit phase:HTransitPilotExit];
+    } else if(s.phase==HTransitPilotExit) {
+        if(moved||run.next!=s.alightingStop||run.opening<.89f||fabsf(bus.speed)>.05f){_transitPilotFault=YES;return;}
+        if([self transitStep:dt outside:NO]) {
+            [self transitSetPath:s.leave phase:HTransitPilotLeave];
+        }
+    } else if(s.phase==HTransitPilotLeave||s.phase==HTransitPilotRetreat) {
+        if([self transitStep:dt outside:YES]) [self transitResumeAt:s.phase==HTransitPilotLeave?(s.landingNode?:s.destination):s.origin alighted:s.phase==HTransitPilotLeave];
+    }
+}
+
 - (void)updatePeople:(float)dt {
     BOOL activeAgenda=NO;
     for (HPerson *p in _people) if (p.agenda) {activeAgenda=YES;break;}
     if (!_fleet.count || !activeAgenda) {
-        for (HPerson *p in _people) [p update:dt near:_player time:_elapsed];
+        for (HPerson *p in _people) if(!p.transitPilot)[p update:dt near:_player time:_elapsed];
         return;
     }
     NSUInteger count=_fleet.count;
@@ -1537,6 +2438,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     // The block and its immutable snapshot are synchronous, never stored.
     const HTrafficIndex *local=&index;
     for (HPerson *p in _people) {
+        if(p.transitPilot)continue;
         if (!p.agenda) { [p update:dt near:_player time:_elapsed];continue; }
         HWalkTrafficCheck traffic=^BOOL(simd_float2 from,simd_float2 next,BOOL crossing,simd_float2 *hazard) {
             return HWalkTrafficHazard(local,snapshot,from,next,NAN,crossing,hazard);
@@ -1586,25 +2488,12 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         _player.swingAge = age < HSwingDuration ? @(age) : nil;
     }
     simd_float2 f = HForward(_cameraYaw), r = {-f.y,f.x}, move = f*input.move.y + r*input.move.x;
-    float magnitude = simd_length(move);
     simd_float2 start = _player.position;
     float speed = 0;
     if (!_player.swingAge && dt > 0) {
-        float desired = 0;
-        if (magnitude > .01f) {
-            float bearing = HBearing(move);
-            // Give the player a quicker turn than pedestrians, but keep the
-            // facing continuous across reversals and the ±π wrap.
-            _player.yaw = HShortAngle(_player.yaw + HClamp(HShortAngle(bearing-_player.yaw),-10*dt,10*dt));
-            // Do not accelerate while still facing across or away from intent.
-            desired = fminf(1,magnitude)*(_photoMode ? 2.5f : 6.5f) *
-                fmaxf(0,simd_dot(HForward(_player.yaw),move/magnitude));
-        }
-        float previous = _walkSpeed;
-        speed = desired > previous ? fminf(desired,previous+32*dt) : fmaxf(desired,previous-44*dt);
-        // Releasing the controls smoothly stops the gait; a reversal must
-        // never carry old forward momentum into a backward run.
-        if (magnitude > .01f && simd_dot(HForward(_player.yaw),move) < 0) speed = 0;
+        float yaw=_player.yaw;speed=_walkSpeed;
+        HPlayerWalkIntent(move,_photoMode?2.5f:6.5f,dt,&yaw,&speed);
+        _player.yaw=yaw;
     }
     _walkSpeed=speed;
     if (speed > 0) _player.position=[self slide:start delta:HForward(_player.yaw)*speed*dt];
@@ -1688,12 +2577,24 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     if (_carTransition) { _walkSpeed=0; [self finishTransition]; }
     else if (car) { _walkSpeed=0; [self followCar:car dt:dt]; }
     else [self walk:input dt:dt];
-    if (_player.activity == HActivityOnFoot) _travelHeight = @([_city surface:_player.position from:_travelHeight]);
+    if (_player.activity == HActivityOnFoot) _travelHeight = @(self.playerBase);
     else if (!self.currentCar) _travelHeight = nil;
+    [self refreshTransitOffers];
     if (self.ambientPopulationEnabled && _walkNetwork && _elapsed>=_nextPedestrians) {
         [_walkNetwork populate:_people near:_player.position initial:NO time:_elapsed];_nextPedestrians=_elapsed+3.0f;
     }
+    if(_servicePilot){
+        HResponsePoint live={0};BOOL seen=NO;
+        if(_responseState.level&&_elapsed>=_nextCivicSight&&!_carTransition&&!_civilianExit){_nextCivicSight=_elapsed+.25f;
+            HCar *c=self.currentCar;simd_float2 q=c?c.position:_player.position;float y=c.travelHeight?c.travelHeight.floatValue:self.playerBase;
+            for(HCivicDuty *d in _serviceDuties){if(!d.eventID)continue;HCar *actor=d.actor;float cy=actor.travelHeight?actor.travelHeight.floatValue:[_city trafficGround:actor.position];
+                if(simd_distance(q,actor.position)>20||fabsf(cy-y)>1.5f||simd_dot(HForward(actor.yaw),q-actor.position)<=0)continue;
+                if([self serviceClearSight:actor.position level:cy to:q level:y excluding:c]){live=(HResponsePoint){q.x,q.y,y};seen=YES;break;}}
+        }
+        HCityResponseTick(&_responseState,dt,seen,live);[self updateServicePass];
+    }
     [self updatePeople:dt];
+    [self updateTransitPassenger:dt];
     if (_ward) [self updateExchange];
     if (!_carTransition) {
         NSDictionary *step = _missions.step;
@@ -1721,3 +2622,4 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     return (HEffects){ .photoTaken = shot, .flash = shot };
 }
 @end
+

@@ -1,0 +1,24 @@
+newmtl PropIron
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propiron.jpg
+
+newmtl PropBlue
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propblue.jpg
+
+newmtl PropHazard
+Kd 0.940 0.740 0.220
+map_Kd ../../../../resources/industrial-surfaces/prop-detail.png
+
+newmtl PropScanStatus
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-amber.jpg
+
+newmtl PropSteel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsteel.jpg
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+

@@ -14,7 +14,7 @@ def check_photos():
     assert len(set(names))==len(names) and names==[bay['name'] for bay in bays]
     for row,bay in zip(raw,bays):
         key = row['name']
-        assert bay['kind']==row['kind'] and bay['source']==row['source']+'.png', key
+        assert bay['kind']==row['kind'] and bay['source']==row['source']+('.jpg' if row.get('packedSurvey') else '.png'), key
         assert [{k:v for k,v in m.items() if k!='edgeRGB'} for m in bay['features']]==row['features'], key
         with Image.open(kit/'textures'/(key+'.jpg')) as image:
             image.load()

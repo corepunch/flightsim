@@ -128,6 +128,71 @@ static void CheckTrafficStreaming(void) {
     printf("PASS: latent through traffic activates on a distant fitted lane, physically drives beyond the retirement ring and reuses the same model, damage and ID on another real itinerary after travel and dwell.\n");
 }
 
+static void CheckBoundedChassis(void) {
+    HWorld *world = HTestWorld();
+    HCar *template = world.cars.firstObject;
+    HCheck(template && world.city);
+    const NSUInteger total = 24, limit = 12;
+    NSMutableArray<HCar *> *cars = [NSMutableArray arrayWithCapacity:total];
+    for (NSUInteger i = 0; i < total; ++i) {
+        HCar *car = [[HCar alloc] initWithID:[NSString stringWithFormat:@"physics-budget-%02lu", (unsigned long)i]
+                                    position:world.player.position yaw:0 style:i model:template.model];
+        [cars addObject:car];
+    }
+    HPhysicsStreet *street = [HPhysicsStreet new];
+    street.city = world.city;
+    street.playerPosition = world.player.position;
+    street.maxChassis = limit;
+    HCarPhysics *physics = [HCarPhysics new];
+    street.playerPosition=world.player.position+(simd_float2){120,0};
+    [physics step:cars dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out) {
+        *out=HControls(0,0,0); return YES;
+    }];
+    HCheck(![physics valueForKey:@"scene"]);
+    street.playerPosition=world.player.position;
+    __block NSUInteger callbacks = 0;
+    [physics step:cars dt:1.f/30 driver:nil street:street gates:@[] controls:^BOOL(HCar *car, HCarControls *out) {
+        ++callbacks;
+        *out = HControls(0, 1.5f, 0);
+        return YES;
+    }];
+    NSUInteger physical = 0, logicalMoving = 0;
+    for (HCar *car in cars) {
+        if ([physics rideFor:car.identifier]) ++physical;
+        else if (car.speed > 0) ++logicalMoving;
+    }
+    HCheck(callbacks == total && physical == limit && logicalMoving == total-limit);
+    HCar *lead=cars.firstObject;
+    BOOL (^cruise)(HCar *,HCarControls *)=^BOOL(HCar *car,HCarControls *out) {
+        *out=HControls(.1f,1.5f,0); return YES;
+    };
+    // Warm resident stays active just outside the entry radius, then
+    // leaves through the wider exit radius. The remote car never teleports.
+    street.playerPosition=lead.position+(simd_float2){50,0};
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
+    HCheck([physics rideFor:lead.identifier]);
+    street.playerPosition=lead.position+(simd_float2){120,0};
+    lead.speed=6;
+    simd_float2 position=lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
+    HCheck(![physics rideFor:lead.identifier] && simd_distance(position,lead.position)>.09f &&
+           simd_distance(position,lead.position)<.11f);
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out){
+        *out=(HCarControls){0,0,7.5f,0}; return YES;
+    }];
+    HCheck(lead.speed==0);
+    position=lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out){
+        *out=HControls(0,0,7.5f); return YES;
+    }];
+    HCheck(lead.speed==0 && simd_equal(position,lead.position));
+    street.playerPosition=lead.position;
+    [physics step:@[lead] dt:1.f/60 driver:nil street:street gates:@[] controls:cruise];
+    HCheck([physics rideFor:lead.identifier] && simd_distance(position,lead.position)<.1f);
+    printf("PASS: bounded vehicle physics keeps %lu/%lu chassis near the player; remote traffic advances logically.\n",
+           (unsigned long)physical, (unsigned long)total);
+}
+
 static void CheckBus(HCar *car, float dt) {
     HCarPhysics *physics = [HCarPhysics new];
     HBusRun *run = car.bus;
@@ -183,6 +248,16 @@ static void CheckTrafficBroadphase(void) {
     HCarControls a=[car trafficControls:1.f/60 player:(simd_float2){500,500} traffic:all approach:nil];
     HCarControls b=[other trafficControls:1.f/60 player:(simd_float2){500,500} traffic:nearby approach:nil];
     HCheck(a.steering==b.steering && a.drive==b.drive && a.brake==b.brake && a.clearance==b.clearance);
+    // Crossing at a bumper corner permits exactly the same longitudinal
+    // travel as crossing at its centre. Outside the swept lane it is clear.
+    float front=fmaxf(2.4f,car.model.halfSize.y);
+    for(int side=-2;side<=2;++side){
+        simd_float2 person=car.position+(simd_float2){side*(car.model.halfSize.x+.1f),-front-1};
+        HCarControls stop=[car trafficControls:1.f/60 player:(simd_float2){500,500}
+            traffic:(HTrafficSnapshot){.walkers=&person,.walkerCount=1} approach:nil];
+        if(abs(side)<=1)HCheck(fabsf(stop.clearance-.45f)<.001f);
+        else HCheck(isinf(stop.clearance));
+    }
 }
 
 // Only these two city queries are used by grade-aware broadphase fixtures.
@@ -214,6 +289,35 @@ static void CheckGradeProfileLoader(void) {
     HCheck([fm removeItemAtURL:directory error:NULL]);
 }
 
+static void CheckPrivateParkingLoader(void) {
+    NSURL *directory=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
+    NSFileManager *fm=NSFileManager.defaultManager;HCheck([fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil]);
+    NSArray *points=@[@[@0,@0],@[@10,@0],@[@20,@0]];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"flows":@[@{@"points":points,@"speed":@10,@"spacing":@30}],@"walks":@[points],@"signals":@[]} options:0 error:nil];
+    HCheck([data writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
+    NSDictionary *home=@{@"kind":@"home",@"address":@1789327061,@"pose":@[@20,@30,@0],@"model":@"cayo",@"away":@[@7.5,@18.5]};
+    NSArray *alternatives=@[NSNull.null,@[home],@[home,home],@[ @{@"kind":@"home",@"address":@YES,@"pose":home[@"pose"],@"model":@"cayo",@"away":@[]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":home[@"pose"],@"model":@"cayo",@"away":@[@7,@7]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":home[@"pose"],@"model":@1,@"away":@[]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":@[@501,@30,@0],@"model":@"cayo",@"away":@[]} ],
+        @[ @{@"kind":@"home",@"address":@99,@"pose":home[@"pose"],@"model":@"cayo",@"away":@[@YES,@18]} ]];
+    for(NSUInteger i=0;i<alternatives.count;++i){
+        NSMutableDictionary *activity=[@{@"parked":@[@[@3,@12,@1]],@"parkedModels":@[@"pico"]} mutableCopy];
+        if(i)activity[@"fittedParking"]=alternatives[i];
+        NSData *bytes=[NSJSONSerialization dataWithJSONObject:activity options:0 error:nil];
+        HCheck([bytes writeToURL:[directory URLByAppendingPathComponent:@"activity.json"] atomically:YES]);
+        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:nil];
+        HCheck((routes!=nil)==(i<2));
+        if(i<2){
+            HCheck(routes.parked.count==i+1&&[routes.parkedModels[0] isEqual:@"pico"]&&routes.fittedParking.count==i);
+            float pose[3];[routes.parked[0] getValue:pose size:sizeof pose];HCheck(pose[0]==3&&pose[1]==12&&pose[2]==1);
+            if(i){[routes.parked[1] getValue:pose size:sizeof pose];HCheck(pose[0]==20&&pose[1]==30&&[routes.parkedModels[1] isEqual:@"cayo"]&&[routes.fittedParking[0][@"address"] isEqual:home[@"address"]]);}
+        }
+    }
+    HCheck([fm removeItemAtURL:directory error:nil]);
+    puts("PASS: optional private parking validates stable addresses/availability and preserves original public slots.");
+}
+
 static void CheckSpeedAndYieldLoader(void) {
     NSURL *directory=[NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString] isDirectory:YES];
     NSFileManager *fm=NSFileManager.defaultManager;
@@ -235,11 +339,24 @@ static void CheckSpeedAndYieldLoader(void) {
             HCheck([[routes yieldSegments:0] containsIndex:0] && ![[routes yieldSegments:0] containsIndex:1]);
         }
     }
+    NSDictionary *scope=@{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@6,@"across":@3};
+    NSArray *cases=@[scope,@{@"point":@[@8,@0],@"direction":@[@4,@0],@"along":@6,@"across":@3},
+                   @{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@0,@"across":@3},
+                   @{@"point":@[@8,@0],@"direction":@[@1,@0],@"along":@6,@"across":@YES}];
+    for(NSDictionary *candidate in cases){
+        NSDictionary *flow=@{@"points":points,@"speed":@10,@"spacing":@30,@"yieldZones":@[@[@0,@1,candidate]]};
+        NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"flows":@[flow],@"walks":@[points],@"signals":@[]} options:0 error:NULL];
+        HCheck([data writeToURL:[directory URLByAppendingPathComponent:@"routes.json"] atomically:YES]);
+        LCCityRoutes *routes=[[LCCityRoutes alloc]initWithDirectory:directory limit:(simd_float2){500,500} error:NULL];
+        HCheck((routes!=nil)==(candidate==scope));
+        if(routes)HCheck([routes yieldScopes:0].length==sizeof(LCYieldScope) && [[routes yieldSegments:0] containsIndex:0]);
+    }
     HCheck([fm removeItemAtURL:directory error:NULL]);
 }
 
 static void CheckSpeedAndYield(void) {
     CheckSpeedAndYieldLoader();
+    CheckPrivateParkingLoader();
     NSMutableArray *points=[NSMutableArray array];
     for (int i=0;i<11;++i) [points addObject:HBox((simd_float2){10*i,0})];
     HPatrol *path=TrafficPatrol(points,10);path.flow=@0;
@@ -271,6 +388,23 @@ static void CheckSpeedAndYield(void) {
     ramp.patrol.yieldSegments=[NSIndexSet indexSetWithIndex:0];HCheck(ramp.patrol.yielding);
     priority=[HCar approachLimits:@[main,ramp] signals:@{}];
     HCheck(priority[@"ramp"]!=nil && priority[@"main"]==nil && [priority[@"ramp"] floatValue]==0);
+    // A turn yields to the surveyed direction inside the actual crossing, not
+    // the same-direction physical queue at its back, nor a different junction.
+    LCYieldScope scope={.start=0,.end=1,.point={0,0},.direction={1,0},.along=7,.across=3};
+    ramp.patrol.yieldScopes=[NSData dataWithBytes:&scope length:sizeof(scope)];
+    HCheck([ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){1,0}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){-1,0}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){0,1}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){8,0} toHeading:(simd_float2){1,0}]);
+    HCheck(![ramp.patrol yieldsAt:(simd_float2){0,4} toHeading:(simd_float2){1,0}]);
+    HCheck([ramp.patrol.copy yieldsAt:(simd_float2){0,0} toHeading:(simd_float2){1,0}]);
+    priority=[HCar approachLimits:@[main,ramp] signals:@{}];
+    HCheck(priority[@"ramp"]!=nil && priority[@"main"]==nil);
+    HCar *behind=TrafficCar(@"following",(simd_float2){0,-12},M_PI,0,[HCarModel sedan]);
+    behind.patrol=TrafficPatrol(@[HBox(behind.position),HBox((simd_float2){0,0}),HBox((simd_float2){0,30})],10);
+    behind.patrol.flow=@2; // deliberately a different trip that uses the same physical lane
+    priority=[HCar approachLimits:@[ramp,behind] signals:@{}];
+    HCheck(priority[@"ramp"]==nil && priority[@"following"]!=nil);
     ramp.patrol.next=2;HCheck(!ramp.patrol.yielding);
 
     // Two named roads at identical x/z have different legal limits.
@@ -319,7 +453,27 @@ static void CheckGradeTraffic(void) {
     car.position=(simd_float2){0,15};car.patrol.flow=@0;
     HCar *other=TrafficCar(@"ground",(simd_float2){-10,25},M_PI_2,0,[HCarModel sedan]);
     other.patrol=TrafficPatrol(@[HBox((simd_float2){-10,25}),HBox((simd_float2){0,25}),HBox((simd_float2){20,25})],10);other.patrol.flow=@1;
-    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==0);
+    NSMutableData *laneStorage=[NSMutableData data];
+    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city laneStorage:laneStorage].count==0);
+    NSUInteger laneBytes=laneStorage.length;
+    HCheck(laneBytes>0);
+    NSInteger first=car.patrol.next,second=other.patrol.next;
+    // The positions below cross a waypoint and then reach the end of a
+    // finite route. Only the private cursor may advance during prediction.
+    HPatrol *preview=[car.patrol copy];
+    NSInteger cursor=first;
+    for(int z=15;z<=45;z+=5) {
+        simd_float2 p={0,z};
+        simd_float2 a=[preview lookAheadFrom:p metres:7];
+        simd_float2 b=[car.patrol lookAheadFrom:p metres:7 cursor:&cursor];
+        HCheck(simd_equal(a,b) && cursor==preview.next && car.patrol.next==first);
+    }
+    HCheck(cursor==2);
+    // Change the height profile while reusing the slots. Stale levels
+    // would keep the crossing clear even though both cars now meet.
+    car.patrol.heights=[NSData dataWithBytes:low length:sizeof(low)];
+    HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city laneStorage:laneStorage].count==1);
+    HCheck(laneStorage.length==laneBytes && car.patrol.next==first && other.patrol.next==second);
     car.patrol.heights=nil;
     HCheck([HCar approachLimits:@[car,other] signals:@{} gradeCity:city].count==1);
     HCheck(fixture.contactQueries==0); // never triangulate a terrain tile for traffic separation
@@ -549,8 +703,32 @@ static void CheckTrafficConflict(void) {
     HCheck(conflict.first == 0 && conflict.second == 0);
 }
 
+// A driver's perpendicular body can occupy a lane even while its center
+// lies outside the old width-only cone. The ordinary parallel case and
+// an equally oblique car clear of the actual lane remain unchanged.
+static void CheckDrivenBodyProjection(void) {
+    HCarModel *m=[HCarModel sedan];HCar *npc=TrafficCar(@"through-actual-lane",0,0,1,m);
+    npc.patrol=TrafficPatrol(@[HBox(0),HBox(LC2(0,-80))],9);npc.patrol.flow=@0;npc.speed=2.25f;
+    float side=2*m.halfSize.x+.45f,along=m.halfSize.y+m.halfSize.x+.15f;
+    HCheck(side>2*m.halfSize.x+.2f&&side<m.halfSize.x+m.halfSize.y);
+    HCar *driver=TrafficCar(@"ordinary-driven-car",LC2(side,-along),0,2,m);
+    for(int mode=0;mode<4;++mode){
+        driver.yaw=mode==0?0:-M_PI_2;
+        driver.position=mode==2?LC2(m.halfSize.x+m.halfSize.y+.25f,-along):
+                        mode==3?LC2(side,along):LC2(side,-along);
+        HCarObstacle obstacle={.position=driver.position,.halfSize=m.halfSize,.car=driver,.level=NAN};
+        HTrafficSnapshot traffic={.cars=&obstacle,.carCount=1,.driver=driver};
+        HCarControls c=[npc trafficControls:1.f/60 player:driver.position traffic:traffic approach:nil];
+        HCheck(isinf(c.clearance));
+        if(mode==1)HCheck(c.brake>0&&c.drive==0);
+        else HCheck(c.drive>0&&c.brake==0);
+    }
+    puts("PASS: actual oriented driven-car body entering the physical lane is anticipated; old parallel/clear/behind cases remain unchanged.");
+}
+
 void HCheckTraffic(int shard, int count) {
-    if (shard == 0) { CheckTrafficConflict();CheckTrafficBroadphase(); }
+    if (shard == 0) { CheckTrafficConflict();CheckTrafficBroadphase();CheckDrivenBodyProjection(); }
+    if (shard == 0) CheckBoundedChassis();
     HCarModel *sedan = [HCarModel sedan];
     if (shard == 0) {
         HCar *parked = TrafficCar(@"curb",0,0,2,sedan);

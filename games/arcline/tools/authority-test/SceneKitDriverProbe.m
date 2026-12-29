@@ -2,7 +2,7 @@
 #import <Metal/Metal.h>
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
-#import "../../authority/RaceAuthority.h"
+#import "RaceAuthority.h"
 
 @interface Probe : NSObject<SCNSceneRendererDelegate> {
     ArcAuthority _authority;

@@ -1,0 +1,110 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<prefab up="y" front="+z">
+  <group name="cast-chassis-and-battery">
+    <shape closed="1" v="-57 -6 -51 -17 51 -17 57 -6 50 14 -50 14" name="PropIron_chassis_cast" color="0.24 0.27 0.25" pos="0 27 -9">
+      <extrude amount="83" />
+      <bevel amount="1.3" bevelSegments="1" />
+    </shape>
+    <shape closed="1" v="-55 -4 -49 -9 49 -9 55 -4 47 7 -47 7" name="PropSteel_bottom_rail" color="0.42 0.44 0.42" pos="0 22 -9">
+      <extrude amount="79" />
+    </shape>
+    <shape closed="1" v="-39 -17 -42 6 -32 24 24 25 41 10 41 -17" name="PropOchre_battery_housing" color="0.61 0.49 0.28" pos="0 49 -16">
+      <extrude amount="54" />
+      <bevel amount="1.5" bevelSegments="1" />
+    </shape>
+    <shape closed="1" v="-33 -12 -35 6 -24 17 25 17 34 6 34 -12" name="PropIron_battery_endplate" color="0.24 0.27 0.25" pos="0 50 12.5">
+      <extrude amount="2" />
+    </shape>
+    <box size="57 27 0.45" name="PropPanel_CARGO-CHASSIS_front" color="0.36 0.37 0.33" pos="0 50 14" />
+    <box size="43 25 0.45" name="PropPanel_FREIGHT-L_side" color="0.36 0.37 0.33" pos="-42.1 50 -15" rot="0 -90 0" />
+    <box size="43 25 0.45" name="PropPanel_FREIGHT-R_side" color="0.36 0.37 0.33" pos="42.1 50 -15" rot="0 90 0" />
+  </group>
+  <group name="drive-train">
+    <shape id="profile_0" closed="0" v="0 -10 12 -10 16 -7.5 16 7.5 12 10 0 10" />
+    <lathe shape="profile_0" segments="10" name="PropRubber_turnedSmooth_tire" color="0.13 0.15 0.14" pos="-49 16 -33" rot="0 0 -90" />
+    <shape id="profile_1" closed="0" v="0 -2 8 -2 10 0 8 2 0 2" />
+    <lathe shape="profile_1" segments="8" name="PropSteel_turned_drivecap" color="0.42 0.44 0.42" pos="-61 16 -33" rot="0 0 -90" />
+    <shape id="profile_2" closed="0" v="0 -10 12 -10 16 -7.5 16 7.5 12 10 0 10" />
+    <lathe shape="profile_2" segments="10" name="PropRubber_turnedSmooth_tire" color="0.13 0.15 0.14" pos="-49 16 34" rot="0 0 -90" />
+    <shape id="profile_3" closed="0" v="0 -2 8 -2 10 0 8 2 0 2" />
+    <lathe shape="profile_3" segments="8" name="PropSteel_turned_drivecap" color="0.42 0.44 0.42" pos="-61 16 34" rot="0 0 -90" />
+    <shape id="profile_4" closed="0" v="0 -7 12 -7 15 -4 15 5 12 8 0 8" />
+    <lathe shape="profile_4" segments="8" name="PropIron_turned_motor" color="0.24 0.27 0.25" pos="-47 40 -5" rot="0 0 -90" />
+    <shape id="profile_5" closed="0" v="0 -1 10 -1 11 0 7 2.7 0 2.7" />
+    <lathe shape="profile_5" segments="8" name="PropSilver_turned_flange" color="0.64 0.64 0.59" pos="-55 40 -5" rot="0 0 -90" />
+    <shape id="profile_6" closed="0" v="0 -10 12 -10 16 -7.5 16 7.5 12 10 0 10" />
+    <lathe shape="profile_6" segments="10" name="PropRubber_turnedSmooth_tire" color="0.13 0.15 0.14" pos="49 16 -33" rot="0 0 -90" />
+    <shape id="profile_7" closed="0" v="0 -2 8 -2 10 0 8 2 0 2" />
+    <lathe shape="profile_7" segments="8" name="PropSteel_turned_drivecap" color="0.42 0.44 0.42" pos="61 16 -33" rot="0 0 -90" />
+    <shape id="profile_8" closed="0" v="0 -10 12 -10 16 -7.5 16 7.5 12 10 0 10" />
+    <lathe shape="profile_8" segments="10" name="PropRubber_turnedSmooth_tire" color="0.13 0.15 0.14" pos="49 16 34" rot="0 0 -90" />
+    <shape id="profile_9" closed="0" v="0 -2 8 -2 10 0 8 2 0 2" />
+    <lathe shape="profile_9" segments="8" name="PropSteel_turned_drivecap" color="0.42 0.44 0.42" pos="61 16 34" rot="0 0 -90" />
+    <shape id="profile_10" closed="0" v="0 -7 12 -7 15 -4 15 5 12 8 0 8" />
+    <lathe shape="profile_10" segments="8" name="PropIron_turned_motor" color="0.24 0.27 0.25" pos="47 40 -5" rot="0 0 -90" />
+    <shape id="profile_11" closed="0" v="0 -1 10 -1 11 0 7 2.7 0 2.7" />
+    <lathe shape="profile_11" segments="8" name="PropSilver_turned_flange" color="0.64 0.64 0.59" pos="55 40 -5" rot="0 0 -90" />
+  </group>
+  <group name="open-lift-carriage">
+    <box size="10 72 9" name="PropSteel_upright_channel" color="0.42 0.44 0.42" pos="-37 65 21" />
+    <box size="5.4 62 2" name="PropIron_channel_recess" color="0.24 0.27 0.25" pos="-37 67 26" />
+    <box size="2.8 58 3.8" name="PropSilver_upright_slide" color="0.64 0.64 0.59" pos="-37 63 28" />
+    <group pos="-37 65.5 -9.5" rot="0 -90 0">
+      <group rot="0 0 47.77">
+        <box size="87.784 5 6" name="PropIron_diagonal_frame" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="-30 59 20" rot="0 -90 0">
+      <group rot="0 0 85.764">
+        <box size="54.148 4.4 4.4" name="PropSilver_hydraulic_ram" color="0.64 0.64 0.59" pos="0 0 0" />
+      </group>
+    </group>
+    <shape closed="1" v="-6 -20 6 -20 6 20 -6 20" name="PropSteel_fork_root" color="0.42 0.44 0.42" pos="-22.57 42 30">
+      <extrude amount="10" />
+    </shape>
+    <shape closed="1" v="-5.3 -3 5.3 -3 5.3 2 -5.3 4" name="PropSteel_fork_toe" color="0.42 0.44 0.42" pos="-22.57 20 47">
+      <extrude amount="33" />
+    </shape>
+    <box size="11 3.2 0.45" name="PropHazard_fork_hazard" color="0.74 0.58 0.19" pos="-22.57 24 64" />
+    <box size="10 72 9" name="PropSteel_upright_channel" color="0.42 0.44 0.42" pos="37 65 21" />
+    <box size="5.4 62 2" name="PropIron_channel_recess" color="0.24 0.27 0.25" pos="37 67 26" />
+    <box size="2.8 58 3.8" name="PropSilver_upright_slide" color="0.64 0.64 0.59" pos="37 63 28" />
+    <group pos="37 65.5 -9.5" rot="0 -90 0">
+      <group rot="0 0 47.77">
+        <box size="87.784 5 6" name="PropIron_diagonal_frame" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <group pos="30 59 20" rot="0 -90 0">
+      <group rot="0 0 85.764">
+        <box size="54.148 4.4 4.4" name="PropSilver_hydraulic_ram" color="0.64 0.64 0.59" pos="0 0 0" />
+      </group>
+    </group>
+    <shape closed="1" v="-6 -20 6 -20 6 20 -6 20" name="PropSteel_fork_root" color="0.42 0.44 0.42" pos="22.57 42 30">
+      <extrude amount="10" />
+    </shape>
+    <shape closed="1" v="-5.3 -3 5.3 -3 5.3 2 -5.3 4" name="PropSteel_fork_toe" color="0.42 0.44 0.42" pos="22.57 20 47">
+      <extrude amount="33" />
+    </shape>
+    <box size="11 3.2 0.45" name="PropHazard_fork_hazard" color="0.74 0.58 0.19" pos="22.57 24 64" />
+    <shape closed="1" v="-43 -9 43 -9 40 8 -40 8" name="PropIron_carriage_bridge" color="0.24 0.27 0.25" pos="0 80 29">
+      <extrude amount="10" />
+      <bevel amount="1" bevelSegments="1" />
+    </shape>
+    <box size="77 3 3" name="PropSteel_carriage_guide" color="0.42 0.44 0.42" pos="0 77 35" />
+  </group>
+  <group name="tilted-operator-and-service">
+    <group pos="0 79 -42" rot="0 90 0">
+      <group rot="0 0 73.496">
+        <box size="56.321 8 6" name="PropIron_tiller" color="0.24 0.27 0.25" pos="0 0 0" />
+      </group>
+    </group>
+    <shape closed="1" v="-14 -4 -10 6 10 6 14 -4 7 -8 -7 -8" name="PropSteel_tiller_cast" color="0.42 0.44 0.42" pos="0 109 -50">
+      <extrude amount="11" />
+    </shape>
+    <box size="18 8 0.45" name="PropScreen_control_display" color="0.25 0.75 0.66" pos="0 111 -43" rot="20 0 0" />
+    <box size="12 6 6" name="PropRubber_left_grip" color="0.13 0.15 0.14" pos="-19 109 -50" />
+    <box size="12 6 6" name="PropRubber_right_grip" color="0.13 0.15 0.14" pos="19 109 -50" />
+    <box size="16 6.6 0.45" name="PropLabel_PWR" color="0.33 0.36 0.33" pos="0 60 15.2" />
+    <box size="12 4 0.45" name="LightAmber_position_lens" color="0.94 0.64 0.23" pos="26 79 35" />
+  </group>
+</prefab>

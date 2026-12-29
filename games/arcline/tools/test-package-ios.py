@@ -30,7 +30,11 @@ class BundleContract(unittest.TestCase):
                     stamped = []
                     tv = sdk in ("appletvos", "appletvsimulator")
 
+                    real_run = subprocess.run
+
                     def fake_tools(argv, *, check):
+                        if argv[:2] == ["zsh", str(package_ios.STAGE)]:
+                            return real_run(argv, check=check)
                         self.assertTrue(check)
                         if argv[:2] == ["python3", str(package_ios.STAMP)]:
                             stamped.append(argv[2:])

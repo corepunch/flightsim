@@ -1,0 +1,94 @@
+{
+  "actualPlayerRoute": true,
+  "frozenCityBytes": 42933,
+  "stock": {
+    "vertexStreamBytes": 3612448,
+    "drawNodes": 38,
+    "vertices": 64508,
+    "indexBytes": 553152,
+    "triangles": 92192
+  },
+  "certified": {
+    "vertexStreamBytes": 2058784,
+    "drawNodes": 38,
+    "vertices": 36764,
+    "indexBytes": 262848,
+    "triangles": 43808
+  },
+  "views": [
+    {
+      "view": "03-reception-entry",
+      "meanAbsolute8Bit": 0.006105211046006944,
+      "pixelsOver12Pct": 0.010172526041666668,
+      "pixelsOver32Pct": 0.0022379557291666665,
+      "peakChannelDelta": 111,
+      "baselineRGBSHA256": "dc98a2d4ae9ce680f452b2e6370f6b784e7b5a4a153e8c785214f89dce57d9c7",
+      "candidateRGBSHA256": "9d4cbdc5f01e019f7b694fdbe57bc5741f5cdeeb5c041104cfc8bbce26b32b90"
+    },
+    {
+      "view": "04-reception-desk",
+      "meanAbsolute8Bit": 0.008734469943576389,
+      "pixelsOver12Pct": 0.012105305989583334,
+      "pixelsOver32Pct": 0.005696614583333333,
+      "peakChannelDelta": 83,
+      "baselineRGBSHA256": "476bdad656a3a05c55274360c5a29704a1aefa8f6d1f090b85fc16d996110583",
+      "candidateRGBSHA256": "b629edb9d6edca2ab7ddde10de6f759e8624d7a06a3f9797b1807367f8ca021b"
+    },
+    {
+      "view": "05-grand-hall",
+      "meanAbsolute8Bit": 0.010047743055555556,
+      "pixelsOver12Pct": 0.009256998697916666,
+      "pixelsOver32Pct": 0.006001790364583333,
+      "peakChannelDelta": 124,
+      "baselineRGBSHA256": "47e8cdd8fc201d6eeddc7f70653ad52d34d3135f99a9e54f690088c55ecd174f",
+      "candidateRGBSHA256": "a984f73d4def5f86268df3967c0d94816ff2741cb67de9c3033697e27d2a2eb8"
+    },
+    {
+      "view": "06-gallery",
+      "meanAbsolute8Bit": 4.204644097222222e-05,
+      "pixelsOver12Pct": 0.0,
+      "pixelsOver32Pct": 0.0,
+      "peakChannelDelta": 4,
+      "baselineRGBSHA256": "1836544be935e7201eb36eff05b67ffc5b4520102e46ee5ad184503c5d5aa19c",
+      "candidateRGBSHA256": "1aff703ea739f7f53fd4b3befe6cebc633dd2d794d302dfab4a2f2de0fc3debc"
+    },
+    {
+      "view": "07-lounge-entry",
+      "meanAbsolute8Bit": 1.3224283854166667e-05,
+      "pixelsOver12Pct": 0.0,
+      "pixelsOver32Pct": 0.0,
+      "peakChannelDelta": 4,
+      "baselineRGBSHA256": "e38dcaebbb855c112612aabe4c70451cfe60fe156525b2b8cc98a548c8734d0e",
+      "candidateRGBSHA256": "c60f0d29b933c19777b729e11e6d0d9c847af54a36f84fbdff95a987ea589150"
+    },
+    {
+      "view": "08-lounge",
+      "meanAbsolute8Bit": 0.0,
+      "pixelsOver12Pct": 0.0,
+      "pixelsOver32Pct": 0.0,
+      "peakChannelDelta": 0,
+      "baselineRGBSHA256": "31dce36d0ee3e2a6aae8daad1b1600fac5c9c6fd3012ba714865f6e36aa561aa",
+      "candidateRGBSHA256": "31dce36d0ee3e2a6aae8daad1b1600fac5c9c6fd3012ba714865f6e36aa561aa"
+    }
+  ],
+  "offline": {
+    "spans": 624,
+    "originalCurveTriangles": 79872,
+    "curveTriangles": 31488,
+    "otherTriangles": 12320,
+    "gridCounts": {
+      "4x1": 96,
+      "4x4": 96,
+      "4x8": 432
+    },
+    "maximumDeviation": [
+      0.002814953091924232,
+      0.0009765550494265086,
+      3.697192699096162e-14,
+      0.013659544730226585,
+      9.459100169806334e-14
+    ],
+    "ambiguousEdgeOwnersKeptAtEight": 0,
+    "bspSHA256": "99d2b0f4b79f2c5794aa404763b13cd379ae51e9c4b2ad2817b8a6cfa9171ae4"
+  }
+}

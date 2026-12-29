@@ -1,0 +1,557 @@
+#import "SkeletalLocalCharacterPack.h"
+#import "SkeletalCharacterMotion.h"
+#import <TargetConditionals.h>
+
+#if TARGET_OS_OSX
+#import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
+#import <CommonCrypto/CommonDigest.h>
+
+static NSDictionary *Dictionary(id value) {
+    return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+static NSArray *Array(id value) {
+    return [value isKindOfClass:NSArray.class] ? value : nil;
+}
+static BOOL Text(id value) { return [value isKindOfClass:NSString.class] && [value length]>0; }
+static BOOL Number(id value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID() && isfinite([value doubleValue]);
+}
+static BOOL Flag(id value) { return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID(); }
+static BOOL Bytes(id value) { return [value isKindOfClass:NSData.class]; }
+static BOOL LocalName(id value) {
+    if (!Text(value)) return NO;
+    NSString *name = value;
+    if (name.length > 96 || [name hasPrefix:@"."] || [name containsString:@".."]) return NO;
+    NSCharacterSet *safe = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-_."];
+    return [name rangeOfCharacterFromSet:safe.invertedSet].location == NSNotFound;
+}
+static NSString *Digest(NSData *data) {
+    if (!data || data.length > UINT32_MAX) return nil;
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, hash);
+    NSMutableString *result = [NSMutableString stringWithCapacity:64];
+    for (NSUInteger i = 0; i < sizeof(hash); ++i) [result appendFormat:@"%02x", hash[i]];
+    return result;
+}
+static BOOL Sha(id value) {
+    if (!Text(value) || [value length] != 64) return NO;
+    NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"];
+    return [value rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound;
+}
+static NSData *PinnedFile(NSURL *folder, NSDictionary *row, NSUInteger maximum) {
+    NSString *file = row[@"file"], *checksum = row[@"sha256"];
+    if (!LocalName(file) || ![file.pathExtension isEqual:@"plist"] || !Sha(checksum)) return nil;
+    NSURL *url = [folder URLByAppendingPathComponent:file].URLByResolvingSymlinksInPath;
+    if (![url.URLByDeletingLastPathComponent.path isEqual:folder.path]) return nil;
+    NSNumber *size = nil;
+    if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] ||
+        !size || size.unsignedLongLongValue > maximum) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:NULL];
+    return data && data.length <= maximum && [Digest(data) isEqual:checksum] ? data : nil;
+}
+static NSDictionary *PinnedPlist(NSURL *folder, NSDictionary *row, NSUInteger maximum) {
+    NSData *data = PinnedFile(folder, row, maximum);
+    return data ? Dictionary([NSPropertyListSerialization propertyListWithData:data
+                options:NSPropertyListImmutable format:NULL error:NULL]) : nil;
+}
+static BOOL Integer(id value, NSUInteger maximum, NSUInteger *out) {
+    if (!Number(value)) return NO;
+    double x = [value doubleValue];
+    if (x != floor(x) || x < 0 || x > maximum) return NO;
+    *out = (NSUInteger)x;
+    return YES;
+}
+static BOOL FloatStream(id value, NSUInteger count) {
+    if (!Bytes(value) || [value length] != count * sizeof(float)) return NO;
+    const uint8_t *bytes = [value bytes];
+    for (NSUInteger i = 0; i < count; ++i) {
+        float value;
+        memcpy(&value,bytes+i*sizeof(value),sizeof(value));
+        if (!isfinite(value)) return NO;
+    }
+    return YES;
+}
+
+@interface SkeletalLocalRig : NSObject
+@property(nonatomic,readonly) SkeletalOffsetRig *rig;
+@property(nonatomic,readonly) NSString *family;
+@property(nonatomic,readonly) NSDictionary<NSString *, SkeletalOffsetClip *> *clips;
+@property(nonatomic,readonly) NSDictionary<NSString *, NSDictionary<NSString *,SkeletalOffsetClip *> *> *sets;
+@property(nonatomic,readonly) NSDictionary<NSString *, NSDictionary<NSString *,SkeletalOffsetClip *> *> *motionSets;
+- (instancetype)initWithDocument:(NSDictionary *)document family:(NSString *)family compact:(BOOL)compact;
+- (NSDictionary<NSString *,SkeletalOffsetClip *> *)clipsForMotionSet:(NSString *)motion actionSet:(NSString *)action;
+@end
+static NSDictionary *DecodeClips(SkeletalOffsetRig *rig,SkeletalCompactClipPreparation *compact,NSDictionary *rows) {
+    if (!rows || rows.count > 96) return nil;
+    NSMutableDictionary *clips = [NSMutableDictionary dictionary];
+    for (NSString *semantic in rows) {
+        if (!LocalName(semantic)) return nil;
+        NSDictionary *record=Dictionary(rows[semantic]);if(!record)return nil;
+        if(compact?(!Bytes(record[@"compactPoseBytes"])||record[@"frames"]||!Sha(record[@"authoredWorldSHA256"])):(!Array(record[@"frames"])||record[@"compactPoseBytes"]))return nil;
+        SkeletalOffsetClip *clip=compact?[compact clipWithSemantic:semantic record:record]:[[SkeletalOffsetClip alloc]initWithSemantic:semantic rig:rig record:record];
+        if (!clip) return nil;
+        clips[semantic] = clip;
+    }
+    return clips.copy;
+}
+@implementation SkeletalLocalRig {
+    NSMutableDictionary<NSString *,NSDictionary *> *_resolvedSets;
+}
+- (instancetype)initWithDocument:(NSDictionary *)doc family:(NSString *)family compact:(BOOL)compact {
+    if (!doc || !LocalName(family) || (compact&&(!Flag(doc[@"privateLocalOnly"])||![doc[@"privateLocalOnly"] boolValue]||![doc[@"animationCodec"] isEqual:@"offset-cpk1"]||!Sha(doc[@"sourceRigSHA256"])))) return nil;
+    SkeletalOffsetRig *rig = [[SkeletalOffsetRig alloc] initWithNames:doc[@"names"] parents:doc[@"parents"] bindWorld:doc[@"bindWorld"]];
+    SkeletalCompactClipPreparation *preparation=compact&&rig?[[SkeletalCompactClipPreparation alloc]initWithRig:rig]:nil;
+    NSDictionary *clips = rig ? DecodeClips(rig,preparation,Dictionary(doc[@"clips"])) : nil;
+    if (!clips[@"idle"] || !clips[@"walk"] || !clips[@"run"]) return nil;
+    NSDictionary *sets = doc[@"actionSets"] ? Dictionary(doc[@"actionSets"]) : @{};
+    if (!sets || sets.count > 32) return nil;
+    NSMutableDictionary *decoded = [NSMutableDictionary dictionary];
+    for (NSString *key in sets) {
+        if (!LocalName(key)) return nil;
+        NSDictionary *overrides = DecodeClips(rig,preparation,Dictionary(sets[key]));
+        if (!overrides || overrides[@"idle"] || overrides[@"walk"] || overrides[@"run"]) return nil;
+        NSMutableDictionary *merged = [clips mutableCopy];
+        [merged addEntriesFromDictionary:overrides];
+        decoded[key] = merged.copy;
+    }
+    NSDictionary *motions = doc[@"motionSets"] ? Dictionary(doc[@"motionSets"]) : @{};
+    if (!motions || motions.count > 16) return nil;
+    NSMutableDictionary *decodedMotion = [NSMutableDictionary dictionary];
+    NSSet *ordinary = [NSSet setWithArray:@[@"idle",@"walk",@"run"]];
+    for (NSString *key in motions) {
+        if (!LocalName(key) || [key isEqual:@"default"]) return nil;
+        NSDictionary *overrides = DecodeClips(rig,preparation,Dictionary(motions[key]));
+        if (!overrides.count || ![[NSSet setWithArray:overrides.allKeys] isSubsetOfSet:ordinary]) return nil;
+        decodedMotion[key]=overrides;
+    }
+    if ((self = [super init])) {
+        _rig = rig;
+        _family = family.copy;
+        _clips = clips;
+        _sets = decoded.copy;
+        _motionSets = decodedMotion.copy;
+        _resolvedSets = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+- (NSDictionary *)clipsForMotionSet:(NSString *)motion actionSet:(NSString *)action {
+    NSDictionary *base = action.length ? _sets[action] : _clips;
+    if (!base || !motion.length) return base;
+    NSDictionary *ordinary = _motionSets[motion];
+    if (!ordinary) return nil;
+    // Distinct legitimate garment/motion families may select another whole
+    // authored clip, never a per-character joint override. All clips still
+    // share this exact ordered rig and its physical action calibration.
+    NSString *key=[NSString stringWithFormat:@"%@/%@",motion,action?:@""];
+    NSDictionary *cached=_resolvedSets[key];
+    if (cached) return cached;
+    NSMutableDictionary *merged=base.mutableCopy;
+    [merged addEntriesFromDictionary:ordinary];
+    _resolvedSets[key]=merged.copy;
+    return _resolvedSets[key];
+}
+@end
+
+static SCNGeometrySource *Stream(NSData *data, NSString *semantic, NSUInteger count, int components) {
+    return [SCNGeometrySource geometrySourceWithData:data semantic:semantic vectorCount:count
+        floatComponents:YES componentsPerVector:components bytesPerComponent:sizeof(float)
+        dataOffset:0 dataStride:components*sizeof(float)];
+}
+// A pack's material format: fixed Lambert/clamp/linear sampling plus only
+// these two variable render flags. Decode the effective diffuse source before
+// interning; never merge different rasters, color spaces or alpha/depth states.
+enum { LocalElementLimit = 128, LocalTwoSided = 1, LocalAlphaBlend = 2 };
+// Only the embedded atlas recipe verified by the native character material
+// witness. Keep ImageIO's source color space and real alpha. A CGImage can be
+// given directly to SceneKit; AppKit should not be retained just to unwrap it.
+// No device is required, and no global raster/sampler cache is introduced.
+static id EmbeddedAtlas(NSData *bytes) {
+    const uint8_t *p=bytes.bytes;
+    static const uint8_t png[] = {137,80,78,71,13,10,26,10};
+    if (bytes.length>=33 && !memcmp(p,png,8) && !memcmp(p+12,"IHDR",4) &&
+        p[24]==8 && (p[25]==2 || p[25]==6)) {
+        NSDictionary *read=@{(__bridge NSString *)kCGImageSourceShouldCache:@NO};
+        CGImageSourceRef src=CGImageSourceCreateWithData((__bridge CFDataRef)bytes,(__bridge CFDictionaryRef)read);
+        if(src) {
+            CGImageRef image=NULL;
+            if(CGImageSourceGetCount(src)==1) {
+                NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,(__bridge CFDictionaryRef)read));
+                NSNumber *o=props[(__bridge NSString *)kCGImagePropertyOrientation];
+                if(!o || o.integerValue==1)image=CGImageSourceCreateImageAtIndex(src,0,(__bridge CFDictionaryRef)read);
+            }
+            CFRelease(src);
+            if(image) {
+                CGColorSpaceRef space=CGImageGetColorSpace(image);
+                if(space && CGColorSpaceGetModel(space)==kCGColorSpaceModelRGB &&
+                   CGImageGetWidth(image)>0 && CGImageGetHeight(image)>0 &&
+                   CGImageGetBitsPerComponent(image)==8) return CFBridgingRelease(image);
+                CGImageRelease(image);
+            }
+        }
+    }
+    // Old packs may use other image formats, multiple representations or
+    // orientation metadata. Preserve their established AppKit interpretation.
+    NSImage *compat=[[NSImage alloc] initWithData:bytes];
+    return compat.size.width>0 && compat.size.height>0 ? compat : nil;
+}
+static id DiffuseKey(NSDictionary *element, NSMutableDictionary<NSData *,id> *images) {
+    NSArray *c = Array(element[@"color"]);
+    if (element[@"color"] && (c.count != 3 || !Number(c[0]) || !Number(c[1]) || !Number(c[2]))) return nil;
+    for (NSNumber *v in c) if (v.doubleValue < 0 || v.doubleValue > 255) return nil;
+
+    NSData *image = element[@"imageBytes"];
+    if (!image) return c ? (id)c : NSNull.null; // distinguish implicit white from authored RGB
+    if (!Bytes(image) || !image.length || image.length > 16*1024*1024) return nil;
+    // The existing pack-scoped exact-byte table resolves a raster, not its
+    // mutable sampler. An authored fallback color is unused when an image exists.
+    id raster = images[image];
+    if (!raster) {
+        raster = EmbeddedAtlas(image);
+        if (!raster) return nil;
+        images[image] = raster;
+    }
+    return raster;
+}
+static BOOL SameDiffuseKey(id left, id right) {
+    // Raster identity was established by exact encoded bytes. Authored color
+    // keeps its numeric channels, including fractional input, without packing.
+    return left == right || ([left isKindOfClass:NSArray.class] && [left isEqual:right]);
+}
+static id DiffuseContents(id key) {
+    if (key == NSNull.null) return NSColor.whiteColor;
+    NSArray *c = Array(key);
+    return c ? [NSColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255
+                               blue:[c[2] doubleValue]/255 alpha:1] : key;
+}
+static uint8_t MaterialFlags(NSDictionary *element) {
+    return ([element[@"doubleSided"] boolValue] ? LocalTwoSided : 0) |
+           ([element[@"alpha"] isEqual:@"blend"] ? LocalAlphaBlend : 0);
+}
+static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
+    SCNMaterial *m = [SCNMaterial material];
+    m.lightingModelName = SCNLightingModelLambert;
+    m.doubleSided = (flags & LocalTwoSided) != 0;
+    m.diffuse.wrapS = m.diffuse.wrapT = SCNWrapModeClamp;
+    m.diffuse.minificationFilter = m.diffuse.mipFilter = m.diffuse.magnificationFilter = SCNFilterModeLinear;
+    m.diffuse.contents = contents;
+    if (flags & LocalAlphaBlend) {
+        m.transparencyMode = SCNTransparencyModeAOne;
+        m.blendMode = SCNBlendModeAlpha;
+        m.writesToDepthBuffer = NO;
+    }
+    return m;
+}
+
+@interface SkeletalLocalProfile : NSObject
+@property(nonatomic,readonly) NSString *key;
+@property(nonatomic,readonly) SkeletalLocalRig *rig;
+@property(nonatomic,readonly) double height;
+@property(nonatomic,readonly,nullable) NSString *motionSet;
+@property(nonatomic,readonly) SkeletalOffsetSkin *skin;
+@property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
+- (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
+@property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images;
+- (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials;
+@end
+@implementation SkeletalLocalProfile {
+    NSArray *_diffuseByRecipe;
+    // One byte per element (recipe ordinal), then one flag byte per recipe.
+    // The immutable layout belongs to this profile, not to every actor.
+    NSData *_materialLayout;
+}
+- (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images {
+    NSUInteger n, triangleCount;
+    if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
+        (motionSet && (!LocalName(motionSet) || !rig.motionSets[motionSet])) ||
+        ![doc[@"privateLocalOnly"] isEqual:@YES] || ![doc[@"names"] isEqual:rig.rig.names] ||
+        ![doc[@"parents"] isEqual:rig.rig.parents] || ![doc[@"bindWorldSHA256"] isEqual:Digest(rig.rig.bindWorld)] ||
+        !Integer(doc[@"vertexCount"],50000,&n) || !n || !Integer(doc[@"triangleCount"],100000,&triangleCount) ||
+        !triangleCount || !FloatStream(doc[@"uv"], n*2) ||
+        (doc[@"colors"] && !FloatStream(doc[@"colors"], n*4))) return nil;
+    SkeletalOffsetSkin *skin = compactSkin
+        ? [[SkeletalOffsetSkin alloc] initCompactWithRig:rig.rig starts:doc[@"starts"] records:doc[@"records"]
+                                                  basis:doc[@"rawToScene"] vertexCount:n]
+        : [[SkeletalOffsetSkin alloc] initWithRig:rig.rig starts:doc[@"starts"] records:doc[@"records"]
+                                            basis:doc[@"rawToScene"] vertexCount:n];
+    NSArray *rows = Array(doc[@"elements"]);
+    if (!skin || !rows.count || rows.count > LocalElementLimit) return nil;
+    NSMutableArray *elements = [NSMutableArray arrayWithCapacity:rows.count], *keys = [NSMutableArray array];
+    uint8_t slots[LocalElementLimit], recipeFlags[LocalElementLimit];
+    NSUInteger triangles = 0;
+    for (NSDictionary *row in rows) {
+        if (!Dictionary(row)) return nil;
+        NSData *bytes = row[@"triangles"];
+        if (!Bytes(bytes) || !bytes.length || bytes.length % (3*sizeof(uint32_t))) return nil;
+        const NSUInteger count = bytes.length / sizeof(uint32_t);
+        if (count/3 > triangleCount-triangles) return nil;
+        // The hash-pinned source packet stays U32. This profile admits at most 50,000
+        // vertices, so its immutable runtime index stream is losslessly U16.
+        NSMutableData *packed = [NSMutableData dataWithLength:count*sizeof(uint16_t)];
+        uint16_t *out = packed.mutableBytes;
+        const uint8_t *indices = bytes.bytes;
+        for (NSUInteger i = 0; i < count; ++i) {
+            uint32_t value;
+            memcpy(&value,indices+i*sizeof(value),sizeof(value));
+            if (value >= n || value > UINT16_MAX) return nil;
+            out[i] = (uint16_t)value;
+        }
+        triangles += count / 3;
+        id diffuseKey = DiffuseKey(row,images);
+        if (!diffuseKey) return nil;
+        const uint8_t flags = MaterialFlags(row);
+        NSUInteger recipe = 0;
+        while (recipe < keys.count && (recipeFlags[recipe] != flags || !SameDiffuseKey(keys[recipe],diffuseKey))) ++recipe;
+        if (recipe == keys.count) {
+            recipeFlags[recipe] = flags;
+            [keys addObject:diffuseKey];
+        }
+        slots[elements.count] = (uint8_t)recipe;
+        SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:packed
+            primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:sizeof(uint16_t)];
+        [elements addObject:element];
+    }
+    if (triangles != triangleCount) return nil;
+    NSData *positions = nil, *normals = nil;
+    if (![skin evaluate:rig.rig.bindWorld positions:&positions normals:&normals]) return nil;
+    if ((self = [super init])) {
+        _key = key.copy;
+        _rig = rig;
+        _height = height;
+        _motionSet = motionSet.copy;
+        _skin = skin;
+        _elements = elements.copy;
+        NSMutableArray *contents = [NSMutableArray arrayWithCapacity:keys.count];
+        for (id diffuseKey in keys) [contents addObject:DiffuseContents(diffuseKey)];
+        _diffuseByRecipe = contents.copy;
+        NSMutableData *layout = [NSMutableData dataWithCapacity:rows.count + keys.count];
+        [layout appendBytes:slots length:rows.count];
+        [layout appendBytes:recipeFlags length:keys.count];
+        _materialLayout = layout;
+        NSMutableArray *streams = [NSMutableArray arrayWithObject:Stream(doc[@"uv"],SCNGeometrySourceSemanticTexcoord,n,2)];
+        if (doc[@"colors"]) [streams addObject:Stream(doc[@"colors"],SCNGeometrySourceSemanticColor,n,4)];
+        _staticSources = streams.copy;
+    }
+    return self;
+}
+- (NSArray<SCNMaterial *> *)makeActorMaterialSlots {
+    const uint8_t *slots = _materialLayout.bytes, *flags = slots + _elements.count;
+    NSMutableArray *states = [NSMutableArray arrayWithCapacity:_diffuseByRecipe.count];
+    for (NSUInteger i = 0; i < _diffuseByRecipe.count; ++i)
+        [states addObject:MakeActorMaterial(_diffuseByRecipe[i],flags[i])];
+    if (states.count == _elements.count) return states.copy; // first-use order
+    NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:_elements.count];
+    for (NSUInteger i = 0; i < _elements.count; ++i) [ordered addObject:states[slots[i]]];
+    return ordered.copy;
+}
+- (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials {
+    NSData *positions = nil, *normals = nil;
+    if (![_skin evaluate:pose positions:&positions normals:&normals]) return nil;
+    NSUInteger n = _skin.vertexCount;
+    NSMutableArray *sources = [NSMutableArray arrayWithObjects:
+        Stream(positions,SCNGeometrySourceSemanticVertex,n,3),
+        Stream(normals,SCNGeometrySourceSemanticNormal,n,3),nil];
+    [sources addObjectsFromArray:_staticSources];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:_elements];
+    geometry.materials = materials;
+    return geometry;
+}
+@end
+
+static BOOL OrdinaryClips(NSDictionary *clips) {
+    SkeletalOffsetClip *idle=clips[@"idle"],*walk=clips[@"walk"],*run=clips[@"run"];
+    return idle.looping && idle.distanceMetresPerCycle==0 && walk.looping && run.looping &&
+           walk.distanceMetresPerCycle>0 && run.distanceMetresPerCycle>0;
+}
+
+@interface SkeletalLocalPack ()
+@property(nonatomic,readonly) NSDictionary<NSString *, SkeletalLocalProfile *> *profiles;
+@property(nonatomic,readonly) NSDictionary *appearances;
+@end
+@interface SkeletalLocalCharacter ()
+- (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
+                        identity:(NSString *)identity targetHeight:(double)height;
+@end
+@implementation SkeletalLocalPack
+- (instancetype)initWithURL:(NSURL *)url {
+    NSURL *file = url.URLByResolvingSymlinksInPath;
+    NSNumber *size = nil;
+    if (![file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > 256*1024) return nil;
+    NSData *bytes = [NSData dataWithContentsOfURL:file];
+    NSDictionary *m = bytes ? Dictionary([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]) : nil;
+    BOOL compact=[m[@"schema"] isEqual:@3];
+    if ((!compact&&![m[@"schema"] isEqual:@2]) || ![m[@"privateLocalOnly"] isEqual:@YES]) return nil;
+    // Schema 3 is an explicitly cooked numeric approximation of the private
+    // authored schema 2 source. Never silently mix or downselect formats.
+    if(compact&&(!Flag(m[@"privateLocalOnly"])||![m[@"animationCodec"] isEqual:@"offset-cpk1"]||!Sha(m[@"authoredSourceManifestSHA256"])))return nil;
+    if (m[@"comparisonOnly"] && !Flag(m[@"comparisonOnly"])) return nil;
+    BOOL comparison = [m[@"comparisonOnly"] boolValue];
+    NSDictionary *rigRows = Dictionary(m[@"rigs"]), *profileRows = Dictionary(m[@"profiles"]), *appearances = Dictionary(m[@"appearances"]);
+    if (!rigRows.count || rigRows.count > 16 || !profileRows.count || profileRows.count > 256 || !appearances.count) return nil;
+    NSURL *folder = file.URLByDeletingLastPathComponent;
+    NSMutableDictionary *rigs = [NSMutableDictionary dictionary], *profiles = [NSMutableDictionary dictionary];
+    // The pinned plist and validation scratch are temporary per record; only
+    // validated runtime assets survive into the next iteration.
+    NSMutableDictionary<NSData *,id> *images = [NSMutableDictionary new];
+    for (NSString *key in rigRows) @autoreleasepool {
+        NSDictionary *row = Dictionary(rigRows[key]);
+        if (!LocalName(key) || !row) return nil;
+        NSDictionary *data = PinnedPlist(folder,row,64*1024*1024);
+        if(compact&&(!Sha(row[@"sourceRigSHA256"])||![row[@"sourceRigSHA256"] isEqual:data[@"sourceRigSHA256"]]))return nil;
+        SkeletalLocalRig *rig = [[SkeletalLocalRig alloc] initWithDocument:data family:row[@"family"] compact:compact];
+        if (!rig) { NSLog(@"Local skeletal pack: invalid rig %@",key); return nil; }
+        rigs[key] = rig;
+    }
+    for (NSString *key in profileRows) @autoreleasepool {
+        NSDictionary *row = Dictionary(profileRows[key]);
+        if (!row || !LocalName(key) || !LocalName(row[@"rig"]) || !Number(row[@"height"])) return nil;
+        SkeletalLocalRig *rig = rigs[row[@"rig"]];
+        NSDictionary *doc = PinnedPlist(folder,row,32*1024*1024);
+        SkeletalLocalProfile *profile = [[SkeletalLocalProfile alloc] initWithDocument:doc key:key rig:rig height:[row[@"height"] doubleValue] motionSet:row[@"motionSet"] compactSkin:compact && !comparison images:images];
+        if (!profile) { NSLog(@"Local skeletal pack: invalid profile %@",key); return nil; }
+        profiles[key] = profile;
+    }
+    for (NSString *appearance in appearances) {
+        NSDictionary *row = Dictionary(appearances[appearance]);
+        NSArray *variants = Array(row[@"variants"]);
+        NSString *set = row[@"actionSet"], *family = row[@"family"];
+        if (!row || !LocalName(appearance) || !LocalName(family) ||
+            !variants.count || variants.count > 16 || (set && !LocalName(set))) return nil;
+        for (id key in variants) {
+            if (!LocalName(key)) return nil;
+            SkeletalLocalProfile *profile = profiles[key];
+            NSDictionary *clips = [profile.rig clipsForMotionSet:profile.motionSet actionSet:set];
+            if (!profile || ![profile.rig.family isEqual:family] || !OrdinaryClips(clips)) {
+                NSLog(@"Local skeletal pack: missing %@ clip/model family for %@",key,appearance);
+                return nil;
+            }
+        }
+    }
+    if ((self = [super init])) {
+        _profiles = profiles.copy;
+        _appearances = appearances.copy;
+        _comparisonOnly = comparison;
+        NSLog(@"Local skeletal pack: %lu validated profiles, %lu shared rigs, %@",
+              (unsigned long)profiles.count,(unsigned long)rigs.count,comparison?@"comparison only":@"complete");
+    }
+    return self;
+}
+- (NSUInteger)retainedSkinInfluenceBytes {
+    NSUInteger n=0;
+    for (NSString *key in _profiles) n+=_profiles[key].skin.retainedInfluenceBytes;
+    return n;
+}
+- (NSArray<NSString *> *)appearanceKeys { return [_appearances.allKeys sortedArrayUsingSelector:@selector(compare:)]; }
+- (BOOL)validateAppearance:(NSString *)appearance family:(NSString *)family requiredClips:(NSArray<NSString *> *)required {
+    NSDictionary *row=_appearances[appearance];
+    if (!row || (family && ![row[@"family"] isEqual:family])) return NO;
+    for (NSString *key in row[@"variants"]) {
+        SkeletalLocalProfile *profile=_profiles[key];
+        NSDictionary *clips=[profile.rig clipsForMotionSet:profile.motionSet actionSet:row[@"actionSet"]];
+        if (!OrdinaryClips(clips)) return NO;
+        for (NSString *semantic in required) {
+            SkeletalOffsetClip *clip=clips[semantic];
+            if (!clip || clip.looping || clip.distanceMetresPerCycle>0) return NO;
+        }
+    }
+    return YES;
+}
+- (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
+                                             identity:(NSString *)identity targetHeight:(double)height {
+    NSDictionary *row=_appearances[appearance];NSArray *variants=row[@"variants"];
+    if (!variants.count) return nil;
+    SkeletalLocalProfile *profile=_profiles[variants[variant%variants.count]];
+    NSDictionary *clips=[profile.rig clipsForMotionSet:profile.motionSet actionSet:row[@"actionSet"]];
+    return [[SkeletalLocalCharacter alloc]initWithProfile:profile clips:clips identity:identity targetHeight:height];
+}
+@end
+
+@implementation SkeletalLocalCharacter {
+    SkeletalLocalProfile *_profile;
+    SkeletalOffsetPlayback *_animation;
+    SCNNode *_node;
+    BOOL _visible;
+    double _scale;
+    NSString *_identity;
+    NSArray<SCNMaterial *> *_materials;
+    NSData *_drawnPose;
+    NSMutableSet<NSString *> *_missingActions;
+}
+@synthesize node = _node;
+- (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
+                        identity:(NSString *)identity targetHeight:(double)height {
+    if (!profile || !clips || !isfinite(height) || height<1.4 || height>2.2) return nil;
+    double scale = height/profile.height;
+    SkeletalOffsetPlayback *animation = [[SkeletalOffsetPlayback alloc] initWithRig:profile.rig.rig clips:clips identity:identity scale:scale];
+    if (!animation) return nil;
+    if ((self = [super init])) {
+        _profile = profile;
+        _animation = animation;
+        _identity = identity.copy;
+        _scale = scale;
+        _visible = YES;
+        _missingActions = [NSMutableSet set];
+        if (![self resumePresentation]) return nil;
+    }
+    return self;
+}
+- (BOOL)suspendPresentation {
+    if (!_node) return NO;
+    [_node removeFromParentNode];
+    _node=nil;
+    _materials=nil;
+    _drawnPose=nil;
+    return YES;
+}
+- (BOOL)resumePresentation {
+    if (_node) return NO;
+    // Each mounted lease owns independent materials. Light-grid uniforms
+    // are reapplied by the current world, never retained from the old map.
+    NSArray *owned=[_profile makeActorMaterialSlots];
+    NSData *pose=_animation.worldPose;
+    SCNGeometry *geometry=[_profile geometry:pose materials:owned];
+    if (!geometry) return NO;
+    _materials=owned;
+    _node=[SCNNode nodeWithGeometry:geometry];
+    _node.name=@"Skeletal:character:external";
+    _node.simdScale=(simd_float3){_scale,_scale,_scale};
+    _node.hidden=!_visible;
+    _drawnPose=pose;
+    return YES;
+}
+- (NSArray<SCNMaterial *> *)materials { return _materials; }
+- (int)footContacts { return (int)_animation.footContacts; }
+- (void)setVisible:(BOOL)visible { _visible = visible; }
+- (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {
+    if (!_node) return NO;
+    if (![_animation applyRequest:action deltaTime:dt evaluatePose:_visible]) {
+        NSString *semantic = action.semantic ?: @"invalid";
+        if (![_missingActions containsObject:semantic]) {
+            [_missingActions addObject:semantic];
+            NSLog(@"Local skeletal character %@ (%@): unsupported action %@",_identity,_profile.key,semantic);
+        }
+        // Comparison packs may deliberately contain only locomotion. A
+        // missing action is visible to the caller, never an old body swap.
+        _node.hidden = YES;
+        return NO;
+    }
+    _node.hidden = !_visible;
+    if (!_visible) return YES;
+    NSData *pose = _animation.worldPose;
+    if ([pose isEqual:_drawnPose]) return YES;
+    SCNGeometry *geometry = [_profile geometry:pose materials:_materials];
+    if (!geometry) { _node.hidden = YES; return NO; }
+    _node.geometry = geometry;
+    _drawnPose = pose;
+    return YES;
+}
+- (NSDictionary *)animationReceipt {
+    return @{@"provider":@"external",@"model":_profile.key,@"motionSet":_profile.motionSet?:@"default",@"semantic":_animation.semantic?:@"",
+        @"phase":@(_animation.sourcePhase),@"blend":@(_animation.blendFraction),
+        @"outgoing":_animation.outgoingSemantic?:@"",@"outgoingPhase":@(_animation.outgoingPhase),
+        @"transitioning":@(_animation.transitioning),@"footContacts":@(_animation.footContacts),
+        @"worldPose":_animation.worldPose,@"visible":@(_node && _visible && !_node.hidden)};
+}
+@end
+#endif

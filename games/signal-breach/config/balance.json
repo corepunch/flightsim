@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "player": { "hp": 5, "ap": 4 },
+  "playerWeapons": {
+    "pulseRifle": {
+      "apCost": 2, "damage": 2, "damageAgainstCover": 1,
+      "burstRounds": 3, "aimMs": 500, "roundIntervalMs": 100, "tracerMetersPerSecond": 26
+    }
+  },
+  "attacks": {
+    "enemyAttackAP": 2,
+    "projectiles": { "enemyDamageAgainstCover": 1, "guaranteedManhattan": 2, "linearFalloffCells": 5, "lossPerCellPct": 10, "minimumHitPct": 1 },
+    "support": { "lanternAllyRange": 4, "lanternAccuracyBonusPct": 12, "clampNextTurnAPLoss": 1 },
+    "contact": { "impactMs": 200, "durationMs": 480 },
+    "prismCharge": { "telegraphTurns": 1 }
+  },
+  "enemies": {
+    "sentry":   { "id": 0, "hp": 3, "ap": 4, "move": 4, "side": 1, "attack": "projectile", "range": 255, "damage": 2, "rig": "Sentry" },
+    "skitter":  { "id": 1, "hp": 2, "ap": 4, "move": 4, "side": 1, "attack": "projectile", "range": 5,   "damage": 1, "rig": "Skitter" },
+    "roller":   { "id": 2, "hp": 3, "ap": 4, "move": 4, "side": 1, "attack": "contact",    "range": 1,   "damage": 2, "rig": "Roller" },
+    "titan":    { "id": 3, "hp": 5, "ap": 3, "move": 2, "side": 2, "attack": "contact",    "range": 1,   "damage": 3, "rig": "Titan" },
+    "lantern":  { "id": 4, "hp": 2, "ap": 4, "move": 3, "side": 1, "attack": "projectile", "range": 7,   "damage": 1, "rig": "Lantern" },
+    "clamp":    { "id": 5, "hp": 4, "ap": 4, "move": 4, "side": 2, "attack": "contact",    "range": 1,   "damage": 2, "rig": "Clamp" },
+    "prism":    { "id": 6, "hp": 3, "ap": 2, "move": 0, "side": 1, "attack": "charged",    "range": 15,  "damage": 3, "rig": "Prism" },
+    "burrower": { "id": 7, "hp": 3, "ap": 4, "move": 4, "side": 2, "attack": "contact",    "range": 1,   "damage": 2, "rig": "Burrower" },
+    "harrier":  { "id": 8, "hp": 2, "ap": 4, "move": 4, "side": 1, "attack": "contact",    "range": 1,   "damage": 2, "rig": "Harrier" },
+    "regent":   { "id": 9, "hp": 5, "ap": 4, "move": 2, "side": 3, "attack": "contact",    "range": 1,   "damage": 3, "rig": "Regent" },
+    "crawler":  { "id":10, "hp": 2, "ap": 4, "move": 4, "side": 1, "attack": "contact",    "range": 1,   "damage": 1, "rig": "Crawler" }
+  },
+  "difficulty": { "standard": {} }
+}

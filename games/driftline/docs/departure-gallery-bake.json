@@ -1,0 +1,102 @@
+{
+  "bounces": 0,
+  "bsp": "606bbed445fcf7e0808e7aedc73c4ea3455dadd8dcd1392e3c9adbf7c678df5d",
+  "bytes": 5978844,
+  "compiler": "bb748d76154b3943ce7b55687163a71d31f1a7693a31969903a42590262a9556",
+  "description": "Direct-light fixture for the four pairs of service racks in Drift Station. The compiler hash identifies the q3map2 binary. The playable station uses a separate private four-bounce ts_andromeda bake.",
+  "gameplay": "2e6da307083541e5a1df98b8d8372af11f78fdcd5c2373adf99f3c6bac41718f",
+  "materialSet": "62cc651bf66dcd6262d3793215e985e61f569217d48a751e7cd35914719f9caa",
+  "observation": {
+    "actualDownwardEmittingArea": 2.7891,
+    "curveStandingFloorProbes": 22,
+    "exteriorModelTriangles": {
+      "dish": 1352,
+      "radiator": 1276
+    },
+    "exteriorMountedFloodLenses": 3,
+    "exteriorUnoccludedSampleRays": {
+      "dish": 11,
+      "radiator": 17
+    },
+    "exteriorVisiblePVSTriangles": {
+      "dish": 1352,
+      "radiator": 1276
+    },
+    "localBakedFloorMedians": [
+      87.98,
+      105.55,
+      72.77
+    ],
+    "localMountedLenses": 3,
+    "maxMidpointCurvatureMetres": 0.04977452317452879,
+    "maximumPanoramaVisiblePanes": 12,
+    "nativeRouteExteriorMedianVisibleVertexLuminance": {
+      "dish": [
+        111.86,
+        107.75
+      ],
+      "radiator": [
+        33.38,
+        64.89
+      ]
+    },
+    "nativeRouteExteriorRays": [
+      {
+        "dish": 7,
+        "radiator": 8
+      },
+      {
+        "dish": 8,
+        "radiator": 5
+      }
+    ],
+    "opaqueShellRays": 46,
+    "opticalPaneRays": 108,
+    "originalLoungeDutyPosts": 8,
+    "originalWallInk": 16,
+    "panoramaViewsWithAllCurvesInPVS": 5,
+    "patchFaces": 5,
+    "patchTriangles": 8960,
+    "quadraticSpans": 70,
+    "reachableFootSamples": 52764,
+    "sealedPressureAndPlayerRays": 247,
+    "serviceBakedFloorMedians": [
+      79.41,
+      113.46,
+      48.9
+    ],
+    "serviceEmittingAreas": [
+      0.5585,
+      0.8042,
+      0.7736,
+      0.6855
+    ],
+    "serviceMountedLenses": 4,
+    "station": "drift",
+    "totalWallInk": 17,
+    "viewingAndExteriorActualLensAreas": [
+      0.3067,
+      0.3067,
+      0.7626,
+      0.7692,
+      0.3706
+    ],
+    "viewingBakedFloorRGB": [
+      [
+        90.0,
+        86.0,
+        73.0
+      ],
+      [
+        91.0,
+        87.0,
+        73.0
+      ]
+    ],
+    "viewingMountedWarmLenses": 2
+  },
+  "profile": "cc0",
+  "q3map2Revision": null,
+  "schema": 1,
+  "source": "cb258535aa5fcba0c03f9bdf2a33fc5db661f084dd3e537dcedf22b06e2fa25e"
+}

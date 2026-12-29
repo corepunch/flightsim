@@ -1,6 +1,6 @@
 # Harbor District characters
 
-The player and eleven civilian appearances use the original section-based
+The distributable player and eleven civilian appearances use the original section-based
 basemesh, authored garments, fictional ImageGen skin/cloth paintings, and a
 shared 38-joint skinned rig. Pike continues to use `street`, Ward `local`.
 The original ten appearance keys are retained; `mara` and `ruth` broaden the
@@ -54,13 +54,23 @@ Compact original source art: `women-face-atlas.jpg`, `women-top-atlas.jpg`.
 Their source and exact prompts are recorded in [ART.md](tools/characters/ART.md).
 
 The runtime has one `Body` mesh and one sRGB `Body.jpg` per USDZ. The
-player is 1024²; civilians are 512². Long trouser cuffs join the shoes, and
+player uses a 512 × 512 atlas and each civilian uses a 256 × 256 atlas.
+[HPeople](cgame/HPeople.m) shares the source rig, motion library and cloth
+mask for each appearance. A dye variant has one material and geometry
+recipe. All actors with that variant bind the same mesh to their own
+bones, pose, animation clock and blend weights. The former 1024² stock
+player master is retained in the external original-art archive. The
+[bounded replay](tools/characters/derive-stock-player-raster.py) keeps its
+exact authored geometry, skin and UVs, using Pillow 11.3.0 and the official
+OpenUSD 25.11 USDZ writer. It preserves the same package member order,
+64-byte data alignment and resolved material atlas. Only the pixel density
+changes. Long trouser cuffs join the shoes, and
 baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,092–3,584 triangles (player 3,428). No extra runtime
 material or extra texture allocation was added for hair. The twelve models
-and 28 cooked clips total about 4.7 MB, including all animations and
-vehicle entry/exit tracks. The renderer bounds active character count and
+and 39 motion archives total 5.32 MB on disk, including the bench and
+vehicle entry/exit takes. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
 ## Motion provenance and timing
@@ -96,10 +106,13 @@ The motion catalogue stores measured flat-stance toe speeds and phase
 on the converted skeleton, not the original source-character stride length.
 At reference rig scale: male walk ~1.07m/s/run ~4.42m/s; female walk ~1.00m/s/
 jog ~1.98m/s. The female jog has three sampled strides. `HMotionSet` selects
-the appropriate family from each appearance; HPeople independently clocks
-and phase-matches the selected walk/run streams. Per-character idles and
-locomotion phases are staggered, and no bind A/T-pose is presented between
-animations.
+the appropriate family from each appearance; the shared character timeline clocks and phase-matches the selected walk/run
+streams. Both independently authored USD and explicitly selected external
+exact-offset characters use the same semantic actions, simulation time,
+travelled root distance and stance phase. Per-character idles are staggered
+by stable identity, not a second wall clock. Brief stops retain the current
+gait phase with no fabricated travel; a real stand settles through one
+ordinary blend window. No bind A/T-pose is presented between animations.
 
 ## Original player doors and cabin fit
 
@@ -194,3 +207,102 @@ that identity; the renderer must not use process entropy to repaint it.
 `VehicleFinishReview` exercises the real model lineup in separate processes;
 its finish rows must match byte for byte while retaining palette variety.
 A cosmetic fleet livery is not an authoritative public-service role.
+
+## Explicit owner-local character preview (macOS only)
+
+See the game-independent [shared animation contract](../../sources/skeletal/CHARACTER_MOTION.md).
+
+The release package above remains independently authored. A local development
+app can optionally select a checksum-pinned character pack supplied by its
+owner. The normal renderer and world use the same logical player, resident,
+authored walker, crew and vehicle-occupant identities and actions; there is
+no separate screenshot renderer, no agenda-only selection and no automatic
+swap to the release mesh during another action. This explicit preview is not
+part of the iOS/tvOS or public package. Source-game meshes, textures, bind
+matrices, weights and authored clip keys remain outside Git and the bundle.
+Only use local assets for which the owner has access and appropriate rights.
+
+`tools/characters/stage_local_character_pack.py` takes an explicit JSON
+staging plan (`schema: 1`, `privateLocalOnly: true`) with:
+
+- `rigs`: stable key → `{path, sha256, family}` for one ordered hierarchy,
+  bind-world stream and shared clips for each compatible family.
+- `profiles`: stable key → `{path, sha256, rig, height, doubleSided, motionSet?}` for
+  visible indexed position/normal influence records, UVs and materials. The
+  named hierarchy and bind signature must match the selected shared rig.
+- `appearances`: every existing cast key **and** `player` → `{family,
+  variants, actionSet?}`. The logical cast, height and actual wardrobe
+  variant selection stay with the world; optional action sets explicitly
+  select physical contact calibration, rather than a different model.
+
+The output must be a new owner-local directory outside every Git checkout.
+The staging tool verifies input hashes and strips duplicate per-model pose
+witnesses. The runtime verifies all output SHA256s, ordered hierarchies,
+source bind signatures, stream dimensions, triangle indices, material and
+clip contracts, and requires complete action coverage for the existing cast.
+A malformed or incomplete explicitly enabled pack is rejected before the
+renderer can replace actors. A `comparisonOnly` pack deliberately lacks some
+special actions and is for matched source controls, not a playable release.
+The runtime rejects it unless the isolated review explicitly sets
+`HARBOR_CHARACTER_COMPARISON_ONLY=1`.
+
+Each shared rig's property list stores `names`, `parents`, `bindWorld`
+(column-major float64 affine matrices) and a `clips` dictionary. Clip records
+carry exact named-source sample worlds (`frames`), explicitly declared `fps`,
+`duration`, `loop`, and provenance. The optional shared `motionSets` table
+selects whole ordinary source clips by an explicitly declared physical
+outfit family (for example a different authored resting stance for a fitted
+coat). These sets do not alter joints or vary by logical actor identity.
+Gait records declare measured
+`distanceMetresPerCycle`, `stancePhase`, `contactPhases` and optional
+`stridesPerClip`; the grip/arm keys themselves are not rewritten.
+`stance_metadata.py` derives those distances and contacts from actual low
+sole support at source scale. Exact keys are sampled without changing their
+bytes; between keys the runtime interpolates parent-local rotations and
+translations. Per-influence position and normal offsets remain separate
+(they are not silently converted to a common bind vertex). An optional
+finite ground-action `groundBlendInEnd`/`groundBlendOutSeconds` bounds the
+transition before its declared physical event; independently authored doors
+and seated anchors never blend across different coordinate frames.
+
+Stage and then select the manifest explicitly (normal app, no new game data):
+
+```sh
+python3 tools/characters/stage_local_character_pack.py \
+  "$OWNER_LOCAL_PLAN" "$NEW_OWNER_LOCAL_FOLDER"
+GAME=harbor-district ./build.sh
+open -n build/HarborDistrict.app --args -HarborCharacterPack "$NEW_OWNER_LOCAL_FOLDER/manifest.json"
+```
+
+Leaving the argument/environment unset selects the independent release cast.
+An explicitly enabled local preview uses the separate
+`HarborDistrictLocalCharacterPreviews/<bundle identifier>/` checkpoint directory
+in Application Support, even with the release app's bundle identifier. It is
+validated before restore; an invalid or redirected location is rejected rather
+than using normal storage. Release checkpoints keep their existing paths. Use a
+unique bundle identity and never overwrite an existing user installation. `HARBOR_LOCAL_CHARACTER_PACK`
+is an equivalent explicit environment option for native tests.
+
+Native generic tests (no source-game payload) and private replay entry points:
+
+```sh
+make -f games/harbor-district/tests/Checks.mk character-actions character-animation
+python3 -m unittest discover -s tools/characters -p 'test_stance_metadata.py'
+python3 -m unittest discover -s tools/characters -p 'test_stage_local_character_pack.py'
+make -f games/harbor-district/tests/Checks.mk review=CharacterPackReview \
+  build/HarborChecks/Reviews/CharacterPackReview/review
+```
+
+`CharacterPackReview` validates the same explicit pack as the game and
+streams native exact-offset positions/normals plus full world matrices for
+every original key and adjacent half-frame for an independent owner-local
+oracle. `CharacterWorldReview` exercises real `HSession` controls and records
+stable actors, actual pose phases/blends, root transforms and native
+screenshots. Neither test knows a particular source skeleton or contains
+retail data. Keep all private packets, comparison images and media outside
+the checkout and never publish them with the distributable asset build.
+
+## Public seating
+
+[Real public bench visits](BENCH_SEATING.md) use the separately licensed HOLD chair capture
+retargeted onto this existing cast and fitted to the actual physical city furniture.

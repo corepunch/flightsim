@@ -208,6 +208,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if turn_fits:
         from city.traffic.turn_fits import fit_through_turns
         fit_through_turns(flows,turn_fits,continuous(drive_road),obstacles+[body]+garage_clearances,fleet,controls)
+    left_yields=(plan or {}).get('urbanDesign',{}).get('unprotectedLeftTurns',())
+    if left_yields:
+        from city.traffic.left_yields import fit_left_yields
+        fit_left_yields(flows,left_yields,fleet,controls)
     people = None
     yard_work_visits = {}
     industrial_service_visits = {}
@@ -216,6 +220,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         transit_entries = [stair['low'] for station in stations for stair in station['stairs']]
         reserved_walks=sorted(map(int,anchors.get('walks',{})))
         people = pedestrian_network(square,patrols,obstacles+[body],controls,transit_entries,reserved_walks)
+        # The complete graph includes legal sidewalk joins not present in the
+        # input patrols. Locate physical WALK posts only once that graph exists.
+        from city.traffic.walk_supports import fit_walk_supports
+        fit_walk_supports(square,patrols,obstacles+[body]+garage_clearances,controls,people)
         people['reservedWalks'] = reserved_walks
         yard_work_visits = people.pop('industrialWorkVisits',{})
         industrial_service_visits = people.pop('industrialServiceVisits',{})
@@ -244,12 +252,84 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     walk_greens,walk_green_stats=furnish_public_path_greens(plan or {},survey,road,walk.union(court_walk),city,trees,
         fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges,
         obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
+    from city.public_squares import furnish as furnish_public_squares
+    civic,civic_patches,civic_walk,civic_stats=furnish_public_squares(plan or {},survey,road,walk.union(court_walk),city,trees,
+        fixtures+getattr(getattr(survey,'transport',None),'lamps',[])+shore+court_props+hedges+walk_greens,
+        obstacles+[body]+garage_clearances+protected+[c.roof for c in survey.carports],people,patrols,controls)
+    patches.extend(civic_patches)
+    service_solids=[]
+    if people or (plan or {}).get("yardDelivery"):
+        records=decoration_catalog()
+        service_solids=obstacles+[body]+garage_clearances+[c.roof for c in survey.carports]
+        service_solids.extend(geo.Point(h['point']).buffer(.22) for c in controls for h in c['heads'])
+        for item in [*shore,*court_props,*hedges,*walk_greens,*civic,*getattr(getattr(survey,'transport',None),'lamps',[])]:
+            kind=item['kind']
+            if 'deckLevel' in item and abs(item['deckLevel']-city.elevation(item['point']))>3.5:continue
+            if kind in ('palm','bush'):shape=foliage_outline(item)
+            elif kind=='tree':shape=trunk(item['point'],item.get('scale',1))
+            else:shape=decoration_outline(item,records)
+            service_solids.append(shape)
+    # Retain original surveyed walk/node IDs, then reconcile actual ground
+    # footing with the transport compiler's existing physical terrain holes.
+    # This is not a projected-deck exclusion: clear elevated underpasses remain.
+    pedestrian_walk,pedestrian_road=walk,road
+    if graded and not transport.render_cut.is_empty:
+        from city.traffic.layered_footing import repair,RADIUS
+        from city.traffic.resident_colors import _seeds
+        before_ids,before_xy,_=_seeds(pack_network(people),survey.low) if people else ([],[],None)
+        before={int(i):tuple(map(float,p)) for i,p in zip(before_ids,before_xy)}
+        reserved_walks=sorted(map(int,anchors.get('walks',{})))
+        protected_nodes={int(row[key]) for group in (yard_work_visits,industrial_service_visits)
+                         for row in group.values() for key in ('node','joinedNode') if key in row}
+        people,patrols,footing=repair(people,patrols,controls,reserved_walks,transport.render_cut,
+            geo.union_all([walk,court_walk,civic_walk]),road,service_solids,protected_nodes,
+            transport=transport,flows=flows+(living['journeys'] if living else [])+services)
+        if footing.get('layeredCrossings'):
+            # Existing native wayfinding paint already validates every
+            # triangle against its actual rendered deck surface.
+            authored=survey.transport_wayfinding or dict(boards=[],markings=[])
+            crossings=[]
+            for row in footing['layeredCrossings']:
+                row['markingIndex']=len(authored['markings'])
+                authored['markings'].append(dict(vertices=row.pop('vertices')))
+                # The actual deck-edge lowered kerbs share the ordinary
+                # terrain/render/fixture ramp profile, before terrain cook.
+                for slope in row['curbRamps']:
+                    ramp=tuple(slope)
+                    if ramp not in ramps:ramps.append(ramp)
+                crossings.append(dict(row))
+            authored['crossings']=crossings
+            survey.transport_wayfinding=authored
+        # Use the same physical surface for all subsequent lane/queue fits.
+        pedestrian_walk=walk.difference(transport.render_cut)
+        pedestrian_road=road.union(transport.render_cut)
+        after_ids,after_xy,_=_seeds(pack_network(people),survey.low) if people else ([],[],None)
+        after={int(i):tuple(map(float,p)) for i,p in zip(after_ids,after_xy)}
+        lost=sorted(set(before)-set(after));added=sorted(set(after)-set(before))
+        if any(before[i]!=after[i] for i in set(before)&set(after)):
+            raise ValueError('Layered footing moved an unaffected existing resident address')
+        if any(geo.Point(before[i]).distance(transport.render_cut)>RADIUS+.011 for i in lost):
+            raise ValueError('Layered footing retired a formerly safe resident origin')
+        footing.update(logicalResidentsBefore=len(before),logicalResidentsAfter=len(after),
+                       retiredInvalidResidentOrigins=[(i,before[i]) for i in lost],
+                       newSafeResidentOrigins=[(i,after[i]) for i in added])
+        print('Layered ground footing',json.dumps(footing,separators=(',',':')),flush=True)
+    unpacked_people=people
     if people:
+        from city.traffic.bus_queue_pads import fit_queue_pads
+        from city.traffic.compact_walks import certify
+        people['compactWalks']=certify(people,pedestrian_walk,pedestrian_road,service_solids)
+        pads=fit_queue_pads(people,services,pedestrian_walk,pedestrian_road,service_solids,city.low)
         people = pack_network(people)
+        if pads:people['busQueuePads']=pads
+        if plan and 'residentClothColors' in plan:
+            from city.traffic.resident_colors import compile_colors
+            people['clothColors']=compile_colors(people,survey.low,plan['residentClothColors'])
+        if services:print('Additional physically separate waiting places:',len(pads),flush=True)
     props = list(world_props(walk,trees,fixtures+getattr(getattr(survey,'transport',None),'lamps',[]),tree_traits=traits))
     write_props(output,props,controls,walk,ramps,city,cable_context=dict(
         records=decoration_catalog(),road=road,buildings=buildings,rail=rail+feet) if decorations else None,
-        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges))+list(world_props(walk,[],walk_greens)))
+        transport=getattr(survey,'transport',None),extras=list(world_props(walk,[],shore))+list(world_props(walk.union(court_walk),[],court_props))+list(world_props(walk,[],hedges))+list(world_props(walk,[],walk_greens))+list(world_props(civic_walk,[],civic)))
     write_traffic(output,rules,street_names,graded=graded)
 
     def save(name,data):
@@ -259,9 +339,57 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if plan: routes['navigation']=navigation_graph(sections,transport,city,plan,survey.frame)
     if people: routes['pedestrians']=people
     if living: routes['vehicleTrips']=living
+    if (plan or {}).get('urbanDesign',{}).get('serviceResponseBays'):
+        from city.traffic.service_bays import fit as fit_service_bays
+        model=next((m for m in fleet if m['id']=='regent'),None)
+        if not model: raise ValueError('Service bays require the original Regent body and axle data')
+        rows=fit_service_bays(flows,[r[0] for r in spaces],{tuple(r[0][:2]) for r in parked},
+            continuous(drive_road),obstacles+[body]+garage_clearances+[c.roof for c in survey.carports],controls,
+            [p for s in services for p in s['stops']],[s['point'] for s in (living or {}).get('destinations',[])],
+            model,[p for p,t in parking_zones])
+        if not rows: raise ValueError('No verified existing service curb bays')
+        routes['serviceBays']=rows
+        print('Actual civic service pullouts:',len(rows),'on',len({r['flow'] for r in rows}),'unchanged through flows',flush=True)
     if services: routes['busServices']=services
+    # Optional privately owned cars occupy only independently certified
+    # already-authored residential aprons. All public routes and reservations
+    # above were completed against their original, unchanged geometry.
+    from city.traffic.home_parking import fit as fit_home_parking
+    private,private_stats,private_witness=fit_home_parking(plan or {},survey,drive_road,walk,city,
+        service_solids,unpacked_people,patrols,fleet)
     save('routes.json',routes)
-    save('activity.json',dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked]))
+    activity=dict(parked=[row[0] for row in parked],parkedModels=[row[1] for row in parked])
+    from city.traffic.curb_balance import fit as balance_curb_parking
+    additional,curb_stats,curb_witness=balance_curb_parking(plan or {},survey,square,spaces,parked,
+        service_solids,unpacked_people,patrols,routes,private)
+    extra=sorted(private+additional,key=lambda q:q['address'])
+    if extra:activity['fittedParking']=extra
+    # Existing painted, unsignalized ordinary ground crossings. Fit their
+    # actual occupied stop planes only after every possible parked body,
+    # physical footing, public path and directed vehicle route is complete.
+    # This authors no new crossing, visual paint, signal or activity.
+    if unpacked_people and (plan or {}).get('urbanDesign',{}).get('physicalGroundZebraStops'):
+        from city.traffic.ground_crossings import fit as fit_ground_crossings
+        from city.streets.network import rectangle
+        models={m['id']:m for m in [*fleet,*bus_models]}
+        fitted_bodies=[]
+        for row in extra:
+            x,z,yaw=row['pose'];f=np.array([math.sin(yaw),-math.cos(yaw)])
+            fitted_bodies.append(rectangle(np.array([x,z]),f,np.asarray(models[row['model']]['halfSize'])))
+        hidden=transport.render_cut if graded else geo.Polygon()
+        verified_walk=geo.union_all([pedestrian_walk,court_walk,civic_walk]).difference(hidden)
+        ground_crossings,ground_stats=fit_ground_crossings(square.crossings,unpacked_people,patrols,controls,
+            flows+(living['journeys'] if living else [])+services,verified_walk,drive_road,hidden,
+            service_solids+fitted_bodies,city,[*fleet,*bus_models])
+        if ground_crossings:
+            authored=getattr(survey,'transport_wayfinding',None) or dict(boards=[],markings=[])
+            authored['groundCrossings']=ground_crossings
+            survey.transport_wayfinding=authored
+        print('Certified existing ordinary ground zebra approaches',json.dumps(ground_stats,sort_keys=True),flush=True)
+
+    if private_stats:print('Residential parking:',private_stats,flush=True)
+    if curb_stats:print('Balanced public parking:',curb_stats,flush=True)
+    save('activity.json',activity)
     layout=dict(city=district,player=start,garages=[b.layout() for b in bays],credit=credit)
     wayfinding=getattr(survey,'transport_wayfinding',None)
     if wayfinding:layout['transportWayfinding']=wayfinding
@@ -278,6 +406,10 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
         layout['carports']=[c.layout() for c in survey.carports]
         layout['carportFit']=survey.carport_stats
         print('Residential carports:',survey.carport_stats,flush=True)
+    if private_stats:
+        layout['homeParkingFit']=private_stats
+    if curb_stats:layout['curbParkingFit']=curb_stats
+    if private_witness or curb_witness:layout['fittedParking']=sorted(private_witness+curb_witness,key=lambda q:q['address'])
     if shore_stats:
         layout['headlandScenes']=shore_stats
         print('Shore scenes:',shore_stats,flush=True)
@@ -297,8 +429,14 @@ def play(output,survey,streets,sections,road,walk,buildings,trees,patches,ramps,
     if service_offices:
         layout['industrialServices']=service_offices
         for key,visit in industrial_service_visits.items():service_offices[key]['workVisit']=visit
+    if civic_stats:layout['publicSquares']=civic_stats
     if walk_green_stats:layout['publicPathGreens']=walk_green_stats
     save('layout.json',layout)
-    chart(output,[road],[walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
+    chart(output,[road],[walk.union(civic_walk) if civic_stats else walk],survey.cover,buildings+[c.volume for c in survey.carports],rail,[g for g,k in survey.cover if k=='grass'],frame=survey.frame,transport=getattr(survey,'transport',None))
     print('Start',start,'flows',len(flows),'rail tracks',len(rail),
           'signal junctions',len(controls),flush=True)
+    if not (plan or {}).get('yardDelivery'):
+        return [],None
+    # Late streetscape fittings must constrain a delivery too. These are
+    # current footprints, not route buffers: the public lane stays usable.
+    return service_solids,unpacked_people

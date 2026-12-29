@@ -1,1 +1,1 @@
-{"name": "space", "depends": ["flight"], "register": "SpaceRegister"}
+{"name": "space", "depends": ["flight", "sky"], "register": "SpaceRegister"}

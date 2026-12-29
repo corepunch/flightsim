@@ -1,0 +1,39 @@
+newmtl Light
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+
+newmtl PropIron
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propiron.jpg
+
+newmtl Bulkhead
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/bay-oxide.jpg
+
+newmtl Trim
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/bay-zinc.jpg
+
+newmtl Ceramic
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/bay-ceramic.jpg
+
+newmtl PropSilver
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsilver.jpg
+
+newmtl Vent
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/bay-grate.jpg
+
+newmtl PropSteel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsteel.jpg
+
+newmtl Ochre
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/bay-ochre.jpg
+
+newmtl PropOchre
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propochre.jpg

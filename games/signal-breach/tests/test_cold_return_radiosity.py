@@ -1,6 +1,7 @@
 """Small transfer fixtures for the real offline solver, no game compile/launch."""
 from base64 import b64decode
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import sys
@@ -57,6 +58,28 @@ class ColdReturnRadiosity(unittest.TestCase):
                 self.assertAlmostEqual(d[-2]*r[-1],d[-1]*r[-2],places=7)
                 if max(r[-3:])<.32:
                     self.assertEqual(d[-2:],r[-2:])
+
+    def test_transformer_lids_receive_ceiling_light_without_double_lighting(self):
+        plan=json.loads(cold_return.PLAN.read_text())
+        level=cold_return.expand(plan)
+        buses={m["name"] for m in plan["machines"] if m["kind"]=="bus"}
+        lamps=[(e["at"],gi.normalize(e["normal"]),(e["watts"],)*3,e["range"],e["cone"])
+               for e in level["emitters"] if e["material"]==plan["materials"]["workLamp"]]
+        empty=gi.Visibility([])
+        covered=set()
+        for machine in level["machines"]:
+            if machine["name"] not in buses: continue
+            x,y,z=machine["at"]
+            top=(x,y+cold_return.BUS_LID_HEIGHT,z)
+            with self.subTest(machine=machine["name"]):
+                hits=[light for light in lamps if gi.point_irradiance(top,(0,1,0),[light],empty)[0]>0]
+                self.assertTrue(hits)
+                # A local work beam aims directly at a lid. The regular
+                # ceiling beams aim at the deck and can overlap each other.
+                local=[light for light in hits if gi.dot(light[1],gi.toward(light[0],top)[0])>1-1e-8]
+                if local: self.assertEqual(len(hits),1)
+                covered.add(bool(local))
+        self.assertEqual(covered,{False,True})
 
     def test_work_lights_leave_room_for_local_colour_between_pools(self):
         level=cold_return.load()

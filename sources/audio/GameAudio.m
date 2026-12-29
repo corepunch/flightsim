@@ -260,6 +260,18 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
     __block NSString *value; dispatch_sync(_queue, ^{ value = self->_radio.text; }); return value;
 }
 
+- (NSArray<AVAudioPlayer *> *)voicesNamed:(NSString *)name {
+    NSArray<AVAudioPlayer *> *voices = _effects[name];
+    if (voices.count) return voices;
+    NSMutableArray *loaded = [NSMutableArray array];
+    for (int i = 0; i < 2; i++) {
+        AVAudioPlayer *player = [self load:name loop:NO];
+        if (player) [loaded addObject:player];
+    }
+    if (loaded.count) _effects[name] = loaded;
+    return loaded;
+}
+
 - (void)play:(NSString *)name gain:(float)gain pan:(float)pan {
     if (gain < 0.015f) return;
     dispatch_async(_queue, ^{
@@ -267,9 +279,10 @@ typedef struct { RadioLine *line; CFTimeInterval until; } PendingRadio;
         CFTimeInterval now = CACurrentMediaTime();
         double interval = [name isEqualToString:@"ui-hover"] ? 0.065 :
                           [name isEqualToString:@"ui-alert"] ? 3.0 :
-                          [name isEqualToString:@"impact"] ? 0.07 : 0.035;
+                          [name isEqualToString:@"impact"] ? 0.07 :
+                          [name isEqualToString:@"footstep"] ? 0.28 : 0.035;
         if (self->_lastPlayed[name] && now - self->_lastPlayed[name].doubleValue < interval) return;
-        NSArray<AVAudioPlayer *> *voices = self->_effects[name];
+        NSArray<AVAudioPlayer *> *voices = [self voicesNamed:name];
         AVAudioPlayer *voice = nil;
         for (AVAudioPlayer *p in voices) if (!p.playing) { voice = p; break; }
         if (!voice) return; // Bounded polyphony: a battle cannot allocate unbounded voices.

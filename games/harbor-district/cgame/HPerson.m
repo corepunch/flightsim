@@ -7,6 +7,20 @@ HGait HGaitForSpeed(HGait gait, float speed) {
     return metres > (gait == HGaitRun ? 2.1f : 2.4f) ? HGaitRun : HGaitWalk;
 }
 
+void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,float *speed) {
+    float magnitude=simd_length(move),desired=0;
+    if (magnitude>.01f) {
+        float bearing=HBearing(move);
+        // Continuous, faster player turn; never accelerate away from intent.
+        *yaw=HShortAngle(*yaw+HClamp(HShortAngle(bearing-*yaw),-10*dt,10*dt));
+        desired=fminf(1,magnitude)*maximumSpeed*fmaxf(0,simd_dot(HForward(*yaw),move/magnitude));
+    }
+    float previous=*speed;
+    *speed=desired>previous?fminf(desired,previous+32*dt):fmaxf(desired,previous-44*dt);
+    // Smooth stop; reversal must not carry forward momentum backwards.
+    if (magnitude>.01f&&simd_dot(HForward(*yaw),move)<0)*speed=0;
+}
+
 @implementation HPerson
 @synthesize speed = _speed;
 
@@ -35,6 +49,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
     self.jumpElapsed = nil;
     self.swingAge = nil;
     self.bumpedByPlayerInContact = NO;
+    self.benchProgress=nil;self.benchFloor=nil;self.benchFixture=nil;self.benchInterrupted=NO;
 }
 
 - (void)advanceJump:(BOOL)pressed dt:(float)dt {
@@ -63,6 +78,8 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 }
 
 - (void)react:(HReaction)reaction {
+    // Stand using the recorded stand-up motion before ordinary reaction/turn.
+    if(self.benchProgress){self.benchInterrupted=YES;return;}
     if (self.activity != HActivityOnFoot || (reaction != HReactionTalking && self.reaction != HReactionNone)) return;
     if (!self.patrol && !self.restingYaw) self.restingYaw = @(self.yaw);
     self.reaction = reaction;
@@ -124,6 +141,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 
 - (void)update:(float)dt near:(HPerson *)player time:(float)time traffic:(HWalkTrafficCheck)traffic {
     if (self.activity != HActivityOnFoot) return;
+    self.benchObserver=player;
     if (![self advanceReaction:dt facing:player.position]) {
         if (self.agenda && traffic) [self.agenda follow:self dt:dt time:time traffic:traffic];
         else [self followObjective:dt time:time];
@@ -141,7 +159,7 @@ HGait HGaitForSpeed(HGait gait, float speed) {
 
 - (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position {
     const float rangeSquared = 64 * 64;
-    if (self.activity != HActivityOnFoot || simd_distance_squared(eye.xz, self.position) >= rangeSquared) return NO;
+    if ((self.activity != HActivityOnFoot && !self.transitPilot) || simd_distance_squared(eye.xz, self.position) >= rangeSquared) return NO;
     simd_float3 point = {self.position.x, height(), self.position.y};
     if (simd_distance_squared(eye, point) >= rangeSquared) return NO;
     *position = point;

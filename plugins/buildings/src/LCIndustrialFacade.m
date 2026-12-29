@@ -46,6 +46,10 @@ BOOL LCIndustrialServiceWallLayout(LCRegionalBuilding *plan, LCBuildingWall *wal
     if(out) *out=(LCIndustrialServiceLayout){footing,top,top-.88f-fminf(.78f,(top-footing)*.22f),wall.width/count,.18f,count};
     return YES;
 }
+BOOL LCIndustrialBayHasVent(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout layout, NSInteger bay) {
+    uint32_t phase=LCFacadeMix((uint32_t)plan.seed ^ (uint32_t)lroundf(wall.start.x*32) ^ (uint32_t)lroundf(wall.start.y*32));
+    return (phase+bay)%3==0 && layout.top-layout.footing>2.8f;
+}
 BOOL LCIndustrialServiceWallEligible(LCRegionalBuilding *plan, LCBuildingWall *wall) {
     return LCIndustrialServiceWallLayout(plan,wall,NULL);
 }
@@ -71,11 +75,10 @@ BOOL LCIndustrialServiceWallDraw(LCElevation e) {
     // Two end channels and independent stamped infill panels. Every bay
     // meets exactly the next steel strip without coplanar faces or cracks.
     LCServicePanel(e,11,1,0,rib*.5f,footing,top,0);
-    uint32_t phase=LCFacadeMix((uint32_t)plan.seed ^ (uint32_t)lroundf(wall.start.x*32) ^ (uint32_t)lroundf(wall.start.y*32));
     for(NSInteger i=0;i<layout.count;i++) {
         float l=i*pitch+rib*.5f,r=(i+1)*pitch-rib*.5f;
         LCFacadeRect bay={l,r,footing,top};
-        if ((phase+i)%3==0 && top-footing>2.8f) {
+        if (LCIndustrialBayHasVent(plan,wall,layout,i)) {
             float cx=(l+r)*.5f,half=fminf(1.05f,(r-l)*.31f);
             LCServiceVent(e,cladding,photoScale,bay,(LCFacadeRect){cx-half,cx+half,layout.ventBottom,top-.88f});
         } else LCServicePanel(e,cladding,photoScale,l,r,footing,top,0);

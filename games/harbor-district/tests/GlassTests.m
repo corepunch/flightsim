@@ -232,18 +232,23 @@ void HCheckInteriors(void) {
     NSArray *plans=[map.architecture plansForKey:LCSurveyGridKey(map.grid,cell.x,cell.y) error:NULL];
     CheckSecondaryGroundFloors(plans);
     for (LCBuildingDetail level = LCBuildingDetailFlat; level <= LCBuildingDetailClose; ++level) {
-        LCMesh *upper = LCBuildingGenerateAtDetail(plans,level).upper;
-        const float *v = upper.vertices.bytes;
+        LCBuildingOutput *output = LCBuildingGenerateAtDetail(plans,level);
+        LCMesh *parts[] = {output.upper,output.shell};
         BOOL photos = NO;
-        for (LCMeshGroup *group in upper.groups) {
-            HCheck(!LCMeshIsFittedWindow(group.slot));
-            HCheck(group.slot!=(level==LCBuildingDetailClose ? LCMeshWindowRecess : 45));
-            if (!LCMeshIsElevation(group.slot)) continue;
-            photos = YES;
-            const uint32_t *ix = group.indices.bytes;
-            for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); ++i) {
-                const float *uv = v+ix[i]*8+6;
-                HCheck(uv[0]>=-.0001f && uv[0]<=1.0001f && uv[1]>=-.0001f && uv[1]<=1.0001f);
+        for (NSUInteger part = 0; part < 2; part++) {
+            const float *v = parts[part].vertices.bytes;
+            for (LCMeshGroup *group in parts[part].groups) {
+                if (part == 0) {
+                    HCheck(!LCMeshIsFittedWindow(group.slot));
+                    HCheck(group.slot!=(level==LCBuildingDetailClose ? LCMeshWindowRecess : 45));
+                }
+                if (!LCMeshIsElevation(group.slot)) continue;
+                if (part == 0 || level == LCBuildingDetailFlat) photos = YES;
+                const uint32_t *ix = group.indices.bytes;
+                for (NSUInteger i = 0; i < group.indices.length/sizeof(*ix); ++i) {
+                    const float *uv = v+ix[i]*8+6;
+                    HCheck(uv[0]>=-.0001f && uv[0]<=1.0001f && uv[1]>=-.0001f && uv[1]<=1.0001f);
+                }
             }
         }
         HCheck(photos);

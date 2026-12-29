@@ -61,6 +61,7 @@ static inline LCWeatherFactors LCWeatherFactorsAt(LCWeatherState state,float day
     return (LCWeatherFactors){
         1+d*(.17f*c+.05f*h),1-.80f*c-.12f*h,1+d*(.18f*c+.08f*h),
         1-.18f*c-.08f*h,1-.17f*c-.43f*h,1-.17f*c-.47f*h,1-.06f*c-.18f*h,
-        1.1f+2.60f*c+1.25f*h,.95f-.38f*c-.10f*h
+        // Filter radii are in sun-map texels; cloud/haze still soften the sun.
+        .65f+1.54f*c+.74f*h,.95f-.38f*c-.10f*h
     };
 }

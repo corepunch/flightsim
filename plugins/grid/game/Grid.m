@@ -46,8 +46,25 @@ static bool MovementPasses(GridSize size, const uint8_t *edgeMask, GridCell from
            MovementStep(size, edgeMask, zSide, to, horizontal, passage, context);
 }
 
+bool GridCanStep(GridSize size,const uint8_t *edgeMask,GridCell from,GridCell to,
+                 GridPassage passage,const void *context) {
+    if(!GridContains(size,from)||!GridContains(size,to))return false;
+    for(GridDirection d=GridNorth;d<=GridNorthWest;d++) {
+        GridCell s=GridSteps[d];
+        if(to.x-from.x==s.x && to.z-from.z==s.z && to.level-from.level==s.level)
+            return MovementPasses(size,edgeMask,from,to,d,passage,context);
+    }
+    return false;
+}
+
 void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit, bool diagonals,
                 GridPassage passage, const void *context, int *distance, int *preceding, int *queue) {
+    GridSearchSwept(size,edgeMask,origin,limit,diagonals,passage,NULL,context,distance,preceding,queue);
+}
+
+void GridSearchSwept(GridSize size, const uint8_t *edgeMask, GridCell origin, int limit, bool diagonals,
+                     GridPassage passage, GridTrace blocked, const void *context,
+                     int *distance, int *preceding, int *queue) {
     const int cells = GridCellCount(size);
     for (int i = 0; i < cells; ++i) distance[i] = preceding[i] = -1;
     if (!GridContains(size, origin)) return;
@@ -65,7 +82,8 @@ void GridSearch(GridSize size, const uint8_t *edgeMask, GridCell origin, int lim
             const GridCell next = {at.x + step.x, at.z + step.z, at.level + step.level};
             if (!GridContains(size, next)) continue;
             const int to = GridIndex(size, next);
-            if (distance[to] >= 0 || !MovementPasses(size, edgeMask, at, next, direction, passage, context)) continue;
+            if (distance[to] >= 0 || !MovementPasses(size, edgeMask, at, next, direction, passage, context) ||
+                (blocked && blocked(context,at,next))) continue;
             distance[to] = cost;
             preceding[to] = from;
             queue[count++] = to;

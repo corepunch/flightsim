@@ -142,14 +142,56 @@ static void CheckPluginSelection(void) {
     FSSetGame(@"KestrelFrontier");
     CHECK([FSGameProviderIdentifier(@"space") isEqualToString:@"corepunch.space"]);
     CHECK(!FSGameProviderIdentifier(@"terrain"));
+    CHECK(!FSGameProviderIdentifier(@"world"));
     FSSetGame(@"Arcline");
     CHECK([FSGameManifest(FSGame())[@"mode"] isEqualToString:@"local"]);
     CHECK(FSURL(@"ui/screens", @"home", @"json") && FSURL(@"story", @"career", @"json"));
     CHECK(!FSURL(@"data/ships", @"wasp", @"json"));
     FSSetGame(@"SignalBreach");
-    CHECK(!FSGameProviderIdentifier(@"world"));
+    CHECK([FSGameProviderIdentifier(@"world") isEqualToString:@"corepunch.bsp"]);
     CHECK(!FSGameProviderIdentifier(@"space"));
     FSSetGame(game);
+}
+
+static void CheckPipeEffects(void) {
+    WorldPipeMount mounts[]={{{-3,0,1},M_PI_2},{{3,0,1},-M_PI_2}};
+    CHECK(![[WorldPipeEffects alloc] initWithMounts:NULL count:0 louvres:NO]);
+    CHECK(![[WorldPipeEffects alloc] initWithMounts:mounts count:WorldPipeMountLimit+1 louvres:YES]);
+    for (int tall=0;tall<2;tall++) {
+        WorldPipeEffects *fx=[[WorldPipeEffects alloc] initWithMounts:mounts count:2 louvres:tall];
+        CHECK(fx.node.childNodes.count==2);
+        SCNNode *left=fx.node.childNodes.firstObject,*right=fx.node.childNodes.lastObject;
+        CHECK(simd_distance(left.simdPosition,mounts[0].origin)<1.e-5f);
+        CHECK(left.childNodes.count==(tall?5:6));
+        for (SCNNode *part in left.childNodes) {
+            SCNMaterial *material=part.geometry.firstMaterial;
+            CHECK([material.lightingModelName isEqual:SCNLightingModelConstant]);
+            CHECK(!material.shaderModifiers.count && !part.geometry.shaderModifiers.count);
+            CHECK(material.readsFromDepthBuffer && !material.writesToDepthBuffer);
+            CHECK(!part.castsShadow);
+            if (part.constraints.count) {
+                CHECK([part.constraints.firstObject isKindOfClass:SCNBillboardConstraint.class]);
+                CHECK(material.blendMode==SCNBlendModeAlpha);
+            } else {
+                CHECK(!tall && material.blendMode==SCNBlendModeAdd);
+                CHECK(NEAR(part.simdPosition.y,.902f,.0001));
+                CHECK(simd_act(part.simdOrientation,(simd_float3){0,0,1}).y>.999f);
+            }
+        }
+        SCNNode *puff=left.childNodes.lastObject;
+        CHECK(puff.geometry==right.childNodes.lastObject.geometry);
+        simd_float3 initial=puff.simdPosition;
+        CGFloat opacity=puff.opacity;
+        float size=puff.simdScale.x;
+        [fx updateAtTime:.09];
+        simd_float3 step=puff.simdPosition-initial;
+        CHECK(step.y>0 && step.z>0 && puff.simdScale.x>size);
+        CHECK(puff.opacity>0 && puff.opacity<opacity);
+        [fx updateAtTime:.18];
+        CHECK(simd_distance(initial+2*step,puff.simdPosition)<1.e-5f);
+        [fx updateAtTime:1.8];
+        CHECK(simd_distance(initial,puff.simdPosition)<1.e-5f);
+    }
 }
 
 // A compiled world loads headlessly and swapping scenery preserves the scene's other nodes.
@@ -165,6 +207,13 @@ static void CheckWorldRenderer(void) {
     BSPWorld *world=[[BSPWorld alloc] initWithFile:file unitsPerMeter:32 materialFor:material error:&error];
     BOOL quake3=world.bspVersion==46;
     CHECK(world && !error && (quake3 || world.hasAuthoredMaterialCoordinates) && world.node.childNodes.count>0);
+    NSHashTable *bound=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    WorldEnumerateStaticMaterials(world,^(NSString *name,SCNMaterial *material) {
+        CHECK(name.length && material.multiply.contents && ![bound containsObject:material]);
+        [bound addObject:material];
+    });
+    CHECK(bound.count>0 && bound.count<=world.node.childNodes.count);
+    for(SCNNode *child in world.node.childNodes) CHECK([bound containsObject:child.geometry.firstMaterial]);
     SCNGeometry *floorMesh=nil;
     for (SCNNode *child in world.node.childNodes)
         if ([child.name.lastPathComponent isEqual:@"paving"]) { floorMesh=child.geometry; break; }
@@ -2386,6 +2435,7 @@ int main(void) {
         CheckPluginSelection();
         CheckWorldLoader();
         CheckWorldRenderer();
+        CheckPipeEffects();
         CheckAtmosphericFlight();
         CheckShipWeapons();
         CheckAimAssist();

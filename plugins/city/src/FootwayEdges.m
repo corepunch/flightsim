@@ -50,12 +50,16 @@ static BOOL CurbSplit(simd_float3 p, simd_float3 a, simd_float3 b, float *t) {
     return edges;
 }
 + (NSData *)boundaryFromRaisedFaces:(NSData *)faces origin:(simd_float2)origin {
-    const LCGroundFace *ground = faces.bytes;
-    NSUInteger count = faces.length/sizeof(*ground);
+    __attribute__((objc_precise_lifetime)) NSData *owner=faces;
+    return [self boundaryFromRaisedView:LCGroundNativeView(owner) origin:origin];
+}
++ (NSData *)boundaryFromRaisedView:(LCGroundFaceView)view origin:(simd_float2)origin {
+    NSUInteger count=view.count;
     NSMutableData *segments = [NSMutableData data], *vertices = [NSMutableData data];
     for (NSUInteger i = 0; i < count; ++i) {
-        if (!LCTerrainRaised(ground[i].slot)) continue;
-        simd_float3 tri[3] = {SnapCurb(ground[i].triangle.a), SnapCurb(ground[i].triangle.b), SnapCurb(ground[i].triangle.c)};
+        if (!LCTerrainRaised(LCGroundViewSlot(view,i))) continue;
+        LCCityTriangle face=LCGroundViewTriangle(view,i);
+        simd_float3 tri[3] = {SnapCurb(face.a), SnapCurb(face.b), SnapCurb(face.c)};
         for (int j = 0; j < 3; ++j) {
             LCCurbEdge edge = {tri[j], tri[(j+1)%3]};
             [segments appendBytes:&edge length:sizeof(edge)];
@@ -143,28 +147,32 @@ static void IndexFootway(NSMutableDictionary<NSValue *, NSMutableData *> *index,
     NSMutableDictionary<NSValue *, NSMutableData *> *_nearby, *_curbs;
 }
 - (instancetype)initWithFaces:(NSData *)data trails:(NSIndexSet *)trails useCurbs:(BOOL)useCurbs {
+    __attribute__((objc_precise_lifetime)) NSData *owner=data;
+    return [self initWithFaceView:LCGroundNativeView(owner) trails:trails useCurbs:useCurbs];
+}
+- (instancetype)initWithFaceView:(LCGroundFaceView)view trails:(NSIndexSet *)trails useCurbs:(BOOL)useCurbs {
     if (!(self = [super init])) return nil;
     _ground = [NSMutableSet set];
     _paving = [NSMutableSet set];
     _ends = [NSMutableDictionary dictionary];
     _nearby = [NSMutableDictionary dictionary];
     _curbs = [NSMutableDictionary dictionary];
-    const LCGroundFace *faces = data.bytes;
-    NSUInteger count = data.length/sizeof(*faces);
+
+    NSUInteger count=view.count;
     for (NSUInteger i = 0; i < count; ++i) {
-        if (!(trails ? [trails containsIndex:i] : LCFootwaySlot(faces[i].slot))) continue;
+        if (!(trails ? [trails containsIndex:i] : LCFootwaySlot(LCGroundViewSlot(view,i)))) continue;
         FootwayEdge edges[3];
-        FootwaySides(faces[i].triangle,edges);
+        FootwaySides(LCGroundViewTriangle(view,i),edges);
         for (int j = 0; j < 3; ++j) [_paving addObject:EdgeKey(edges[j])];
     }
     if (!_paving.count) return self;
     for (NSUInteger i = 0; i < count; ++i) {
-        uint8_t slot = faces[i].slot;
+        uint8_t slot = LCGroundViewSlot(view,i);
         BOOL paved = trails && slot==LCMeshGroundConcrete;
         BOOL street = useCurbs && (slot==1 || slot==9 || slot==LCMeshBikeLane);
         if (!paved && !street && slot!=0 && slot!=LCMeshVerge) continue;
         FootwayEdge sides[3];
-        FootwaySides(faces[i].triangle,sides);
+        FootwaySides(LCGroundViewTriangle(view,i),sides);
         for (int j = 0; j < 3; ++j) {
             FootwayEdge edge = {sides[j].b,sides[j].a};
             NSData *key = EdgeKey(edge);
@@ -188,14 +196,18 @@ static void IndexFootway(NSMutableDictionary<NSValue *, NSMutableData *> *index,
     return self;
 }
 + (NSIndexSet *)trailsInFaces:(NSData *)data inRoad:(BOOL (^)(simd_float2))inRoad {
-    const LCGroundFace *faces = data.bytes;
-    NSUInteger count = data.length/sizeof(*faces);
+    __attribute__((objc_precise_lifetime)) NSData *owner=data;
+    return [self trailsInFaceView:LCGroundNativeView(owner) inRoad:inRoad];
+}
++ (NSIndexSet *)trailsInFaceView:(LCGroundFaceView)view inRoad:(BOOL (^)(simd_float2))inRoad {
+
+    NSUInteger count=view.count;
     NSMutableIndexSet *result = [NSMutableIndexSet indexSet];
     NSMutableDictionary<NSData *, NSNumber *> *candidates = [NSMutableDictionary dictionary];
     for (NSUInteger i = 0; i < count; ++i) {
-        if (faces[i].slot==LCMeshNaturalWalk) [result addIndex:i];
-        if (faces[i].slot!=LCMeshCycleway) continue;
-        LCCityTriangle t = faces[i].triangle;
+        if (LCGroundViewSlot(view,i)==LCMeshNaturalWalk) [result addIndex:i];
+        if (LCGroundViewSlot(view,i)!=LCMeshCycleway) continue;
+        LCCityTriangle t = LCGroundViewTriangle(view,i);
         if (inRoad(LCXZ(t.a+t.b+t.c)/3)) continue;
         FootwayEdge sides[3];
         FootwaySides(t,sides);
@@ -214,11 +226,11 @@ static void IndexFootway(NSMutableDictionary<NSValue *, NSMutableData *> *index,
             }
         }
     };
-    for (NSUInteger i = 0; i < count; ++i) if (!faces[i].slot) visit(faces[i].triangle);
+    for (NSUInteger i = 0; i < count; ++i) if (!LCGroundViewSlot(view,i)) visit(LCGroundViewTriangle(view,i));
     while (pending.count) {
         NSUInteger i = pending.lastObject.unsignedIntegerValue;
         [pending removeLastObject];
-        visit(faces[i].triangle);
+        visit(LCGroundViewTriangle(view,i));
     }
     return result;
 }

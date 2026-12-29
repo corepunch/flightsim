@@ -14,7 +14,9 @@ PLATFORMS = {
     "iphoneos": "iPhoneOS", "iphonesimulator": "iPhoneSimulator",
     "appletvos": "AppleTVOS", "appletvsimulator": "AppleTVSimulator",
 }
-RESOURCES = Path(__file__).resolve().parents[1] / "resources"
+GAME = Path(__file__).resolve().parents[1]
+RESOURCES = GAME / "packaging/apple"
+STAGE = GAME.parents[1] / "tools/flight-packs.sh"
 STAMP = Path(__file__).resolve().parents[3] / "tools" / "stamp-bundle.py"
 
 
@@ -45,19 +47,17 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".racing-app-", dir=destination.parent) as work:
         stage = Path(work) / destination.name
-        game = stage / "games" / RESOURCES.parent.name
+        game = stage / "games" / GAME.name
         game.mkdir(parents=True)
-        shutil.copy2(RESOURCES.parent / "game.json", game / "game.json")
+        subprocess.run(["zsh", str(STAGE), "Arcline", str(GAME), str(game)], check=True)
         shutil.copy2(executable, stage / "Racing")
-        for directory in ("audio", "story", "ui"):
-            shutil.copytree(RESOURCES.parent / directory, game / directory)
         shutil.copy2(RESOURCES / "PrivacyInfo.xcprivacy", stage / "PrivacyInfo.xcprivacy")
         icons = Path(work) / "AppIcon-Info.plist"
         target_devices = ["--target-device", "tv"] if tv else ["--target-device", "iphone", "--target-device", "ipad"]
         icon = "App Icon & Top Shelf Image" if tv else "AppIcon"
-        catalogs = [RESOURCES.parent / "art/assets.xcassets"]
+        catalogs = [GAME / "art/assets.xcassets"]
         if tv:
-            catalogs.append(RESOURCES.parent / "art/tv-assets.xcassets")
+            catalogs.append(GAME / "art/tv-assets.xcassets")
         subprocess.run([
             "xcrun", "--sdk", sdk, "actool", "--compile", str(stage),
             "--platform", sdk, "--minimum-deployment-target", minimum,

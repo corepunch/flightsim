@@ -1,6 +1,11 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
+@protocol MTLDevice;
 #import <simd/simd.h>
+
+// A material binding is one static source shader/texture variant. Different
+// draw batches may share it; per-instance changes require a material copy.
+typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *material);
 
 // A renderer supplies static scenery in engine metres (+Y up, -Z forward).
 // A scene swaps it on its render thread. Cameras, actors and physics stay owned
@@ -8,13 +13,35 @@
 @protocol WorldRenderer <NSObject>
 @property(nonatomic, readonly) SCNNode *node;
 @optional
+// Visit each actual world-owned static material binding once, not resolver prototypes.
+- (void)enumerateStaticMaterials:(WorldStaticMaterialVisitor)visitor;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end
 
+// Other scenery providers can use the scene graph fallback without knowing
+// how a particular map format binds materials to its draw batches.
+void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMaterialVisitor visitor);
+
+// MARK: - Service racks
+
+// Wall origin in metres, local +Z into the room.
+enum { WorldPipeMountLimit = 4 };
+typedef struct { simd_float3 origin; float yaw; } WorldPipeMount;
+@interface WorldPipeEffects : NSObject
+@property(nonatomic, readonly) SCNNode *node;
+- (instancetype)initWithMounts:(const WorldPipeMount *)mounts count:(NSUInteger)count louvres:(BOOL)louvres;
+- (void)updateAtTime:(double)time;
+@end
+
 @interface WorldScene : NSObject
 - (instancetype)initWithParent:(SCNNode *)parent;
+- (instancetype)initWithParent:(SCNNode *)parent device:(id<MTLDevice>)device;
+@property(nonatomic,readonly) id<MTLDevice> device;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
+// Commit a prepared renderer without leaving the same node installed in two
+// owners. A failed transfer leaves both scenes unchanged.
+- (BOOL)takeRendererFrom:(WorldScene *)staging;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
 @end

@@ -1,4 +1,5 @@
 #import "LCBuilding.h"
+#import "../../../sources/render/ReviewModels.h"
 #import <ImageIO/ImageIO.h>
 
 @interface LCTexture ()
@@ -9,16 +10,9 @@
     LCColor *_averageColor;
     BOOL _loaded;
     float _imageAspect;
-    NSUInteger _maxPixelSize;
 }
 
-- (instancetype)initWithRecord:(LCPhotoRecord *)record maxPixelSize:(NSUInteger)maxPixelSize {
-    self = [super initWithRecord:record];
-    if (self) _maxPixelSize = MAX(1, maxPixelSize);
-    return self;
-}
-
-- (SCNMaterial *)flatColor:(LCColor *)color {
+static SCNMaterial *LCFlatPhotoMaterial(LCColor *color) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelLambert;
     m.locksAmbientWithDiffuse = YES;
@@ -27,17 +21,37 @@
     return m;
 }
 
-- (SCNMaterial *)textured:(LCImage *)image {
-    SCNMaterial *m = [self flatColor:[LCColor whiteColor]];
-    m.diffuse.contents = image;
+static BOOL LCSeparatePhotoCalibration(LCPhotoRecord *record) {
+    vector_float2 calibrated=record.pixelSize, raster=record.rasterSize;
+    return raster.x>0 && raster.y>0 && calibrated.x>0 && calibrated.y>0 &&
+        (raster.x!=calibrated.x || raster.y!=calibrated.y);
+}
+
+static BOOL LCPhotoRasterMatchesCalibration(LCPhotoRecord *record, CGImageRef image) {
+    if (!LCSeparatePhotoCalibration(record)) return YES;
+    vector_float2 raster=record.rasterSize;
+    return image && CGImageGetWidth(image)==(size_t)raster.x && CGImageGetHeight(image)==(size_t)raster.y;
+}
+
+static void LCRequirePhotoRaster(LCPhotoRecord *record, CGImageRef image) {
+    if (LCPhotoRasterMatchesCalibration(record,image)) return;
+    if (image) CGImageRelease(image);
+    [NSException raise:NSInternalInconsistencyException format:@"Missing or wrong derived runtime facade raster %@",record.name];
+}
+
+static SCNMaterial *LCTexturedPhotoMaterial(LCPhotoRecord *record, CGImageRef image) {
+    SCNMaterial *m = LCFlatPhotoMaterial([LCColor whiteColor]);
+    // Bind the processed pixel raster, not an AppKit/UIKit point-sized image.
+    // The material owns this reference; display scale must not upsample a texture.
+    m.diffuse.contents = (__bridge id)image;
     // Side photos repeat. Fronts stay clamped so a window does not tile across the street.
-    BOOL tile = (self.role == LCTextureRoleWall || self.role == LCTextureRoleIndustrialSide);
+    BOOL tile = (record.role == LCTextureRoleWall || record.role == LCTextureRoleIndustrialSide);
     m.diffuse.wrapS = tile ? SCNWrapModeRepeat : SCNWrapModeClamp;
     m.diffuse.wrapT = tile ? SCNWrapModeRepeat : SCNWrapModeClamp;
     m.diffuse.mipFilter = SCNFilterModeLinear;
     m.diffuse.minificationFilter = SCNFilterModeLinear;
     m.diffuse.magnificationFilter = SCNFilterModeLinear;
-    // Photos are stored upright. Custom wall quads compensate for LCImage
+    // Photos are stored upright. Custom wall quads compensate for image
     // sampling (v=0 at the top); SCNBox faces do not, so this material is not flipped here.
     // Pull the photos into one overcast grade so the row sits together.
     m.multiply.contents = [LCColor colorWithRed:0.94 green:0.92 blue:0.87 alpha:1];
@@ -68,14 +82,66 @@
     return [LCColor colorWithRed:r / d green:g / d blue:b / d alpha:1];
 }
 
+// Preserve the legacy threshold and Quartz draw transform while probing only
+// one destination pixel at a time. A non-black corner rules out replacement;
+// an all-dark image or failed probe takes the unchanged full backdrop path.
+static BOOL LCHasLightCorner(CGImageRef source, size_t w, size_t h) {
+    unsigned char px[4]={0};
+    CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
+    if (!space) return NO;
+    CGContextRef ctx=CGBitmapContextCreate(px, 1, 1, 8, 4, space,
+                                         (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!ctx) return NO;
+    const size_t corners[4][2]={{0,0},{w-1,0},{0,h-1},{w-1,h-1}};
+    BOOL light=NO;
+    for (int i=0;i<4 && !light;++i) {
+        memset(px,0,sizeof(px));
+        CGContextSaveGState(ctx);
+        CGContextTranslateCTM(ctx,-(CGFloat)corners[i][0],1+(CGFloat)corners[i][1]);
+        CGContextScaleCTM(ctx,1,-1);
+        CGContextDrawImage(ctx,CGRectMake(0,0,(CGFloat)w,(CGFloat)h),source);
+        CGContextRestoreGState(ctx);
+        light=px[0]>18 || px[1]>18 || px[2]>18;
+    }
+    CGContextRelease(ctx);
+    return light;
+}
+
+static CGImageRef LCOriginalMaterialPhoto(CGImageSourceRef src) {
+    CFStringRef type=CGImageSourceGetType(src);
+    if (!type || !CFEqual(type,CFSTR("public.jpeg"))) return NULL;
+    NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL));
+    if (!props) return NULL;
+    NSNumber *orientation=props[(__bridge NSString*)kCGImagePropertyOrientation];
+    NSUInteger w=[props[(__bridge NSString*)kCGImagePropertyPixelWidth] unsignedIntegerValue];
+    NSUInteger h=[props[(__bridge NSString*)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+    if ((orientation && orientation.unsignedIntegerValue!=1) || !w || !h || w>1024 || h>1024 ||
+        [props[(__bridge NSString*)kCGImagePropertyDepth] integerValue]!=8 ||
+        ![props[(__bridge NSString*)kCGImagePropertyColorModel] isEqual:(__bridge NSString*)kCGImagePropertyColorModelRGB]) return NULL;
+    CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,NULL);
+    if (!image) return NULL;
+    CGColorSpaceRef space=CGImageGetColorSpace(image);
+    CGImageAlphaInfo alpha=CGImageGetAlphaInfo(image);
+    CFStringRef color=space?CGColorSpaceGetName(space):NULL;
+    if (CGImageGetWidth(image)!=w || CGImageGetHeight(image)!=h ||
+        CGImageGetBitsPerComponent(image)!=8 || !space || CGColorSpaceGetModel(space)!=kCGColorSpaceModelRGB ||
+        !color || !CFEqual(color,kCGColorSpaceSRGB) ||
+        (alpha!=kCGImageAlphaNone && alpha!=kCGImageAlphaNoneSkipFirst && alpha!=kCGImageAlphaNoneSkipLast)) {
+        CGImageRelease(image);return NULL;
+    }
+    return image;
+}
+
 /// A few plates (the gothic arch) are cut out on black. Paint that backdrop
 /// with the stone color so the corners are wall, not holes.
-static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
+static CGImageRef LCFillBlackBackdrop(CGImageRef source, BOOL materialOnly) {
     size_t w = CGImageGetWidth(source);
     size_t h = CGImageGetHeight(source);
     if (w < 8 || h < 8) {
         return CGImageRetain(source);
     }
+    if (materialOnly && LCHasLightCorner(source,w,h)) return CGImageRetain(source);
     size_t stride = w * 4;
     unsigned char *px = calloc(h * stride, 1);
     if (!px) {
@@ -142,46 +208,94 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
     return image ? image : CGImageRetain(source);
 }
 
+// Keep the legacy processed thumbnail for LCTexture's averageColor and aspect
+// contracts. Renderer-only callers need neither that 16x16 tint downsample nor
+// a new full-size thumbnail when the JPEG is already correctly sized/upright.
+// A direct source can have a different Quartz average downsample even though
+// its full-resolution sRGB pixels are identical; do not use it for that API.
+static CGImageRef LCLoadPhoto(NSString *path, BOOL materialOnly, BOOL *original) {
+    if (original) *original = NO;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!src) return NULL;
+    CGImageRef cg = materialOnly ? LCOriginalMaterialPhoto(src) : NULL;
+    BOOL direct = cg != NULL;
+    if (!cg) {
+        NSDictionary *opts = @{
+            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @1024,
+            (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
+        };
+        cg = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)opts);
+    }
+    CFRelease(src);
+    if (!cg) return NULL;
+    CGImageRef filled = LCFillBlackBackdrop(cg,materialOnly);
+    // Repaired backgrounds produce a new raster, even at the original size.
+    if (original) *original = direct && filled == cg;
+    CGImageRelease(cg);
+    return filled;
+}
+
+static LCColor *LCFallbackPhotoColor(void) {
+    return [LCColor colorWithRed:0.55 green:0.52 blue:0.48 alpha:1];
+}
+
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record {
+    return [self materialForRecord:record usesOriginal:NULL];
+}
+
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL *)original {
+    if (HReviewSkip(HReviewTextures)) {
+        if (original) *original = NO;
+        return LCTexturedPhotoMaterial(record,(__bridge CGImageRef)HReviewWhitePixel());
+    }
+    CGImageRef image = LCLoadPhoto(record.path, YES, original);
+    LCRequirePhotoRaster(record,image);
+    if (!image) return LCFlatPhotoMaterial(LCFallbackPhotoColor());
+    SCNMaterial *material = LCTexturedPhotoMaterial(record,image);
+    // A renderer or a review may substitute another binding. A masonry
+    // crop may reuse only the exact original image, with its source extent.
+    if (original && material.diffuse.contents != (__bridge id)image) *original = NO;
+    CGImageRelease(image);
+    return material;
+}
+
 - (void)ensureLoaded {
     if (_loaded) {
         return;
     }
     _loaded = YES;
     _imageAspect = 1.f;
-    _averageColor = [LCColor colorWithRed:0.55 green:0.52 blue:0.48 alpha:1];
-    _material = [self flatColor:_averageColor];
-    NSURL *url = [NSURL fileURLWithPath:self.path];
-    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
-    if (!src) {
+    _averageColor = LCFallbackPhotoColor();
+    _material = LCFlatPhotoMaterial(_averageColor);
+    if (HReviewSkip(HReviewTextures)) {
+        // Geometry uses the authored/calibrated ratio even when the photo
+        // raster is omitted from a measurement.
+        _material=LCTexturedPhotoMaterial(self,(__bridge CGImageRef)HReviewWhitePixel());
+        if (self.pixelSize.x > 0 && self.pixelSize.y > 0)
+            _imageAspect = self.pixelSize.x / self.pixelSize.y;
         return;
     }
-    NSDictionary *opts = @{
-        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @(_maxPixelSize ?: 1024),
-        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
-        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
-    };
-    CGImageRef cg = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)opts);
-    CFRelease(src);
-    if (!cg) {
-        return;
-    }
-    CGImageRef filled = LCFillBlackBackdrop(cg);
-    CGImageRelease(cg);
-    cg = filled;
+    CGImageRef cg = LCLoadPhoto(self.path, NO, NULL);
+    LCRequirePhotoRaster(self,cg);
+    if (!cg) return;
     size_t w = CGImageGetWidth(cg);
     size_t h = CGImageGetHeight(cg);
     if (w > 0 && h > 0) {
         _imageAspect = (float)w / (float)h;
     }
     _averageColor = [self averageOf:cg];
-    LCImage *image = LCWrapImage(cg);
+    _material = LCTexturedPhotoMaterial(self,cg);
     CGImageRelease(cg);
-    _material = [self textured:image];
 }
 
 - (float)aspect {
     [self ensureLoaded];
     float a = _imageAspect < 0.05f ? 1.f : _imageAspect;
+    // Odd source widths can round by half a pixel during offline reduction.
+    // Preserve the actual authored wall aspect, not that raster rounding.
+    if (LCSeparatePhotoCalibration(self)) a=self.pixelSize.x/self.pixelSize.y;
     if (self.rows > 1) {
         a *= (float)self.rows;
     }

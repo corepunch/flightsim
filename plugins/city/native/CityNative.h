@@ -12,6 +12,13 @@ HCityClock HCityClockForRoots(NSArray<NSURL *> *roots);
 float HCityClockHour(HCityClock clock,double simulationSeconds);
 float LCCityHour(double simulationSeconds,double daySeconds,float initialHour);
 
+// The same public designation goes on the original coach and its fitted stop board.
+NS_INLINE NSString *LCCityServiceNumber(NSString *identifier) {
+    if(identifier.length==1 && [identifier rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound)
+        return [@"0" stringByAppendingString:identifier];
+    return identifier;
+}
+
 // MARK: - Traffic conflicts
 
 typedef struct {
@@ -27,6 +34,14 @@ BOOL LCTrafficFindConflict(const simd_float2 *a, NSUInteger aCount,
 BOOL LCTrafficFindConflictAtGrade(const simd_float2 *a, const float * _Nullable ay, NSUInteger aCount,
                                   const simd_float2 *b, const float * _Nullable by, NSUInteger bCount,
                                   float distance, float separationWeight, BOOL preferEarlierA, LCTrafficConflict *conflict);
+
+// Supplemental right-of-way only when the predicted opposing crossing is on the
+// surveyed lane. Existing on-ramps retain their unconditional yield semantics.
+typedef struct {
+    NSUInteger start, end;
+    simd_float2 point, direction;
+    float along, across;
+} LCYieldScope;
 
 // MARK: - Road guidance
 
@@ -59,6 +74,26 @@ static inline simd_float2 HVec(NSValue *box) {
     [box getValue:&value size:sizeof(value)];
     return (simd_float2){value.x,value.y};
 }
+// Immutable surveyed route points. Retain one native float2 stream, not a
+// pointer array of individually boxed coordinates. Existing NSArray clients
+// can still request NSValue objects explicitly; simulation uses typed reads.
+@interface HRoutePointPath : NSArray<NSValue *>
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (nullable instancetype)initWithPointData:(NSData *)data;
+/// Point (not byte) range in a shared immutable native float2 store.
+- (nullable instancetype)initWithPointStorage:(NSData *)storage range:(NSRange)range;
+@property(nonatomic, readonly) NSData *pointStorage;
+@property(nonatomic, readonly) NSRange pointRange;
+- (simd_float2)pointAtIndex:(NSUInteger)index;
+/// Explicit compatibility snapshot for a legacy mutable/actor-owned route.
+/// Do not cache this on the surveyed path or use it for point queries.
+- (NSArray<NSValue *> *)boxedPoints;
+@end
+static inline simd_float2 HRoutePointAt(NSArray<NSValue *> *path,NSUInteger index) {
+    if ([path isKindOfClass:HRoutePointPath.class]) return [(HRoutePointPath *)path pointAtIndex:index];
+    return HVec(path[index]);
+}
 typedef struct { simd_float2 center, half; float yaw; } HBarrier;
 static inline NSValue *HBarrierValue(HBarrier b) {
     float fields[5] = {b.center.x,b.center.y,b.half.x,b.half.y,b.yaw};
@@ -74,7 +109,27 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 @end
 @protocol HSignal <NSObject>
 - (BOOL)allowsWalkingAt:(float)time;
+@optional
+// Earliest legal entry at or after this simulation time (not time to clear).
+- (float)nextWalkingTimeAt:(float)time;
 @end
+// An actual painted, unsignalized crossing on native ground or a local deck. The
+// native map validates the exact lane stop point and the actual paint span;
+// the game supplies live pedestrian occupancy, never a fake signal clock.
+@interface LCLocalZebraApproach : NSObject
+@property(nonatomic,readonly) NSInteger flow,stopSegment;
+@property(nonatomic,readonly) float stopOffset,sight;
+@property(nonatomic,readonly) simd_float2 stopPoint,normal;
+@end
+@interface LCLocalZebraCrossing : NSObject
+@property(nonatomic,readonly) NSInteger walk;
+@property(nonatomic,readonly) BOOL ground;
+@property(nonatomic,readonly) simd_float2 first,last,direction,normal;
+@property(nonatomic,readonly) float length,deckMin,deckMax,paintHalfWidth,level;
+@property(nonatomic,readonly) NSArray<NSArray<NSValue *> *> *curbApproaches;
+@property(nonatomic,readonly) NSArray<LCLocalZebraApproach *> *approaches;
+@end
+
 @protocol HCity <NSObject>
 @property(nonatomic, readonly) simd_float2 low, high;
 @property(nonatomic, readonly) BOOL hasSignals;
@@ -100,12 +155,28 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 - (float)cameraScale:(simd_float3)focus boom:(simd_float3)boom;
 - (void)strike:(simd_float2)origin direction:(simd_float2)direction reach:(float)reach height:(float)height time:(float)time;
 @optional
+@property(nonatomic,readonly) NSArray<LCLocalZebraCrossing *> *localYieldCrossings;
+// Spatial lookup contains the real crossing and its certified foot approaches.
+- (NSArray<LCLocalZebraCrossing *> *)localYieldCrossingsAt:(simd_float2)point;
+// Ground and existing road decks are unchanged. Only a foot actor can
+// enter a station, one physical riser at a time; NAN is a blocked step.
+- (float)pedestrianStepFrom:(simd_float2)from to:(simd_float2)to height:(float)height radius:(float)radius;
+- (float)pedestrianSurface:(simd_float2)point from:(nullable NSNumber *)height;
+// Predict travel for a schedule display/offer only. No signal/traffic state is modified.
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time;
 - (float)hourAtSimulationTime:(double)seconds;
 @property(nonatomic,readonly,nullable) id<HNavigation> navigation;
+// Optional independently fitted site cars follow the original public parking slots.
+// Addresses remain stable across city edits; away windows affect streaming only.
+@property(nonatomic,readonly,nullable) NSArray<NSDictionary *> *fittedParking;
 // Additional validated finite routes indexed after legacy through flows.
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+// Pre-fit optional curb geometry on existing directed ground flows; never a spawn.
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 // Optional scheduled, finite closed service circuits, indexed after trips.
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
+// Unseeded finite private service, appended after buses.
+@property(nonatomic, readonly, nullable) NSDictionary *yardService;
 @property(nonatomic, readonly) NSInteger throughFlowCount;
 - (nullable NSArray<NSNumber *> *)flowSpawns:(NSInteger)flow;
 // Optional absolute drivable surface elevations, one native float per route point.
@@ -114,12 +185,17 @@ static inline HBarrier HBarrierUnbox(NSValue *box) {
 // Expanded, validated optional posted speed zones (native float m/s per point).
 - (nullable NSData *)flowSpeedProfile:(NSInteger)flow;
 - (nullable NSIndexSet *)flowYieldSegments:(NSInteger)flow;
+- (nullable NSData *)flowYieldScopes:(NSInteger)flow; // packed LCYieldScope array
 - (nullable NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level;
 // Cheap surveyed heightfield, not contact mesh generation. Only traffic
 // separation uses this approximation; player contact still uses surface:.
 - (float)trafficGround:(simd_float2)point;
 // Opt in only when blocks:/surface: for walking never change with gameplay.
 - (BOOL)staticWalkCollision;
+// Exact generic HPR5 public bench. Contact may exclude only its own tested
+// fixture; no building, rail or unrelated obstacle is ignored.
+- (BOOL)hasPublicBench:(NSUInteger)index at:(simd_float3)center yaw:(float)yaw;
+- (BOOL)publicBench:(NSUInteger)index clearAt:(simd_float2)p radius:(float)radius floor:(float)floor;
 @required
 @end
 id<HCity> _Nullable HCityOpen(NSURL *directory, NSArray<NSURL *> *roots, NSData *layout, NSError **error);
@@ -140,11 +216,18 @@ static inline HShadow HShadowValue(NSValue *value) {
     [value getValue:&shadow size:sizeof(shadow)];
     return shadow;
 }
+// Select the process-wide city budget before creating presentation assets.
+// Tools without a game manifest keep the full range unless explicitly overridden.
+float HCityConfigureView(NSDictionary * _Nullable presentation);
 @protocol HCityPresentation <NSObject>
-@property(nonatomic,readonly) float nightLighting;
+@property(nonatomic,readonly) float nightLighting,viewDistance;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end
 id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
-CGImageRef _Nullable HCityChart(id<HCity> map);
+NSData * _Nullable HCityChartData(id<HCity> map);
+BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
+                         void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
+BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^ _Nullable draw)(uint32_t rgb, CGPathRef path));
+BOOL HCityReadChart(id<HCity> map, void (^ _Nullable draw)(uint32_t rgb, CGPathRef path));
 NS_ASSUME_NONNULL_END

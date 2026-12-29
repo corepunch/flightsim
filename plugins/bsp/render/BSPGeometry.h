@@ -1,6 +1,7 @@
 #pragma once
 #import "BSPFormat.h"
 #import "BSPWorld.h"
+#import "BSPDirectFixture.h"
 
 // A page owns chart placement and a one-luxel bilinear gutter. Coordinates stay
 // in pixels until the last face is packed and the page's actual height is known.
@@ -11,15 +12,29 @@
 - (CGImageRef)newImageWithColorSpace:(CGColorSpaceRef)space CF_RETURNS_RETAINED;
 @end
 
+// A BSP shader and its actual lightmap atlas form one level-local binding.
+// Spatial batches with the same full variant share it; no process-global
+// cache or per-node material reassignment is needed.
+@interface BSPMaterialBindings : NSObject
+- (SCNMaterial *)bindSource:(SCNMaterial *)source name:(NSString *)name lightmap:(CGImageRef)image;
+- (void)finishRegistration;
+- (void)enumerateMaterials:(WorldStaticMaterialVisitor)visitor;
+@end
+
 typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; simd_float4 color; } BSPVertex;
 @interface BSPDrawBatch : NSObject
 @property(nonatomic) SCNMaterial *material;
 @property(nonatomic) NSString *name;
-@property(nonatomic) NSMutableData *vertices,*indices;
+@property(nonatomic,readonly) NSMutableData *indices;
+@property(nonatomic,readonly) NSUInteger vertexCount;
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors;
+- (void)appendVertex:(BSPVertex)vertex;
+- (void)orientTrianglesToNormals;
 @property(nonatomic) NSMutableIndexSet *clusters;
-@property(nonatomic) BOOL alwaysVisible, vertexColors;
+@property(nonatomic) BOOL alwaysVisible, receivesDirectFixture;
 @property(nonatomic) NSUInteger page;
-- (SCNNode *)nodeWithImage:(CGImageRef)image authoredUVs:(BOOL)authored;
+- (SCNNode *)nodeWithImage:(CGImageRef)image bindings:(BSPMaterialBindings *)bindings;
 @end
 
 // BSPX MATERIALVERTS v1. The Quake II face still owns its lighting projection.
@@ -35,7 +50,7 @@ typedef struct { float xyz[3],diffuse[2],detail[2]; } BSPMaterialVertex;
 NSData *BSPDecodeLightmapJPEG(NSData *file, Lump lump);
 
 // Load the static world model in a Quake III IBSP v46 file.
-SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility);
+SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct, BSPMaterialBindings *bindings, NSData *patchGrid);
 @interface BSPQuake3Visibility : BSPVisibility
 - (instancetype)initWithFile:(NSData *)file;
 @end

@@ -1,0 +1,9 @@
+{
+  "textureSets": ["ts_people_crew"],
+  "title": "Driftline",
+  "base": "KestrelFrontier",
+  "mode": "local",
+  "packages": ["world-triggers", "mesh", "locomotion", "bsp", "sandbox", "character-pack"],
+  "providers": {"world": "corepunch.bsp"},
+  "locales": ["en"]
+}

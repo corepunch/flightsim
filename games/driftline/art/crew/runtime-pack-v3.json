@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "version": "flightdeck-v3",
+  "project": "corepunch/flightsim:Driftline",
+  "jointCount": 22,
+  "provenance": {
+    "body": "Original project-owned section-built Harbor body geometry and UVs only; independent authored 22-joint garment rig; no GTA-derived binding or matrices.",
+    "wardrobe": "Original garment patterns, insignia and boot charts using Poly Haven Fabric Pattern 07, Fabric Leather 01 and Metal Plate 02 (CC0 photographs); preserved project-owned garment, hand and hairline pixels.",
+    "motion": "Six owner-authorized Adobe Mixamo locomotion clips retargeted to the independently authored Driftline rig. No raw third-party takes in this pack. Integrated project runtime only; not a redistribution license for the individual files.",
+    "verifiedSource": "d26032e75da2b6c0328d550e472624aadb3a7766",
+    "scope": "Owner-only licensed working asset cache. Do not publicly redistribute these standalone packages or project-private authored texture masters.",
+    "faceFinish": "One original full beard removed on player; original street/local moustaches kept byte-identical. Original owner-authored ImageGen master SHA256 1aa3199fa66c35a4980776afaab605e3f059baaad16585972e0e2a221f38cd46. Actor.usdc unchanged; identical native idle/camera/22-joint binding. No third-party game texture.",
+    "priorManifestSha256": "46a3927fc9ebbd68073ecfab8fd4dfb2b5ac74384b0716428bc4acd99ee2278c"
+  },
+  "files": {
+    "people/hoodie.usdz": {
+      "bytes": 232666,
+      "sha256": "62bad78b814972a44949b092128cccdc8ddee131acaa935dbd709deede9466d0"
+    },
+    "people/idle-female.usdz": {
+      "bytes": 203092,
+      "sha256": "381774733cbf799a9f09f813208409560077c286634eba5ee39b3813a45138ec"
+    },
+    "people/idle.usdz": {
+      "bytes": 94353,
+      "sha256": "2e991362ec1619301f1510470d6bacc0c9dfba6ae6acd396b98b9b1b53c89ecd"
+    },
+    "people/local.usdz": {
+      "bytes": 256173,
+      "sha256": "fd94a7b3db9ac69c58d8d739da1f5d13807336ce033c3a2f7d118d6b2843a2d9"
+    },
+    "people/motions.json": {
+      "bytes": 913,
+      "sha256": "e24e4211f2f78ac65ffa9176b26b136d342f3dd77d3dadf84e03b8f29af3a2cc"
+    },
+    "people/player.usdz": {
+      "bytes": 528139,
+      "sha256": "09d1b19bf884d8c4221edfce9751e72674f904461c091319d953ca161c8a5493"
+    },
+    "people/run-female.usdz": {
+      "bytes": 58162,
+      "sha256": "b7b7284dc86f41d5449929af947cf73494036a3a4f6048e67b7b3f6d2ab58eea"
+    },
+    "people/run.usdz": {
+      "bytes": 22081,
+      "sha256": "20d8574f0c1ad7763b86e85686773c4f974ad479685526d3433d85852a3a043c"
+    },
+    "people/street.usdz": {
+      "bytes": 255589,
+      "sha256": "05bec07361a5c587d5831770dd999108b8e1c25c74c4dec13e0f0b64a813a06b"
+    },
+    "people/walk-female.usdz": {
+      "bytes": 34545,
+      "sha256": "ddc34914b6d93cdd5caacf2752121699407a85750ed6087911d68354fb2099bd"
+    },
+    "people/walk.usdz": {
+      "bytes": 31922,
+      "sha256": "c4c710806bcdd284b0111a0ad1d6df69b86ea57837c1f4d849bc27a572c8613b"
+    },
+    "people/woman.usdz": {
+      "bytes": 220573,
+      "sha256": "69a17da3e1b2c95a557910ea0556c20ad8f65efdb5b545a5a7b6d70a19c5b176"
+    }
+  }
+}

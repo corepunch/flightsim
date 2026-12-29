@@ -1,0 +1,32 @@
+newmtl PropRubber
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/proprubber.jpg
+
+newmtl PropIron
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propiron.jpg
+
+newmtl PropIvory
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propivory.jpg
+
+newmtl PropGreen
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propgreen.jpg
+
+newmtl PropSteel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propsteel.jpg
+
+newmtl PropScreen
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-screens.png
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl Light
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+

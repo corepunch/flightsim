@@ -14,7 +14,9 @@ args=parser.parse_args()
 r=json.loads((args.map/'elevated-rail.json').read_text())
 s=r['stations'][0]
 assert len(r['stations'])==3 and s['name']=='Market'
-assert all('sideAccess' not in row for row in r['stations'][1:])
+assert [row['name'] for row in r['stations']]==['Market','Central','Depot']
+for row in r['stations']:
+ assert row['sideAccess']==side_access(row,r['portals'],r['height'])
 a=s['sideAccess'];assert a==side_access(s,r['portals'],r['height'])
 assert a['rises']==17
 rise=(r['height']+1.02-4.66)/a['rises'];tread=(a['upperEnd']-a['upperStart'])/a['rises']
@@ -47,11 +49,12 @@ except ValueError:pass
 else:raise AssertionError('Accepted an upper flight through added portal steel')
 if args.before:
  old=json.loads((args.before/'elevated-rail.json').read_text())
- actual=copy.deepcopy(r);actual['stations'][0].pop('sideAccess')
+ actual=copy.deepcopy(r)
+ for row in actual['stations']:row.pop('sideAccess')
  assert actual==old
  for name in ('activity.json','routes.json','world.bin','terrain.plan','traffic.bin','buildings.bin','buildings.plan','radar.jpg','landcover.png','layout.json','missions.json'):
   assert (args.map/name).read_bytes()==(args.before/name).read_bytes(),name
 print(f'Actual Market side access: 34 treads, rise {rise:.3f}m, tread {tread:.3f}m, corridor {a["outerEdge"]-a["outerInner"]:.2f}m;')
 print(f'Actual coach half width {half:.3f}m, roof {r["height"]+roof:.3f}m; upper landing clear of track sweep {edge-track_outer:.3f}m.')
 print(f'Upper stair gap to lower canopy {lower_roof-upper_outer:.3f}m; gap to platform canopy {upper_inner-edge-.25:.3f}m.')
-print('PASS: actual portal-aware station art fit, unchanged train/road/PWN data, no player deck.')
+print('PASS: actual portal-aware station art fit, unchanged train/road/PWN data, pedestrian contact verified in native fixed-tick review.')

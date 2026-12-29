@@ -256,7 +256,23 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
 }
 @end
 
-@implementation LCRegionalBuilding
+@interface LCRegionalBuilding ()
+@property(nonatomic,readwrite) uint32_t facadeVariation;
+@end
+
+@implementation LCRegionalBuilding {
+    LCPhotoSource *_photographicSource;
+}
+@synthesize facadeVariation=_facadeVariation;
+- (LCPhotoSource *)photographicSource {
+    @synchronized(self) {
+        if(!_photographicSource)_photographicSource=LCSelectPhotoElevationSource(self);
+        return _photographicSource;
+    }
+}
+- (void)setFacadeVariation:(uint32_t)variation {
+    @synchronized(self) {_facadeVariation=variation;_photographicSource=nil;}
+}
 - (instancetype)initWithReader:(LCMeshReader *)reader {
     if (!(self = [super init])) return nil;
     _bottom = LCReadMeshMeters(reader);
@@ -269,8 +285,12 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
     uint8_t code = LCReadMeshByte(reader);
     _use = code & 31;
     NSUInteger contours = LCReadMeshShort(reader), sides = LCReadMeshShort(reader);
-    if (reader->failed || _style > LCBuildingStyleHistoric || (code & 128) || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
+    if (reader->failed || _style > LCBuildingStyleCivicClock || !LCBuildingUseValid(_use) || !contours || !_floors || _wear > 3 ||
         _top <= _street || _top <= _bottom) return LCInvalidPlan(reader);
+    if (code & 128) {
+        _districtArt=LCReadMeshByte(reader);
+        if (!_districtArt || !LCDistrictArtProfile(_districtArt)) return LCInvalidPlan(reader);
+    }
     if (code & 32) _roofDetails = [[LCBuildingRoof alloc] initWithReader:reader];
     if (code & 64) _facade = [[LCBuildingFacade alloc] initWithReader:reader];
     if (reader->failed) return nil;
@@ -344,6 +364,7 @@ static NSArray<LCBuildingShop *> *LCReadShops(LCMeshReader *reader, NSUInteger c
 }
 
 - (void)calculateLayoutWithGround:(float)ground {
+    _facadeVariation=LCFacadeMix(_seed);
     LCStoreys layout = LCLayoutStoreys(_top - _street, (int32_t)_floors, ground);
     _streetHeight = layout.street;
     _storey = layout.upperCount ? layout.upper : layout.street;
@@ -401,9 +422,40 @@ static id LCPlanError(NSError **error) {
     return nil;
 }
 
+// Give actual nearby, similarly built parcels different points on a colour
+// wheel. No textures are loaded by this parser. This acts only within the
+// existing streaming cell; a missing adjoining cell can never change a facade.
+// Fixed plan order and a parcel's stable seed break equal-cost ties.
+static void LCSeparateNeighborAppearances(NSArray<LCRegionalBuilding *> *plans) {
+    NSMutableArray<LCRegionalBuilding *> *done=[NSMutableArray array];
+    for(LCRegionalBuilding *p in plans) {
+        if(p.floors<2||p.open||LCDetachedUse(p.use)||(p.style==LCBuildingStyleFactory||p.style==LCBuildingStyleIndustrialLandmark||LCBuildingLandmarkSolid(p.style)))continue;
+        float cost[8]={};
+        for(LCRegionalBuilding *n in done) {
+            BOOL office=p.style==LCBuildingStyleOffice||p.style==LCBuildingStyleModern||p.style==LCBuildingStyleArtDeco||p.style==LCBuildingStyleGrandHotel||p.style==LCBuildingStyleModernGlass||p.style==LCBuildingStyleClassicalCivic||p.style==LCBuildingStyleSeasideHotel;
+            BOOL other=n.style==LCBuildingStyleOffice||n.style==LCBuildingStyleModern||n.style==LCBuildingStyleArtDeco||n.style==LCBuildingStyleGrandHotel||n.style==LCBuildingStyleModernGlass||n.style==LCBuildingStyleClassicalCivic||n.style==LCBuildingStyleSeasideHotel;
+            if(office!=other || p.districtArt!=n.districtArt)continue;
+            simd_float2 gap=simd_max((simd_float2){0},simd_max(p.low.xz-n.high.xz,n.low.xz-p.high.xz));
+            float d=simd_length(gap); if(d>=45)continue;
+            for(unsigned k=0;k<8;k++) {
+                uint32_t phase=p.facadeVariation+k*0x20000000u;
+                uint32_t delta=phase-n.facadeVariation;
+                float angular=MIN(delta,(uint32_t)(0u-delta))*(1.f/4294967296.f);
+                cost[k]+=(1-d/45.f)*fmaxf(0,.27f-angular);
+            }
+        }
+        unsigned best=0;
+        for(unsigned k=1;k<8;k++)if(cost[k]<cost[best])best=k;
+        p.facadeVariation+=best*0x20000000u;
+        [done addObject:p];
+    }
+}
+
 @implementation LCRegionalPlans {
     NSData *_bytes;
     NSArray<NSValue *> *_cells;
+    LCGround _siteGround;
+    NSMapTable<NSNumber *,NSArray<LCRegionalBuilding *> *> *_residentCells;
 }
 - (instancetype)initWithData:(NSData *)data error:(NSError **)error {
     if (!(self = [super init])) return nil;
@@ -425,10 +477,21 @@ static id LCPlanError(NSError **error) {
     if (reader.failed || end != data.length) return LCPlanError(error);
     _bytes = [data copy];
     _cells = [cells copy];
+    _residentCells = [NSMapTable strongToWeakObjectsMapTable];
     return self;
 }
 
-- (NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError **)error {
+- (LCGround)siteGround { @synchronized(self) { return _siteGround; } }
+- (void)setSiteGround:(LCGround)siteGround {
+    @synchronized(self) {
+        _siteGround = [siteGround copy];
+        // A new ground context must not reach an older decoded plan. Existing
+        // retained readers keep their own immutable previous context.
+        [_residentCells removeAllObjects];
+    }
+}
+
+- (NSArray<LCRegionalBuilding *> *)decodePlansForKey:(NSInteger)key ground:(LCGround)ground error:(NSError **)error {
     if (key < 0 || (NSUInteger)key >= _cells.count) return LCPlanError(error);
     NSRange range = _cells[key].rangeValue;
     if (!range.length) return @[];
@@ -440,8 +503,31 @@ static id LCPlanError(NSError **error) {
     while (reader.offset < data.length) {
         LCRegionalBuilding *plan = [[LCRegionalBuilding alloc] initWithReader:&reader];
         if (!plan) return LCPlanError(error);
+        plan.siteGround = ground;
         [plans addObject:plan];
     }
+    LCSeparateNeighborAppearances(plans);
     return [plans copy];
+}
+
+- (NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError **)error {
+    return [self decodePlansForKey:key ground:self.siteGround error:error];
+}
+
+- (NSArray<LCRegionalBuilding *> *)residentPlansForKey:(NSInteger)key error:(NSError **)error {
+    if (key < 0 || (NSUInteger)key >= _cells.count) return LCPlanError(error);
+    if (!_cells[key].rangeValue.length) return @[];
+    // The short cell decode and neighbour-facade assignment form one
+    // publication: concurrent physics/render queries cannot install two
+    // mutable copies, race a new ground context, or resurrect an old cell.
+    @synchronized(self) {
+        NSNumber *number=@(key);
+        NSArray<LCRegionalBuilding *> *plans=[_residentCells objectForKey:number];
+        if (!plans) {
+            plans=[self decodePlansForKey:key ground:_siteGround error:error];
+            if (plans) [_residentCells setObject:plans forKey:number];
+        }
+        return plans;
+    }
 }
 @end

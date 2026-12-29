@@ -6,6 +6,16 @@
 #import "Input.h"
 #import "Net.h"
 
+#if TARGET_OS_OSX
+/// AppKit keyboard, pointer, gestures and focus. The same logical overlay
+/// receives input whether SceneKit or the final-drawable backend displays it.
+@interface DesktopControlsView : NSView
+@property(nonatomic,strong) Input *input;
+@property(nonatomic,strong) id inputScreen;
+- (void)releaseMouse;
+@end
+#endif
+
 // MARK: - GameView
 
 // SCNView that routes platform controls to Input and taps/clicks to the front end.
@@ -93,7 +103,8 @@ NSSet<NSString *> *StoreReceiptPayloadProducts(NSData *payload);
 BOOL StoreRatingRequest(void);
 
 // MARK: - Local mode
-@class SceneKitRefresh;
+@class SceneKitRefresh, DesktopFinalSurface;
+@protocol FXPolygonHUD;
 // Native single-player modes share the platform view, input, overlays and
 // render backend, and own only their simulation and presentation.
 @protocol LocalGameMode <NSObject>
@@ -108,6 +119,8 @@ BOOL StoreRatingRequest(void);
 #if TARGET_OS_OSX
 @optional
 @property(nonatomic, readonly) BOOL usesRelativeMouseLook;
+- (instancetype)initWithPolygonRefresh:(SceneKitRefresh *)refresh size:(CGSize)size;
+@property(nonatomic, readonly) id<FXPolygonHUD,ScreenInput> polygonHUD;
 #endif
 @end
 
@@ -168,6 +181,11 @@ BOOL StoreRatingRequest(void);
 @end
 
 @interface LocalHost : Host
+#if TARGET_OS_OSX
++ (BOOL)canUseFinalColorHUD;
++ (BOOL)usesPolygonHUD;
+- (instancetype)initWithSurface:(DesktopFinalSurface *)surface controls:(DesktopControlsView *)controls input:(Input *)input;
+#endif
 @end
 
 @interface CampaignHost : Host

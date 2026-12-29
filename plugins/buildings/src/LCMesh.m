@@ -172,9 +172,11 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
     return [self vertex:p normal:n uv:uv color:(vector_float4){light, light, light, 1}];
 }
 
-- (void)setAlpha:(float)alpha atVertex:(uint32_t)index {
-    NSParameterAssert(index < self.vertexCount);
-    ((vector_float4 *)_colors.mutableBytes)[index].w = alpha;
+- (void)setColorW:(float)value atVertex:(uint32_t)index {
+    if (index >= self.vertexCount)
+        [NSException raise:NSRangeException format:@"Color vertex %u is outside the mesh batch",index];
+    vector_float4 *colors = _colors.mutableBytes;
+    colors[index].w = value;
 }
 
 - (NSMutableData *)indicesForSlot:(NSInteger)slot {
@@ -207,6 +209,58 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
     uint32_t i = self.vertexCount - 4;
     uint32_t indices[] = {i, i + 1, i + 2, i, i + 2, i + 3};
     [[self indicesForSlot:slot] appendBytes:indices length:sizeof(indices)];
+}
+
+// Compact in insertion order after all vertex edits. The table stores
+// offsets into the compacted prefix, never a second copy of the attributes.
+- (void)mergeMatchingVertices {
+    NSUInteger count = _vertices.length / LCMeshStride;
+    if (count < 2 || count > UINT32_MAX || count > SIZE_MAX / 32) return;
+    for (NSData *group in _indices.objectEnumerator) {
+        const uint32_t *ids = group.bytes;
+        for (NSUInteger i=0; i<group.length/sizeof(*ids); ++i)
+            if (ids[i] >= count) return;
+    }
+
+    NSUInteger capacity = 4;
+    while (capacity < 2*count) capacity *= 2;
+    uint32_t *slots = calloc(capacity + count, sizeof(uint32_t));
+    if (!slots) return;
+    uint32_t *remap = slots + capacity;
+    uint8_t *vertices = _vertices.mutableBytes, *colors = _colors.mutableBytes;
+    const size_t paint = sizeof(vector_float4);
+    uint32_t used = 0;
+    for (NSUInteger i=0; i<count; ++i) {
+        uint8_t *v = vertices + i*LCMeshStride, *c = colors + i*paint;
+        uint32_t words[(LCMeshStride+sizeof(vector_float4))/sizeof(uint32_t)];
+        memcpy(words,v,LCMeshStride);
+        memcpy(words+LCMeshStride/sizeof(uint32_t),c,paint);
+        uint32_t hash = 2166136261u;
+        for (NSUInteger k=0; k<sizeof(words)/sizeof(*words); ++k) hash = (hash ^ words[k])*16777619u;
+        NSUInteger slot = (hash ^ (hash>>16)) & (capacity-1);
+        while (slots[slot]) {
+            NSUInteger j = slots[slot]-1;
+            if (!memcmp(vertices+j*LCMeshStride,v,LCMeshStride) && !memcmp(colors+j*paint,c,paint)) break;
+            slot = (slot+1) & (capacity-1);
+        }
+        if (!slots[slot]) {
+            if (used != i) {
+                memcpy(vertices+used*LCMeshStride,v,LCMeshStride);
+                memcpy(colors+used*paint,c,paint);
+            }
+            slots[slot] = ++used;
+        }
+        remap[i] = slots[slot]-1;
+    }
+    if (used < count) {
+        for (NSMutableData *group in _indices.objectEnumerator) {
+            uint32_t *ids = group.mutableBytes;
+            for (NSUInteger i=0; i<group.length/sizeof(*ids); ++i) ids[i] = remap[ids[i]];
+        }
+        _vertices.length = used*LCMeshStride;
+        _colors.length = used*paint;
+    }
+    free(slots);
 }
 
 - (LCMesh *)mesh {

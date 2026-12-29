@@ -63,7 +63,7 @@ def runtime_aliases(paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=GAME / "models")
+    parser.add_argument("--out", type=Path, default=GAME / "data/people")
     parser.add_argument("--clip", metavar=("SLOT", "MIXAMO_FBX"), nargs=2, action="append", required=True)
     args = parser.parse_args()
     clips = {slot: Path(path).resolve() for slot, path in args.clip}

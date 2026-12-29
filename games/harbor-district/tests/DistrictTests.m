@@ -41,8 +41,8 @@ static void CheckAxes(void) {
             const simd_float4 *colors = mesh.colors.bytes;
             const float *vertices = mesh.vertices.bytes;
             for (int i = 0; i < 3; ++i) {
-                HCheck(fabsf(vertices[i*8+6]-LCRoadAxisWalk(line,edge).x)<.001f);
-                HCheck(fabsf(colors[i].w-i*.5f)<.001f && fabsf(vertices[i*8+7]-width*i*.5f)<.001f);
+                HCheck(fabsf(colors[i].w-LCRoadAxisWalk(line,edge).x)<.001f);
+                HCheck(fabsf(vertices[i*8+6]-i*.5f)<.001f && fabsf(vertices[i*8+7]-width*i*.5f)<.001f);
             }
         }
     }
@@ -180,7 +180,14 @@ static void CheckRoadRepair(void) {
     LCCityTriangle face = {{-1,0,-3},{-1,0,3},{1,0,-3}};
     LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return .5f+.2f*p.x+.05f*p.y; });
     LCMesh *mesh = batch.mesh;
-    HCheck(mesh.vertices.length);
+    // This face clips to four corners. A second stamp starts after the first fan.
+    HCheck(mesh.vertices.length==4*LCMeshStride && mesh.groups.count==1);
+    LCRoadStampDraw(repair,face,batch,^float(Point2 p) { return 1; });
+    LCMesh *pair = batch.mesh;
+    const uint32_t expected[] = {0,1,2,0,2,3,4,5,6,4,6,7};
+    NSData *indices = pair.groups.firstObject.indices;
+    HCheck(pair.vertices.length==8*LCMeshStride && indices.length==sizeof(expected));
+    HCheck(!memcmp(indices.bytes,expected,sizeof(expected)));
     const float *v = mesh.vertices.bytes;
     const simd_float4 *colors = mesh.colors.bytes;
     for (NSUInteger i = 0; i < mesh.vertices.length/(8*sizeof(float)); ++i, v+=8) {
@@ -217,29 +224,13 @@ static void CheckMotions(void) {
         HCheck(![[people URLByAppendingPathComponent:[HVehicleTake(HCarExitTake(side),profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
     }
     HCheck([[people URLByAppendingPathComponent:@"vehicle-motion.json"] checkResourceIsReachableAndReturnError:NULL]);
-    float rate;
-    float speeds[]={.4f,1.5f,2,2.5f,4.5f,6.5f,9},scale=1.79f/1.88f;
     for (HMotionSet *family in @[set,female]) {
-        HCheck([[family slotForGait:HGaitIdle speed:0 scale:1 rate:&rate] isEqual:@"idle"] && rate==1);
-        for (int i=0;i<sizeof(speeds)/sizeof(*speeds);i++) {
-            float speed=speeds[i];
-            HGait gait=HGaitForSpeed(HGaitIdle,speed);
-            NSString *slot=[family slotForGait:gait speed:speed scale:scale rate:&rate];
-            HMovement *movement=[family movement:slot];
-            if (gait==HGaitRun) HCheck(movement==family.run);
-            HCheck(fabsf(speed-rate*movement.metresPerSecond*scale)<.0001f);
-        }
-        for (HMovement *movement in @[family.walk,family.run]) {
-            double phase[]={0,.3,.5,.95};
-            for (int i=0;i<4;i++) {
-                double offset=[movement offsetForPhase:phase[i] duration:2];
-                double delta=(offset/2-movement.leftStance)*movement.strides-phase[i];
-                HCheck(fabs(delta-round(delta))<1e-6);
-            }
-        }
-        HCheck([[family slotForGait:HGaitWalk speed:family.walk.metresPerSecond scale:.8f rate:&rate] isEqual:@"walk"]);
-        HCheck(fabsf(rate-1.25f)<.0001f);
+        for (HMovement *movement in @[family.walk,family.run])
+            HCheck(movement.strides>0 && movement.metresPerSecond>0 &&
+                   movement.leftStance>=0 && movement.leftStance<1);
     }
+    // Shared CharacterAnimationTests own the actual distance clock, source
+    // phase, transition continuity and partition invariance.
     NSURL *url=[people URLByAppendingPathComponent:@"motions.json"];
     NSData *manifest=[NSData dataWithContentsOfURL:url];HCheck(manifest);
     NSDictionary *json=[NSJSONSerialization JSONObjectWithData:manifest options:0 error:&error];
@@ -389,6 +380,7 @@ static void CheckGround(LCCityMap *map) {
         simd_int2 cell = [map cell:samples[i]];
         LCMesh *ground = Ground(map,LCSurveyGridKey(map.grid,cell.x,cell.y));
         const float *v = ground.vertices.bytes;
+        const simd_float4 *colors = ground.colors.bytes;
         double area = 0;
         for (LCMeshGroup *group in ground.groups) {
             [materials addIndex:group.slot];
@@ -399,7 +391,7 @@ static void CheckGround(LCCityMap *map) {
                 for (NSUInteger i = 0; i < n; ++i) {
                     uint32_t a = ix[i], b = ix[i%3==2 ? i-2 : i+1];
                     float distance = simd_distance(Vertex(v,a).xz,Vertex(v,b).xz);
-                    HCheck(fabsf(v[8*a+6]-v[8*b+6])<=distance+.001f);
+                    HCheck(fabsf(colors[a].w-colors[b].w)<=distance+.001f);
                 }
             }
             for (NSUInteger i = 0; i < n; i+=3) {
@@ -578,6 +570,89 @@ static void CheckHomeCarports(LCCityMap *map) {
     printf("PASS: %lu fitted residential carports: packed roof and four post collision match; fleet-sized real driveway ingress clear.\n",(unsigned long)rows.count);
 }
 
+
+// All optional parking assets are original native cars on the old physical
+// apron. Check the same body/barrier layer when leaving toward its curb.
+static void CheckFittedParking(LCCityMap *map) {
+    NSDictionary *layout=LCReadCityJSON(map.directory,@"layout.json",nil);
+    NSDictionary *activity=LCReadCityJSON(map.directory,@"activity.json",nil);
+    NSArray *homes=activity[@"fittedParking"],*witness=layout[@"fittedParking"],*curb=activity[@"parked"];
+    if(!homes.count){HCheck(!witness.count);return;}
+    HCheck(homes.count==witness.count&&homes.count==map.fittedParking.count&&map.parkingCount==curb.count+homes.count);
+    NSArray *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:nil];
+    NSDictionary *byID=[NSDictionary dictionaryWithObjects:models forKeys:[models valueForKey:@"identifier"]];
+    NSMutableSet *addresses=[NSMutableSet set];
+    NSArray<HCarTracks *> *generic=[HCarTracks entryTracksWithError:nil];HCheck(generic.count==2);
+    NSMutableArray<HCar *> *stationary=[NSMutableArray arrayWithCapacity:map.parkingCount];
+    for(NSInteger j=0;j<map.parkingCount;++j){
+        simd_float3 p=[map parkingPose:j];HCarModel *m=byID[[map parkingModel:j]];HCheck(m);
+        [stationary addObject:[[HCar alloc]initWithID:[NSString stringWithFormat:@"survey-%ld",(long)j] position:p.xy yaw:p.z style:j+2 model:m]];
+    }
+    NSUInteger night=0,noon=0,samples=0,homesCount=0,extraCurb=0,streetNoon=0,streetNight=0,doors=0;
+    for(NSUInteger i=0;i<curb.count;++i){
+        NSArray *p=curb[i];simd_float3 native=[map parkingPose:i];
+        HCheck(native.x==[p[0] floatValue]&&native.y==[p[1] floatValue]&&native.z==[p[2] floatValue]&&
+               [[map parkingModel:i] isEqual:activity[@"parkedModels"][i]]);
+    }
+    for(NSUInteger i=0;i<homes.count;++i) {
+        NSDictionary *row=homes[i],*detail=witness[i];NSNumber *address=row[@"address"];
+        HCheck([address isEqual:detail[@"address"]]&&![addresses containsObject:address]);[addresses addObject:address];
+        HCarModel *m=byID[row[@"model"]];HCheck(m);
+        simd_float3 pose=[map parkingPose:curb.count+i];Point2 point=pose.xy;
+        BOOL home=[row[@"kind"] isEqual:@"home"];Point2 mouth=point;
+        HCheck([map parkingModel:curb.count+i]&&[[map parkingModel:curb.count+i] isEqual:row[@"model"]]);
+        if(home){
+            homesCount++;mouth=CarportPoint(detail[@"access"][2]);Point2 door=CarportPoint(detail[@"door"]);
+            Point2 edge=CarportPoint(detail[@"roadEdge"]),stage=CarportPoint(detail[@"staging"]),axis=simd_normalize(mouth-point);
+            HCheck(fabsf((edge.x-point.x)*axis.y-(edge.y-point.y)*axis.x)<.003f&&
+                   simd_dot(edge-point,axis)>0&&simd_dot(mouth-edge,axis)>.099f&&
+                   simd_dot(stage-point,axis)>=-.002f&&simd_dot(edge-stage,axis)>0);
+            HCheck(simd_distance(point,CarportPoint(detail[@"access"][1]))<.002f&&simd_dot(HForward(pose.z),simd_normalize(mouth-point))>.999f);
+            HCheck(![map blocks:door radius:.38f altitude:[map surface:door from:nil]+1 travelHeight:nil]);
+        } else {
+            HCheck([row[@"kind"] isEqual:@"curb"]);extraCurb++;
+        }
+        float length=simd_distance(point,mouth);int n=home?MAX(1,(int)ceilf(length/.20f)):1;
+        for(int k=0;k<=n;++k) {
+            Point2 p=simd_mix(point,mouth,(float)k/n);NSNumber *level=[map groundSurfaceAt:p];HCheck(level);
+            // The barrier oracle includes posts, walls, actual street fixtures
+            // and selected ground layer; a shelter roof at safe headroom is
+            // deliberately not an imaginary full-height collision box.
+            BOOL safe=YES;
+            for(NSValue *box in [map barriersNear:p radius:simd_length(m.halfSize)+.22f level:level.floatValue]){
+                HBarrier b=HBarrierUnbox(box);
+                if(HFootprintsOverlap(p,pose.z,m.halfSize,b.center,-b.yaw,b.half,0))safe=NO;
+            }
+            if(!safe)fprintf(stderr,"PRIVATE COLLISION address %s sample %d/%d at %.3f,%.3f\n",address.stringValue.UTF8String,k,n,p.x,p.y);
+            HCheck(safe);samples++;
+        }
+        HCar *car=stationary[curb.count+i];float floor=[map surface:car.position from:nil];
+        NSMutableArray<HCar *> *neighbor=[NSMutableArray array];
+        for(HCar *other in stationary)if(other!=car&&simd_distance(car.position,other.position)<9)[neighbor addObject:other];
+        HCarClear free=^BOOL(simd_float2 p){
+            if(![map contains:p margin:.38f]||[map blocks:p radius:.38f altitude:-INFINITY travelHeight:@(floor)]||[map surface:p from:@(floor)]<0)return NO;
+            for(HCar *other in neighbor)if([other bodyDistanceTo:p]<.38f)return NO;
+            return YES;
+        };
+        BOOL doorClear=NO;
+        for(HCarTracks *profile in generic){
+            HCarTracks *take=[profile fittedTo:m];
+            if(![take doorClearOn:car free:free])continue;
+            Point2 stance=[car worldPoint:take.stance],from=home?CarportPoint(detail[@"door"]):stance;
+            if(free(stance)&&free(from)&&[car approachFrom:from to:take.stance clear:free]){doorClear=YES;break;}
+        }
+        if(!doorClear)fprintf(stderr,"NO ACTUAL CAR DOOR address %s model %s at %.3f,%.3f\n",address.stringValue.UTF8String,m.identifier.UTF8String,point.x,point.y);
+        HCheck(doorClear);doors++;
+        NSArray *away=row[@"away"];float lo=away.count?[away[0] floatValue]:0,hi=away.count?[away[1] floatValue]:0;
+        BOOL nightPresent=!away.count||(lo<hi?0<lo:0>=hi),noonPresent=!away.count||(lo<hi?(12<lo||12>=hi):(12>=hi&&12<lo));
+        if(home){night+=nightPresent;noon+=noonPresent;}else{streetNight+=nightPresent;streetNoon+=noonPresent;}
+    }
+    HCheck(homesCount>0&&night>noon&&noon>0&&night<=homesCount);
+    HCheck(extraCurb>0&&streetNoon>=streetNight&&streetNoon<=extraCurb&&doors==homes.count);
+    printf("All %lu fitted cars admit an actual native vehicle-specific entry track with every old and supplemental parked body reserved.\n",(unsigned long)doors);
+    printf("PASS: %lu privately fitted addresses (%lu noon/%lu midnight) and %lu extra curb sites (%lu noon/%lu midnight); %lu actual grounded body samples; all %lu original public identities and models unchanged.\n",(unsigned long)homesCount,(unsigned long)noon,(unsigned long)night,(unsigned long)extraCurb,(unsigned long)streetNoon,(unsigned long)streetNight,(unsigned long)samples,(unsigned long)curb.count);
+}
+
 void HCheckDistrict(void) {
     CheckAxes();
     CheckFootways();
@@ -596,5 +671,6 @@ void HCheckDistrict(void) {
     CheckGround(map);
     CheckParking(world);
     CheckHomeCarports(map);
+    CheckFittedParking(map);
     puts("PASS: District bounds, street surfaces, rail and collision.");
 }

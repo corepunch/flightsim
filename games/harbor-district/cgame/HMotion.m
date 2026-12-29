@@ -1,5 +1,5 @@
 #import "Harbor.h"
-#include "../../../plugins/locomotion/Locomotion.h"
+#import <CommonCrypto/CommonDigest.h>
 #include <math.h>
 
 static NSString *HMotionString(id value) {
@@ -34,9 +34,6 @@ static NSNumber *HMotionNumber(id value) {
     return self;
 }
 
-- (double)offsetForPhase:(double)phase duration:(double)duration {
-    return LocomotionPhaseOffset(phase, _strides, _leftStance, duration);
-}
 @end
 
 @implementation HMotionSet {
@@ -96,14 +93,6 @@ static NSNumber *HMotionNumber(id value) {
     return nil;
 }
 
-- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate {
-    if (gait==HGaitIdle) {*rate=1;return @"idle";}
-    NSString *slot=gait==HGaitRun ? @"run" : @"walk";
-    HMovement *movement=[self movement:slot];
-    *rate=LocomotionPlaybackRate(speed,scale,movement.metresPerSecond);
-    return slot;
-}
-
 + (instancetype)load:(NSURL *)directory error:(NSError **)error {
     NSData *data=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"motions.json"] options:0 error:error];
     return data ? [self decode:data error:error] : nil;
@@ -133,3 +122,78 @@ static HMotionSet *HCharacterLibrary(void) {
 }
 NSArray<NSString *> *HCivilianCast(void) { return HCharacterLibrary().civilianCast; }
 float HAppearanceHeight(NSString *appearance) { return [HCharacterLibrary() heightForAppearance:appearance]; }
+NSString *HAppearanceFamily(NSString *appearance) {
+    HMotionSet *library=HCharacterLibrary(), *family=[library motionForAppearance:appearance];
+    return family == library ? @"male" : family == library.female ? @"female" : nil;
+}
+
+@interface HBenchMotion ()
+@property(nonatomic, readwrite, copy) NSString *take;
+@property(nonatomic, readwrite) float frames,idleStart,idleEnd;
+@property(nonatomic, copy) NSData *root;
+@end
+@implementation HBenchMotion
+- (simd_float2)rootAtFrame:(float)frame {
+    float f=HClamp(frame,0,self.frames-1);NSInteger lo=(NSInteger)floorf(f),hi=MIN((NSInteger)self.frames-1,lo+1);
+    const simd_float2 *points=self.root.bytes;return points[lo]+(f-lo)*(points[hi]-points[lo]);
+}
+@end
+
+// Optional but fail-closed. A missing or corrupt clip does not create a seated
+// actor. The only approved runtime take is the exact cooked CC BY recording.
+static BOOL HBenchFileMatches(NSURL *url,NSString *hash,NSUInteger maximum) {
+    if(!HString(hash)||hash.length!=64)return NO;
+    NSData *file=[NSData dataWithContentsOfURL:url];if(file.length<32||file.length>maximum)return NO;
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(file.bytes,(CC_LONG)file.length,digest);
+    NSMutableString *hex=[NSMutableString string];for(int i=0;i<CC_SHA256_DIGEST_LENGTH;++i)[hex appendFormat:@"%02x",digest[i]];
+    return [hex isEqual:hash];
+}
+HBenchMotion *HBenchMotionForAppearance(NSString *appearance) {
+    if(!appearance||[appearance isEqualToString:@"player"])return nil;
+    static NSDictionary *manifest;static NSURL *directory;static NSMutableDictionary *cache;static dispatch_once_t once;
+    dispatch_once(&once,^{
+        cache=[NSMutableDictionary dictionary];
+        for(NSURL *root in HDataDirectories()) {
+            NSURL *dir=[root URLByAppendingPathComponent:@"people"];
+            if(![NSFileManager.defaultManager fileExistsAtPath:[dir URLByAppendingPathComponent:@"motions.json"].path])continue;
+            directory=dir;NSData *data=[NSData dataWithContentsOfURL:[dir URLByAppendingPathComponent:@"bench-motion.json"]];
+            if(data)manifest=HMotionDictionary([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);break;
+        }
+        if(!HNumber(manifest[@"version"])||[manifest[@"version"] intValue]!=1||![manifest[@"source"] isKindOfClass:NSDictionary.class]||
+           ![manifest[@"source"][@"sha256"] isEqual:@"1acd3e21201c577a182d2ac144d3f513ee5e6cb7e7510e3dfbce991a21817b63"]||
+           !HNumber(manifest[@"fps"])||[manifest[@"fps"] intValue]!=30||
+           !HBenchFileMatches([[directory URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"street-props/bench.hprop"],manifest[@"benchMeshSha256"],1024*1024))manifest=nil;
+    });
+    if(!manifest)return nil;id existing=cache[appearance];if(existing)return existing==NSNull.null?nil:existing;
+    cache[appearance]=NSNull.null;NSDictionary *row=HMotionDictionary(HMotionDictionary(manifest[@"cast"])[appearance]);
+    NSString *take=HMotionString(row[@"take"]),*hash=HMotionString(row[@"sha256"]);
+    if(![take isEqual:[@"bench-" stringByAppendingString:appearance]]||hash.length!=64||
+       !HNumber(row[@"height"])||fabsf([row[@"height"] floatValue]-HAppearanceHeight(appearance))>.001f||
+       !HBenchFileMatches([directory URLByAppendingPathComponent:[appearance stringByAppendingPathExtension:@"usdz"]],row[@"bodySha256"],4*1024*1024))return nil;
+    if(!HNumber(manifest[@"frames"])||!HNumber(manifest[@"idleStart"])||!HNumber(manifest[@"idleEnd"]))return nil;
+    NSInteger frames=[manifest[@"frames"] integerValue],a=[manifest[@"idleStart"] integerValue],b=[manifest[@"idleEnd"] integerValue];
+    NSArray *samples=row[@"rootMM"];if(frames<31||frames>300||a<20||b<=a||b>=frames-20||![samples isKindOfClass:NSArray.class]||samples.count!=frames)return nil;
+    NSMutableData *points=[NSMutableData dataWithCapacity:frames*sizeof(simd_float2)];simd_float2 previous={0,0};
+    for(NSArray *pair in samples){if(![pair isKindOfClass:NSArray.class]||pair.count!=2||!HNumber(pair[0])||!HNumber(pair[1]))return nil;
+        simd_float2 q={[pair[0] floatValue]*.001f,[pair[1] floatValue]*.001f};
+        if(fabsf(q.x)>.12f||q.y<.13f||q.y>.82f||(points.length&&simd_distance(previous,q)>.07f))return nil;
+        [points appendBytes:&q length:sizeof(q)];previous=q;}
+    const simd_float2 *q=points.bytes;if(simd_distance(q[a],q[b])>.02f||fabsf(q[0].y-.68f)>.02f||q[frames-1].y<.7f)return nil;
+    if(!HBenchFileMatches([directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]],hash,1024*1024))return nil;
+    HBenchMotion *motion=[HBenchMotion new];motion.take=take;motion.frames=frames;motion.idleStart=a;motion.idleEnd=b;motion.root=points;cache[appearance]=motion;return motion;
+}
+
+// Resident clothing is a stable visual subdivision of an existing
+// appearance; it does not change the actor's casting, movement or route.
+NSUInteger HResidentClothVariant(NSString *identity) {
+    if (![identity hasPrefix:@"resident-"] || identity.length<=9) return 0;
+    const unsigned char *p=(const unsigned char *)identity.UTF8String+9;
+    uint32_t h=2166136261u;
+    while (*p) {
+        if (*p<'0'||*p>'9') return 0;
+        h^=*p++; h*=16777619u;
+    }
+    h^=h>>16;h*=0x7feb352du;h^=h>>15;h*=0x846ca68bu;h^=h>>16;
+    return h&3u;
+}
+

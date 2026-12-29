@@ -176,7 +176,7 @@ static void RunStencil(NSURL *root,NSURL *output) {
     HWorld *world = ReviewWorld(root);
     LCCityMap *city = (LCCityMap *)world.city;
     NSArray *palette = ReviewPalette(city);
-    ReviewRequire(HCityChart(city)!=NULL,@"Cannot load survey images");
+    ReviewRequire(HCityReadChart(city,nil),@"Cannot load city chart");
     simd_float2 start = world.player.position;
     LCRegionalBuilding *plan;
     LCBuildingWall *wall;

@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "ts_urban_sky/horizon",
+  "texture": "horizon.png",
+  "sha256": "e29dbca549dbabf3a2c37a62576b20382e04659393c1dcac190db8d28c717a9f",
+  "width": 512,
+  "height": 256,
+  "format": "RGB8 display-referred",
+  "topRGB": [
+    150,
+    184,
+    212
+  ],
+  "clearHorizonRGB": [
+    0.6033768057823181,
+    0.6861100792884827,
+    0.7681781649589539
+  ],
+  "overcastHorizonRGB": [
+    0.47705474495887756,
+    0.4890470504760742,
+    0.5183664560317993
+  ],
+  "sides": [
+    "forward",
+    "mirror",
+    "forward",
+    "mirror"
+  ],
+  "zenith": "solid",
+  "lower": "mirror same tile if visible",
+  "recipe": "cook_horizon_tile.py / 2048x512 exact archived upper source, projection onto a 512x256 horizontal cube face, approved clear tone and solid top edge",
+  "sources": [
+    {
+      "role": "clear cloud structure and original horizon measurement",
+      "name": "kloofendal_48d_partly_cloudy_puresky.jpg",
+      "sourceURL": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+      "license": "CC0-1.0",
+      "masterSHA256": "2bdd7abe32f1d2f7a626e0a6e45bb808313f29bd41d758eacbdba91560e93f04",
+      "legacyUpperSHA256": "cee6c0e362860bec31e2d35a1b5104b3aa4fded8350d9a93c70ecfbbc0832c57"
+    },
+    {
+      "role": "reference overcast horizon color only; no runtime image",
+      "name": "kloofendal_overcast_puresky.jpg",
+      "sourceURL": "https://polyhaven.com/a/kloofendal_overcast_puresky",
+      "license": "CC0-1.0",
+      "masterSHA256": "8c43b53c187c8b2fa7c492fb2c40743f1d460fb47935456ea701c740a35d4ce7",
+      "legacyUpperSHA256": "214afe9e2cd426c8ede926916df0f5dc15d3be1934e72ad1bfc871c48b2ecb48"
+    }
+  ]
+}

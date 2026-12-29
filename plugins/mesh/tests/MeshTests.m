@@ -21,9 +21,112 @@ static void CheckWheelProfile(void) {
     assert(element.primitiveCount == 1 && element.bytesPerIndex == 2);
 }
 
+static void CheckInterleavedSources(void) {
+    // Includes non-unit and negative values. A layout change must be lossless.
+    const float p[]={1,2,-3, 4,-5,6}, n[]={0,1,0, -1,0,0};
+    const float uv[]={-1.25f,3, .5f,.25f}, c[]={1,.5f,-1,7, 0,1,2,3};
+    NSArray<SCNGeometrySource *> *planes=@[
+        MeshFloatSource([NSData dataWithBytes:p length:sizeof(p)],SCNGeometrySourceSemanticVertex,3,0,12),
+        MeshFloatSource([NSData dataWithBytes:n length:sizeof(n)],SCNGeometrySourceSemanticNormal,3,0,12),
+        MeshFloatSource([NSData dataWithBytes:uv length:sizeof(uv)],SCNGeometrySourceSemanticTexcoord,2,0,8),
+        MeshFloatSource([NSData dataWithBytes:c length:sizeof(c)],SCNGeometrySourceSemanticColor,4,0,16)];
+    NSArray<SCNGeometrySource *> *packed=MeshInterleaveFloatSources(planes);
+    assert(packed.count==planes.count && packed!=planes);
+    NSData *stream=packed.firstObject.data;
+    assert(stream.length==96);
+    NSInteger offset=0;
+    for (NSUInteger i=0;i<planes.count;i++) {
+        SCNGeometrySource *src=planes[i], *dst=packed[i];
+        assert(dst.data==stream && dst.dataOffset==offset && dst.dataStride==48 && dst.vectorCount==2);
+        assert([dst.semantic isEqual:src.semantic] && dst.componentsPerVector==src.componentsPerVector);
+        for (NSInteger row=0;row<2;row++)
+            assert(!memcmp((const uint8_t *)stream.bytes+offset+row*48,
+                           (const uint8_t *)src.data.bytes+row*src.dataStride,src.dataStride));
+        offset+=src.dataStride;
+    }
+    assert(MeshInterleaveFloatSources(packed)==packed);
+    NSArray *mismatched=@[planes[0], MeshFloatSource([NSData dataWithBytes:n length:12],
+                                                     SCNGeometrySourceSemanticNormal,3,0,12)];
+    assert(MeshInterleaveFloatSources(mismatched)==mismatched);
+}
+
+static void CheckIndexPacking(void) {
+    const uint32_t indices[]={0,65535,1};
+    NSData *wide=[NSData dataWithBytes:indices length:sizeof indices];
+    SCNGeometryElement *compact=MeshCompactTriangleElement(wide,65536);
+    assert(compact.bytesPerIndex==2 && compact.data.length==6 && compact.primitiveCount==1);
+    uint32_t value=UINT32_MAX;
+    for(NSUInteger i=0;i<3;i++) assert(MeshReadIndex(compact,i,&value) && value==indices[i]);
+    assert(!MeshReadIndex(compact,3,&value));
+    assert(!MeshReadIndex(compact,0,NULL));
+    SCNGeometryElement *low = MeshCompactTriangleElement(wide,70000);
+    assert(low.bytesPerIndex==2 && [low.data isEqual:compact.data]);
+    // The boundary is inclusive (65,536 vertices), but a real 65,537th
+    // vertex selects the full-width stream without truncation.
+    const uint32_t large[]={0,65536,1};
+    wide=[NSData dataWithBytes:large length:sizeof large];
+    SCNGeometryElement *full=MeshCompactTriangleElement(wide,65537);
+    assert(full.bytesPerIndex==4 && full.data.length==12);
+    for(NSUInteger i=0;i<3;i++) assert(MeshReadIndex(full,i,&value) && value==large[i]);
+    assert(!MeshReadIndex(full,3,&value));
+    assert(!MeshCompactTriangleElement(wide,65536)); // invalid index, not truncation
+    assert(!MeshCompactTriangleElement([NSMutableData dataWithLength:4],3));
+    assert(!MeshCompactTriangleElement(NSData.data,3));
+}
+
+static void CheckIndexOwnership(void) {
+    NSHashTable<NSData *> *pool=MeshCreateIndexPool16();
+    // Exercise the real cache, not a surrogate weak table. SceneKit transactions
+    // are a separate owner of geometry when primitiveRange changes.
+    __weak NSData *firstRetired=nil;
+    @autoreleasepool {
+        NSMutableArray<NSData *> *keep=[NSMutableArray new];
+        for (unsigned i=0;i<MeshIndex16MaxEntries+64;i++) {
+            NSMutableData *source=[NSMutableData dataWithLength:120];
+            ((uint16_t *)source.mutableBytes)[0]=(uint16_t)i;
+            NSData *frozen=MeshCanonicalIndexData16(pool,source);
+            [keep addObject:frozen];
+            if (i==0) firstRetired=frozen;
+            if (i<MeshIndex16MaxEntries) assert([pool member:source]==frozen);
+            else assert(![pool member:source]);
+        }
+        assert(keep.count==320 && pool.allObjects.count==MeshIndex16MaxEntries);
+    }
+    assert(!firstRetired && pool.allObjects.count==0); // Zero payloads retained after retirement.
+    @autoreleasepool {
+        NSMutableData *source=[NSMutableData dataWithLength:240];
+        for (uint16_t i=0;i<120;i++) ((uint16_t *)source.mutableBytes)[i]=i;
+        NSData *bytes=MeshCanonicalIndexData16(pool,source);
+        assert(bytes==MeshCanonicalIndexData16(pool,[source mutableCopy]));
+        assert(pool.allObjects.count==1 && bytes.length==240);
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+        SCNGeometryElement *a=MeshPooledTriangleElement16(pool,source);
+        SCNGeometryElement *b=MeshPooledTriangleElement16(pool,[source mutableCopy]);
+        assert(a!=b);
+        assert(a.data==b.data);
+        assert(a.data==bytes);
+        assert(a.bytesPerIndex==2 && a.primitiveCount==40);
+        a.primitiveRange=NSMakeRange(1,2);
+        assert(!NSEqualRanges(a.primitiveRange,b.primitiveRange));
+        ((uint16_t *)source.mutableBytes)[0]=17;
+        uint32_t first=99;
+        assert(MeshReadIndex(b,0,&first) && first==0);
+        SCNGeometryElement *c=MeshPooledTriangleElement16(pool,source);
+        assert(c.data!=a.data && MeshReadIndex(c,0,&first) && first==17);
+        [SCNTransaction commit];[SCNTransaction flush];
+    }
+    NSHashTable *fresh=MeshCreateIndexPool16();
+    NSMutableData *large=[NSMutableData dataWithLength:(MeshIndex16MaxBytes/6+1)*6];
+    NSData *copy=MeshCanonicalIndexData16(fresh,large);
+    assert(copy.length==large.length && !fresh.allObjects.count && copy!=large);
+}
+
 int main(void) {
     @autoreleasepool {
         CheckWheelProfile();
+        CheckInterleavedSources();
+        CheckIndexPacking();
+        CheckIndexOwnership();
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
         assert(mesh.isEmpty);
         [mesh box:0 origin:simd_make_float3(1, 2, 3) basis:matrix_identity_float3x3

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "default": "cold-return",
+  "levels": [
+    {
+      "id": "cold-return",
+      "title": "Cold Return"
+    },
+    {
+      "id": "perihelion-relay",
+      "title": "Perihelion Relay",
+      "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "freight-transfer",
+      "title": "03 \u00b7 Dead Freight"
+    },
+    {
+      "id": "thermal-plant",
+      "title": "04 \u00b7 Thermal Debt"
+    },
+    {
+      "id": "flooded-maintenance",
+      "title": "05 \u00b7 The Sump",
+      "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "quarantine-infirmary",
+      "title": "06 \u00b7 Quarantine Ward",
+      "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "memory-archive",
+      "title": "07 \u00b7 The Archive",
+      "surfacePalette": "original-overlay-v1"
+    },
+    {
+      "id": "vector-control",
+      "title": "08 \u00b7 Vector Interchange"
+    },
+    {
+      "id": "outer-habitat",
+      "title": "09 \u00b7 Outer Habitat"
+    }
+  ]
+}

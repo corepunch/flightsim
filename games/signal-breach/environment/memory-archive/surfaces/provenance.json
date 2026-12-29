@@ -1,0 +1,91 @@
+{
+  "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+  "outputs": {
+    "archive-bronze.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim periodic diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/bronze",
+      "sha256": "92d7c1f82c6d899084ed586d3af21f9170ac65b8d7ff2b8f74a5aff7221ea021",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "archive-cold.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim periodic diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/cold",
+      "sha256": "b70f9ad987116ebcd6de11ccb58cd16f7b558704ef1b24f7679e8574f9bfa5da",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "archive-lane.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim periodic diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/lane",
+      "sha256": "18e86a9a037f0a2d4d3ded51344d45befa79b158ee33e69134b947b1ad86ca1f",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "archive-rack-face.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim fitted static-rack diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/rack-face",
+      "sha256": "821714c03026401f063d9874ef7546a267732d7c2aeffafaacb3ae1e70abafc3",
+      "size": [
+        64,
+        128
+      ],
+      "sources": []
+    },
+    "archive-rack-top.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim fitted static-rack diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/rack-top",
+      "sha256": "37474f7cdefb9d7ece8cad3014b106fa1dece691bfd5977163c82d0882b6c0b4",
+      "size": [
+        64,
+        64
+      ],
+      "sources": []
+    },
+    "archive-slate.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim periodic diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/slate",
+      "sha256": "09ff3ff3a7b623741286f066128e60b469fd3aee71cc227c2e5db5de526df413",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    },
+    "archive-vault.png": {
+      "alphaTest": false,
+      "authorship": "Original FlightSim periodic diffuse; no donor bitmap",
+      "generator": "games/signal-breach/tools/build_archive_surfaces.py",
+      "role": "archive/vault",
+      "sha256": "56dad6e3736de29c9e9576e14c017b317c19c7c532fa705a7e4f036ee7b5f8c0",
+      "size": [
+        128,
+        128
+      ],
+      "sources": []
+    }
+  },
+  "sources": {},
+  "version": 1
+}

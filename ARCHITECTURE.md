@@ -9,8 +9,9 @@ backend. The game decides what a tick means and which objects to draw.
 | --- | --- | --- | --- |
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HMode](games/harbor-district/cgame/HMode.m) implements `LocalGameMode` | [HSession](games/harbor-district/cgame/HSession.m) steps the Objective-C [world](games/harbor-district/cgame/HWorld.m) at 60 Hz. | [HCityPresentation](plugins/city/native/CityPresentation.m) supplies the environment. [HRenderer](games/harbor-district/cgame/HRenderer.m) presents actors and controls the camera. |
-| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and insect turns. | [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a staged tactical grid. |
+| [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and insect turns. | [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a bundled Quake III BSP plus its authored tactical grid. |
 | [Arcline](games/arcline/MIGRATION.md) | [ArclineMode](games/arcline/cgame/Arcline.m) implements `SceneGameMode` | `LocalHost` advances the race before SceneKit physics and forwards the post-physics callback. | `RaceTrackWorld` supplies the circuit through `WorldScene`. UIKit handles menus and the HUD. |
+| [Driftline](games/driftline/ARCHITECTURE.md) | [DriftlineRegister](games/driftline/game/DriftlineRegister.m) registers [DMode](games/driftline/cgame/DMode.m) | [DWorld](games/driftline/cgame/DWorld.m) steps hangar walking, `ShipMove` flight and the docked market. | [DRenderer](games/driftline/cgame/DRenderer.m) draws BSP interiors, prop meshes, inherited ships and capitals, and recolored Harbor crew. |
 
 The [Makefile](Makefile) selects engine subsystems from the resolved packages.
 Local games share platform startup, the frame clock and the rendering view.
@@ -26,6 +27,7 @@ Flight networking, missions and campaign screens are linked only when selected.
 | Crosswind 1944 campaign, Free Flight and 2K terrain | [Crosswind 1944](games/crosswind-1944/ARCHITECTURE.md) describes the sorties, terrain sectors and asset generators. |
 | Signal Breach movement, shots and turns | [Tactical orders](games/signal-breach/ARCHITECTURE.md#tactical-orders) connects board gestures, action points and combat. |
 | Harbor District gameplay, camera and HUD | [Harbor's map](games/harbor-district/ARCHITECTURE.md#where-to-make-a-change) connects `HMode`, `HSession`, `World` and the renderer. |
+| Driftline hangar, flight and trade | [Driftline](games/driftline/ARCHITECTURE.md) connects `DMode`, `DWorld`, `DTrade`, BSP interiors and the hangar renderer. |
 | City plugin | [City](plugins/city/README.md) owns survey loading, scenery, lighting and rail. Its [tools](plugins/city/tools) compile maps and pack environment assets. |
 | Harbor District tools | [Authoring tools](games/harbor-district/ARCHITECTURE.md#authoring-tools) lists the scripts and checks for each kind of content. |
 | Buildings plugin | [Buildings](plugins/buildings/README.md) provides the [mesh generator](plugins/buildings/src/LCBuilding.h) for Harbor District, the flight footprint adapter and [building textures](plugins/buildings/README.md#textures). The [studio](plugins/buildings/viewer/AppDelegate.m) and catalogue demo share [LCBuilding](plugins/buildings/src/LCBuilding.m) for storefronts, roof trim and equipment. [Buildings.mk](plugins/buildings/Buildings.mk) builds the native library. |
@@ -71,17 +73,18 @@ Libraries contribute build inputs without a startup hook.
 | [campaign](plugins/campaign/package.json) | flight, mission | [CampaignRegister](plugins/campaign/Campaign.m) registers the package. [CampaignHost](sources/app/CampaignHost.m) supplies engine services to the [menu module](plugins/campaign/ui/FrontEnd.m), which owns navigation, story, progress and the shop. |
 | [space](plugins/space/package.json) | flight | [SpaceRegister](plugins/space/Space.m) supplies the flight space provider for sky, dust and space objects. |
 | [terrain](plugins/terrain/package.json) | buildings | [TerrainRegister](plugins/terrain/Terrain.m) supplies surveyed and procedural terrain for flight games. |
-| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. |
-| [city](plugins/city/package.json) | buildings | [City.mk](plugins/city/City.mk) links the [survey and presentation APIs](plugins/city/native/CityNative.h), including conflict detection for sampled traffic paths. |
+| [buildings](plugins/buildings/package.json) | — | [Buildings.mk](plugins/buildings/Buildings.mk) links the shared building generator and survey code. [LCSceneMesh](plugins/buildings/scene-kit/LCSceneMesh.m) publishes static housing cells. `CITY_PACKED_BUILDINGS=1` opts into Metal vertex streams for native qualification. The default retains CPU-backed positions for SceneKit picking. |
+| [city](plugins/city/package.json) | buildings, sky, mesh | [City.mk](plugins/city/City.mk) links the [survey and presentation APIs](plugins/city/native/CityNative.h), including conflict detection for sampled traffic paths. [CityNavigation](plugins/city/src/CityNavigation.m) keeps exact XYZ floats and uses checked 16-bit edge IDs for route queries. [StreetPropRenderer](plugins/city/render/StreetPropRenderer.m) supplies HPR finishes on demand. Live geometry owns the resolved materials. [Plant catalogs](plugins/city/render/BlockPlantRenderer.m) follow cell lifetimes and canopy shading reads heights directly from HPR vertices. [SignalRenderer](plugins/city/render/SignalRenderer.m) maps independent traffic phases to five shared materials. `CITY_COMPILED_SIGNALS=1` opts into the compiled table for native qualification. Daytime shadow differences prevent enabling it by default. |
 | [bsp](plugins/bsp/package.json) | — | [BSPRegister](plugins/bsp/BSP.m) registers the [world loader](#world-renderers) for Quake II and III maps. |
 | [capture](plugins/capture/package.json) | — | [Capture.h](plugins/capture/Capture.h) provides fixed-rate frame sampling, SceneKit snapshots and an offline H.264 writer. |
 | [procedural](plugins/procedural/package.json) | — | [Procedural.h](plugins/procedural/Procedural.h) supplies seeded noise, texture baking, material channels and lettering on Apple platforms. |
 | [locomotion](plugins/locomotion/package.json) | — | [Locomotion.h](plugins/locomotion/Locomotion.h) advances waypoints with a frame time budget, tracks animation phase and solves paired foot placement from a supplied stance. |
+| [sandbox](plugins/sandbox/package.json) | locomotion | [Sandbox.h](plugins/sandbox/Sandbox.h) slides on-foot hulls against world bounds or `corepunch.bsp` traces, blends the follow camera between walking and vehicles, resolves proximity prompts and crew patrols, and tracks shared 0–5 wanted heat. |
 | [vehicle-damage](plugins/vehicle-damage/package.json) | — | [VehicleDamage.h](plugins/vehicle-damage/VehicleDamage.h) deforms panels, generates impact marks and animates detached parts from a vehicle profile. |
 | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
 | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
 | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
-| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes with 16-bit or 32-bit triangle buffers. |
+| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes and chooses index width by the largest referenced vertex per group. [MeshSurface](plugins/mesh/MeshSurface.m) binds a precompiled opaque program and a fixed table of linear base and emission colors. [SignalSurfaceReview](plugins/city/tests/SignalSurfaceReview.m) checks independent phases across pages. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
 
 The game manifest's `providers` map selects a linked implementation by role.
 A child inherits roles it leaves unset. [EngineRegistry](sources/shared/EngineRegistry.m)
@@ -121,8 +124,8 @@ headers only).
 | `net/` | [Packet core](sources/net/packet-core/DatagramHeader.h) shares sequence, acknowledgement and reliable retry state with Arcline. `NetChannel` handles flight fragmentation, `NetMsg` (bit-level codec), `NetProtocol` (deltas), transports (in-process loopback, UDP), LAN discovery. |
 | `refresh/` | The renderer as the client sees it, after Quake 2's `refexport_t`: register models while loading, then describe each frame (entities, player, camera, effects). [Refresh.h](sources/refresh/Refresh.h) defines the HUD and cockpit frame contracts. No renderer types cross it. |
 | `world/` | SceneKit scenery attachment, the shared `WorldRenderer` interface and `WorldScene` host. |
-| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. |
-| `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. |
+| `skeletal/` | [Skeletal](sources/skeletal/Skeletal.h) binds cloned meshes to instance joints and samples shared animation clips by ID and elapsed seconds. The macOS Harbor District bundle [cooks shared tracks](tools/characters/cook_stock_tracks.md) alongside the selected stock rigs. An absolute `HARBOR_STOCK_TRACKS_DIR` overrides that directory. An empty override, missing tracks or an incompatible armature selects the authored SceneKit clips. The optional [character-pack](plugins/character-pack/SkeletalLocalCharacterPack.h) library loads explicitly selected local rosters for Harbor District and Driftline. |
+| `render/` | `SceneKitRefresh`, the only Refresh backend, and what it draws with: ship views, exhaust, effects, cockpit and the FX recorder. The [shared hull palette](sources/render/HullMaterials.m) supplies `ApplyHullStyle` to ship and capital views. The [presentation module](sources/render/presentation/Presentation.h) owns exact local-transform submission stamps, independent of gameplay. |
 | `collision/` | `ModelInfo`: capital models' parts and subsystems for server traces and renderer dressing; baked-scene loading. |
 | `mission/` | The mission runtime (objectives, scripted events, scheduled arrivals and departures, win/lose rules) that runs a `LevelDef` against a `MissionWorld` the game supplies. Compiled with the game modules and linked into the app. |
 | `shop/` | The campaign wallet and purchase transactions. A local save commits credits, ownership and equipped items together. The checkout rules in `shared/shop-core` also serve Arcline's dealer, garage and tuning. |
@@ -145,6 +148,32 @@ lists use both stacks. On macOS, run the bundled executable with `--preview-ui`
 to inspect the production checklist and score controls in a resizable window.
 
 ## World renderers
+
+A renderer-owned mount submits its local pose through a small
+[presentation stamp](sources/render/presentation/Presentation.h). Only
+byte-identical component inputs already submitted by the same owner are
+skipped; parent transforms still propagate, a replacement mount begins with
+an empty stamp, and a local edit outside that owner invalidates it. The
+articulation stamp covers a separate fixed rest pose and live transform
+provider: unchanged rest poses need only one submission, every live pose is
+still submitted, and changing the rest inputs or leaving the live provider
+restores the authoritative fixed pose. Harbor's existing contact fit is the
+invalidation boundary for vehicle body and wheel mounts, not a new physics or
+visibility policy. Simulation, animation clocks, and render quality are
+untouched.
+Shader-value blocks use the same exact-submission contract. Driftline's
+dynamic per-instance materials keep their own last-submitted packed shader
+values; new material bindings or illumination providers invalidate that
+stamp. The actual world-light query, transformed direction and lighting
+formula still run on every frame, and the static BSP materials and
+irradiance stay independent.
+
+
+Run `make -f tools/review/PresentationChecks.mk check-presentation` to
+compare native local/world matrices through rest, motion, changed input,
+parent movement, and explicit invalidation. The same small exact-matrix
+review with `build/tools/PresentationReview --benchmark` reports paired CPU
+submission cost and native setter counts; this is not whole-game FPS.
 
 [SceneKitRefresh](sources/render/SceneKitRefresh.m) owns the SceneKit scene
 and camera. [WorldScene](sources/world/World.m) manages a replaceable scenery
@@ -183,6 +212,8 @@ per-vertex colors, and embedded 128 × 128 RGB lightmap pages. The loader
 tessellates the patch grids and interpolates the diffuse and lightmap UVs.
 The map compiler in `tools/bsp/` exports an editable Radiant map from convex
 solids and control grids, then runs q3map2 for BSP, visibility and lighting.
+Invisible [collision brushes](tools/bsp/README.md#quake-iii) pass light during
+the bake. Solid clips still block players and shots at runtime.
 Quake II face charts and the BSPX material and JPEG extensions remain
 supported for existing levels.
 
@@ -237,6 +268,10 @@ begin/think/disconnect, and the entity and player states to send). Only plain C 
 - A game with neither `game/` nor `cgame/` runs its base game's module (`game.json` "base").
 
 ## Data and contracts
+
+[The game directory contract](games/README.md#games) and its
+[portable character packs](games/README.md#character-packs) apply to every title;
+[flight-packs.sh](tools/flight-packs.sh) stages only recognized runtime roots.
 
 Game content is JSON in the game folder, found through the search path: the
 game's folder, then its base's, then the engine's `resources/`. A game ships only
@@ -335,7 +370,9 @@ if 6 at bottom_left 20 50 num 6 endif
   and either `destroyed` or `respawn`. Each native widget appears at most once.
 - A layout accepts up to 1,024 ASCII bytes and 16 text draws. The client
   owns fonts, localization, safe areas and drawing. [Harbor](games/harbor-district/cgame/HHUD.m)
-  supplies a local layout and its own widgets to the same compiler.
+  uses this compiler for its legacy overlay. On macOS its
+  [triangle HUD](docs/rendering/final-drawable-hud.md) submits the instrument
+  panel and chart directly to the display drawable through `FXHUDCanvas`.
 
 ### Screen trees
 

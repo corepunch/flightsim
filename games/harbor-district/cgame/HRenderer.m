@@ -1,4 +1,7 @@
 #import "Harbor.h"
+#import "../../../sources/render/ReviewModels.h"
+#import "HCharacterVisual.h"
+#import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 
 HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surface)(simd_float2)) {
@@ -18,62 +21,125 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @interface HPersonView : NSObject
 @property(nonatomic, readonly) SCNNode *root;
-- (instancetype)initWithActor:(HPerson *)actor;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance;
+@property(nonatomic, readonly) int footContacts;
+@property(nonatomic, readonly) BOOL hasRig;
+- (NSDictionary *)animationReceipt;
+- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
+- (void)prepareRig:(BOOL)prepare;
 @end
 
 @implementation HPersonView {
-    HSkinnedPerson *_skinned;
-    float _height;
+    id<HCharacterVisual> _visual;
+    NSString *_identity;
+    BOOL _isPlayer, _lastOnFoot;
+    __weak HPerson *_lastActor;
+    simd_float2 _lastPosition;
+    double _lastDistance;
+    float _lastAnimationSpeed, _height;
+    NSString *_requestedSemantic;
 }
-- (instancetype)initWithActor:(HPerson *)actor {
-    return [self initWithIdentity:actor.identifier appearance:actor.appearance];
+- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
+    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters {
+    return [self initWithIdentity:identity appearance:appearance clothVariant:0 presented:YES characters:characters];
+}
+
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters {
     if ((self = [super init])) {
         _root = [SCNNode node];
-        _skinned = [HSkinnedPerson make:appearance];
+        _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
+        _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented];
+        if(!_visual) return nil;
         _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
-        if (_skinned) [_root addChildNode:_skinned.node];
+        if (_visual.node) [_root addChildNode:_visual.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
     return self;
+}
+
+- (BOOL)hasRig { return _visual.node != nil; }
+
+- (void)prepareRig:(BOOL)prepare {
+    if (prepare && !_visual.node) {
+        @autoreleasepool {
+            if ([_visual resumePresentation]) [_root addChildNode:_visual.node];
+        }
+    } else if (!prepare && !_isPlayer && _visual.node &&
+               [_visual respondsToSelector:@selector(suspendPresentation)]) {
+        @autoreleasepool { [_visual suspendPresentation]; }
+    }
 }
 
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt {
     simd_float4x4 anchor=matrix_identity_float4x4;
     anchor.columns[3]=(simd_float4){seat.x,seat.y+HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight),seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
-    _root.hidden=NO;
-    [_skinned setVisible:YES];
-    [_skinned apply:nil driverTake:take progress:1 dt:dt];
+    [self prepareRig:YES];
+    _lastOnFoot=NO;
+    _requestedSemantic=take;
+    HCharacterPresentAction(_visual,_root,HCharacterActionForTake(take,1),_identity,_isPlayer,YES,dt);
 }
 
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt {
+    HCharacterAction action=HCharacterActionForVehiclePose(driver,model);
+    if(action.anchor==HCharacterAnchorSeat) {
+        HCarSample sample=driver.sample;
+        [self seatIn:body seat:(simd_float3){sample.offset.x,sample.lift,sample.offset.y}
+                 take:HCharacterActionSemantic(action) dt:dt];
+        return;
+    }
     float facing = driver.side == HCarSideLeft ? M_PI_2 : -M_PI_2;
     simd_float4x4 anchor = simd_matrix4x4(simd_quaternion(-facing, (simd_float3){0,1,0}));
     HCarSample sample = driver.sample;
     float shift=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight)*sample.seatBlend;
     anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
-    _root.hidden = NO;
-    [_skinned setVisible:YES];
-    NSString *take=HVehicleTake(driver.direction==HCarEntry?HCarEntryTake(driver.side):HCarExitTake(driver.side),model.entryProfile);
-    [_skinned apply:nil driverTake:take progress:driver.progress dt:dt];
+    [self prepareRig:YES];
+    _lastOnFoot=NO;
+    _requestedSemantic=HCharacterActionSemantic(action);
+    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,YES,dt);
 }
 
+- (int)footContacts {return _visual.footContacts;}
+- (NSDictionary *)animationReceipt {
+    NSMutableDictionary *receipt=[[_visual animationReceipt] mutableCopy];
+    receipt[@"identity"]=_identity;
+    receipt[@"travelMetres"]=@(_lastDistance);
+    receipt[@"animationSpeedMps"]=@(_lastAnimationSpeed);
+    receipt[@"requestedSemantic"]=_requestedSemantic?:receipt[@"semantic"]?:@"";
+    simd_float4x4 transform=_root.simdTransform;
+    receipt[@"rootTransform"]=[NSData dataWithBytes:&transform length:sizeof(transform)];
+    receipt[@"scale"]=@([_visual respondsToSelector:@selector(presentationScale)]
+                         ? [_visual presentationScale] : _visual.node.simdScale.x);
+    return receipt;
+}
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
-    _root.hidden = point == NULL;
+    if (point) [self prepareRig:YES];
     if (point) {
-        _root.simdPosition = *point;
+        simd_float3 grounded=*point;if(actor.benchProgress&&actor.benchFloor)grounded.y=actor.benchFloor.floatValue;
+        _root.simdPosition = grounded;
         _root.simdEulerAngles = (simd_float3){0, -actor.yaw, 0};
     }
-    [_skinned setVisible:point != NULL];
-    [_skinned apply:actor driverTake:nil progress:0 dt:dt];
+    HCharacterAction action=HCharacterActionForActor(actor);
+    // The total published frame can contain several physics ticks. Use the
+    // actual travelled distance between consecutive logical on-foot samples,
+    // not the final substep's speed multiplied over the whole render frame.
+    BOOL onFoot=actor.activity==HActivityOnFoot;
+    _lastDistance=(_lastActor==actor && _lastOnFoot && onFoot)?simd_distance(_lastPosition,actor.position):0;
+    if((action.clock==HCharacterClockDistance || action.clock==HCharacterClockTime) &&
+       _lastActor==actor && _lastOnFoot && onFoot && dt>0)
+        action.speed=(float)(_lastDistance/dt);
+    _lastActor=actor;_lastPosition=actor.position;_lastOnFoot=onFoot;
+    _lastAnimationSpeed=action.speed;
+    _requestedSemantic=HCharacterActionSemantic(action);
+    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,point!=NULL,dt);
 }
 @end
 
@@ -90,6 +156,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @implementation HVehicleView {
     BOOL _distant, _hasContact;
+    RenderArticulationStamp _articulation; // valid only for this mounted body and its four hubs
     simd_float2 _position;
     float _yaw;
     NSNumber *_deck;
@@ -100,18 +167,22 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if ((self = [super init])) {
         _root = [SCNNode node];
         _art = art;_model=car.model;
-        _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car)];
+        BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
+                    !car.flow && !car.bus && car.civilianDriver == nil;
+        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
     }
     return self;
 }
 
 - (simd_float4x4)bodyPose {
-    return _mounted.near.simdWorldTransform;
+    return _mounted ? _mounted.near.simdWorldTransform : _root.simdWorldTransform;
 }
 
 - (void)selectLOD:(simd_float3)eye {
+    if (!_mounted) return;
     float squared = simd_distance_squared(eye, _root.simdPosition);
     BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
+    if (!next) [_art ensureNear:_mounted];
     if (next == _distant) return;
     _distant = next;
     _mounted.near.hidden = next;
@@ -135,7 +206,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _yaw = actor.yaw;
         _deck = deck;
         _hasContact = YES;
+        RenderArticulationInvalidate(&_articulation); // contact fitting changed the rest suspension
     }
+    if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
     simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
     _mounted.near.simdTransform = body;
     _mounted.far.simdTransform = body;
@@ -150,10 +223,15 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 @end
 
 @implementation HRenderer {
+    HCharacterVisualLibrary *_characters;
     id<HCityPresentation> _district;
     SCNNode *_moving;
     HPersonView *_player;
     NSMutableDictionary<NSString *, HPersonView *> *_people;
+    // Preserve the external pose clock while a still-active logical person
+    // is outside the camera's mounting range. Stock walkers in this set
+    // retain only playback and their root transform.
+    NSMutableDictionary<NSString *, HPersonView *> *_offscreenPeople;
     NSMutableDictionary<NSString *, HPersonView *> *_occupants;
     NSMutableDictionary<NSString *, HVehicleView *> *_vehicles;
     HVehicleArtLibrary *_vehicleArt;
@@ -168,16 +246,27 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene {
+    NSError *error=nil;
+    HCharacterVisualLibrary *characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    if (!characters) { NSLog(@"Harbor District: %@",error.localizedDescription); return nil; }
+    return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene characters:characters];
+}
+- (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
+    if (!characters) return nil;
     if ((self = [super init])) {
+        _characters=characters;
         _scene = scene;
         _camera = camera;
         _cameraBoomScale = 1;
         _moving = [SCNNode node];
-        _player = [[HPersonView alloc] initWithActor:world.player];
+        _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
+        if(!_player) return nil;
         _people = [NSMutableDictionary dictionary];
+        _offscreenPeople=[NSMutableDictionary dictionary];
         _occupants = [NSMutableDictionary dictionary];
         _vehicles = [NSMutableDictionary dictionary];
-        _vehicleArt = [HVehicleArtLibrary new];
+        _vehicleArt = HReviewSkip(HReviewCars) ? nil : [HVehicleArtLibrary new];
         _debris = [HPanelDebris new];
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
         if (!_district) return nil;
@@ -190,15 +279,24 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     return self;
 }
 
+- (NSDictionary *)characterReceiptForIdentity:(NSString *)identity {
+    HPersonView *view=[identity isEqual:@"player"]?_player:
+        _people[identity]?:_offscreenPeople[identity]?:_occupants[identity];
+    return [view animationReceipt];
+}
+- (int)playerFootContacts {return _player.footContacts;}
+- (float)soundNight {return _district.nightLighting;}
 - (void)addPerson:(HPerson *)actor {
-    HPersonView *model = [[HPersonView alloc] initWithActor:actor];
+    HPersonView *model=_offscreenPeople[actor.identifier]?:[[HPersonView alloc] initWithActor:actor characters:_characters];
+    [_offscreenPeople removeObjectForKey:actor.identifier];
+    if(!model)return;
     _people[actor.identifier] = model;
     [_moving addChildNode:model.root];
 }
 
 - (void)addCar:(HCar *)actor {
-    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:[_vehicleArt required:actor.model]];
-    [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
+    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:_vehicleArt ? [_vehicleArt required:actor.model] : nil];
+    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
     _vehicles[actor.identifier] = model;
     [_moving addChildNode:model.root];
 }
@@ -243,6 +341,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 // One reusable pair lights the road from the player's actual headlamp
 // sockets. NPCs use their textured emissive lenses, never their own lights.
 - (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
+    if(HReviewSkip(HReviewCars)) return;
     SCNNode *root=vehicle.root;
     simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
     if (!root || amount<.005f || anchor.x<=0) {
@@ -315,7 +414,9 @@ static int HSeatCompare(const void *a,const void *b) {
         [selected addObject:identifier];
         HPersonView *view=_occupants[identifier];
         if(!view) {
-            view=[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance];
+            view=_offscreenPeople[identifier]?:[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance characters:_characters];
+            [_offscreenPeople removeObjectForKey:identifier];
+            if(!view)continue;
             view.root.name=[@"Harbor:civilian-occupant:" stringByAppendingString:identifier];
             _occupants[identifier]=view;
             [_moving addChildNode:view.root];
@@ -342,6 +443,14 @@ static int HSeatCompare(const void *a,const void *b) {
     }
 }
 
+- (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
+    // Publish visual changes at the end of this frame, before the next physics step.
+    [SCNTransaction begin];
+    SCNTransaction.disableActions = YES;
+    [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
+    [SCNTransaction commit];
+}
+
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
     [self updateWorld:world dt:dt viewport:viewport cameraPose:NULL];
 }
@@ -354,20 +463,36 @@ static int HSeatCompare(const void *a,const void *b) {
     simd_float3 eye = _camera.simdPosition;
     NSMutableArray<HPerson *> *actors = [NSMutableArray array];
     NSMutableSet<NSString *> *actorIDs = [NSMutableSet set];
+    NSMutableDictionary<NSString *,HPerson *> *active=[NSMutableDictionary dictionaryWithCapacity:world.npcs.count];
     for (HPerson *actor in world.npcs) {
+        active[actor.identifier]=actor;
         if (simd_distance_squared(eye.xz, actor.position) >= 80 * 80) continue;
         [actors addObject:actor];
         [actorIDs addObject:actor.identifier];
     }
     for (NSString *identifier in _people.allKeys) {
         if ([actorIDs containsObject:identifier]) continue;
-        [_people[identifier].root removeFromParentNode];
+        HPersonView *view=_people[identifier];
+        [view.root removeFromParentNode];
+        [view prepareRig:NO];
+        if(active[identifier]) _offscreenPeople[identifier]=view;
         [_people removeObjectForKey:identifier];
+    }
+    for (NSString *identifier in _offscreenPeople.allKeys) {
+        HPerson *actor=active[identifier];
+        if(!actor) {[_offscreenPeople removeObjectForKey:identifier];continue;}
+        // Visible reentry is advanced once in the normal people loop.
+        if(![actorIDs containsObject:identifier])
+            [_offscreenPeople[identifier] apply:actor at:NULL dt:dt];
     }
     NSMutableArray<HCar *> *cars = [NSMutableArray array];
     NSMutableSet<NSString *> *carIDs = [NSMutableSet set];
+    // Keep a margin for the footprint of coaches and for motion before
+    // entering the fog. Story and parked cars keep their simulation state.
+    float limit=_district.viewDistance+20;
     for (HCar *car in world.cars) {
-        if (car.flow && simd_distance_squared(eye.xz, car.position) >= 205 * 205) continue;
+        float reach=car.flow?fminf(205,limit):limit;
+        if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
         [cars addObject:car];
         [carIDs addObject:car.identifier];
     }
@@ -377,10 +502,12 @@ static int HSeatCompare(const void *a,const void *b) {
         [_vehicles removeObjectForKey:identifier];
     }
     [_debris update:dt];
+    HCar *lampDriver=world.currentCar;
     for (HCar *car in cars) {
         if (!_vehicles[car.identifier]) [self addCar:car];
         HVehicleView *vehicle = _vehicles[car.identifier];
         [vehicle apply:car ride:[world.physics rideFor:car.identifier] city:world.city];
+        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
         SCNNode *chassis = vehicle.root;
         [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
@@ -388,18 +515,58 @@ static int HSeatCompare(const void *a,const void *b) {
     }
     HCarPose *civilianExit=world.civilianExitPose;
     [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye dt:dt];
+    // The existing vehicle catalogue fits one actual front passenger seat.
+    // Mission riders are real HPerson instances, rather than the lightweight
+    // ambient occupancy records. Keep their existing model across boarding,
+    // riding and pavement drop-off. Never stack multiple riders in one seat
+    // or invent a rear-seat datum for an unsupported custom mission.
+    NSMutableSet<NSString *> *passengerSeats=[NSMutableSet set];
+    for(HCar *car in cars) if(car.civilianPassenger || car.bus) [passengerSeats addObject:car.identifier];
     for (HPerson *actor in actors) {
         if (!_people[actor.identifier]) [self addPerson:actor];
+        HPersonView *personView=_people[actor.identifier];
+        if(actor.activity==HActivityRiding && !actor.transitPilot) {
+            HVehicleView *vehicle=actor.vehicleIdentifier?_vehicles[actor.vehicleIdentifier]:nil;
+            BOOL visible=vehicle && simd_distance_squared(eye.xz,actor.position)<64*64;
+            if(visible && ![passengerSeats containsObject:actor.vehicleIdentifier]) {
+                [passengerSeats addObject:actor.vehicleIdentifier];
+                simd_float3 seat=vehicle.model.seat;
+                [personView seatIn:vehicle.bodyPose seat:(simd_float3){-seat.x,vehicle.model.seatLift,seat.z}
+                          take:HVehicleTake(@"seat-passenger",vehicle.model.seatProfile) dt:dt];
+                continue;
+            }
+            // No fitted seat or the vehicle is culled. Preserve the logical
+            // rider without drawing a false, overlapping seated character.
+            [personView prepareRig:NO];
+            [personView apply:actor at:NULL dt:dt];
+            continue;
+        }
         simd_float3 point;
         BOOL visible = [actor visibleFrom:eye height:^float{
-            return [world.city bed:actor.position];
+            return actor.transitHeight ? actor.transitHeight.floatValue : [world.city bed:actor.position];
         } position:&point];
-        [_people[actor.identifier] apply:actor at:visible ? &point : NULL dt:dt];
+        if(visible && actor.transitPilot && actor.activity==HActivityRiding) {
+            HVehicleView *coach=_vehicles[actor.vehicleIdentifier];
+            if(coach) {
+                // Same standing resident, actual fitted bus body transform
+                // and authored vestibule floor, including suspension pitch.
+                simd_float4 foot=simd_mul(coach.bodyPose,(simd_float4){0,.61f,coach.model.hinge.y+.5f,1});
+                point=foot.xyz;
+            } else visible=NO;
+        }
+        // Warm rigs before the 64 m visibility boundary. A wider release
+        // radius avoids repeated allocations when walking along that edge.
+        // Fall back to the exact visibility result for abrupt camera moves.
+        float warmRange = personView.hasRig ? 70 : 66;
+        BOOL approaching = !visible && actor.activity == HActivityOnFoot &&
+            simd_distance_squared(eye.xz,actor.position) < warmRange * warmRange;
+        if (!visible) [personView prepareRig:approaching];
+        [personView apply:actor at:visible ? &point : NULL dt:dt];
     }
     float exchange = world.exchangePhase;
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
     if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
-        if (!_exchangeEnvelope) {
+        if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
             _exchangeEnvelope = [SCNNode node];
             _exchangeEnvelope.geometry = [SCNBox boxWithWidth:.27 height:.15 length:.024 chamferRadius:.008];
             _exchangeEnvelope.geometry.firstMaterial.diffuse.contents = [SKColor colorWithRed:1 green:.78 blue:.36 alpha:1];
@@ -417,12 +584,12 @@ static int HSeatCompare(const void *a,const void *b) {
     HVehicleView *door = opening > 0 ? _vehicles[doorPose.identifier] : nil;
     HVehiclePanel panel = doorPose.side == HCarSideLeft ? HVehiclePanelFrontLeft : HVehiclePanelFrontRight;
     HVehicleView *previous = _openDoor;
-    if (previous && (door != previous || panel != _openPanel)) {
+    if (previous && previous.art && (door != previous || panel != _openPanel)) {
         [previous.art setOpening:0 forPanel:_openPanel on:previous.mounted];
     }
     _openDoor = door;
     _openPanel = panel;
-    [door.art setOpening:opening forPanel:panel on:door.mounted];
+    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
 
     HVehicleView *driverVehicle = driver ? _vehicles[driver.identifier] : nil;
     if (driverVehicle) {
@@ -454,6 +621,7 @@ static int HSeatCompare(const void *a,const void *b) {
     [_guidance updateMarkers:dt actor:actorPoint hasActor:hasActor zone:zonePoint hasZone:zone != nil];
     NSMutableArray<NSValue *> *shadows = [NSMutableArray arrayWithCapacity:_vehicles.count];
     for (HVehicleView *vehicle in _vehicles.allValues) {
+        if (!vehicle.art) continue;
         HVehicleFloorPan floor = vehicle.art.floorPan;
         [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
     }
@@ -465,3 +633,4 @@ static int HSeatCompare(const void *a,const void *b) {
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
 }
 @end
+

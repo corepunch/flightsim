@@ -1,0 +1,11 @@
+{
+  "baseProfile": "cc0",
+  "industrial/sump-water": "sump-water.png",
+  "samplers": {
+    "industrial/sump-water": [
+      "repeat",
+      "repeat"
+    ]
+  },
+  "schema": 1
+}

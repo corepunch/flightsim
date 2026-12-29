@@ -1,0 +1,12 @@
+newmtl PropClinic
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-clinic.jpg
+
+newmtl PropHeroClinicalBed0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propheroclinicalbed0.jpg
+
+newmtl PropHeroClinicalBed1
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propheroclinicalbed1.jpg
+

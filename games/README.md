@@ -19,6 +19,7 @@ Shared features belong in [plugins](../plugins/README.md).
 | `harbor-district` | `cgame/` registers the local city simulation | `make macos GAME=harbor-district` |
 | `signal-breach` | `game/` registers the tactics mode in `cgame/` | `make ios-simulator GAME=signal-breach` |
 | `arcline` | `cgame/` registers the local racing mode | `make ios-simulator GAME=arcline` |
+| `driftline` | `game/` registers the hangar sandbox; inherits Kestrel ships | `make macos GAME=driftline` |
 
 The bundle includes the selected game and its bases. `FSDefaultGame` selects
 the initial game and `fs_game` can select other bundled content.
@@ -35,6 +36,7 @@ games/<folder>/
   game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
                  runner over the engine's mission runtime. Linked into the app and
                  registered as <ID>Register.
+  data/people/   complete runtime humanoid cast: wardrobe meshes with their textures, and motion files
   data/ships/    ship definitions: mesh, guns, nozzles, flight params, AI params
   data/capitals/ capital ships and props: hp, class name, style, flags
   data/styles/   hull material sets
@@ -52,9 +54,104 @@ games/<folder>/
   models/        .obj sources, baked to .meshpack under capital/ and .scn elsewhere
   textures/
   strings/       <locale>.json: overrides and additions to the engine's catalog
+  docs/          design and production notes (root README, contracts and credits stay addressable)
+  packaging/apple/  native bundle metadata, not content in the game search path
   art/           source art and generators (.blend, build_*.py) that write into
                  models/, textures/ and briefing/. Not bundled.
 ```
+
+**The same layout applies to all six games.** Use only the categories a game
+actually needs. `game.json`, `default.cfg`, distribution notices and the
+runtime directories (`audio`, `briefing`, `campaign`, `data`, `environment`,
+`levels`, `maps`, `menu`, `models`, `story`, `strings`, `terrain`, `textures`,
+`ui`) may enter the game's resource search path.
+Source code, project docs, tools, artwork masters, private packets, build
+output and unknown root directories do not. [The shared copier](../tools/flight-packs.sh)
+also prunes stale files from incrementally staged bundles. Native modules,
+model baking, localized strings, Apple app metadata and asset catalogs keep
+their existing build/install paths.
+
+| Game | Level/world content | Cast or presentation content |
+| --- | --- | --- |
+| Arcline | procedural track definitions in client code | story portraits in `story/`; `audio/`, `ui/` |
+| Crosswind 1944 | `levels/`, `campaign/`, `terrain/` | aircraft in `models/`, paint in `textures/`; inherits Kestrel's module |
+| Driftline | `maps/` compiled BSP and gameplay descriptors | staged crew in `data/people/`; optional owner-local BaseMesh pack |
+| Harbor District | authored `maps/` → cooked `data/maps/` | stock roster in `data/people/`; optional owner-local BaseMesh pack |
+| Kestrel Frontier | `levels/`, `campaign/` | `briefing/` portraits, `story/` cast definitions, `models/` ships |
+| Signal Breach | `environment/` tactical battlefield | `data/people/` six soldier bodies/six motion slots (idle contains both); procedural enemies in `models/` |
+
+### Character packs
+
+Treat a roster as one folder, not as a set of loose models. For a shipped USDZ
+roster, keep characters, the gameplay actions they use and any shared wardrobe
+textures beside one another in `data/people/`. A texture embedded in a USDZ
+travels with its mesh; don't make a second copy as a loose texture. Keep
+authoring masters in `art/`, importers in `tools/` and license/provenance
+with the pack.
+
+An owner-local BaseMesh roster can instead be selected by its explicit manifest.
+Its complete runtime unit is `LocalCharacterPacks/<pack-version>/`: copy or
+back up **the whole directory**, including `manifest.json`, its file receipts,
+every `model-*.plist` (mesh, skin weights, UVs **and texture bytes**) and
+every `rig-*.plist` (bind skeleton and shared animation clips). Do not combine
+files from two versions. No loose head textures, clips or donor files need to
+travel with it. These are private local previews; neither the packets nor raw
+reference data belong in Git, an app archive or a public release.
+
+For cooked animation packs, schema 3 declares `animationCodec: "offset-cpk1"`
+and pins the original schema-2 manifest/rig hashes. CPK1 keeps fixed authored
+sample times and clip metadata but stores rigid local tracks: constant
+translations or per-axis FP32 min/extent with uint16 keys, constant rotations
+or three signed 8/16-bit normalized quaternion components plus a packed
+2-bit omitted index. Range-tight 8-bit tracks carry per-omitted-index min/extent.
+The runtime validates every compact record and retains only two recently
+sampled local keys per shared packed clip payload; original full world
+matrices stay in the separately preserved authored pack, not a second RAM
+array. A schema-2 pack continues on the exact authored path. Use the same
+whole-folder checksum verifier for either format; never mix a cooked rig
+with mismatched profile pins.
+
+To cook a new version on macOS, with the original authored pack unchanged:
+
+```sh
+python3 tools/characters/cook_compact_character_pack.py \
+    /path/to/owner-local-authored-v1 /path/to/owner-local-cooked-v2 \
+    --source-sha256 <approved-authored-manifest-sha256>
+```
+
+The offline cooker compares 8/16-bit and per-track range candidates against
+native authored world-key interpolation, chooses the smallest meeting the
+sampled 0.5 mm all-profile skin bound, and independently checks the selected
+bytes with the shipping compact sampler at every qualified key, quarter
+sample and contact. All original profile model, texture and appearance pins
+remain identical. `compact-cook-receipt.json` records actual quality metrics;
+no target folder is installed until the complete derived pack passes validation.
+The separately preserved source pack is still the animation authoring master.
+
+The repo keeps only the approved pack name and manifest hash under
+`games/<game>/art/characters/basemesh-pack.json`.
+
+```sh
+python3 tools/characters/verify_pack.py --game harbor-district
+python3 tools/characters/verify_pack.py --game driftline
+# Check the actual restored payload against the same production pin:
+python3 tools/characters/verify_pack.py --game harbor-district --root "/path/to/LocalCharacterPacks"
+```
+
+This checks all profiles, rig links, checksum-pinned packets, embedded images
+and clip streams, even for characters not spawned in the current scene. Runtime
+still validates the selected manifest and will not silently substitute stock
+actors after explicit opt-in. See [Harbor character staging](harbor-district/CHARACTERS.md)
+and [Driftline's separate licensed release wardrobe](driftline/art/crew/INTEGRATION.md).
+The independently distributable stock path remains available without the private BaseMesh folders.
+
+The current owner-local roster pins refer to the reviewed `*-roster-v5-texture512`
+variants. Only opaque 1024² authored clothing/exposed-arm textures were reduced
+to 512²; all original head/hair/hand/shoe/alpha rasters, UVs, rig and motion bytes
+are unchanged. Keep Harbor v2 and Driftline v4 as complete rollback packs.
+These pins verify a deliberately chosen whole directory; they do not activate
+a local pack, change an installed preview's explicit manifest selection or
+change stock release art.
 
 Lookups go through `sources/shared/Shared.h`: the game's folder first,
 then the engine's own `resources/`. A game can therefore also replace the
@@ -249,3 +346,37 @@ retiring the original repository.
 ## Native local modes
 
 - [Signal Breach](signal-breach/README.md) is a turn-based squad tactics game for iPhone and Mac. It uses FlightSim’s native Host, SceneKit/Metal renderer and input, with local-only rules. Build with `make ios-simulator GAME=signal-breach`.
+- [Driftline](driftline/README.md) is a station hangar sandbox. Start on foot, board a parked Kestrel hull, fly the sector, trade, then land and swap ships. Build with `make macos GAME=driftline`.
+
+### Asset history budget
+
+Git stores every committed revision of a binary, even after it is optimized or
+deleted. Keep code, small authored/runtime assets, recipes, source checksums and
+provenance in Git. Archive high-resolution original masters and complete
+owner-local character pack folders in the private working-materials library;
+retain their exact version, manifest hash and restore instructions. Raw reference
+installations, private pack packets, temporary render/video captures, Xcode
+bundles and build caches are not repository assets. Use the build directory or
+external review artifacts instead. Do not copy private donor media into that
+shared library.
+
+Before pushing a branch, check its actual introduced commits:
+
+    python3 tools/check_asset_history.py --base origin/main --head HEAD
+
+For an already published branch, use its previous published commit as the
+baseline to check only that push. The asset-history CI job repeats the check on
+main pushes and pull requests. It inspects all newly reachable commits, not just
+the final tree: adding then deleting a generated packet within the same push
+still fails. This is a local preflight and CI check, not a remote pre-receive
+filter; keep private files outside the checkout in the first place.
+
+A new or changed Git blob above 5 MiB needs a reviewed, exact path and byte cap
+in [the asset history policy](../tools/asset-history-policy.json), with a reason
+it belongs in the runtime/source repository. Existing untouched files are
+grandfathered. The explicit current capital-ship source and production-Q3-map
+exceptions preserve normal asset rebuilding without granting an exemption to
+all files of those types. Forbidden private packets or temporary output cannot
+be excepted. A large aggregate introduced-byte batch is also reported for review.
+The byte count is raw changed Git object data, not compressed clone size, runtime
+RAM or GPU memory.

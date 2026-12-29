@@ -4,7 +4,11 @@
 #import <SpriteKit/SpriteKit.h>
 #import "../../../plugins/city/native/CityNative.h"
 #import "../../../sources/input/Input.h"
+#if TARGET_OS_OSX
+#import "../../../sources/common/Common.h"
+#endif
 #import "../../../plugins/vehicle-damage/VehicleDamage.h"
+#import "../../../plugins/sandbox/Sandbox.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -30,19 +34,8 @@ static inline HarborInput HarborConsumeInput(HarborInput *pending) {
 
 // MARK: - Camera
 
-typedef struct {
-    simd_float3 carCenter;
-    simd_float3 approachPosition;
-    float approachYaw;
-    float blend;
-    bool hasApproach;
-    bool hasApproachYaw;
-} HarborFollowCamera;
-
-typedef struct {
-    simd_float3 focus, boom, target;
-    float fieldOfView;
-} HarborCameraFrame;
+typedef SandboxFollowCamera HarborFollowCamera;
+typedef SandboxCameraFrame HarborCameraFrame;
 
 HarborFollowCamera HarborFollowCameraMake(void);
 void HarborFollowCameraWalk(HarborFollowCamera *camera, float dt);
@@ -63,18 +56,25 @@ static inline float HClamp(float v,float low,float high) { return fminf(high,fma
 NSArray<NSURL *> *HDataDirectories(void);
 NSURL *HDataDirectory(void);
 @class HBusRun;
+@class HServiceDock;
 @interface HPatrol : NSObject <NSCopying>
 @property(nonatomic,copy) NSArray<NSValue *> *route;
+@property(nonatomic,nullable) HServiceDock *serviceDock;
 @property(nonatomic,copy,nullable) NSData *heights; // optional absolute drivable elevations at each point
 @property(nonatomic,copy,nullable) NSData *speedProfile; // optional posted m/s at each station
 @property(nonatomic,readonly) float postedSpeed;
 @property(nonatomic,copy,nullable) NSIndexSet *yieldSegments;
 @property(nonatomic,readonly) BOOL yielding;
+@property(nonatomic,copy,nullable) NSData *yieldScopes; // LCYieldScope; applies only at surveyed yields
+- (BOOL)yieldsAt:(simd_float2)point toHeading:(simd_float2)heading;
 - (float)remainingTripTimeFrom:(simd_float2)point; // NAN for legacy uniform speed
 - (float)routeHeightNear:(simd_float2)point; // NAN for ordinary ground routes
 @property(nonatomic) float speed;
 @property(nonatomic) NSInteger next;
 @property(nonatomic,nullable) NSNumber *flow; // finite directed lane route; includes native journey route indices
+// Unseeded private detour preserves public source-lane right-of-way semantics.
+@property(nonatomic,nullable) NSNumber *serviceSourceFlow;
+@property(nonatomic) BOOL serviceReturning;
 @property(nonatomic,nullable) NSNumber *journeyOrigin, *journeyDestination;
 @property(nonatomic) float dwellUntil;
 @property(nonatomic) NSUInteger journeyCount;
@@ -88,6 +88,8 @@ NSURL *HDataDirectory(void);
 - (void)advance;
 - (float)safeSpeedFrom:(simd_float2)point brake:(float)brake;
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres;
+// Preview several samples with a caller-owned waypoint, leaving the live patrol untouched.
+- (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger * _Nullable)cursor;
 @end
 
 @interface HCarModel : NSObject
@@ -122,10 +124,12 @@ NSURL *HDataDirectory(void);
 @property(nonatomic) HCarModel *model;
 @property(nonatomic,nullable) NSNumber *travelHeight;
 @property(nonatomic,nullable) HBusRun *bus;
+@property(nonatomic) BOOL industrialDelivery; // assigned only to actual through-flow service drivers
 @property(nonatomic,nullable) HPatrol *patrol;
 @property(nonatomic,readonly,nullable) NSNumber *flow;
 @property(nonatomic,strong,nullable) HVehicleOccupant *civilianDriver,*civilianPassenger;
 @property(nonatomic) uint32_t damage;
+@property(nonatomic) BOOL cityServiceRole; // opt-in stable appearance role, never inferred from paint
 - (void)assignCivilianOccupants;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw style:(NSInteger)style model:(HCarModel *)model;
 @end
@@ -136,6 +140,8 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @class HWalkAgenda, HWalkNetwork;
 @interface HPerson : NSObject
 @property(nonatomic,copy) NSString *identifier, *appearance;
+// Assigned once by the original logical resident network, never a gameplay input.
+@property(nonatomic) NSUInteger clothVariant;
 @property(nonatomic,copy,nullable) NSString *vehicleIdentifier;
 @property(nonatomic) simd_float2 position;
 @property(nonatomic) float yaw,speed,reactionElapsed,reactionDuration;
@@ -145,7 +151,16 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic) HGait gait;
 @property(nonatomic) HReaction reaction;
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
+// An ordinary park visit may own one fitted public bench during a licensed clip.
+@property(nonatomic,nullable) NSNumber *benchProgress,*benchFloor,*benchFixture;
+@property(nonatomic) BOOL benchInterrupted;
+@property(nonatomic,weak,nullable) HPerson *benchObserver;
 @property(nonatomic) BOOL bumpedByPlayerInContact;
+// A scheduled city ride pins this same resident while boarding/riding/
+// alighting; the presentation height is the measured stair/floor support.
+@property(nonatomic) BOOL transitPilot;
+@property(nonatomic,strong,nullable) NSNumber *transitLanding; // actual few-second door exit only
+@property(nonatomic,nullable) NSNumber *transitHeight;
 - (instancetype)initWithID:(NSString *)identifier position:(simd_float2)position yaw:(float)yaw appearance:(NSString *)appearance;
 @end
 
@@ -154,21 +169,68 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 typedef BOOL (^HWalkTrafficCheck)(simd_float2 from, simd_float2 next, BOOL crossingStart, simd_float2 *hazard);
 
 typedef NS_ENUM(NSInteger, HWalkPlace) { HWalkHome,HWalkShop,HWalkWork,HWalkPark,HWalkTransit,HWalkStreet };
+// In-memory only, never raw save data. Keep the Objective-C aggregate return
+// ABI identical for the walk implementation and the cold-agenda regression.
+typedef struct {
+    int32_t node,goal,home,work,kind;
+    uint32_t trips;
+    float arrival;
+    BOOL pending,dwelling,visiting;
+    int32_t commuteAddressPlusOne,commutePurpose;
+    BOOL commuteEgress;
+} HRemoteWalker;
+
 @interface HWalkAgenda : NSObject
 @property(nonatomic,readonly) NSUInteger completedTrips;
 @property(nonatomic,readonly) HWalkPlace destination;
 @property(nonatomic,readonly) float dwellUntil;
 @property(nonatomic,readonly) NSInteger seed;
+@property(nonatomic,readonly) BOOL plannedTransit;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time;
 - (void)follow:(HPerson *)person dt:(float)dt time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
+@end
+// A dated ride on an already running coach, never a new schedule or traffic
+// reservation. Ordinary tickets use the next stop; commuters may stay on
+// that same service across actual intermediate calls to a signed workplace exit.
+@interface HWalkTransitOffer : NSObject
+@property(nonatomic,copy) NSString *vehicle;
+@property(nonatomic,copy,nullable) NSString *serviceNumber;
+@property(nonatomic,strong) NSNumber *origin,*destination;
+@property(nonatomic,strong,nullable) NSNumber *alternateOrigin; // individually certified for this original coach and leg
+- (BOOL)servesSameLegAs:(nullable HWalkTransitOffer *)other;
+@property(nonatomic) float arrival,rideSeconds;
+@property(nonatomic) NSInteger alightingIndex;
+@property(nonatomic) BOOL commuteOnly;
+@property(nonatomic,copy,nullable) float (^rideForecast)(void);
+- (float)datedRideSeconds;
+- (instancetype)datedAt:(float)time;
 @end
 @interface HWalkNetwork : NSObject
 @property(nonatomic,readonly) NSIndexSet *reservedWalks;
 @property(nonatomic,readonly) NSUInteger logicalCount;
+- (nullable NSString *)appearanceForSeed:(NSNumber *)seed;
+- (NSUInteger)clothVariantForSeed:(NSNumber *)seed;
 - (nullable instancetype)initWithData:(NSDictionary *)data city:(id<HCity>)city;
 - (void)populate:(NSMutableArray<HPerson *> *)people near:(simd_float2)point initial:(BOOL)initial time:(float)time;
 // Plan a verified connector and ordinary walking trip for a displaced driver.
 // The actor is not admitted into the active list until its exit animation ends.
+// Exact authored off-through transit anchor whose target is the real sign.
+// A shelter target or a nearby through waypoint must not stand in for it.
+- (nullable NSNumber *)transitAnchorAtSign:(simd_float2)sign;
+- (nullable NSNumber *)reservePadAtStop:(NSNumber *)stop;
+- (nullable NSNumber *)availableLandingForStop:(NSNumber *)stop except:(HPerson *)rider;
+- (nullable NSNumber *)waitingTransitPerson:(HPerson *)person sign:(simd_float2)sign time:(float)time;
+// Diagnostic state independent of bus doors: 1 = en route, 2 = exact waiter,
+// 3 = reached but not eligible (e.g. expired or blocked physical pose).
+- (void)publishTransitLegs:(NSArray<HWalkTransitOffer *> *)legs;
+- (void)publishCommuterLegs:(NSArray<HWalkTransitOffer *> *)legs;
+- (nullable HWalkTransitOffer *)commuterLegFor:(HPerson *)person from:(NSArray<HWalkTransitOffer *> *)legs;
+- (nullable NSNumber *)commuteAddressFor:(HPerson *)person;
+- (void)updateTransitOffers:(NSArray<HWalkTransitOffer *> *)offers time:(float)time;
+- (BOOL)transitPerson:(HPerson *)person acceptsLeg:(HWalkTransitOffer *)leg;
+@property(nonatomic,readonly) NSUInteger scheduledTransitTrips,scheduledTransitArrivals;
+- (simd_float2)transitAnchorPosition:(NSNumber *)node;
+- (BOOL)resumeTransitPerson:(HPerson *)person node:(NSNumber *)node time:(float)time;
 - (BOOL)routeDisplacedPerson:(HPerson *)person destination:(nullable NSValue *)destination
                         time:(float)time clear:(BOOL (^)(simd_float2 point))clear;
 @end
@@ -229,6 +291,8 @@ NSString * _Nullable HCheckpointIdentity(NSArray *definitions, NSString *map);
 @interface HCheckpointStore : NSObject
 @property(nonatomic,readonly) NSString *identity;
 - (nullable instancetype)initWithIdentity:(NSString *)identity directory:(nullable NSURL *)directory;
+- (nullable instancetype)initWithIdentity:(NSString *)identity directory:(nullable NSURL *)directory
+                          strictDirectory:(BOOL)strict;
 - (nullable NSDictionary *)read:(NSError **)error; // missing record is nil without an error
 - (BOOL)write:(NSDictionary *)world error:(NSError **)error;
 - (BOOL)clear:(NSError **)error;
@@ -287,7 +351,6 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) float metresPerSecond;
 @property(nonatomic, readonly) NSInteger strides;
 @property(nonatomic, readonly) double leftStance;
-- (double)offsetForPhase:(double)phase duration:(double)duration;
 @end
 
 @interface HMotionSet : NSObject
@@ -300,7 +363,6 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 - (nullable HMotionSet *)motionForAppearance:(NSString *)appearance;
 - (float)heightForAppearance:(NSString *)appearance;
 - (nullable HMovement *)movement:(NSString *)slot;
-- (NSString *)slotForGait:(HGait)gait speed:(float)speed scale:(float)scale rate:(float *)rate;
 + (nullable instancetype)load:(NSURL *)directory error:(NSError **)error;
 + (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
 @end
@@ -308,12 +370,21 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 // height scaling and locomotion families, including headless world tests.
 NSArray<NSString *> *HCivilianCast(void);
 float HAppearanceHeight(NSString *appearance);
+NSString * _Nullable HAppearanceFamily(NSString *appearance);
+@interface HBenchMotion : NSObject
+@property(nonatomic, readonly, copy) NSString *take;
+@property(nonatomic, readonly) float frames,idleStart,idleEnd;
+- (simd_float2)rootAtFrame:(float)frame;
+@end
+HBenchMotion * _Nullable HBenchMotionForAppearance(NSString *appearance);
 
 
 // MARK: - Person
 
 static const float HSwingContact = 0.14f, HSwingDuration = 0.39f;
 HGait HGaitForSpeed(HGait gait, float speed);
+// The same turn and acceleration intent is used on streets and local-world floors.
+void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,float *speed);
 
 @interface HPerson (Behavior)
 - (void)enter:(HActivity)activity vehicle:(nullable NSString *)vehicle at:(simd_float2)point;
@@ -354,12 +425,19 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @interface HPhysicsStreet : NSObject
 @property(nonatomic, strong) id<HCity> city;
 @property(nonatomic, copy, nullable) NSString *driving;
+@property(nonatomic, copy, nullable) NSString *serviceVehicle; // additional bounded physical participation, not player input
 @property(nonatomic, strong, nullable) NSNumber *level;
+@property(nonatomic) simd_float2 playerPosition;
+@property(nonatomic,copy,nullable) NSString *suspensionVehicle;
+@property(nonatomic) NSUInteger maxChassis;
 @end
 
 @interface HPhysicsStrike : NSObject
 @property(nonatomic) simd_float2 origin, direction;
 @property(nonatomic) float reach;
+// Existing simulation contact, not a guessed event from position or speed alone.
+@property(nonatomic) float priorSpeed,normalLoss;
+@property(nonatomic) BOOL newBarrier,otherVehicle,damageAdvanced;
 @end
 
 @interface HCarPhysics : NSObject
@@ -408,6 +486,8 @@ BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, si
 - (nullable NSNumber *)signalLimitIn:(id<HCity>)city time:(float)time;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals;
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(nullable id<HCity>)city;
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals
+                                                gradeCity:(nullable id<HCity>)city laneStorage:(NSMutableData *)storage;
 - (HCarControls)trafficControls:(float)dt player:(simd_float2)player traffic:(HTrafficSnapshot)traffic
                        approach:(nullable NSNumber *)approach;
 @end
@@ -434,6 +514,7 @@ HDamageZone HCarDoorZone(HCarSide side);
 @property(nonatomic) HCarDirection direction;
 @property(nonatomic) HCarSample sample;
 @property(nonatomic) float progress;
+@property(nonatomic) BOOL seated;
 @end
 
 @interface HCarTracks : NSObject
@@ -487,6 +568,10 @@ HDamageZone HCarDoorZone(HCarSide side);
 - (void)configureServiceNumber:(NSString *)number name:(NSString *)name city:(id<HCity>)city;
 - (nullable instancetype)initWithRoute:(NSArray<NSValue *> *)route signs:(NSArray<NSValue *> *)signs model:(HCarModel *)model error:(NSError **)error;
 - (void)startAtIndex:(NSInteger)index;
+- (float)predictedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear time:(float)time;
+- (float)rideSecondsFrom:(NSInteger)a to:(NSInteger)b cruise:(float)speed;
+- (float)forecastRideFrom:(NSInteger)a to:(NSInteger)b path:(HPatrol *)path boardingTime:(float)time;
+- (float)estimatedArrivalAtStop:(NSInteger)stop path:(HPatrol *)path rear:(simd_float2)rear;
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end
 
@@ -498,6 +583,18 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
 typedef struct { bool flash, photoTaken; } HEffects;
 @interface HWorld : NSObject
 @property(nonatomic,readonly) id<HCity> city;
+// A normal game session turns this on after loading real authored coaches.
+- (BOOL)startScheduledPassengers;
+
+@property(nonatomic) BOOL transitPassengerPilotEnabled;
+@property(nonatomic) BOOL transitSchedulePilotEnabled; // bounded offers from the authored timetable
+@property(nonatomic) BOOL transitBendConnectorsEnabled; // physically validated connectors only
+@property(nonatomic,readonly) NSArray<NSDictionary *> *transitConnectorReview;
+@property(nonatomic,readonly) NSArray<NSDictionary *> *transitBoardableLegs;
+@property(nonatomic,readonly) NSUInteger transitBoardedCount,transitAlightedCount,transitMatchedWaits,transitRejectedGeometry,transitRejectedTime;
+@property(nonatomic,readonly,nullable) NSString *transitPilotResident,*transitPilotBus;
+@property(nonatomic,readonly) NSInteger transitPilotPhase;
+@property(nonatomic,readonly) BOOL transitPilotFault;
 @property(nonatomic,readonly) HCarPhysics *physics;
 @property(nonatomic,readonly) NSArray<HGarageGate *> *gates;
 @property(nonatomic,readonly) NSString *credit;
@@ -517,6 +614,7 @@ typedef struct { bool flash, photoTaken; } HEffects;
 // Returns NaN unless the point is an already-visible objective.
 - (float)heightForVisibleTarget:(simd_float2)point;
 @property(nonatomic,readonly,nullable) NSString *missionPrompt;
+@property(nonatomic,readonly) BOOL hasReachableMissionContact;
 @property(nonatomic,readonly) BOOL carClue;
 @property(nonatomic,readonly) float exchangePhase;
 - (BOOL)shotReady:(float)aspect;
@@ -531,6 +629,11 @@ typedef struct { bool flash, photoTaken; } HEffects;
 - (nullable instancetype)initWithDirectory:(nullable NSURL *)directory content:(nullable NSData *)content
                               deferTraffic:(BOOL)defer error:(NSError **)error;
 - (BOOL)startTraffic:(NSError **)error;
+// Experimental city-service observation only; enable before startTraffic:.
+// No traffic control, mission or save-state effects. Disabled by default.
+- (BOOL)enableServiceResponsePilot;
+@property(nonatomic,readonly) NSDictionary *serviceResponseReview;
+@property(nonatomic,readonly) unsigned civicAlert;
 @property(nonatomic) BOOL checkpointingEnabled;
 - (nullable NSDictionary *)takeCompletedCheckpoint:(BOOL *)completed;
 - (BOOL)restoreCompletedCheckpoint:(NSDictionary *)row error:(NSError **)error;
@@ -555,9 +658,17 @@ typedef struct { bool flash, photoTaken; } HEffects;
 
 // MARK: - People
 
+// This visual choice is independent of resident casting and motion.
+NSUInteger HResidentClothVariant(NSString * _Nullable identity);
+
 @interface HSkinnedPerson : NSObject
 @property(nonatomic, readonly) SCNNode *node, *skeleton;
+// Number of actual planted-foot boundaries crossed by this animation update.
+@property(nonatomic, readonly) int footContacts;
+@property(nonatomic,readonly) NSUInteger clothVariant;
 + (nullable instancetype)make:(NSString *)appearance;
++ (nullable instancetype)make:(NSString *)appearance identity:(NSString * _Nullable)identity;
++ (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant;
 - (void)setVisible:(BOOL)visible;
 - (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt;
 @end
@@ -589,9 +700,13 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @property(nonatomic, readonly) simd_float3 headLamp; // one positive-X lens socket
 - (nullable instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error;
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish;
+- (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear;
+- (void)ensureNear:(HVehicleMounted *)mounted;
 - (HVehicleMounted *)mountOn:(SCNNode *)root paint:(uint32_t)paint disc:(NSInteger)disc livery:(NSInteger)livery wear:(NSInteger)wear;
 - (void)setDamage:(uint32_t)damage model:(HCarModel *)model on:(HVehicleMounted *)mounted departing:(void (^ _Nullable)(HVehiclePanel, SCNNode *))departing;
 - (void)setOpening:(float)fraction forPanel:(HVehiclePanel)panel on:(HVehicleMounted *)mounted;
+// The dark/light variants share geometry buffers but not electrical state.
+- (void)setLampPower:(BOOL)powered on:(HVehicleMounted *)mounted;
 - (void)setTransitDisplay:(HBusRun *)run on:(HVehicleMounted *)mounted;
 - (void)repaint:(HVehicleMounted *)mounted to:(uint32_t)paint;
 @end
@@ -622,12 +737,21 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @class WorldScene;
 
+@class HCharacterVisualLibrary;
 @interface HRenderer : NSObject
+// Read-only native witness of the actual selected skin and sampled action.
+- (nullable NSDictionary *)characterReceiptForIdentity:(NSString *)identity;
 @property(nonatomic, readonly) SCNScene *scene;
+@property(nonatomic, readonly) int playerFootContacts;
+@property(nonatomic, readonly) float soundNight;
 @property(nonatomic, readonly) SCNNode *camera;
 - (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
                        parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport;
+// Submit one complete game frame. Diagnostics must use the same SceneKit transaction boundary.
+- (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
 - (simd_float3)followEye:(HarborCameraFrame)frame world:(HWorld *)world;
 @end
@@ -651,6 +775,7 @@ typedef struct {
     CGSize viewport;
     CGPoint position, parked, targets[3];
     int targetCount;
+    unsigned civicAlert;
     float yaw, cameraYaw, elapsed;
     bool driving, hasParked, carClue, frontPage, photoMode, shotReady;
 } HarborHUDFrame;
@@ -665,7 +790,8 @@ NSString *HMapDistance(float metres);
 
 @interface HMapOverview : SKNode
 @property(nonatomic,readonly,nullable) NSValue *waypoint; // CGPoint in world metres
-- (instancetype)initWithTexture:(SKTexture *)texture low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+@property(nonatomic,readonly) SKNode *chartRoot;
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
 - (void)setDistricts:(NSArray<NSDictionary *> *)districts;
 - (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested district:(nullable NSString *)district;
 - (void)openAt:(CGPoint)player;
@@ -685,8 +811,8 @@ NSString *HMapDistance(float metres);
 - (BOOL)click:(CGPoint)screen; // YES requests close
 @end
 
-@interface HHUD : SKScene
-@property(nonatomic,nullable) SKTexture *evidence;
+@protocol HGameplayHUD <NSObject>
+- (void)setEvidenceImage:(id)image;
 @property(nonatomic) BOOL mapOpen;
 @property(nonatomic,readonly,nullable) NSValue *waypoint;
 - (void)setNavigationDistricts:(NSArray<NSDictionary *> *)districts;
@@ -700,22 +826,100 @@ NSString *HMapDistance(float metres);
 - (void)confirmMapWaypoint;
 - (void)clearMapWaypoint;
 - (void)zoomMap:(CGFloat)logScale;
-- (instancetype)initWithChart:(nullable CGImageRef)chart low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+- (instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
 - (void)updateFrame:(HarborHUDFrame)frame message:(nullable NSString *)message prompt:(nullable NSString *)prompt;
 - (void)shutter;
+@end
+
+@interface HHUD : SKScene <HGameplayHUD>
+@property(nonatomic,nullable) SKTexture *evidence;
+@property(nonatomic) BOOL mapOpen;
+@end
+
+#if TARGET_OS_OSX
+@interface HPolygonChart : NSObject
+- (nullable instancetype)initWithCity:(id<HCity>)city low:(CGPoint)low high:(CGPoint)high;
+- (void)drawOn:(FXHUDCanvas *)canvas center:(CGPoint)worldCenter origin:(CGPoint)screenCenter
+         scale:(CGFloat)scale yaw:(CGFloat)yaw bounds:(CGRect)bounds;
+@end
+void HPolygonSymbol(FXHUDCanvas *canvas,HMapSymbol symbol,CGPoint point,CGFloat angle,CGFloat scale);
+
+@interface HPolygonMap : NSObject
+@property(nonatomic,readonly,nullable) NSValue *waypoint; // CGPoint in world metres
+@property(nonatomic,readonly) CGRect pane;
+- (void)drawOn:(FXHUDCanvas *)canvas chart:(HPolygonChart *)chart;
+- (instancetype)initWithLow:(CGPoint)low high:(CGPoint)high credit:(NSString *)credit;
+- (void)setDistricts:(NSArray<NSDictionary *> *)districts;
+- (void)setRoadRoute:(nullable HNavigationRoute *)route personal:(BOOL)personal requested:(BOOL)requested district:(nullable NSString *)district;
+- (void)openAt:(CGPoint)player;
+- (void)updateFrame:(HarborHUDFrame)frame safe:(CGRect)safe brief:(nullable NSString *)brief;
+- (void)moveCursor:(CGPoint)delta; // screen points, north up
+- (void)confirmWaypoint;
+- (void)clearWaypoint;
+- (void)zoom:(CGFloat)logScale at:(CGPoint)screen;
+- (void)beginPan:(CGPoint)screen;
+- (void)pan:(CGPoint)screen;
+- (void)endPan;
+- (void)setCheckpointResetAvailable:(BOOL)available;
+- (void)confirmCheckpointRestart;
+- (void)cancelCheckpointRestart;
+- (BOOL)consumeCheckpointRestart;
+- (void)checkpointResetFinished:(BOOL)success;
+- (BOOL)click:(CGPoint)screen; // YES requests close
+@end
+
+@interface HPolygonHUD : NSObject <HGameplayHUD,ScreenInput,FXPolygonHUD>
+@property(nonatomic,readonly) CGSize size;
+@property(nonatomic,readonly) CGRect pane;
+@property(nonatomic) BOOL mapOpen;
+@end
+#endif
+
+// MARK: - Sound
+
+float HSoundApproach(float current,float target,float seconds,float constant);
+float HSoundMotorRate(float speed,float accelerator,int diesel);
+float HSoundPlayerGain(float speed,float accelerator);
+float HSoundRoadGain(float speed);
+float HSoundTrafficGain(float distance,float speed,float visibility);
+float HSoundPan(float side,float distance);
+float HSoundTownGain(float activeTraffic,float night,float shelter);
+float HSoundWaterGain(float coast,float shelter);
+float HSoundStepGain(float speed,int landing);
+int HSoundHiddenFoot(float *phase,float metres,float speed,float dt,int grounded);
+int HSoundFootContacts(double before,double after);
+
+@interface HAudio : NSObject
+- (void)setPaused:(BOOL)paused;
+- (void)setEnabled:(BOOL)enabled;
+- (void)playWhistle;
+- (void)updateWorld:(HWorld *)world listener:(simd_float3)eye yaw:(float)yaw night:(float)night
+             throttle:(float)throttle footContacts:(int)footContacts dt:(float)dt;
 @end
 
 // MARK: - Session
 
 @interface HSession : NSObject
-@property(nonatomic, readonly) SKScene *hud;
+@property(nonatomic, readonly) HWorld *world;
+@property(nonatomic, readonly) HCharacterVisualLibrary *characterLibrary;
+@property(nonatomic, readonly) BOOL insideLocalInterior;
+@property(nonatomic, readonly, nullable) SKScene *hud;
+// Production simulation startup without presentation; callers tick HWorld,
+// not the display session, and create a renderer only for actual evidence.
+- (nullable instancetype)initSimulationWithMapDirectory:(nullable NSURL *)map;
 - (nullable instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
                  checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
                               parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
+                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
+                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass;
+@property(nonatomic,readonly,nullable) id<HGameplayHUD> hudController;
 - (BOOL)loadQuestPack:(NSData *)data;
+- (void)setSoundEnabled:(BOOL)enabled;
 - (void)tick:(float)dt input:(HarborInput)input viewport:(CGSize)viewport;
 @end
 
 NS_ASSUME_NONNULL_END
+

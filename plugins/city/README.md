@@ -15,11 +15,194 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    [LCCityScenery](render/CityMapRenderer.m) as the world renderer.
 3. Call `updateCamera:viewport:time:vehicles:` each frame with the camera,
    viewport, simulation time and vehicle floor pans. The renderer streams cells
-   and updates signals, garages, rail and glass.
+   and updates signals, garages, rail and glass. A cold camera can install up
+   to 137 base cells and 25 detail cells in one update. Completed scene nodes
+   and background jobs own their immutable geometry; temporary decoder,
+   building and SceneKit conversion objects have one-cell/one-job lifetime,
+   not a lifetime spanning an entire ring or frame. Compute the next visual
+   demand window before changing the scene: cancel work outside that window,
+   detach obsolete nodes and clear their queued LOD uploads before building
+   newly visible cells. The one-cell prefetch halo and synchronous fallback
+   still install the entire requested base/detail ring in that update. This
+   does not evict the terrain, route or collision survey used by simulation.
+   Visible building-cell consumers and transient window-hit queries share the
+   Buildings plugin's weak resident plan view; damage remains separate in
+   each city instance.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the
 map selection, garage rules, clock, missions and HUD.
+
+### Live survey ownership
+
+The City plugin shares an immutable cooked survey across independent live
+clients. Each client owns its own clock and window damage/hits; no world or
+renderer is kept alive by a process-global map. The weak registry identifies
+resolved map source, ordered data roots, the exact layout SHA-256 and version
+metadata (file identity, size, modification time) of the real collision,
+route and fixture/deck input packets. A replaced source or alternate layout
+cannot reuse a stale survey; a source changed during decode is rejected.
+Cooked assets are immutable while a live survey uses them. All retained
+terrain patches, routes, collision indexes and architecture become releasable
+when the last reader exits. A new client can share a still-live survey; a
+new session after complete unload intentionally pays the cold survey decode.
+
+The native lifecycle/alternate-source regression uses the real cooked map,
+actual surveyed route and collision queries, an existing measured window
+pane, reordered real garage gates, original versus alternate root clocks and
+a scratch-only replacement of the actual activity packet. It verifies weak
+release of five real survey resources, six concurrent cold clients sharing
+one owner, and identical physical digests after reload. Run:
+
+```sh
+make -f games/harbor-district/tests/Checks.mk survey-ownership \
+  map=games/harbor-district/data/maps/smena city-review-data=games/harbor-district/data
+```
+
+This is a CPU ownership test. Its live malloc and physical footprint numbers
+are not whole-game renderer memory or frame rate. A legacy-process baseline
+may run the same review executable with `legacy` instead of `live`.
+
+### Streamed ground storage
+
+[TerrainPlan](src/TerrainPlan.m) owns each decoded city's ground patch. Its
+5 m contact bins contain one contiguous stream of face indices and bin
+offsets; the decoded face array is the sole owner of triangle coordinates.
+The index order follows the original decoded faces, so overlapping layers,
+water/cut exclusions, closest-edge fallback, and contact at bin and tile
+boundaries keep their existing behavior. The render cache holds up to eight
+decoded patches. The separate 32-cell physics cache retains just the
+immutable face array, origin and contact index for each queried tile.
+An active query keeps its contact data alive across concurrent eviction.
+No render distance, LOD, mesh or collision thresholds change.
+
+[TerrainStorageReview](tests/TerrainStorageReview.m) is a CPU-only native
+probe of a cooked map. It prints independent digests for every base/detail
+terrain mesh, dense grid/border contacts, real route contacts, and two
+million resident physics lookups, together with process footprint and CPU
+time. From the repository root:
+
+```sh
+make -f games/harbor-district/tests/Checks.mk review=TerrainStorageReview \
+  build/HarborChecks/Reviews/TerrainStorageReview/review
+build/HarborChecks/Reviews/TerrainStorageReview/review games/harbor-district/data/maps/smena
+```
+
+Compare identical native builds and the same cooked map; the digest must
+match exactly. The regular geometry test also includes a synthetic wide
+contour with overlapping water/cuts, an isolated negative triangle, and
+exclusive bin boundaries. Use a fresh process for footprint comparisons;
+the probe instantiates no SceneKit renderer or GPU scene. Its memory
+numbers are not whole-game memory.
+
+### Visual demand-window review
+
+Run the native City renderer without a presenting GPU, using the same cooked
+map and packaged game assets in both fresh release-optimization processes:
+
+```sh
+make -f plugins/city/tests/StreamingWindowReview.mk check \
+  map=games/harbor-district/data/maps/smena data=games/harbor-district/data
+```
+
+The review checks every cell demand mask, makes a distant camera jump and
+returns, follows the actual first surveyed through road (735 coordinates),
+checks base/detail attachment and pending work at every cell transition, and
+compares the settled SceneKit geometry/material/transform and independent
+physical contact digests. It reports sampled physical footprint and idle,
+road and cell-transition update times, not GPU frame rate. Run the same
+probe against the previous source and map, in serial fresh processes, before
+attributing a difference to streaming rather than host memory pressure.
+
+### Runtime collision polygons
+
+A validated survey owns one sealed `LCSolidPointStore`: native float2 corners
+and uint32 loop ends for multi-loop polygons. Single-loop solids derive their
+end from the point count. Each indexed solid holds a typed range into that
+store and its existing bounds/height, not independently allocated NSData
+objects. Collision and barrier readers borrow the typed view only for the
+query. The builder may grow before publication; only offsets persist across
+that growth. Existing `LCCitySolid.points` and `.ends` are explicit immutable
+compatibility/export snapshots (same bytes and native NSUInteger loop ends),
+never the hot collision path. Independent map clients share the same sealed
+survey owner; the store is released with the last real solid/survey lease.
+
+### Runtime route storage
+
+`LCCityRoutes` validates the complete cooked route document at map open. Only
+native route points, station distances, height/speed/yield profiles and the
+actual flow metadata remain alive; the source JSON traffic point and elevation
+arrays are not kept as a second resident copy. Public surveyed walking points
+live in a single immutable native `HRoutePoint` float2 stream, with indexed
+path slices rather than an object and pointer per coordinate. Native crossing,
+pathfinding and spawn queries use `HRoutePointAt` (typed access); existing
+NSArray readers can explicitly request a boxed point, but there is no resident
+boxed cache. Only a genuinely mounted legacy walker constructs its own
+actor-patrol array. The global navigation and collision rules remain available
+independent of render distance or visibility.
+Compare the same cooked map and fresh process before/after with:
+
+```sh
+make -f plugins/city/tests/RouteStorageReview.mk check map=games/harbor-district/data/maps/smena
+```
+
+This CPU-only review verifies every traffic and public walking coordinate,
+flow settings and spawn identities against the cooked document, plus the
+same route forecasts and traffic limits. Its route, metadata and controller
+digests must remain identical. Memory reports include both live malloc bytes
+and physical footprint; allocators may retain freed pages for future reuse.
+Do not treat removed live allocations as an immediate reduction in RSS.
+
+### Material resource ownership
+
+[CityMaterials](render/CityMaterials.m) resolves the fixed packet slots on
+the scene thread when a mesh requests each finish. A glaze can request its
+wall, a marquee its shop and an overpaint its original decal. Counting the
+slots, creating a lighting variant or changing a signal never walks the full
+catalog. Geometry retains its live materials. Weak slot and lighting tables
+allow a subsequent mount to rebuild a retired finish with current sky,
+window, vehicle and rail shading. Shared street inputs are scoped to the
+presentation. Tests that need a full snapshot can request a mutable copy.
+
+City material recipes and their mutable sampler, tint and lighting state
+belong to each presentation. Immutable photo rasters are registered by
+local file generation and requested thumbnail extent in
+[CityRender](render/CityRender.m). Two materials or presentations use one
+live decoded image if these match. A new file generation invalidates
+registration without changing materials that still own the old image.
+Only consumers own raster lifetime; weak registrations cannot keep evicted
+assets resident. Expired keys are compacted periodically, and palette/photo
+construction drains bounded temporary allocations before returning to the
+renderer. There is no global strong texture bank or fixed-size quality cap.
+
+This follows the separation in the original [Quake III model registry](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_model.c),
+[image registry](https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_image.c)
+and [level-owned allocation](https://github.com/id-Software/Quake-III-Arena/blob/master/code/qcommon/common.c):
+resource identity, mutable draw state and temporary loading buffers are
+different ownership problems. A city has longer-lived streaming sectors,
+so those resources may leave residency when their last consumer drops them
+rather than waiting for the whole map to unload. No texture dimensions,
+mips, shader inputs or visual distances change in the registry.
+
+The independent native check runs without a map or renderer:
+
+    make -f plugins/city/City.mk check-city-texture-registry
+
+It proves equal live registrations, distinct decode variants, independent
+material state, file replacement, retired raster ownership and compaction.
+
+### Shared single-tile sky
+
+City uses the neutral sky plugin's horizon presentation with the existing
+ts_urban_sky texture set. A single immutable 512×256 upper tile is sampled
+on four horizontal directions, alternating mirrored UVs for continuous
+joins; the zenith is solid blue and lower directions mirror the same tile
+only when visible. No cube conversion, additional sky bitmap or asynchronous
+photo-grade worker remains. Horizon colors, cloudy tint and day/night grade
+are typed shader uniforms and follow the same synchronous fog/light state.
+The sky belongs to the engine background category; the sun excludes only
+that reserved category (no regular caster/receiver is removed). Sun map
+size and the existing dynamic shadow-stability policy are unchanged.
 
 ## Tools and checks
 
@@ -27,10 +210,11 @@ map selection, garage rules, clock, missions and HUD.
 compiles its `maps/*.json` plans into `data/maps/<plan>`. The
 [district compiler](tools/city/district.py) reads the game title and fleet
 from that directory. [prepare_sky.py](tools/prepare_sky.py) takes the same
-argument. It prepares the two independently checksum-pinned CC0 photographs,
-`data/coast/sky.jpg` and `sky-overcast.jpg` (2048×512 upper hemispheres),
-using separate public-source cache locks/stamps. No original 8K image or
-packed generated scene data belongs in Git. The [Harbor city guide](../../games/harbor-district/CITY_GUIDE.md)
+argument. It validates the one shared checksum-pinned horizon tile and
+manifest in ts_urban_sky (see [texture-set registry](../../resources/texture-sets/README.md)).
+The packager stages that set once; no generated per-game panoramas or authoring
+downloads are needed. Full source masters stay in the authoring archive.
+The [Harbor city guide](../../games/harbor-district/CITY_GUIDE.md)
 covers the plan format and the small offline examples.
 
 ### Visual weather
@@ -40,7 +224,7 @@ clear → overcast → coastal haze → clear across a 720-second smooth cycle.
 Weather returns exact clear at elapsed zero and cycle wrap; the old light
 palette remains exact whenever weather is clear. Overcast softens the direct sun and its shadows while retaining
 ambient fill and photographic sky structure; haze narrows only the distant
-view and matches the installed photograph's horizon. No traffic, physics,
+view and matches the actual rendered tile horizon. No traffic, physics,
 quest, AI or clock changes. Street/window light timing stays unchanged.
 
 For matched native QA, set `HARBOR_FIXED_HOUR=12` with
@@ -48,9 +232,9 @@ For matched native QA, set `HARBOR_FIXED_HOUR=12` with
 an explicit weather mode preserves the old clear day/night QA. To exercise
 the weather cycle with a fixed sun, use `HARBOR_FIXED_WEATHER=cycle`.
 The [WeatherPolicyTests.c](tests/WeatherPolicyTests.c) portable test is the
-same policy header used by SceneKit. `WeatherReview` tests actual photos,
-asynchronous blends and real matched downtown/residential/bridge/tunnel
-captures on macOS.
+same policy header used by SceneKit. `WeatherReview` tests the pinned tile,
+four actual Metal horizon rays per weather state, exact clear restoration
+and real matched downtown/residential/bridge/tunnel captures on macOS.
 
 [Prop packers](tools/props/STREET_PROPS.md) read [Scener sources](tools/scener).
 [Texture tools](tools/textures) prepare building sheets, signs, street surfaces
@@ -195,3 +379,14 @@ lamp pockets; this measured fit adds only two restrained planting groups.
 
 For fixed native matched captures before/after, run
 `bash games/harbor-district/tools/capture-public-path-greens.sh MAP OUTPUT`.
+
+A `publicSquares` recipe designates public rooms by station interval and
+side of a surveyed path, not by pre-placing world-space props. The cooker fits
+chamfered hardstands and flush bordered stone slabs on existing flat public
+lawn, excluding private parcels, traffic, entrances, old planting and street
+furniture. A physically connected spur joins a real ordinary through-node.
+The fountain and parterre use existing textured Scener models; the two leaves
+offer normal standing park visits, not a seated pose or a population override.
+`check-public-square.py BEFORE AFTER` checks the packed graph, surface
+locality and unchanged records. `[harbor-public-square]` opts into paired
+native captures and observation of unstaged resident arrivals.

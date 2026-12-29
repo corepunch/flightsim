@@ -2,9 +2,13 @@
 #import "../native/CityNative.h"
 #import "../../buildings/src/LCBuilding.h"
 
+#include "CityGroundStorage.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, LCFixtureKind) {
+// File kinds are validated as uint32_t before narrowing. Render variants
+// come from a single byte. Preserve -1 for an unspecified bench finish.
+typedef NS_ENUM(uint8_t, LCFixtureKind) {
     LCFixtureLamp, LCFixtureBin, LCFixtureBench, LCFixtureHydrant, LCFixtureMeter,
     LCFixtureNews, LCFixtureTree, LCFixturePost, LCFixtureStop, LCFixturePhone,
     LCFixturePalm, LCFixtureBollard, LCFixtureShelter,
@@ -14,9 +18,10 @@ typedef NS_ENUM(NSInteger, LCFixtureKind) {
 };
 @interface LCFixture : NSObject
 @property(nonatomic, readonly) LCFixtureKind kind;
-@property(nonatomic, readonly) NSInteger lamp, treeModel, seatFinish, containerVariant;
+@property(nonatomic, readonly) int8_t lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic, readonly) BOOL backrest;
 @property(nonatomic, readonly, nullable) NSString *decorationName;
+@property(nonatomic, readonly, nullable) NSString *transitLabel; // real service IDs only; nil on ordinary/unserved fixtures
 @property(nonatomic, readonly) simd_float3 position;
 @property(nonatomic, readonly) simd_float2 canopy;
 @property(nonatomic, readonly) float yaw, scale;
@@ -29,11 +34,26 @@ float LCSignalPeriod(LCSignalCycle cycle);
 float LCSignalLimit(LCSignalCycle cycle, NSInteger stage, float stop, float front, float speed, float time);
 
 @interface LCCitySolid : NSObject
+/// Explicit immutable compatibility/export snapshots. Native collision
+/// readers use the survey's typed polygon view rather than allocating these.
 @property(nonatomic, readonly) NSData *points, *ends;
 @property(nonatomic, readonly) simd_float2 low, high;
 @property(nonatomic, readonly) float bottom, top;
 - (nullable instancetype)initWithPoints:(NSData *)points ends:(NSData *)ends bottom:(float)bottom top:(float)top;
 - (BOOL)blocks:(simd_float2)point radius:(float)radius;
+@end
+
+// The renderer and the walking contact use the same station fits and rise.
+#define LCRailMezzanine 4.66f
+#define LCRailStreetBase .13f
+enum { LCRailStreetSteps = 24 };
+NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height);
+@interface LCRailWalkway : NSObject
+@property(nonatomic,readonly) simd_float2 low,high;
+- (nullable instancetype)initWithStation:(NSDictionary *)station height:(float)height;
+// NAN means no supported contact. Ground-level transit can pass under
+// high landings, but cannot select them without walking a connected step.
+- (float)floorAt:(simd_float2)point ground:(float)ground reference:(float)reference radius:(float)radius;
 @end
 
 @class LCTrafficRules;
@@ -149,10 +169,14 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 @property(nonatomic, readonly, nullable) NSDictionary *pedestrianNetwork;
 @property(nonatomic, readonly) NSInteger throughCount;
 @property(nonatomic, readonly, nullable) NSDictionary *vehicleTrips;
+// Pre-fit optional curb geometry on existing directed ground flows; never a spawn.
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *serviceBays;
 @property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *busServices;
+@property(nonatomic, readonly, nullable) NSDictionary *yardService;
 @property(nonatomic, readonly) NSArray<NSDictionary *> *signals;
 @property(nonatomic, readonly) NSArray<NSValue *> *parked;
 @property(nonatomic, readonly, nullable) NSArray<NSString *> *parkedModels;
+@property(nonatomic, readonly, nullable) NSArray<NSDictionary *> *fittedParking;
 - (nullable instancetype)initWithDirectory:(NSURL *)directory limit:(simd_float2)limit error:(NSError **)error;
 - (float)speed:(NSInteger)flow;
 - (float)spacing:(NSInteger)flow;
@@ -161,8 +185,10 @@ id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullabl
 - (nullable NSData *)heights:(NSInteger)flow;
 - (nullable NSData *)speedProfile:(NSInteger)flow;
 - (nullable NSIndexSet *)yieldSegments:(NSInteger)flow;
+- (nullable NSData *)yieldScopes:(NSInteger)flow; // packed LCYieldScope array
 - (nullable id<HSignal>)crossing:(NSInteger)walk;
 - (LCSignalCycle)cycle:(NSInteger)signal;
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time;
 - (nullable NSNumber *)limitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time;
 @end
 
@@ -254,6 +280,29 @@ void LCTunnelWallDetails(LCMeshBatch *batch,simd_float3 startFloor,simd_float3 e
 @end
 
 typedef struct { LCCityTriangle triangle; uint8_t slot; } LCGroundFace;
+// Synchronous read-only view. A cooked tile holds only packed faces; geometry
+// tools may still provide arbitrary, non-grid native triangles without loss.
+typedef struct {
+    const LCGroundFace * _Nullable native;
+    const LCGroundCellFace * _Nullable packed;
+    NSUInteger count;
+    simd_float2 origin;
+} LCGroundFaceView;
+static inline LCGroundFaceView LCGroundNativeView(NSData *data) {
+    return (LCGroundFaceView){.native=data.bytes,.count=data.length/sizeof(LCGroundFace)};
+}
+static inline simd_float3 LCGroundCellPosition(LCGroundCellPoint p,simd_float2 o) {
+    return (simd_float3){LCGroundCellAxis(p.x,o.x),p.y,LCGroundCellAxis(p.z,o.y)};
+}
+static inline LCCityTriangle LCGroundCellTriangle(const LCGroundCellFace *f,simd_float2 o) {
+    return (LCCityTriangle){LCGroundCellPosition(f->p[0],o),LCGroundCellPosition(f->p[1],o),LCGroundCellPosition(f->p[2],o)};
+}
+static inline uint8_t LCGroundViewSlot(LCGroundFaceView v,NSUInteger i) {
+    return v.packed?v.packed[i].slot:v.native[i].slot;
+}
+static inline LCCityTriangle LCGroundViewTriangle(LCGroundFaceView v,NSUInteger i) {
+    return v.packed?LCGroundCellTriangle(v.packed+i,v.origin):v.native[i].triangle;
+}
 typedef struct { simd_float3 start,end; } LCCurbEdge;
 typedef struct { simd_float2 start, delta, across, sidewalks; float scale, lanes; BOOL aisle; } LCRoadAxis;
 BOOL LCRoadAxisRead(LCCityReader *reader, BOOL hasSidewalks, LCRoadAxis *axis);
@@ -274,11 +323,14 @@ void LCTerrainWalkVertex(LCMeshBatch *batch, simd_float3 point, simd_float3 norm
 /// The raised/unraised boundary. A grid edge and the shorter contour
 /// edges that share it cancel, so a curb is not drawn through the pavement.
 + (NSData *)boundaryFromRaisedFaces:(NSData *)faces origin:(simd_float2)origin;
++ (NSData *)boundaryFromRaisedView:(LCGroundFaceView)faces origin:(simd_float2)origin;
 @end
 
 @interface LCFootwayEdges : NSObject
 - (instancetype)initWithFaces:(NSData *)faces trails:(nullable NSIndexSet *)trails useCurbs:(BOOL)useCurbs;
+- (instancetype)initWithFaceView:(LCGroundFaceView)faces trails:(nullable NSIndexSet *)trails useCurbs:(BOOL)useCurbs;
 + (NSIndexSet *)trailsInFaces:(NSData *)faces inRoad:(BOOL (^)(simd_float2))inRoad;
++ (NSIndexSet *)trailsInFaceView:(LCGroundFaceView)faces inRoad:(BOOL (^)(simd_float2))inRoad;
 - (BOOL)bordersGroundFrom:(simd_float2)a to:(simd_float2)b;
 - (BOOL)bordersPathFrom:(simd_float2)a to:(simd_float2)b;
 - (simd_float2)depths:(simd_float2)p onVerge:(BOOL)onVerge;

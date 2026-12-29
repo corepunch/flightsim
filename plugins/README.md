@@ -44,10 +44,12 @@ silently included in the default Kestrel Frontier app.
 | terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
 | [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
 | buildings | | City and terrain share the native building library |
-| bsp | | Optional Quake II/III rendering and Quake III brush collision; no current product selects it |
+| bsp | mesh | Optional Quake II/III rendering and Quake III brush collision; Signal Breach renders its Cold Return battlefield and traces shots |
 | capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |
 | procedural | — | Tracks and Arcline car finishes share deterministic noise and CPU texture baking. |
+| [character-pack](character-pack/SkeletalLocalCharacterPack.h) | — | Harbor District and Driftline opt into checksum-pinned owner-local character packs. Shared pose/clip math remains in the engine; material images are shared only within their pack. |
 | locomotion | — | Harbor District provides stride metadata. Signal Breach provides its robot stance and joint lengths. |
+| sandbox | locomotion | Harbor District and Driftline share on-foot sliding, follow cameras, proximity prompts and waypoint patrols. |
 | vehicle-damage | — | Harbor District maps its damage fields, texture atlas and launch forces to the shared panel effects. |
 | tracks | mesh, procedural | Arcline supplies stock and career circuit definitions and collision layers. |
 | vehicle | — | Arcline and Harbor District provide their own chassis profiles and driving forces. |
@@ -81,8 +83,8 @@ role is a class name.
 
 | Role | Provider ID | Version 1 interface | Selected by |
 |---|---|---|---|
-| `world` | `corepunch.bsp` | `WorldLoaderV1` | No current product; standalone loader checks |
-| `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind |
+| `world` | `corepunch.bsp` | `WorldLoaderV1` | Signal Breach (Cold Return), Driftline |
+| `space` | `corepunch.space` | `FlightSpaceV1` | Kestrel Frontier, inherited by Crosswind and used by Driftline windows and flight |
 | `terrain` | `corepunch.terrain` | `FlightTerrainV1` | Crosswind |
 
 Register the provider during package startup in
@@ -91,8 +93,8 @@ the stable ID, Objective-C protocol and exact interface version.
 Nonconforming providers and duplicate registrations are rejected. Keep
 interfaces narrow: the world loader returns a world asset that exposes
 collision and rendering separately, and the game supplies materials.
-Signal Breach's Cold Return deck is built by its native mesh/grid renderer
-from its private staged data, not through the BSP world-loader role. Harbor
+Signal Breach selects the world provider from its manifest. Its Q3 world is bundled
+alongside the game-owned tactical grid; the grid, not the renderer, resolves orders. Harbor
 District's vehicle art links the shared `mesh` library for wheel rings and
 triangle indices; the library needs no registration hook. An absent optional
 role needs no built-in substitute; consumers log a selected but unavailable

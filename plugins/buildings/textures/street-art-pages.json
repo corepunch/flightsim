@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "originalSHA256": "2b8e4c6036b9aa9de02e6399a770c2410bd8e3ad2306cf5f1490c7e0839f9e7b",
+  "originalSize": [
+    1024,
+    2048
+  ],
+  "pageSize": 512,
+  "pages": [
+    {
+      "page": 0,
+      "sourceOrigin": [
+        0,
+        0
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-0.png",
+      "sha256": "b4b93659449ad825a8061fb91b39a39026503f090c94f19dd5b1ab012237ea87",
+      "encodedBytes": 123571
+    },
+    {
+      "page": 1,
+      "sourceOrigin": [
+        512,
+        0
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-1.png",
+      "sha256": "03968e052fd2daea09ea5f2aeb647c991cdca5b3771a24ac82b3dbb5b924d03a",
+      "encodedBytes": 165548
+    },
+    {
+      "page": 2,
+      "sourceOrigin": [
+        0,
+        512
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-2.png",
+      "sha256": "f25b563a53bc8c7ea20cc65c4e2d279982c43c03fcbe437c9386ab002d30775d",
+      "encodedBytes": 139477
+    },
+    {
+      "page": 3,
+      "sourceOrigin": [
+        512,
+        512
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-3.png",
+      "sha256": "67fb31761d7030c10d26f4a14af4a3d8972b8c5b92b8854e35e13508decdcb7f",
+      "encodedBytes": 134101
+    },
+    {
+      "page": 4,
+      "sourceOrigin": [
+        0,
+        1024
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-4.png",
+      "sha256": "b27a5d1cd73bb339bce9031a91a3697f50cf368e47d0fa53040cb1b0dd70dfd3",
+      "encodedBytes": 214782
+    },
+    {
+      "page": 5,
+      "sourceOrigin": [
+        512,
+        1024
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-5.png",
+      "sha256": "eebc629684f2daca21d710ac65dfebe7e2c536a28a88af3dbf219695811cba9d",
+      "encodedBytes": 238029
+    },
+    {
+      "page": 6,
+      "sourceOrigin": [
+        0,
+        1536
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-6.png",
+      "sha256": "aaefa19dd1a5efc9afc7a49053bd0938835ea6468278af7e69856cc67b2d6072",
+      "encodedBytes": 163303
+    },
+    {
+      "page": 7,
+      "sourceOrigin": [
+        512,
+        1536
+      ],
+      "size": [
+        512,
+        512
+      ],
+      "name": "street-art-7.png",
+      "sha256": "5de1fe162ac4bd0326e2c61fe8edc955d11eddbcbee2895907a5e708dd31fe6a",
+      "encodedBytes": 156721
+    }
+  ],
+  "originalPixelSHA256": "2f41fca803c9d8a7c867db30182ef43030ea8f1cce7b5e8ff4d78d3bbab51f0b"
+}

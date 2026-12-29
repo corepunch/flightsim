@@ -48,8 +48,9 @@ line=geo.LineString([(0,0),(300,0)]);road_fixture=geo.box(-10,-4,310,4);walk_fix
 fixtures=[dict(kind='stop',point=[x,4.4]) for x in (50,100,230)]+[dict(kind='shelter',point=[170,5.8])]
 open_stops,_=stops_on(line,fixtures,walk_fixture,road_fixture,[],np.array([1.21,4.17]),{})
 protected,_=stops_on(line,fixtures,walk_fixture,road_fixture,[],np.array([1.21,4.17]),dict(walks={'125':[[160,4.95],[180,4.95]]}))
-assert len(open_stops)==4 and any(r[2] for r in open_stops)
-assert len(protected)==3 and not any(r[2] for r in protected)
+assert len(open_stops)==4 and [r[3] for r in open_stops if r[2]]==[[170.,5.8]]
+assert all(r[3] is None for r in open_stops if not r[2])
+assert len(protected)==3 and not any(r[2] or r[3] for r in protected)
 # The entire physically fitted curb lane cannot be discarded merely because
 # one actual obstruction interrupts it. Stay on the old inner lane near the
 # obstacle and retain both independent curb stretches with legal tapers.
@@ -72,6 +73,8 @@ if args.map:
     data=json.loads((args.map/'routes.json').read_text());rows=data['busServices'];assert len(rows)==len(recipes)
     catalog=json.loads((GAME/'data/street-props/decorations.json').read_text())
     poles={tuple(r['point']) for r in world_fixtures(args.map/'world.bin',catalog) if r['kind']=='stop'}
+    canopies={tuple(r['point']) for r in world_fixtures(args.map/'world.bin',catalog) if r['kind']=='shelter'}
+    all_shelters={};all_stops={}
     reservations=[];served=0;names=set()
     for recipe,row in zip(recipes,rows):
         assert row['id']==recipe['id'] and row['models']==recipe['models'] and row['name']==recipe['name']
@@ -86,9 +89,16 @@ if args.map:
             delta=np.asarray(q)-np.asarray(line.interpolate(d).coords[0])
             assert 1.21<delta@np.array([-u[1],u[0]])<6
             reservations.append(rectangle(np.asarray(q),u,[3.5,16.]));served+=1
+        for pole in row['stops']:all_stops.setdefault(tuple(pole),set()).add(row['id'])
+        for index,x,z in row['stopShelters']:
+            assert 0<=index<len(row['stops']) and (x,z) in canopies and math.dist(row['stops'][index],(x,z))<=4.1
+            all_shelters.setdefault((x,z),set()).add(row['id'])
         reservations.append(line.buffer(max(models[m]['halfSize'][0]for m in row['models'])+.28))
         names.add(row['name'])
     assert len(names)==3 and served>=12
+    assert len(all_stops)==19 and sum(map(len,all_stops.values()))==20 and len(all_shelters)==6
+    assert any(v=={'2','3'} for v in all_stops.values()) and set.union(*all_shelters.values())=={'2','3'}
+    print('PASS 20 service references on 19 physical stop boards, one shared route pair; 6 explicitly paired fitted shelter boards; no attribution from proximity')
     index=geo.STRtree(reservations)
     activity=json.loads((args.map/'activity.json').read_text())
     fleet={m['id']:m for m in json.loads((GAME/'data/vehicles/lineup/fleet.json').read_text())}

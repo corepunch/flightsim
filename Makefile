@@ -87,6 +87,18 @@ else
 all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(MAC_LAUNCHER)
 endif
 
+# Game-specific generated C constants must match their human-readable source.
+ifeq ($(GAME_ID),SignalBreach)
+.PHONY: signal-balance-check
+signal-balance-check:
+	@python3 games/signal-breach/tools/compile_balance.py --check
+# Only actual link targets; packaging/install wrappers delegate to these.
+all: | signal-balance-check
+ifneq ($(IOS_PLATFORM),)
+ios: | signal-balance-check
+endif
+endif
+
 # Reuse objects only while the selected compiler and SDK match.
 $(TOOLCHAIN): FORCE
 	@mkdir -p "$(@D)"

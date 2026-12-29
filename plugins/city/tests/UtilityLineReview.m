@@ -50,6 +50,7 @@ static BOOL HasCableVertex(LCMesh *mesh,simd_float3 p) {
     return NO;
 }
 static void CheckMap(LCCityMap *city) {
+    LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
     NSData *bytes=[NSData dataWithContentsOfURL:[city.directory URLByAppendingPathComponent:@"world.bin"]];
     LCCityReader r=LCCityRead(bytes);
     uint32_t version=LCCityWord(&r), spans=LCCityWord(&r);
@@ -77,7 +78,7 @@ static void CheckMap(LCCityMap *city) {
     NSArray *anchors=nil;
     for (NSDictionary *row in data[@"models"]) if ([row[@"name"] isEqual:@"utilityPole"]) anchors=row[@"wireAttachments"];
     ReviewRequire(anchors.count==4,@"Invalid anchors");
-    SCNGeometry *pole=LCStreetProp(city.roots,@"utilityPole");
+    SCNGeometry *pole=[props geometryNamed:@"utilityPole"];
     // All four sockets must meet real poles at each LOD, not float above
     // an approximate generic pole height.
     for (SCNGeometry *lod in @[pole,pole.levelsOfDetail.firstObject.geometry]) {

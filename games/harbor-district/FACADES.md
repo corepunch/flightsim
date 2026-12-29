@@ -18,6 +18,40 @@ hidden. One sample follows the reflected view vector. Sky visibility attenuates
 its radiance independently of the angle-dependent opacity. This approximates
 a dark opposite wall without a live reflected scene.
 
+## Fitted window repairs
+
+A window is a surveyed opening first and a finish second. The optional
+`windowRepair` entry in `plugins/buildings/textures/district-art.json` sets
+percentages of **addresses**, not individual windows. A selected address gets
+one short run on one exposed frontage and floor. Unselected windows keep the
+original elevation photograph. Boarded openings are restricted to the older
+working neighborhoods; occasional replacement sashes also appear on older
+residential and commercial blocks. Villa, hotel and modern office stock is
+excluded. A primary frontage without a suitable measured opening gets no
+repair. Store displays, entrances, garage openings and balcony doors are not
+eligible.
+
+Reclaimed boards or standard-width plywood sheets are cut to the original
+opening, with separate joints, grain, weathering and close-up fasteners; they are opaque even at night and cannot produce
+glass shards. Replacement joinery has painted jambs, a new meeting stile or
+transom, and two individually breakable glazed lights. Flat and far views
+retain the same openings, without the near geometry's millimetre details.
+No extra survey packets, atlas pages, colliders or per-pixel overlays are
+needed.
+
+Reference: the U.S. National Park Service's [guidance on securing vacant
+buildings](https://www.nps.gov/orgs/1739/upload/preservation-brief-31-mothballing-buildings.pdf)
+fits protective closures to openings and describes fastening them to timber
+behind the sash. Its [rehabilitation guidelines](https://npgallery.nps.gov/GetAsset/853f179a29f94772bda186a6e07b24ea/original)
+distinguish replacement joinery from the surrounding reveal. These inform
+the architectural distinction, not the distribution of repairs in Harbor.
+
+Run `make -f games/harbor-district/tests/Checks.mk window-repairs map=PATH_TO_COOKED_SMENA`;
+add `report=windows.json` for district counts and camera coordinates of the
+actual repaired bays. The audit checks floor alignment, unobstructed doors,
+all three LODs, bounds, winding, texture coordinates and breakable/opaque
+pane behavior against the same cooked city used by the game.
+
 ## Parking garages
 
 Open bays reveal two-sided decks cut to the roof contours at every
@@ -72,22 +106,25 @@ resize to 512 × 512 at JPEG quality 90 and save as `{id}.jpg`.
 For detached houses, share the plaster, window and entrance library, but use
 roof tile and horizontal siding at their physical scale. These albedos are
 [CC0](https://polyhaven.com/license) scans from Poly Haven, with no logos,
-baked scene shadows or GTA pixels. Only five 256 × 256 RGB JPEGs ship.
+baked scene shadows or GTA pixels. Roof and siding photos are compact RGB JPEGs; the large 8m roof repeat uses 512px.
 These are dedicated `residential` catalog panels, not candidates in the
 metal/mineral blind-wall pools used by the rest of the city.
 
 | Runtime file | Source scan | Repeat | Orientation |
 | --- | --- | ---: | --- |
-| `villa-roof.jpg` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02), Amal Kumar | 2.50 m | Channels run up/down the image; align them with the roof slope. |
+| `villa-roof.jpg` | [Clay Roof Tiles 02](https://polyhaven.com/a/clay_roof_tiles_02), Amal Kumar | 2.50 m | Channels follow the actual descending pitch. |
 | `bungalow-siding.jpg` | [Weathered Plank Siding](https://polyhaven.com/a/weathered_plank_siding), Dimitrios Savva | 1.57 m | Boards run horizontally across the image. |
 | `painted-weatherboard.jpg` | [White Planks Clean](https://polyhaven.com/a/white_planks_clean), Rob Tuytel | 1.80 m | Rotate the source 90° for horizontal painted boards. |
 | `weathered-blue-siding.jpg` | [Blue Painted Planks](https://polyhaven.com/a/blue_painted_planks), Rob Tuytel | 1.00 m | Naturally weathered paint and horizontal courses. |
-| `slate-roof.jpg` | [Roof Slates 03](https://polyhaven.com/a/roof_slates_03), Rob Tuytel | 3.00 m | Courses run across the slope. |
+| `slate-roof.jpg` | [Roof Slates 02](https://polyhaven.com/a/roof_slates_02), Rob Tuytel | 3.00 m | Tileable slate scan replaces the non-tileable Roof Slates 03 (visible 3m seam). |
+| `roof-weathered-tile.jpg` | [Grey Roof Tiles](https://polyhaven.com/a/grey_roof_tiles), Rob Tuytel | 3.00 m | Larger weathered ceramic courses, workers' and garden cottages. |
+| `roof-modern-tile.jpg` | [Grey Roof 01](https://polyhaven.com/a/grey_roof_01), Rob Tuytel | 8.00 m | Dark interlocking tiles, 512px for the large repeat. |
+| `roof-zinc-seam.jpg` | [Worn Corrugated Iron](https://polyhaven.com/a/worn_corrugated_iron), Dimitrios Savva / Jenelle van Heerden | 1.80 m | Strong authentic galvanized ribs follow real drainage; avoids low-contrast flat grey. |
 
 Use the source asset's **1K JPG diffuse** (not its shaded sphere preview):
 `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{id}/{id}_diff_1k.jpg`.
 The IDs are `clay_roof_tiles_02`, `weathered_plank_siding`,
-`white_planks_clean`, `blue_painted_planks`, and `roof_slates_03`. Convert to
+`white_planks_clean`, `blue_painted_planks`, and the rooftop donor IDs in `plugins/buildings/art/roof-sources.json`. Convert to
 RGB, rotate as listed, resize the complete image with Lanczos, save JPEG quality 96, 4:4:4.
 Keep the 1K originals in a local cache; the catalog-only command below
 refreshes metadata without another JPEG encode. The dock reuses the corrugated
@@ -245,13 +282,43 @@ The alternate candidate with broad spray haze was rejected. The selected
 ImageGen brief was a 2×2 transparent atlas of four original weathered
 painted marks, large clear gutters, no haze/shadow/canvas, fictional
 lettering, a black hand tag, cream/burnt-red throw-up, muted teal
-angular letters and black/ochre fish-and-crown stencil. Only
-`plugins/buildings/textures/street-art.png` ships. Four additional original weathered industrial ghost signs are appended in the last row (1024×1536 RGBA, about 1 MB). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
+angular letters and black/ochre fish-and-crown stencil. Only the eight source-exact `street-art-0.png` through `street-art-7.png`
+runtime pages and their checksum manifest ship. Four additional original weathered industrial ghost signs occupy row six (IDs 20–23). All twenty prior cells remain pixel-identical. Their RGBA source SHA-256 is `f326b046629da505d84992a0bf75ac154e78f7014483ff674f8f48c1c66dd05e`; keep the original locally (`build/HarborGhostSigns100/source.png`). They are fictional painted lettering, not generated wall materials.
+
+The final two rows restore four original Harbor lettering designs (WAKE, MOTH,
+YARD, BOLT) at their original 512×256 cell resolution. They come from
+`28ccd8ea`'s eight-piece procedural design sheet, not from an outside pack.
+WAKE's arrow, MOTH's crown, YARD's lightning and BOLT's eye make different
+silhouettes even before the word can be read from a moving vehicle. GULL,
+FUSE, SALT and RUSH are retained in the same recoverable source sheet, not
+lost or rejected for quality. This pass uses just one design per motif family
+rather than double the restored atlas area for similarly composed pieces.
+All first 24 cells are pixel-identical and retain their old IDs. Large plain
+ground-level walls can carry these colour pieces; rooftop tags, industrial
+signs and existing original graphic decals keep their own placement rules.
+Bubble-letter outlines and throw-ups fill most remaining ordinary broad painted
+walls, leaving the occasional standalone handstyle. Thin single-colour handstyles
+are principally suited to smaller signatures, rather than decorating every blank
+wall with metres of thin line. A minority of broad letter pieces have a second,
+smaller tag over a flank.
+It uses an existing ink from the same original chart; a separate painter
+role orders tags after the primary murals when chart pages differ. Both
+layers share vertex sources and the same page material where applicable,
+without writing depth, casting shadows, duplicating textures, or changing
+the paint plane. The complete *authoring* chart is 1024×2048 and stays in the
+verified private original-art archive (SHA-256
+`2b8e4c6036b9aa9de02e6399a770c2410bd8e3ad2306cf5f1490c7e0839f9e7b`).
+Use `pack-street-art.py --packed-master /path/to/archived/street-art.png` to
+replay the exact 512×512 runtime pages without a Git history dependency. No
+source texels, alpha details, original ID or physical ink size are reduced;
+no full chart is decoded at runtime. The optional historical letter-sheet
+source SHA-256 is `3de66e007257ea89fdb2cbd3b378107076036d8b48376ec71f44be29dd03aa7e`
+when rebuilding from the individual authorized original inputs.
 
 ```sh
 # From repository root, with the original official archive in a local cache.
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png
-python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --check
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --letters /tmp/harbor-letters.png
+python3 -B plugins/city/tools/textures/pack-street-art.py /path/GraffitiSet001_1K-JPG.zip --authored build/HarborStreetArt/authored-source.png --industrial build/HarborGhostSigns100/source.png --letters /tmp/harbor-letters.png --check
 python3 -B plugins/city/tests/check-architecture.py
 ```
 
@@ -260,8 +327,9 @@ changing the world format. It chooses them deterministically per facade,
 favours factory and weathered/tenement walls, and leaves occupied facades,
 service walls with potential garage doors, small detached homes and
 skybridges undecorated. Ground-level decals must fit an explicitly solid
-wall panel. Occasional bubble-letter throw-ups use a 3–4 m cell on broad
-rough industrial and tenement blind walls; other handstyles stay smaller.
+wall panel. Graffiti measure 4–8 m across the painted alpha silhouette, not the transparent
+atlas cell. The generator preserves the art aspect ratio, fits the piece to the
+blank span (one cladding bay on service walls), and skips sites too small for 4 m.
 A roofline decal must fit the measured blind band. Keep
 the door/window layouts and advertising intact rather than placing artwork
 indiscriminately across them.
@@ -371,3 +439,131 @@ photographic elevation (no new entrance/tenant/door, window-only at street
 level), with its existing floor grid, photo UVs and measured reveal. The
 lot outlines, wall boundaries, roof, street frontage, garage and collision
 records remain the source geometry.
+
+### CC0 upper elevations
+
+Scouser's [CC0 urban textures](https://opengameart.org/content/free-urban-textures-buildings-apartments-shop-fronts)
+supply nine distinct upper-storey photographs. Each opening was traced against its
+own photograph. Their recess depths are authored, not surveyed from real buildings.
+The redistributable runtime files are small JPEG crops; the source archive does not
+belong in this repository. `plugins/buildings/art/elevation-sources.json` records
+the archive, per-donor hashes, original pixel bounds, encoded images and opening measurements.
+To rebuild, extract the archive locally, then run
+`python3 plugins/city/tools/textures/photo_elevations.py <directory-with-donor-PNGs> <output>`.
+PIL/libjpeg version changes can change JPEG bytes; inspect the crop before updating a hash.
+
+Choose appearance once per building: near neighbours with similar style within a
+streamed cell prefer different phases, and storey count plus photographic aspect
+determine the fit. Alternate crops of one original have only one family vote.
+Returns, partially exposed faces and lower LODs reuse that building's family;
+photo UVs and measured apertures still determine its relief. Ground-floor
+leases and independent building seeds are unaffected.
+
+## Explicit floor boxes and calibrated photo modules
+
+Each physical volume selects one photographic finish and one **numbered** storey
+(F001–F144). Every typical floor repeats that module on every exposed side, even
+across a chamfer or a neighbour's roofline. A measured full window keeps the
+same width, sill and head. Independent street entrances, retail signs, garages,
+balconies and existing footprint/roof geometry are not synthesised from this photo.
+
+* `plugins/buildings/art/floor-strips.json` records complete top-down pixel bounds,
+  whole bay boundaries, opening indices, original-to-rectified photo landmarks
+  and final opening positions. Adjust this explicit data, not a crop heuristic.
+* `plugins/buildings/art/masonry-swatches.json` contains one real, unglazed
+  swatch **from each same photograph** for residual widths. The mesh contains a
+  single pier quad per side and storey. A cached native repeat material preserves
+  the photograph’s physical texel density in both directions. No adjacent window
+  gets cropped or stretched to make the numbers add up, including at skyline LOD.
+* `floor-photo-calibration.json` binds original and final JPEG bytes. The shipping
+  catalogue contains only projected openings, complete bays and physical UVs.
+  To reproduce: export the 26 matching pre-calibration JPGs from commit
+  `0874caea9846097a8c63b32558916332c20a3caf`; run
+  `python3 plugins/city/tools/textures/rectify_floor_photos.py <masters> <out>`.
+  This resamples the project’s actual photographs, not manufactured wall art.
+  No original duplicates, source archives or screenshot sheets go in the app.
+
+## District architectural direction
+
+`maps/Smena.json` assigns each authored district its own architectural
+portfolio from `plugins/buildings/textures/district-art.json`. Related garden
+or freight neighborhoods share a coherent vocabulary with different source
+preferences, including weighted existing villa architecture. The traditional
+center, market, financial core, workers' courts, rich ridge and beach do not
+draw from one global random facade pool. Palette IDs are stable; the optional VBP6 bit
+7 adds one byte after the fixed building header. Old unflagged packets retain
+existing behavior. All other building geometry, access, seeds and land-use
+records are unchanged. The four original core blocks identify their own art
+region without moving or retagging their gameplay addresses.
+
+Portfolio selection uses the actual complete volume, floor grid and its open
+frontage: masonry arches/narrow punched sashes in Old Town, broad commercial
+brick in the market, glass and copper banding in the offices, measured bronze
+and concrete towers, working-class and garden block rhythms, real wood/plaster
+for detached houses, robust corrugated freight siding. A source family receives
+one vote regardless of its alternate crops. All courses/sides/LODs share one
+calibrated source. Crop only measured whole bays; rare narrow volumes try another
+compatible family rather than stretch glass. Opaque finish follows the selected
+photo material family. Financial and freight office towers use the measured
+non-balcony bronze/dark strips, not the apartment tower with repeated balcony
+rails. Dense sources over 0.60 measured apertures per metre defer to another
+complete same-district donor when a real exposed wall would exceed an estimate
+of 280 such apertures. This preserves the small-scale glass rhythm where it
+fits, without increasing the geometric cost of every broad tower.
+
+Existing surveyed wall/window geometry, real door/garage records, storefront
+leases and sign relief, industrial service panels, existing villa families and
+physical roof details remain authoritative. New image bytes: zero. This uses the
+existing licensed photographic and original art catalogue; it does not claim
+that older legacy images have new licenses or attribution.
+
+
+### Dedicated low-rise roofs
+Five pitched roof finishes have measured complete periodic repeats and separate
+restrained GL normal maps from the same CC0 scan, not pre-lit sphere previews
+nor baked diffuse occlusion. Source/download and runtime SHA-256, exact repeat distances
+and normal intensity are in `plugins/buildings/art/roof-sources.json`. Resize
+the 1K color to the declared dimensions with Lanczos, JPEG96 4:4:4; resize
+paired normal data to 256px with JPEG88 4:4:4. No source scan archive ships. The independent reproducible cooker is
+`python3 plugins/city/tools/textures/pack-roof-materials.py LOCAL_CACHE --verify-only`.
+The main facade packer fails closed if any pinned roof file differs; it never
+reinstates retired roof PNGs from its old material cache.
+The explicit district roof portfolios select from actual tiled/slate photos;
+zinc housing uses real corrugated sheets, flat non-zinc decks use existing
+roof membrane. Villa architectural families correlate with roof finish.
+Roof and porch/eave UVs are measured along level courses and down the actual
+pitch; flat roofing follows lot axes. Only genuine convex shared roof edges
+receive a narrow joined ridge cap fitted inside the roof triangles, with no
+change to parcel geometry, collision or height-bearing map data; no caps on
+valleys, eaves, coplanar triangulation seams, flat-top bevels or distant LODs.
+
+Review: `[harbor-roofs]` compares native actual roofs on an identical cooked
+city, native street and roof-level survey cameras. The matched review also
+checks every one-storey home, real roof face/UV correspondence, texture role
+and material sampling, and added triangle budget, before/after.
+
+### Detached high-end residential finish
+
+Villa apertures and doors remain the fitted physical plan. Each villa family
+selects a coherent measured sash photo (Mediterranean warm framing, traditional
+wood/white sash, contemporary metal and curtains), not a strip of neighboring
+commercial wall. The approved cell masks exclude the baked high-rise reflections
+visible in the first native villa pass; only actual domestic curtains, blinds,
+lamps, and plants remain. The named masks apply only to these measured 2×4 atlases. Paired French lights share one outer stone architrave: the
+actual narrow masonry mullion remains intact and no jamb overlaps a glass area.
+Entrances receive proportional masonry surrounds; modern houses use restrained
+slender metal windows, shadow joints, and a fitted full-height timber or stone
+entry field. Traditional homes have stone courses. Mediterranean main fronts
+receive open inclined-louver shutters only where both leaves fit the real
+opaque margins; folded leaves on a wide paired window use the existing painted
+or timber finish and do not enter a window. Modern porch posts and residential
+carport supports retain their verified extents with protective masonry shoes,
+photo-derived charcoal iron members and a genuine wood-grained soffit. Use
+the existing iron surface rather than the very dark joint texture on broad
+structural faces so their shape remains legible in shade. The carport grain
+follows its longest existing structural edge, not the world axes.
+Exterior casing follows the real opening clearance and never covers a door,
+resizes an aperture or alters the cooked collision/route packet. The optional
+`[harbor-villa]` native survey audits all 126 villas and 29 actual carports at
+three LODs against the accepted baseline; representative street and raised views
+are captured with identical native cameras and unchanged physical map.

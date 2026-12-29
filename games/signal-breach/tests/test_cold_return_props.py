@@ -67,7 +67,7 @@ class ColdReturnProps(unittest.TestCase):
     def test_equipment_fits_its_cover_after_folding(self):
         deck=cold_return.load()
         self.assertEqual({p["model"] for p in deck["props"]},set(props.MODELS))
-        for p in deck["props"]:
+        for p in (p for p in deck["props"] if "origin" not in p):
             with self.subTest(model=p["model"],solid=p["solid"]):
                 self.assertIn(p["solid"],deck["navBoxes"])
                 x,_,z,X,h,Z=deck["solids"][p["solid"]]
@@ -84,6 +84,19 @@ class ColdReturnProps(unittest.TestCase):
                     self.assertTrue(all(u<=a<=U and v<=b<=V for a,y,b in points if y>=SIGHT_HEIGHT))
                 else:
                     self.assertEqual(max(heights)>=SIGHT_HEIGHT,h>=SIGHT_HEIGHT)
+
+    def test_wall_equipment_preserves_tactical_movement_and_sight(self):
+        deck=cold_return.load()
+        mounts=[p for p in deck["props"] if "origin" in p]
+        self.assertEqual(len(mounts),2)
+        clips={p["solid"] for p in mounts}
+        for mount in mounts:
+            x,_,z,X,Y,Z=deck["solids"][mount["solid"]]
+            vertices=[point for _,face,_,_ in props.placed_faces(deck,mount) for point in face]
+            self.assertTrue(all(x<=a<=X and 0<=b<=Y and z<=c<=Z for a,b,c in vertices))
+            self.assertLess(Y,SIGHT_HEIGHT)
+        bare=dict(deck,solids=[box for i,box in enumerate(deck["solids"]) if i not in clips])
+        self.assertEqual(compile_grid(deck),compile_grid(bare))
 
     def test_uprights_block_sight_only_above_part_of_their_bases(self):
         deck=cold_return.load()

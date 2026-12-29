@@ -5,6 +5,8 @@ from functools import lru_cache
 import math
 import random
 import struct
+import sys
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 
@@ -16,8 +18,12 @@ from prop_terminal import terminal, workstation
 from prop_valve import valve
 from prop_landmarks import accelerator, press, substation
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/art"))
+from service_bay import lower_bank
+
 MODELS={f.__name__:f for f in (console, freight, winch, dewar, turbine, cradle, tug,
-                               terminal, workstation, valve, accelerator, press, substation)}
+                               terminal, workstation, valve, accelerator, press, substation,
+                               lower_bank)}
 PAINT={
     "rubber":0x303036, "iron":0x49505A, "steel":0x87959A, "silver":0xD6E4E2,
     "ivory":0xF5E8CC, "ochre":0xF2A832, "orange":0xEB6229, "red":0xBA3020,
@@ -132,10 +138,13 @@ def finish_uv(material,coords):
     return [((left+122*(x-min(u))/du)/256,(top+height*(y-min(v))/dv)/256) for x,y in coords]
 
 
-@lru_cache(maxsize=len(MODELS))
 def model(name):
-    mesh=PropMesh(name)
-    MODELS[name](mesh)
+    return authored_model(MODELS[name])
+
+@lru_cache(maxsize=32)
+def authored_model(author):
+    mesh=PropMesh(author.__name__)
+    author(mesh)
     faces={}
     for chart in mesh.charts:
         for points,_,uv in chart.faces:
@@ -162,27 +171,34 @@ def footprint(level,prop):
     return a,z,b,Z
 
 
-def placed_faces(level,prop):
-    a,z,b,Z=footprint(level,prop)
-    bounds,faces=model(prop["model"])
-    (l,r),(bottom,top),(f,n)=bounds
+def placed_faces(level,prop,author=None):
+    bounds,faces=authored_model(author) if author else model(prop["model"])
     turns=prop["turns"]%4
-    dx,dz=b-a-.08,Z-z-.08
-    if turns%2: dx,dz=dz,dx
-    sx,sz=dx/(r-l),dz/(n-f)
-    # Keep round parts round even on the long, narrow bridge stops.
-    stretch=1 if prop["model"] in ("turbine","dewar","valve") else 1.22
-    sx,sz=min(sx,sz*stretch),min(sz,sx*stretch)
-    sy=(prop["top"]-prop["base"])/(top-bottom)
+    origin=prop.get("origin")
+    (l,r),(bottom,top),(f,n)=bounds
+    if origin is not None:
+        center=(0,0,0)
+        sx,sy,sz=1,1,1
+    else:
+        a,z,b,Z=footprint(level,prop)
+        center=((l+r)*.5,bottom,(f+n)*.5)
+        origin=((a+b)*.5,prop["base"],(z+Z)*.5)
+        dx,dz=b-a-.08,Z-z-.08
+        if turns%2: dx,dz=dz,dx
+        sx,sz=dx/(r-l),dz/(n-f)
+        # Keep round parts round even on the long, narrow bridge stops.
+        stretch=1 if prop["model"] in ("turbine","dewar","valve") else 1.22
+        sx,sz=min(sx,sz*stretch),min(sz,sx*stretch)
+        sy=(prop["top"]-prop["base"])/(top-bottom)
 
     def place(point):
-        x,y,t=point
-        u,v=(x-(l+r)*.5)*sx,(t-(f+n)*.5)*sz
+        x,y,t=sub(point,center)
+        u,v=x*sx,t*sz
         for _ in range(turns): u,v=v,-u
-        return (a+b)*.5+u,prop["base"]+(y-bottom)*sy,(z+Z)*.5+v
+        return origin[0]+u,origin[1]+y*sy,origin[2]+v
 
     for material,points,uv in faces:
-        if all(p[1]<=bottom+.00001 for p in points): continue
+        if "origin" not in prop and all(p[1]<=bottom+.00001 for p in points): continue
         vertices=[place(p) for p in points]
         p,q,r0=vertices[:3]
         normal=unit(cross(sub(q,p),sub(r0,p)))

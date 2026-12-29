@@ -1,10 +1,11 @@
-#import "City.h"
+#import "CitySolid.h"
+#import <CommonCrypto/CommonDigest.h>
 
 @interface LCFixture ()
 @property(nonatomic) LCFixtureKind kind;
-@property(nonatomic) NSInteger lamp, treeModel, seatFinish, containerVariant;
-@property(nonatomic, copy, nullable) NSString *decorationName;
+@property(nonatomic) int8_t lamp, treeModel, seatFinish, containerVariant;
 @property(nonatomic) BOOL backrest;
+@property(nonatomic, copy, nullable) NSString *decorationName,*transitLabel;
 @property(nonatomic) simd_float3 position;
 @property(nonatomic) simd_float2 canopy;
 @property(nonatomic) float yaw, scale;
@@ -12,11 +13,6 @@
 @implementation LCFixture
 @end
 
-@interface LCCitySolid ()
-@property(nonatomic) NSData *points, *ends;
-@property(nonatomic) simd_float2 low, high;
-@property(nonatomic) float bottom, top;
-@end
 
 
 typedef NS_ENUM(uint8_t, RailStyle) { RailDeck, RailBeam, RailConcrete, RailBridge };
@@ -27,84 +23,41 @@ typedef struct { simd_float2 center,right; float level,rise,widthScale; uint8_t 
 typedef struct { Station start,end; float width,distance,extent; int lanes,slot; RoadLayer layer; BOOL first,last; } Bridge;
 
 @interface LCCityBlock : NSObject
-@property(nonatomic) NSMutableArray<LCCitySolid *> *solids;
-@property(nonatomic) NSMutableArray<LCFixture *> *fixtures;
-@property(nonatomic) NSMutableData *decks, *rails, *underways;
+// 32-bit indices into the survey's collision solids table. A footprint can
+// cover several cells, so storing a pointer in each cell needlessly doubles
+// the per-cell index bandwidth and retains one object reference per overlap.
+@property(nonatomic, nullable) NSMutableData *solids;
+@property(nonatomic, nullable) NSMutableData *fixtures; // uint32_t indices into _allFixtures
+// Only populated cells own backing. Unoccupied layers return zero length
+// without allocating on a collision query.
+@property(nonatomic, nullable) NSMutableData *decks, *rails, *underways;
+@property(nonatomic) NSMutableArray<LCRailWalkway *> *walkways;
+@property(nonatomic) NSMutableArray<LCLocalZebraCrossing *> *localZebras;
 @end
 @implementation LCCityBlock
-- (instancetype)init {
-    if ((self = [super init])) {
-        _solids = [NSMutableArray array];
-        _fixtures = [NSMutableArray array];
-        _decks = [NSMutableData data];
-        _rails = [NSMutableData data];
-        _underways = [NSMutableData data];
-    }
-    return self;
-}
 @end
+
+typedef struct {
+    simd_float2 low,high;
+    float bottom,top;
+    LCSolidSlice slice;
+    LCRailWalkway *__unsafe_unretained walkway;
+} LCCollisionSolid;
 
 static NSData *CityRead(NSURL *directory, NSString *name, NSError **error) {
     return [NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:name]
                                 options:NSDataReadingMappedIfSafe error:error];
 }
-static LCCitySolid *Solid(const simd_float2 *points, NSUInteger count, NSData *ends, float bottom, float top) {
-    NSData *corners = [NSData dataWithBytes:points length:count*sizeof(*points)];
-    return [[LCCitySolid alloc] initWithPoints:corners ends:ends ?: [NSData dataWithBytes:&count length:sizeof(count)]
-                                       bottom:bottom top:top];
+static LCCitySolid *Solid(LCSolidPointStore *store,const simd_float2 *points,NSUInteger count,NSData *ends,float bottom,float top) {
+    if(ends&&(!ends.length||ends.length%sizeof(NSUInteger)))return nil;
+    return [[LCCitySolid alloc] initWithStore:store points:points count:count
+                                       ends:ends?ends.bytes:&count loopCount:ends?ends.length/sizeof(NSUInteger):1
+                                     bottom:bottom top:top];
 }
 static float Projection(simd_float2 p, simd_float2 a, simd_float2 b, float minimum) {
     simd_float2 d = b-a;
     return simd_clamp(simd_dot(p-a,d)/fmaxf(simd_length_squared(d),minimum),0,1);
 }
-static BOOL SolidBlocks(LCCitySolid *solid, simd_float2 p, float radius) {
-    if (!LCInside(p,solid.low-radius,solid.high+radius)) return NO;
-    const simd_float2 *points = solid.points.bytes;
-    const NSUInteger *ends = solid.ends.bytes;
-    NSUInteger start = 0;
-    BOOL inside = NO;
-    for (NSUInteger loop = 0; loop < solid.ends.length/sizeof(*ends); ++loop) {
-        NSUInteger end = ends[loop];
-        simd_float2 a = points[end-1];
-        for (NSUInteger i = start; i < end; ++i) {
-            simd_float2 b = points[i], edge = b-a;
-            float t = Projection(p,a,b,0.000001f);
-            if (simd_distance_squared(p,a+edge*t) <= radius*radius) return YES;
-            if ((a.y > p.y) != (b.y > p.y) && p.x < a.x+edge.x*(p.y-a.y)/edge.y) inside = !inside;
-            a = b;
-        }
-        start = end;
-    }
-    return inside;
-}
-@implementation LCCitySolid
-- (instancetype)initWithPoints:(NSData *)points ends:(NSData *)ends bottom:(float)bottom top:(float)top {
-    if (!points.length || points.length%sizeof(simd_float2) || !ends.length ||
-        ends.length%sizeof(NSUInteger) || !isfinite(bottom) || !isfinite(top) || top<=bottom) return nil;
-    NSUInteger count = points.length/sizeof(simd_float2), start = 0;
-    const NSUInteger *rangeEnds = ends.bytes;
-    for (NSUInteger i = 0; i < ends.length/sizeof(*rangeEnds); ++i) {
-        NSUInteger end = rangeEnds[i];
-        if (end>count || end<start+3) return nil;
-        start = end;
-    }
-    if (start!=count || !(self = [super init])) return nil;
-    _points = [points copy];
-    _ends = [ends copy];
-    _bottom = bottom;
-    _top = top;
-    const simd_float2 *corners = points.bytes;
-    _low = _high = corners[0];
-    for (NSUInteger i = 0; i < count; ++i) {
-        if (!isfinite(corners[i].x) || !isfinite(corners[i].y)) return nil;
-        _low = simd_min(_low,corners[i]);
-        _high = simd_max(_high,corners[i]);
-    }
-    return self;
-}
-- (BOOL)blocks:(simd_float2)point radius:(float)radius { return SolidBlocks(self,point,radius); }
-@end
-
 static BOOL IsPier(LCFixtureKind kind) {
     return kind == LCFixtureLaunchPier || kind == LCFixtureLinerPier;
 }
@@ -219,10 +172,92 @@ static void AddSegmentBarrier(NSMutableSet *result, simd_float2 p, float radius,
 
 typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float time; } WindowHit;
 
+@interface LCCityMap (WalkingContact)
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway;
+@end
+
+@interface LCLocalZebraApproach ()
+@property(nonatomic) NSInteger flow,stopSegment;
+@property(nonatomic) float stopOffset,sight;
+@property(nonatomic) simd_float2 stopPoint,normal;
+@end
+@implementation LCLocalZebraApproach
+@end
+@interface LCLocalZebraCrossing ()
+@property(nonatomic) NSInteger walk;
+@property(nonatomic) BOOL ground;
+@property(nonatomic) simd_float2 first,last,direction,normal;
+@property(nonatomic) float length,deckMin,deckMax,paintHalfWidth,level;
+@property(nonatomic,copy) NSArray<NSArray<NSValue *> *> *curbApproaches;
+@property(nonatomic,copy) NSArray<LCLocalZebraApproach *> *approaches;
+@end
+@implementation LCLocalZebraCrossing
+@end
+
+static BOOL ZebraNumber(id value,float *out) {
+    if(![value isKindOfClass:NSNumber.class])return NO;
+    float x=[value floatValue];if(!isfinite(x))return NO;
+    *out=x;return YES;
+}
+static BOOL ZebraIndex(id value,NSInteger count,NSInteger *out) {
+    float x;if(!ZebraNumber(value,&x)||x<0||x>=count||floorf(x)!=x)return NO;
+    *out=(NSInteger)x;return YES;
+}
+static BOOL ZebraPoint(id value,simd_float2 *out) {
+    float x,z;
+    if(![value isKindOfClass:NSArray.class]||[value count]!=2||
+       !ZebraNumber(value[0],&x)||!ZebraNumber(value[1],&z))return NO;
+    *out=(simd_float2){x,z};return YES;
+}
+
+// Cooked packages are immutable for the lifetime of a live survey. Include
+// resolved source, ordered root search and file version metadata so another
+// map, a replacement package, or an alternate layout cannot silently reuse
+// the previous survey. Reading a second client's identity must not decode its
+// terrain/route packets again or retain a second copy of the large layout.
+static NSURL *SurveyResolvedURL(NSURL *url) {
+    return url.URLByResolvingSymlinksInPath.URLByStandardizingPath;
+}
+static NSArray *SurveyFileVersion(NSURL *directory,NSString *name) {
+    NSURL *url=SurveyResolvedURL([directory URLByAppendingPathComponent:name]);
+    NSDictionary *attributes=[NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL];
+    return @[url,attributes[NSFileSystemNumber] ?: NSNull.null,attributes[NSFileSystemFileNumber] ?: NSNull.null,
+        attributes[NSFileModificationDate] ?: NSNull.null,attributes[NSFileSize] ?: NSNull.null];
+}
+static NSArray *SurveyIdentity(NSURL *directory,NSArray<NSURL *> *roots,NSData *layout) {
+    if(!directory.isFileURL || !layout || layout.length>UINT32_MAX)return nil;
+    NSMutableArray *resolvedRoots=[NSMutableArray arrayWithCapacity:roots.count];
+    for(NSURL *root in roots){if(!root.isFileURL)return nil;[resolvedRoots addObject:SurveyResolvedURL(root)];}
+    unsigned char sha[CC_SHA256_DIGEST_LENGTH];CC_SHA256(layout.bytes,(CC_LONG)layout.length,sha);
+    NSURL *resolved=SurveyResolvedURL(directory);
+    NSMutableArray *identity=[NSMutableArray arrayWithArray:@[resolved,resolvedRoots.copy,[NSData dataWithBytes:sha length:sizeof(sha)]]];
+    // Map and LCCityRoutes packet reads; the three root manifests supply
+    // physical fixture/deck volumes. Update this identity with new inputs.
+    for(NSString *name in @[@"terrain.plan",@"buildings.plan",@"routes.json",@"activity.json",@"traffic.bin",@"buildings.bin",@"world.bin",@"elevated-rail.json"])
+        [identity addObject:SurveyFileVersion(resolved,name)];
+    for(NSURL *root in resolvedRoots)
+        for(NSString *name in @[@"waterfront/decks.json",@"waterfront/port-collision.json",@"street-props/decorations.json"])
+            [identity addObject:SurveyFileVersion(root,name)];
+    return identity.copy;
+}
+
+@interface LCCityMap ()
+- (void)indexCollisionSolid:(LCCollisionSolid)record identifier:(uint32_t)identifier;
+- (LCCollisionSolid)collisionSolid:(uint32_t)identifier;
+- (NSArray<LCCitySolid *> *)compatibilitySolidViews;
+@end
+
 @implementation LCCityMap {
+    // Only the immutable survey owner is registered weakly. Each live client
+    // retains it, while clock, glass damage and hits are its own instance data.
+    LCCityMap *_surveyOwner;
+    NSArray *_surveyIdentity;
     NSMutableDictionary<NSNumber *, NSMutableDictionary<NSData *, NSMutableSet<NSValue *> *> *> *_damage;
     NSMutableData *_hits;
-    NSMutableArray<LCCitySolid *> *_allSolids;
+    LCSolidPointStore *_solidStore;
+    NSMutableData *_solidRecords,*_infrastructureRecords;
+    NSArray<LCCitySolid *> *_buildingViews,*_railSupportViews;
+    NSUInteger _railSupportStart,_railSupportCount;
     NSMutableArray<LCFixture *> *_allFixtures;
     NSDictionary<NSNumber *,NSDictionary *> *_decorationCatalog;
     LCTerrainPlan *_terrain;
@@ -233,34 +268,52 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSMutableData *_suspensions,*_tunnelLamps;
     NSMutableDictionary<NSNumber *,NSMutableArray<LCWayfinding *> *> *_wayfinding;
     NSMutableDictionary<NSNumber *,NSMutableData *> *_wayfindingPaint;
+    NSArray<LCLocalZebraCrossing *> *_localYieldCrossings;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCSignalWire *> *> *_wires;
     NSMutableDictionary<NSNumber *, NSMutableArray<LCFixture *> *> *_fixtures;
 }
 + (instancetype)open:(NSURL *)directory roots:(NSArray<NSURL *> *)roots layout:(NSData *)layout error:(NSError **)error {
-    static LCCityMap *packaged;
-    @synchronized (self) {
-        if (packaged && (![packaged.directory isEqual:directory] || ![packaged.roots isEqual:roots])) {
-            if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadInvalidFileNameError userInfo:nil];
-            return nil;
-        }
-        // Each client owns its damage state. The loaded survey and indexes are shared.
-        NSDictionary *survey = [NSJSONSerialization JSONObjectWithData:layout options:0 error:error];
-        if (!survey) return nil;
-        if (![survey isKindOfClass:NSDictionary.class] ||
-            (survey[@"garages"] && survey[@"garages"] != NSNull.null && ![survey[@"garages"] isKindOfClass:NSArray.class])) {
-            LCCityCorrupt(error);
-            return nil;
+    static NSHashTable<LCCityMap *> *surveys;
+    layout=[layout copy];roots=[roots copy];
+    NSArray *identity=SurveyIdentity(directory,roots,layout);
+    if(!identity){LCCityCorrupt(error);return nil;}
+    @synchronized (LCCityMap.class) {
+        if(!surveys)surveys=[NSHashTable weakObjectsHashTable];
+        LCCityMap *packaged=nil;
+        @autoreleasepool {
+            for(LCCityMap *candidate in surveys.allObjects) {
+                if(candidate.class==self && [candidate->_surveyIdentity isEqual:identity]) {packaged=candidate;break;}
+            }
         }
         if (!packaged) {
-            LCCityMap *map = [[self alloc] initWithDirectory:directory roots:roots
-                                                  garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"]
-                                               wayfinding:survey[@"transportWayfinding"] error:error];
-            if (!map) return nil;
-            packaged = map;
+            // Validate each distinct layout before publishing an owner. No
+            // parse needed for the identical bytes already validated above.
+            NSError *failure=nil;
+            @autoreleasepool {
+                NSDictionary *survey = [NSJSONSerialization JSONObjectWithData:layout options:0 error:&failure];
+                if (survey) {
+                    if (![survey isKindOfClass:NSDictionary.class] ||
+                        (survey[@"garages"] && survey[@"garages"] != NSNull.null && ![survey[@"garages"] isKindOfClass:NSArray.class])) {
+                        LCCityCorrupt(&failure);
+                    } else {
+                        packaged = [[self alloc] initWithDirectory:directory roots:roots
+                                                            garages:survey[@"garages"] == NSNull.null ? nil : survey[@"garages"]
+                                                         wayfinding:survey[@"transportWayfinding"] error:&failure];
+                        if(packaged && ![identity isEqual:SurveyIdentity(directory,roots,layout)]) {
+                            packaged=nil;LCCityCorrupt(&failure); // source changed during decode
+                        }
+                    }
+                }
+                if(!packaged && !failure)LCCityCorrupt(&failure);
+            }
+            if(!packaged){if(error)*error=failure;return nil;}
+            packaged->_surveyIdentity=identity;
+            [surveys addObject:packaged];
         }
         LCCityMap *map = [self new];
-        map->_directory = packaged->_directory;
-        map->_roots = packaged->_roots;
+        map->_surveyOwner=packaged;
+        map->_directory = [directory copy];
+        map->_roots = [roots copy];
         map->_clock = HCityClockForRoots(roots);
         map->_garages = packaged->_garages;
         map->_terrain = packaged->_terrain;
@@ -278,9 +331,15 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         map->_tunnelLamps = packaged->_tunnelLamps;
         map->_wayfinding = packaged->_wayfinding;
         map->_wayfindingPaint = packaged->_wayfindingPaint;
+        map->_localYieldCrossings=packaged->_localYieldCrossings;
         map->_allFixtures = packaged->_allFixtures;
-        map->_allSolids = packaged->_allSolids;
-        map->_railSupports = packaged->_railSupports;
+        map->_solidStore = packaged->_solidStore;
+        map->_solidRecords = packaged->_solidRecords;
+        map->_infrastructureRecords = packaged->_infrastructureRecords;
+        map->_buildingViews = packaged->_buildingViews;
+        map->_railSupportViews = packaged->_railSupportViews;
+        map->_railSupportStart = packaged->_railSupportStart;
+        map->_railSupportCount = packaged->_railSupportCount;
         return map;
     }
 }
@@ -303,15 +362,18 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     if (!terrain || !(_terrain = [[LCTerrainPlan alloc] initWithData:terrain error:error])) return nil;
     NSData *plans = CityRead(directory,@"buildings.plan",error);
     if (!plans || !(_architecture = [[LCRegionalPlans alloc] initWithData:plans error:error])) return nil;
+    LCTerrainPlan *wallTerrain = _terrain;
+    _architecture.siteGround = ^float(simd_float2 point) { return [wallTerrain bed:point]; };
     if (!simd_equal(_terrain.low,_architecture.low)) { LCCityCorrupt(error); return nil; }
-    _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:error];
-    if (!_routes) return nil;
+    // The JSON reader expands routes into temporary boxed coordinates.
+    // Release them before allocating the collision and fixture stores.
+    NSError *failure=nil;
+    @autoreleasepool {
+        _routes = [[LCCityRoutes alloc] initWithDirectory:directory limit:self.high error:&failure];
+    }
+    if (!_routes) { if(error)*error=failure; return nil; }
     NSData *traffic = CityRead(directory,@"traffic.bin",error);
     if (!traffic || !(_traffic = [[LCTrafficRules alloc] initWithData:traffic error:error])) return nil;
-    NSData *solids = CityRead(directory,@"buildings.bin",error);
-    if (!solids) return nil;
-    NSData *world = CityRead(directory,@"world.bin",error);
-    if (!world) return nil;
     _cells = [NSMutableDictionary dictionary];
     _bridges = [NSMutableDictionary dictionary];
     _roadside = [NSMutableDictionary dictionary];
@@ -322,26 +384,40 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     _tunnelLamps = [NSMutableData data];
     _wayfinding = [NSMutableDictionary dictionary];
     _wayfindingPaint = [NSMutableDictionary dictionary];
-    _allSolids = [NSMutableArray array];
+    _solidStore = [LCSolidPointStore new];
+    _solidRecords = [NSMutableData data];
+    _infrastructureRecords = [NSMutableData data];
     _allFixtures = [NSMutableArray array];
-    if (![self loadSolids:solids] || ![self loadWorld:world] || ![self loadWayfinding:wayfinding]) { LCCityCorrupt(error); return nil; }
-    NSUInteger beforeRail = _allSolids.count;
+    BOOL valid;
+    @autoreleasepool {
+        NSData *solids=CityRead(directory,@"buildings.bin",&failure);
+        valid=solids && [self loadSolids:solids];
+    }
+    if (!valid) { if (failure && error) *error=failure; else LCCityCorrupt(error); return nil; }
+    @autoreleasepool {
+        NSData *world=CityRead(directory,@"world.bin",&failure);
+        valid=world && [self loadWorld:world];
+    }
+    if (!valid) { if (failure && error) *error=failure; else LCCityCorrupt(error); return nil; }
+    if (![self loadWayfinding:wayfinding]) { LCCityCorrupt(error); return nil; }
+    if (![self loadLocalYieldCrossings:wayfinding]) { LCCityCorrupt(error); return nil; }
+    if(![self bindTransitFixtures]){LCCityCorrupt(error);return nil;}
+    NSUInteger beforeRail = _solidRecords.length/sizeof(LCCollisionSolid);
     if (![self loadElevatedRail:error]) return nil;
-    _railSupports = [_allSolids subarrayWithRange:NSMakeRange(beforeRail,_allSolids.count-beforeRail)];
+    _railSupportStart=beforeRail;
+    _railSupportCount=_solidRecords.length/sizeof(LCCollisionSolid)-beforeRail;
     // The survey footprints stop at the upper wall. Keep the low projections
     // separate so a sidewalk collision never extends to the roof.
     for (NSInteger key = 0; key < LCSurveyGridCount(self.grid); key++) @autoreleasepool {
         NSArray *plans = [_architecture plansForKey:key error:error];
         if (!plans) return nil;
         for (LCRegionalBuilding *plan in plans) for (LCBuildingWall *wall in plan.walls) {
-            float depth = LCStreetProjection(plan,wall);
-            if (depth <= 0) continue;
-            simd_float2 a = wall.start, b = a + wall.width * wall.along;
-            simd_float2 out = (simd_float2){wall.along.y,-wall.along.x} * depth;
-            simd_float2 corners[] = {a+out,b+out,b,a};
-            [self indexSolid:Solid(corners,4,nil,wall.base,[plan floorBase:1])];
+            LCStreetVolumes(plan,wall,^(const simd_float2 *corners,float bottom,float top) {
+                [self indexSolid:Solid(_solidStore,corners,4,nil,bottom,top)];
+            });
         }
     }
+    if(![_solidStore seal]){LCCityCorrupt(error);return nil;}
     return self;
 }
 
@@ -357,20 +433,34 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         for (int z = a.y; z <= b.y; ++z) add([self block:x z:z create:YES]);
 }
 - (void)indexSolid:(LCCitySolid *)solid {
-    if (!solid) return;
-    [_allSolids addObject:solid];
-    [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
+    if (!solid || _solidRecords.length/sizeof(LCCollisionSolid)>=UINT32_C(0x80000000)) return;
+    uint32_t identifier=(uint32_t)(_solidRecords.length/sizeof(LCCollisionSolid));
+    LCCollisionSolid record={solid.low,solid.high,solid.bottom,solid.top,solid.slice,solid.walkway};
+    [_solidRecords appendBytes:&record length:sizeof(record)];
+    [self indexCollisionSolid:record identifier:identifier];
+}
+- (void)indexCollisionSolid:(LCCollisionSolid)record identifier:(uint32_t)identifier {
+    [self indexFrom:record.low to:record.high add:^(LCCityBlock *block) {
+        if (!block.solids) block.solids=[NSMutableData data];
+        [block.solids appendBytes:&identifier length:sizeof(identifier)];
+    }];
+}
+- (LCCollisionSolid)collisionSolid:(uint32_t)identifier {
+    const LCCollisionSolid *records=(identifier&UINT32_C(0x80000000))?_infrastructureRecords.bytes:_solidRecords.bytes;
+    return records[identifier&UINT32_C(0x7fffffff)];
 }
 - (void)indexRail:(Rail)rail {
     float reach = RailRadius(rail);
     simd_float2 a = LCXZ(rail.a), b = LCXZ(rail.b);
     [self indexFrom:simd_min(a,b)-reach to:simd_max(a,b)+reach add:^(LCCityBlock *block) {
+        if (!block.rails) block.rails = [NSMutableData data];
         [block.rails appendBytes:&rail length:sizeof(rail)];
     }];
 }
 - (void)indexDeck:(LCCityTriangle)triangle {
     simd_float2 a = LCXZ(triangle.a), b = LCXZ(triangle.b), c = LCXZ(triangle.c);
     [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
+        if (!block.decks) block.decks = [NSMutableData data];
         [block.decks appendBytes:&triangle length:sizeof(triangle)];
     }];
 }
@@ -384,11 +474,14 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     if (LCCityWord(&r) != 0x32444c42) return NO;
     uint32_t count = LCCityWord(&r);
     if (!count || count >= 100000) return NO;
-    for (uint32_t i = 0; i < count; ++i) {
+    // Reuse two parser scratch buffers. The survey store copies validated
+    // ranges synchronously; it never retains an individual polygon packet.
+    NSMutableData *points=[NSMutableData data],*ends=[NSMutableData data];
+    for (uint32_t i = 0; i < count; ++i) @autoreleasepool {
         float bottom = LCCityFloat(&r), top = LCCityFloat(&r);
         int loops = LCCityShort(&r);
         if (!loops || !isfinite(bottom) || !isfinite(top) || top <= bottom) return NO;
-        NSMutableData *points = [NSMutableData data], *ends = [NSMutableData data];
+        [points setLength:0];[ends setLength:0];
         for (int loop = 0; loop < loops; ++loop) {
             int n = LCCityShort(&r);
             if (n < 3 || (NSUInteger)n > (r.length-r.offset)/sizeof(simd_float2)) return NO;
@@ -400,15 +493,17 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             NSUInteger end = points.length/sizeof(simd_float2);
             [ends appendBytes:&end length:sizeof(end)];
         }
-        [self indexSolid:Solid(points.bytes,points.length/sizeof(simd_float2),ends,bottom,top)];
+        [self indexSolid:Solid(_solidStore,points.bytes,points.length/sizeof(simd_float2),ends,bottom,top)];
     }
     return !r.failed && r.offset==r.length;
 }
 // Infrastructure solids are collision-only, not building facade records.
 - (void)indexInfrastructure:(LCCitySolid *)solid {
-    if (solid) [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) {
-        [block.solids addObject:solid];
-    }];
+    if(!solid||_infrastructureRecords.length/sizeof(LCCollisionSolid)>=UINT32_C(0x80000000))return;
+    uint32_t identifier=UINT32_C(0x80000000)|(uint32_t)(_infrastructureRecords.length/sizeof(LCCollisionSolid));
+    LCCollisionSolid record={solid.low,solid.high,solid.bottom,solid.top,solid.slice,solid.walkway};
+    [_infrastructureRecords appendBytes:&record length:sizeof(record)];
+    [self indexCollisionSolid:record identifier:identifier];
 }
 - (BOOL)loadWayfinding:(id)value {
     if (!value) return YES;
@@ -433,7 +528,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             // Low supports and side plates never occupy a travel lane; a
             // gantry's solid plates and beam are above the actual clearance.
             if (s.bottom<board.center.y+5.8f && fabsf(simd_dot(c-center,right))-s.halfAcross<board.width/2-1.f)clear=NO;
-            if (clear)[self indexInfrastructure:Solid(points,4,nil,s.bottom,s.top)];
+            if (clear)[self indexInfrastructure:Solid(_solidStore,points,4,nil,s.bottom,s.top)];
         }];
         if(!clear)return NO;
         NSNumber *key=[self keyAt:center];if(!_wayfinding[key])_wayfinding[key]=[NSMutableArray array];
@@ -458,6 +553,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (void)indexUnderway:(LCCityTriangle)t {
     simd_float2 a=LCXZ(t.a), b=LCXZ(t.b), c=LCXZ(t.c);
     [self indexFrom:simd_min(a,simd_min(b,c)) to:simd_max(a,simd_max(b,c)) add:^(LCCityBlock *block) {
+        if (!block.underways) block.underways = [NSMutableData data];
         [block.underways appendBytes:&t length:sizeof(t)];
     }];
 }
@@ -496,21 +592,21 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
                 if (layer!=RoadTunnel && (fminf(groundA-a.level,groundB-b.level)<.35f || ((a.open|b.open)&(side<0 ? 2:4)))) continue;
                 simd_float2 edge[]={innerA,innerB,innerB+b.right*.34f*side,innerA+a.right*.34f*side};
                 float top=layer==RoadTunnel ? high+TunnelClearanceTenths*.1f+.35f : fmaxf(groundA,groundB)+.6f;
-                [self indexInfrastructure:Solid(edge,4,nil,low-.3f,top)];
+                [self indexInfrastructure:Solid(_solidStore,edge,4,nil,low-.3f,top)];
             }
             if (layer==RoadTunnel) {
                 TunnelFixtures(span,^(simd_float3 p,__unused simd_float3 u,__unused simd_float3 v){
                     p.y-=.20f; [_tunnelLamps appendBytes:&p length:sizeof(p)];
                 });
                 simd_float2 floor[]={LCXZ(l),LCXZ(p),LCXZ(q),LCXZ(s)};
-                [self indexInfrastructure:Solid(floor,4,nil,low+TunnelClearanceTenths*.1f,high+TunnelClearanceTenths*.1f+.35f)];
+                [self indexInfrastructure:Solid(_solidStore,floor,4,nil,low+TunnelClearanceTenths*.1f,high+TunnelClearanceTenths*.1f+.35f)];
             }
         } else {
             if (a.pier && layer!=RoadSuspension) {
                 simd_float2 f = (simd_float2){a.right.y,-a.right.x}*0.6f;
                 simd_float2 left = a.center-a.right*(width*0.24f), right = a.center+a.right*(width*0.24f);
                 simd_float2 corners[] = {left-f,right-f,right+f,left+f};
-                LCCitySolid *solid=Solid(corners,4,nil,a.level-a.rise-1,a.level-0.5f);
+                LCCitySolid *solid=Solid(_solidStore,corners,4,nil,a.level-a.rise-1,a.level-0.5f);
                 if (layered) [self indexInfrastructure:solid]; else [self indexSolid:solid];
             }
             if (fminf(a.rise,b.rise)>=0.2f) {
@@ -532,7 +628,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         LCSuspensionSolids(bridge,^(LCSuspensionSolid solid) {
             simd_float2 da=solid.along*solid.halfAlong, db=solid.right*solid.halfAcross, c=solid.center;
             simd_float2 points[]={c-da-db,c+da-db,c+da+db,c-da+db};
-            [self indexInfrastructure:Solid(points,4,nil,solid.bottom,solid.top)];
+            [self indexInfrastructure:Solid(_solidStore,points,4,nil,solid.bottom,solid.top)];
         });
     }
     return YES;
@@ -578,8 +674,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             LCXZ(FixtureWorld(fixture,x-.12f,0,z-.12f)),LCXZ(FixtureWorld(fixture,x+.12f,0,z-.12f)),
             LCXZ(FixtureWorld(fixture,x+.12f,0,z+.12f)),LCXZ(FixtureWorld(fixture,x-.12f,0,z+.12f)),
         };
-        LCCitySolid *pile = Solid(corners,4,nil,fixture.position.y-3.7f,fixture.position.y+.55f);
-        [self indexFrom:pile.low to:pile.high add:^(LCCityBlock *block) { [block.solids addObject:pile]; }];
+        LCCitySolid *pile = Solid(_solidStore,corners,4,nil,fixture.position.y-3.7f,fixture.position.y+.55f);
+        [self indexInfrastructure:pile];
     }
     return YES;
 }
@@ -611,9 +707,9 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             LCXZ(FixtureWorld(fixture,a[0],0,a[2])),LCXZ(FixtureWorld(fixture,b[0],0,a[2])),
             LCXZ(FixtureWorld(fixture,b[0],0,b[2])),LCXZ(FixtureWorld(fixture,a[0],0,b[2]))
         };
-        LCCitySolid *solid=Solid(corners,4,nil,a[1]+fixture.position.y,b[1]+fixture.position.y);
+        LCCitySolid *solid=Solid(_solidStore,corners,4,nil,a[1]+fixture.position.y,b[1]+fixture.position.y);
         if (!solid) return NO;
-        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
+        [self indexInfrastructure:solid];
     }
     return YES;
 }
@@ -670,13 +766,47 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             LCXZ(FixtureWorld(fixture,box[0],0,box[2])),LCXZ(FixtureWorld(fixture,box[3],0,box[2])),
             LCXZ(FixtureWorld(fixture,box[3],0,box[5])),LCXZ(FixtureWorld(fixture,box[0],0,box[5]))};
         for (int j=0;j<4;++j) if (!LCInside(corners[j],self.low,self.high)) return NO;
-        LCCitySolid *solid=Solid(corners,4,nil,box[1]*fixture.scale+fixture.position.y,box[4]*fixture.scale+fixture.position.y);
+        LCCitySolid *solid=Solid(_solidStore,corners,4,nil,box[1]*fixture.scale+fixture.position.y,box[4]*fixture.scale+fixture.position.y);
         if (!solid) return NO;
-        [self indexFrom:solid.low to:solid.high add:^(LCCityBlock *block) { [block.solids addObject:solid]; }];
+        [self indexInfrastructure:solid];
     }
     return YES;
 }
 
+// Routes and world fixtures store coordinates to a millimetre. Key by that
+// exact authoring precision, never by distance to a possibly opposite curb.
+static NSString *TransitSite(float x,float z) {
+    return [NSString stringWithFormat:@"%ld:%ld",lroundf(x*1000),lroundf(z*1000)];
+}
+- (BOOL)bindTransitFixtures {
+    if(!_routes.busServices.count)return YES;
+    NSMutableDictionary *poles=[NSMutableDictionary dictionary],*canopies=[NSMutableDictionary dictionary];
+    for(LCFixture *f in _allFixtures) {
+        NSMutableDictionary *index=f.kind==LCFixtureStop?poles:f.kind==LCFixtureShelter?canopies:nil;
+        if(!index)continue;
+        NSString *k=TransitSite(f.position.x,f.position.z);
+        if(index[k])return NO;
+        index[k]=f;
+    }
+    NSMapTable<LCFixture *,NSMutableSet<NSString *> *> *labels=[NSMapTable strongToStrongObjectsMapTable];
+    for(NSDictionary *line in _routes.busServices) {
+        NSString *number=LCCityServiceNumber(line[@"id"]);
+        for(NSArray *p in line[@"stops"]) {
+            LCFixture *f=poles[TransitSite([p[0] floatValue],[p[1] floatValue])];if(!f)return NO;
+            NSMutableSet *s=[labels objectForKey:f];if(!s){s=[NSMutableSet set];[labels setObject:s forKey:f];}[s addObject:number];
+        }
+        for(NSArray *pair in line[@"stopShelters"]){
+            NSArray *p=line[@"stops"][[pair[0] unsignedIntegerValue]];
+            LCFixture *pole=poles[TransitSite([p[0] floatValue],[p[1] floatValue])];
+            LCFixture *f=canopies[TransitSite([pair[1] floatValue],[pair[2] floatValue])];
+            if(!f||!pole||fabsf(pole.position.y-f.position.y)>.65f||cosf(f.yaw-pole.yaw)<.75f)return NO;
+            NSMutableSet *s=[labels objectForKey:f];if(!s){s=[NSMutableSet set];[labels setObject:s forKey:f];}[s addObject:number];
+        }
+    }
+    for(LCFixture *f in labels.keyEnumerator)
+        f.transitLabel=[[[[labels objectForKey:f] allObjects] sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"/"];
+    return YES;
+}
 - (BOOL)readFixture:(LCCityReader *)r surveyed:(BOOL)surveyed variants:(BOOL)variants {
     uint32_t kind = LCCityWord(r);
     float x = LCCityFloat(r), y = LCCityFloat(r), z = LCCityFloat(r);
@@ -685,7 +815,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         ((IsPier(kind) || kind==LCFixtureContainer || kind==LCFixtureGantry) && scale!=1) || (kind>=LCFixtureParasol && !(fabsf(y)<10000)) || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
         !(kind == LCFixtureTree ? scale >= 0.01f && scale <= 12 : scale >= 0.5f && scale <= 4)) return NO;
     LCFixture *fixture = [LCFixture new];
-    fixture.kind = kind;
+    fixture.kind = (LCFixtureKind)kind;
     if (kind == LCFixturePalm) fixture.treeModel = _allFixtures.count%3;
     fixture.position = (simd_float3){x,y,z};
     fixture.yaw = yaw;
@@ -728,13 +858,18 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSNumber *key = [self keyAt:point];
     NSMutableArray *fixtures = _fixtures[key];
     if (!fixtures) _fixtures[key] = fixtures = [NSMutableArray array];
+    if(_allFixtures.count>=UINT32_MAX)return NO;
+    uint32_t fixtureIndex=(uint32_t)_allFixtures.count;
     [fixtures addObject:fixture];
     [_allFixtures addObject:fixture];
     if (IsPier(kind)) return !r->failed && [self indexPier:fixture];
     if (kind==LCFixtureGantry) return !r->failed && [self indexGantry:fixture];
     if (kind==LCFixtureDecoration) return !r->failed; // indexed spatial solids, not a second full-box obstacle
     float reach = kind==LCFixtureParasol ? 2.35f*scale : fmaxf(1,simd_length(FixtureHalf(fixture)));
-    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) { [block.fixtures addObject:fixture]; }];
+    [self indexFrom:point-reach to:point+reach add:^(LCCityBlock *block) {
+        if(!block.fixtures)block.fixtures=[NSMutableData data];
+        [block.fixtures appendBytes:&fixtureIndex length:sizeof(fixtureIndex)];
+    }];
     return !r->failed;
 }
 
@@ -748,7 +883,9 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSMutableData *bridgeRails = [NSMutableData data];
     for (uint32_t i = 0; i < spans; ++i) if (![self readBridge:&r rails:bridgeRails layered:layered]) return NO;
     if (props > (r.length-r.offset)/(surveyed ? 25 : 24)) return NO;
-    for (uint32_t i = 0; i < props; ++i) if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
+    for (uint32_t i = 0; i < props; ++i) @autoreleasepool {
+        if (![self readFixture:&r surveyed:surveyed variants:variants]) return NO;
+    }
     if (surveyed) {
         uint32_t lines = LCCityWord(&r);
         const Rail *edges = bridgeRails.bytes;
@@ -886,7 +1023,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
         simd_float2 feet[] = {a,b};
         for (int i = 0; i < 2; ++i) {
             simd_float2 p = feet[i], corners[] = {p-u-v,p+u-v,p+u+v,p-u+v};
-            [self indexSolid:Solid(corners,4,nil,0,height-0.65f)];
+            [self indexSolid:Solid(_solidStore,corners,4,nil,0,height-0.65f)];
         }
     }
     for (NSDictionary *station in stations) {
@@ -908,6 +1045,17 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             if (!(start<0 && end>0 && end-start<=simd_distance(self.high,self.low) && width>=1 && fabsf(offset)>width/2))
                 return LCCityCorrupt(error);
         }
+        LCRailWalkway *walkway=nil;
+        if(station[@"sideAccess"]){
+            walkway=[[LCRailWalkway alloc] initWithStation:station height:height];
+            if(!walkway)return LCCityCorrupt(error);
+            simd_int2 lo=CollisionCell(walkway.low-1),hi=CollisionCell(walkway.high+1);
+            for(int x=lo.x;x<=hi.x;x++)for(int z=lo.y;z<=hi.y;z++){
+                LCCityBlock *block=[self block:x z:z create:YES];
+                if(!block.walkways)block.walkways=[NSMutableArray array];
+                [block.walkways addObject:walkway];
+            }
+        }
         for (NSDictionary *stair in stairs) {
             if (![stair isKindOfClass:NSDictionary.class]) return LCCityCorrupt(error);
             simd_float2 a,b;
@@ -919,7 +1067,8 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
             if (extent < 5 || extent > 14) return LCCityCorrupt(error);
             simd_float2 u = (b-a)/extent, v = (simd_float2){-u.y,u.x}*(width.floatValue/2);
             simd_float2 corners[] = {a-v,b-v,b+v,a+v};
-            [self indexSolid:Solid(corners,4,nil,0,4.66f)];
+            LCCitySolid *solid=Solid(_solidStore,corners,4,nil,0,LCRailMezzanine);
+            solid.walkway=walkway;[self indexSolid:solid];
         }
     }
     _elevatedRail = rail;
@@ -936,9 +1085,12 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (NSInteger)flowCount { return _routes.flows.count; }
 - (NSInteger)throughFlowCount { return _routes.throughCount; }
 - (NSDictionary *)vehicleTrips { return _routes.vehicleTrips; }
+- (NSArray *)serviceBays { return _routes.serviceBays; }
 - (NSArray<NSDictionary *> *)busServices { return _routes.busServices; }
+- (NSDictionary *)yardService { return _routes.yardService; }
 - (NSInteger)walkCount { return _routes.walks.count; }
 - (NSInteger)parkingCount { return _routes.parked.count; }
+- (NSArray<NSDictionary *> *)fittedParking { return _routes.fittedParking; }
 - (NSArray<NSValue *> *)flowPoints:(NSInteger)index { return _routes.flows[index]; }
 - (float)flowSpeed:(NSInteger)index { return [_routes speed:index]; }
 - (float)flowSpacing:(NSInteger)index { return [_routes spacing:index]; }
@@ -946,6 +1098,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)hasGradeTraffic { return _routes.hasGradeTraffic; }
 - (NSData *)flowHeights:(NSInteger)index { return [_routes heights:index]; }
 - (NSData *)flowSpeedProfile:(NSInteger)index { return [_routes speedProfile:index]; }
+- (NSData *)flowYieldScopes:(NSInteger)index { return [_routes yieldScopes:index]; }
 - (NSIndexSet *)flowYieldSegments:(NSInteger)index { return [_routes yieldSegments:index]; }
 - (NSDictionary *)roadInfoAt:(simd_float2)point heading:(simd_float2)heading level:(float)level {
     LCTrafficSample sample;
@@ -953,6 +1106,176 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return @{@"name":[_traffic nameForSample:sample],@"limitKph":@(sample.limit),@"direction":@(sample.direction),@"lanes":@(sample.lanes)};
 }
 - (float)trafficGround:(simd_float2)point { return [_terrain relief:point]; }
+// Validate the source-fitted stop plane against ACTUAL native deck paint and
+// the exact indexed directed lane. No signal clock or arbitrary world point
+// can be substituted for an occupied local zebra.
+- (BOOL)loadLocalYieldCrossings:(NSDictionary *)wayfinding {
+    id deckRows=wayfinding[@"crossings"],groundRows=wayfinding[@"groundCrossings"];
+    _localYieldCrossings=@[];
+    if(!deckRows&&!groundRows)return YES;
+    if((deckRows&&(![deckRows isKindOfClass:NSArray.class]||[deckRows count]>64))||
+       (groundRows&&(![groundRows isKindOfClass:NSArray.class]||[groundRows count]>512)))return NO;
+    NSArray *decks=deckRows?:@[],*grounds=groundRows?:@[];
+    NSArray *markings=wayfinding[@"markings"];
+    if(decks.count&&![markings isKindOfClass:NSArray.class])return NO;
+    NSMutableIndexSet *seen=[NSMutableIndexSet indexSet];
+    NSMutableArray *validated=[NSMutableArray array];
+    NSArray *rows=[decks arrayByAddingObjectsFromArray:grounds];
+#define ZEBRA_REJECT() do { NSLog(@"Invalid physical local crossing certificate row %lu at validation line %d",(unsigned long)rowIndex,__LINE__);return NO; } while(0)
+    // Route and surface probes live only until this crossing is certified.
+    // The validated approaches are retained by their crossing and cell.
+    for(NSUInteger rowIndex=0;rowIndex<rows.count;rowIndex++) @autoreleasepool {
+        id item=rows[rowIndex];
+        if(![item isKindOfClass:NSDictionary.class])ZEBRA_REJECT();
+        NSDictionary *row=item;NSInteger w,mark=-1;BOOL ground=rowIndex>=decks.count;
+        if(!ZebraIndex(row[@"walk"],self.walkCount,&w)||[seen containsIndex:w]||[self crossing:w])ZEBRA_REJECT();
+        if(ground){
+            if(![row[@"surface"] isEqual:@"ground"]||row[@"markingIndex"]||row[@"curbApproaches"])ZEBRA_REJECT();
+        }else if(!ZebraIndex(row[@"markingIndex"],markings.count,&mark))ZEBRA_REJECT();
+        NSArray<NSValue *> *walk=[self walkPoints:w];
+        if(walk.count<4||walk.count%2)ZEBRA_REJECT();
+        NSArray *ends=row[@"endpoints"];simd_float2 a,b;
+        if(![ends isKindOfClass:NSArray.class]||ends.count!=2||!ZebraPoint(ends[0],&a)||!ZebraPoint(ends[1],&b)||
+           simd_distance(a,HRoutePointAt(walk,0))>.003f||simd_distance(b,HRoutePointAt(walk,walk.count/2))>.003f)ZEBRA_REJECT();
+        float length=simd_distance(a,b),half;
+        if(length<3||length>(ground?30:14)||!ZebraNumber(row[@"paintHalfWidth"],&half)||half<.5f||half>2.f)ZEBRA_REJECT();
+        simd_float2 direction=(b-a)/length,normal={-direction.y,direction.x};
+        float deckMin=INFINITY,deckMax=-INFINITY,normalMin=INFINITY,normalMax=-INFINITY,minLevel=INFINITY,maxLevel=-INFINITY;
+        if(ground){
+            // The original ground zebra is baked through the ordinary
+            // street paint path, not separate deck triangles. Its exact
+            // clipped source outline is the physical corridor receipt.
+            id outline=row[@"paintOutline"];
+            if(![outline isKindOfClass:NSArray.class]||[outline count]<3||[outline count]>512)ZEBRA_REJECT();
+            for(id value in outline){
+                simd_float2 q;if(!ZebraPoint(value,&q)||![self contains:q margin:0])ZEBRA_REJECT();
+                NSNumber *surface=[self groundSurfaceAt:q];if(!surface)ZEBRA_REJECT();
+                simd_float2 delta=q-a;float axial=simd_dot(delta,direction),side=simd_dot(delta,normal);
+                deckMin=fminf(deckMin,axial);deckMax=fmaxf(deckMax,axial);
+                normalMin=fminf(normalMin,side);normalMax=fmaxf(normalMax,side);
+                minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
+            }
+            // Validate actual native pedestrian foot support across the
+            // whole original route, including both existing curb approaches.
+            // No fallback to retained terrain relief inside a physical cut.
+            int samples=MAX(1,(int)ceilf(length/.25f));
+            for(int i=0;i<=samples;i++)for(int lateral=-1;lateral<=1;lateral++){
+                simd_float2 q=a+direction*(length*i/samples)+normal*(.35f*lateral);
+                NSNumber *surface=[self groundSurfaceAt:q];
+                if(!surface||[self blocks:q radius:lateral?.038f:.38f altitude:-INFINITY travelHeight:surface])ZEBRA_REJECT();
+                float axial=length*i/samples;
+                if(axial>=deckMin&&axial<=deckMax){
+                    minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
+                }
+            }
+        }else{
+            NSData *paint=LCWayfindingPaintRead(markings[mark]);
+            if(!paint.length||paint.length%sizeof(LCCityTriangle))ZEBRA_REJECT();
+            const LCCityTriangle *faces=paint.bytes;
+            for(NSUInteger i=0;i<paint.length/sizeof(*faces);i++){
+                simd_float3 points[]={faces[i].a,faces[i].b,faces[i].c};
+                for(int j=0;j<3;j++){
+                    simd_float3 p=points[j];
+                    simd_float2 q=LCXZ(p),delta=q-a;
+                    NSNumber *surface=[self deckSurfaceAt:q elevation:p.y-.021f tolerance:.035f];
+                    if(!surface||fabsf(p.y-surface.floatValue-.021f)>.035f)ZEBRA_REJECT();
+                    float axial=simd_dot(delta,direction),side=simd_dot(delta,normal);
+                    deckMin=fminf(deckMin,axial);deckMax=fmaxf(deckMax,axial);
+                    normalMin=fminf(normalMin,side);normalMax=fmaxf(normalMax,side);
+                    minLevel=fminf(minLevel,surface.floatValue);maxLevel=fmaxf(maxLevel,surface.floatValue);
+                }
+            }
+        }
+        float tolerance=ground?.035f:.015f;
+        if(maxLevel-minLevel>(ground?.47f:.22f)||deckMin<-.02f||deckMax>length+.02f||deckMax-deckMin<3.f||
+           fabsf(normalMin+half)>tolerance||fabsf(normalMax-half)>tolerance)ZEBRA_REJECT();
+        NSMutableArray *access=[NSMutableArray array];
+        if(!ground){
+            id rawAccess=row[@"curbApproaches"];
+            if(![rawAccess isKindOfClass:NSArray.class]||[rawAccess count]!=2)ZEBRA_REJECT();
+            for(NSUInteger side=0;side<2;side++){
+                id path=rawAccess[side];
+                if(![path isKindOfClass:NSArray.class]||[path count]<2||[path count]>64)ZEBRA_REJECT();
+                NSMutableArray *points=[NSMutableArray array];float span=0;simd_float2 prior=0;
+                for(id value in path){
+                    simd_float2 p;if(!ZebraPoint(value,&p)||![self contains:p margin:.38f]||![self groundSurfaceAt:p])ZEBRA_REJECT();
+                    if(points.count){float d=simd_distance(prior,p);if(d<.015f||d>2.51f)ZEBRA_REJECT();span+=d;}
+                    [points addObject:HBox(p)];prior=p;
+                }
+                if(span<.05f||span>32.1f||simd_distance(prior,side?b:a)>.003f)ZEBRA_REJECT();
+                [access addObject:points.copy];
+            }
+        }
+        id rawApproaches=row[@"actualApproaches"];
+        if(![rawApproaches isKindOfClass:NSArray.class]||![rawApproaches count]||[rawApproaches count]>(ground?64:16))ZEBRA_REJECT();
+        NSMutableArray *approaches=[NSMutableArray array];NSMutableIndexSet *flows=[NSMutableIndexSet indexSet];
+        for(id value in rawApproaches){
+            if(![value isKindOfClass:NSDictionary.class])ZEBRA_REJECT();
+            NSDictionary *r=value;NSInteger flow;float stop,center,leave,sight,speed;simd_float2 stopPoint;
+            if(!ZebraIndex(r[@"flow"],self.flowCount,&flow)||[flows containsIndex:flow]||
+               !ZebraNumber(r[@"stopAt"],&stop)||!ZebraNumber(r[@"centerAt"],&center)||!ZebraNumber(r[@"exitAt"],&leave)||
+               !ZebraNumber(r[@"brakingSight"],&sight)||!ZebraNumber(r[@"speed"],&speed)||!ZebraPoint(r[@"stopPoint"],&stopPoint)||
+               speed<=0||speed>10.05f||sight<speed*speed/4.5f+2.99f||sight>45||
+               stop<=0||center-stop<.6f||center-stop>3.f||leave-center<.6f||leave-center>3.f)ZEBRA_REJECT();
+            NSArray<NSValue *> *line=[self flowPoints:flow];double at=0;
+            NSData *profile=ground?[self flowSpeedProfile:flow]:nil;
+            if(profile&&profile.length!=line.count*sizeof(float))ZEBRA_REJECT();
+            const float *posted=profile.bytes;float maximumPosted=0;
+            NSInteger segment=-1;float offset=0;simd_float2 lane=0,actual=0;
+            for(NSUInteger i=0;i+1<line.count;i++){
+                simd_float2 from=HRoutePointAt(line,i),v=HRoutePointAt(line,i+1)-from;
+                float d=simd_length(v);
+                if(d<.015f||!isfinite(d))ZEBRA_REJECT();
+                if(segment<0&&stop<=at+d+.001f){
+                    segment=i;offset=(float)fmax(0.,fmin((double)d,stop-at));lane=v/d;actual=from+lane*offset;
+                }
+                if(ground&&at+d>stop-sight+.001&&at<leave-.001){
+                    float value=posted?fminf(posted[i],posted[i+1]):[self flowSpeed:flow];
+                    maximumPosted=fmaxf(maximumPosted,value);
+                }
+                at+=d;
+            }
+            if(segment<0||leave>=at||simd_distance(actual,stopPoint)>.018f||fabsf(simd_dot(lane,normal))<.5f)ZEBRA_REJECT();
+            if(ground&&(maximumPosted<=0||maximumPosted>10.05f||fabsf(maximumPosted-speed)>.015f||stop<sight-.015f))ZEBRA_REJECT();
+            simd_float2 travelNormal=simd_dot(lane,normal)>0?normal:-normal;
+            // Source stop lies on the upstream edge of the very same paint.
+            float axial=simd_dot(actual-a,direction);
+            if(fabsf(simd_dot(actual-a,travelNormal)+half)>(ground?.04f:.025f)||axial<deckMin-.02f||axial>deckMax+.02f)ZEBRA_REJECT();
+            if(ground){
+                NSNumber *floor=[self groundSurfaceAt:actual];
+                if(!floor||fabsf(floor.floatValue-(minLevel+maxLevel)*.5f)>.50f)ZEBRA_REJECT();
+            }
+            LCLocalZebraApproach *approach=[LCLocalZebraApproach new];
+            approach.flow=flow;approach.stopSegment=segment;approach.stopOffset=offset;approach.sight=sight;
+            approach.stopPoint=actual;approach.normal=travelNormal;
+            [approaches addObject:approach];[flows addIndex:flow];
+        }
+        LCLocalZebraCrossing *cross=[LCLocalZebraCrossing new];
+        cross.walk=w;cross.ground=ground;cross.first=a;cross.last=b;cross.direction=direction;cross.normal=normal;
+        cross.length=length;cross.deckMin=deckMin;cross.deckMax=deckMax;cross.paintHalfWidth=half;
+        cross.level=(minLevel+maxLevel)*.5f;cross.curbApproaches=access.copy;cross.approaches=approaches.copy;
+        [validated addObject:cross];[seen addIndex:w];
+        // Bind actual crossing and its verified sidewalk approaches to
+        // existing 50m map cells. One live person queries only their own
+        // nearby handful of candidates, not hundreds of entire-city rows.
+        simd_float2 low=simd_min(a,b)-half-.40f,high=simd_max(a,b)+half+.40f;
+        for(NSArray<NSValue *> *path in access)for(NSValue *v in path){
+            simd_float2 q=HVec(v);low=simd_min(low,q-.40f);high=simd_max(high,q+.40f);
+        }
+        [self indexFrom:low to:high add:^(LCCityBlock *block){
+            if(!block.localZebras)block.localZebras=[NSMutableArray array];
+            [block.localZebras addObject:cross];
+        }];
+    }
+#undef ZEBRA_REJECT
+    _localYieldCrossings=validated.copy;return YES;
+}
+- (NSArray<LCLocalZebraCrossing *> *)localYieldCrossings {return _localYieldCrossings;}
+- (NSArray<LCLocalZebraCrossing *> *)localYieldCrossingsAt:(simd_float2)point {
+    simd_int2 cell=CollisionCell(point);
+    return [self block:cell.x z:cell.y create:NO].localZebras?:@[];
+}
+
 - (NSArray<NSValue *> *)walkPoints:(NSInteger)index { return _routes.walks[index]; }
 - (NSDictionary *)pedestrianNetwork { return _routes.pedestrianNetwork; }
 - (id<HSignal>)crossing:(NSInteger)index { return [_routes crossing:index]; }
@@ -963,11 +1286,38 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     return (simd_float3){point[0],point[1],point[2]};
 }
 - (NSString *)parkingModel:(NSInteger)index { return _routes.parkedModels[index]; }
+- (float)forecastTravelForFlow:(NSInteger)flow fromStation:(float)at distance:(float)distance frontLead:(float)lead cruise:(float)cruise time:(float)time {
+    return [_routes forecastTravelForFlow:flow fromStation:at distance:distance frontLead:lead cruise:cruise time:time];
+}
 - (NSNumber *)signalLimitForFlow:(NSInteger)flow segment:(NSInteger)segment frontOffset:(float)offset speed:(float)speed time:(float)time {
     return [_routes limitForFlow:flow segment:segment frontOffset:offset speed:speed time:time];
 }
 - (NSArray<LCFixture *> *)fixtures { return _allFixtures; }
-- (NSArray<LCCitySolid *> *)buildings { return _allSolids; }
+- (LCSolidPointStore *)solidPointStore { return _solidStore; }
+- (NSArray<LCCitySolid *> *)compatibilitySolidViews {
+    if(_surveyOwner)return [_surveyOwner compatibilitySolidViews];
+    @synchronized(self){
+        if(_buildingViews)return _buildingViews;
+        NSUInteger count=_solidRecords.length/sizeof(LCCollisionSolid);
+        NSMutableArray *views=[NSMutableArray arrayWithCapacity:count];
+        const LCCollisionSolid *records=_solidRecords.bytes;
+        for(NSUInteger i=0;i<count;++i){
+            LCCollisionSolid r=records[i];
+            LCCitySolid *solid=[[LCCitySolid alloc]initWithStore:_solidStore slice:r.slice low:r.low high:r.high bottom:r.bottom top:r.top walkway:r.walkway];
+            if(solid)[views addObject:solid];
+        }
+        _buildingViews=views.copy;
+        if(_railSupportStart<=_buildingViews.count&&_railSupportCount<=_buildingViews.count-_railSupportStart)
+            _railSupportViews=[_buildingViews subarrayWithRange:NSMakeRange(_railSupportStart,_railSupportCount)];
+        else _railSupportViews=@[];
+        return _buildingViews;
+    }
+}
+- (NSArray<LCCitySolid *> *)buildings { return [self compatibilitySolidViews]; }
+- (NSArray<LCCitySolid *> *)railSupports {
+    if(_surveyOwner)return [_surveyOwner railSupports];
+    [self compatibilitySolidViews];return _railSupportViews?:@[];
+}
 - (NSArray<LCFixture *> *)fixturesForKey:(NSInteger)key { return _fixtures[@(key)] ?: @[]; }
 - (NSArray<LCFixture *> *)streetlightsForKey:(NSInteger)key {
     NSMutableArray *fixtures = [NSMutableArray array];
@@ -1015,20 +1365,75 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
 - (BOOL)contains:(simd_float2)p margin:(float)margin { return LCInside(p,self.low+margin,self.high-margin); }
 // Building damage is visual; surveyed collision solids, rails and fixtures remain immutable.
 - (BOOL)staticWalkCollision { return YES; }
+- (NSArray<LCRailWalkway *> *)walkwaysAt:(simd_float2)p {
+    simd_int2 c=CollisionCell(p);
+    return [self block:c.x z:c.y create:NO].walkways;
+}
+- (float)pedestrianSurface:(simd_float2)p from:(NSNumber *)height {
+    if(height)for(LCRailWalkway *walk in [self walkwaysAt:p]){
+        float y=[walk floorAt:p ground:[self bed:p] reference:height.floatValue radius:.38f];
+        if(isfinite(y))return y;
+    }
+    return [self surface:p from:height];
+}
+- (float)pedestrianStepFrom:(simd_float2)from to:(simd_float2)p height:(float)height radius:(float)radius {
+    if(![self contains:p margin:radius])return NAN;
+    for(LCRailWalkway *walk in [self walkwaysAt:p]){
+        float ground=[self bed:p],y=[walk floorAt:p ground:ground reference:height radius:radius];
+        if(isfinite(y)){
+            // Do not jump between disjoint patches even if their heights
+            // match. Raised contact must be reached through the actual toe.
+            float fromGround=[self bed:from];
+            float old=[walk floorAt:from ground:fromGround reference:height radius:radius];
+            if(isfinite(old)||fabsf(y-ground)<.03f){
+                return [self blocks:p radius:radius altitude:-INFINITY travelHeight:@(y) onWalkway:walk]?NAN:y;
+            }
+        }
+        // A ground actor may cross underneath a landing; a rider on that
+        // landing cannot leave its footprint by snapping to the street.
+        float fromGround=[self bed:from];
+        if(height>fromGround+.08f&&isfinite([walk floorAt:from ground:fromGround reference:height radius:radius]))return NAN;
+    }
+    float y=[self surface:p from:@(height)];
+    return y>=0&&![self blocks:p radius:radius altitude:-INFINITY travelHeight:@(height)]?y:NAN;
+}
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height {
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height except:nil];
+}
+- (BOOL)hasPublicBench:(NSUInteger)index at:(simd_float3)center yaw:(float)yaw {
+    if(index>=_allFixtures.count)return NO;LCFixture *f=_allFixtures[index];
+    return f.kind==LCFixtureBench&&f.seatFinish<0&&fabsf(f.scale-1)<.001f&&simd_distance(f.position,center)<.003f&&fabsf(remainderf(f.yaw-yaw,2*M_PI))<.003f;
+}
+- (BOOL)publicBench:(NSUInteger)index clearAt:(simd_float2)p radius:(float)radius floor:(float)floor {
+    if(index>=_allFixtures.count||radius<.24f||radius>.36f)return NO;
+    LCFixture *f=_allFixtures[index];if(f.kind!=LCFixtureBench||f.seatFinish>=0||fabsf(f.scale-1)>.001f||fabsf(f.position.y-floor)>.02f)return NO;
+    simd_float2 delta=p-LCXZ(f.position);float c=cosf(f.yaw),s=sinf(f.yaw);
+    if(fabsf(simd_dot(delta,(simd_float2){c,-s}))>.13f||simd_dot(delta,(simd_float2){s,c})<.12f||simd_dot(delta,(simd_float2){s,c})>.84f)return NO;
+    return ![self blocks:p radius:radius altitude:floor travelHeight:nil except:f];
+}
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height except:(LCFixture *)allowed {
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height onWalkway:nil except:allowed];
+}
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway {
+    return [self blocks:p radius:radius altitude:altitude travelHeight:height onWalkway:walkway except:nil];
+}
+- (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway except:(LCFixture *)allowed {
     simd_int2 a = CollisionCell(p-radius), b = CollisionCell(p+radius);
     float level = height ? height.floatValue : altitude;
     for (int x = a.x; x <= b.x; ++x) {
         for (int z = a.y; z <= b.y; ++z) {
             LCCityBlock *block = [self block:x z:z create:NO];
-            for (LCCitySolid *solid in block.solids) {
+            const uint32_t *solidIndices=block.solids.bytes;
+            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
+                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
+                if(walkway && walkway==solid.walkway)continue;
                 if (solid.top+radius <= altitude || (isfinite(altitude) && altitude+radius<solid.bottom)) continue;
-                if (!SolidBlocks(solid,p,radius)) continue;
+                if (!LCSolidRecordBlocks(_solidStore,solid.slice,solid.low,solid.high,p,radius)) continue;
                 if (isfinite(altitude)) return YES;
                 if (!isfinite(level)) level = [self bed:p];
                 if (level+2 >= solid.bottom && level <= solid.top) return YES;
             }
-            if (!block.rails.length && !block.fixtures.count) continue;
+            if (!block.rails.length && !block.fixtures.length) continue;
             if (!isfinite(level)) level = [self bed:p];
             const Rail *rails = block.rails.bytes;
             for (NSUInteger i = 0; i < block.rails.length/sizeof(*rails); ++i) {
@@ -1037,8 +1442,11 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
                 simd_float3 q = rail.a+(rail.b-rail.a)*t;
                 if (fabsf(q.y-level)<1.25f && simd_distance(p,LCXZ(q))<radius+RailRadius(rail)) return YES;
             }
-            for (LCFixture *fixture in block.fixtures)
-                if (FixtureBlocks(fixture,p,radius,altitude,level)) return YES;
+            const uint32_t *fixtureIndices=block.fixtures.bytes;
+            for(NSUInteger fi=0;fi<block.fixtures.length/sizeof(uint32_t);++fi){
+                LCFixture *fixture=_allFixtures[fixtureIndices[fi]];
+                if(fixture!=allowed&&FixtureBlocks(fixture,p,radius,altitude,level))return YES;
+            }
         }
     }
     return NO;
@@ -1050,13 +1458,15 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     for (int x = a.x; x <= b.x; ++x) {
         for (int z = a.y; z <= b.y; ++z) {
             LCCityBlock *block = [self block:x z:z create:NO];
-            for (LCCitySolid *solid in block.solids) {
+            const uint32_t *solidIndices=block.solids.bytes;
+            for (NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si) {
+                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
                 if (level+2 < solid.bottom || level > solid.top || !LCInside(p,solid.low-radius,solid.high+radius)) continue;
-                const simd_float2 *points = solid.points.bytes;
-                const NSUInteger *ends = solid.ends.bytes;
-                NSUInteger start = 0;
-                for (NSUInteger loop = 0; loop < solid.ends.length/sizeof(*ends); ++loop) {
-                    NSUInteger end = ends[loop];
+                LCSolidPolygonView polygon=[_solidStore view:solid.slice];
+                const simd_float2 *points=polygon.points;
+                uint32_t start=0;
+                for (uint32_t loop=0;loop<polygon.loopCount;++loop) {
+                    uint32_t end=LCSolidLoopEnd(polygon,loop);
                     simd_float2 last = points[end-1];
                     for (NSUInteger i = start; i < end; ++i) {
                         AddSegmentBarrier(result,p,radius,last,points[i],0.035f);
@@ -1072,7 +1482,9 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
                 if (fabsf(rail.a.y+(rail.b.y-rail.a.y)*t-level)<1.25f)
                     AddSegmentBarrier(result,p,radius,LCXZ(rail.a),LCXZ(rail.b),RailRadius(rail));
             }
-            for (LCFixture *fixture in block.fixtures) {
+            const uint32_t *fixtureIndices=block.fixtures.bytes;
+            for(NSUInteger fi=0;fi<block.fixtures.length/sizeof(uint32_t);++fi){
+                LCFixture *fixture=_allFixtures[fixtureIndices[fi]];
                 simd_float2 center = LCXZ(fixture.position), half = FixtureHalf(fixture);
                 if (fabsf(fixture.position.y-level)<2 && simd_distance(center,p)<radius+simd_length(half))
                     [result addObject:HBarrierValue((HBarrier){center,half,fixture.yaw})];
@@ -1132,8 +1544,11 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSMutableSet *keys = [NSMutableSet set];
     for (int x = a.x; x <= b.x; ++x) {
         for (int z = a.y; z <= b.y; ++z) {
-            for (LCCitySolid *solid in [self block:x z:z create:NO].solids) {
-                if (!SolidBlocks(solid,p,radius+0.02f)) continue;
+            LCCityBlock *block=[self block:x z:z create:NO];
+            const uint32_t *solidIndices=block.solids.bytes;
+            for(NSUInteger si=0;si<block.solids.length/sizeof(uint32_t);++si){
+                LCCollisionSolid solid=[self collisionSolid:solidIndices[si]];
+                if (!LCSolidRecordBlocks(_solidStore,solid.slice,solid.low,solid.high,p,radius+0.02f)) continue;
                 simd_int2 lo = [_terrain cell:solid.low-3], hi = [_terrain cell:solid.high+3];
                 for (int row = lo.y; row <= hi.y; ++row)
                     for (int col = lo.x; col <= hi.x; ++col) [keys addObject:@(LCSurveyGridKey(self.grid,col,row))];
@@ -1150,7 +1565,7 @@ typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float 
     NSValue *targetPane = nil;
     WindowHit hit = {0};
     for (NSNumber *key in [self facadeCellsNear:origin radius:reach]) {
-        for (LCRegionalBuilding *plan in [_architecture plansForKey:key.integerValue error:NULL]) {
+        for (LCRegionalBuilding *plan in [_architecture residentPlansForKey:key.integerValue error:NULL]) {
             if (!(height>plan.bottom && height<plan.top)) continue;
             for (LCBuildingWall *wall in plan.walls) {
                 if (!wall.runs.count) continue;

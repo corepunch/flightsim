@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "../../../sources/render/ReviewModels.h"
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
 #define HarborPaint NSColor
@@ -35,6 +36,11 @@ static SCNNode *HarborMarker(SCNGeometry *geometry, unsigned rgb) {
     lens.fieldOfView = 57;
     camera.camera = lens;
 
+    if (HReviewSkip(HReviewActors)) {
+        _objective=[SCNNode node];_zone=[SCNNode node];
+        [parent addChildNode:_objective];[parent addChildNode:_zone];
+        return self;
+    }
     _objective = HarborMarker([SCNPyramid pyramidWithWidth:.34 height:.37 length:.34], 0xFFE082);
     [parent addChildNode:_objective];
     SCNTorus *ring = [SCNTorus torusWithRingRadius:2.15 pipeRadius:.055];

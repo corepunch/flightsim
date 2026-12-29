@@ -1,0 +1,122 @@
+<?xml version='1.0' encoding='utf-8'?>
+<prefab up="y" front="+z">
+  <group name="slewing-pedestal">
+    <shape id="p0" closed="0" v="0 0 88 0 92 5 92 14 80 20 0 20" />
+    <lathe shape="p0" segments="10" name="PropIron_turned_anchor_flange" color=".23 .27 .29" pos="0 0 0" rot="0 0 0" />
+    <shape id="p1" closed="0" v="0 18 68 18 72 24 72 36 60 42 0 42" />
+    <lathe shape="p1" segments="10" name="PropSteel_turned_turntable_bearing" color=".43 .47 .49" pos="0 0 0" rot="0 0 0" />
+    <shape id="p2" closed="0" v="0 40 54 40 56 48 50 84 40 102 0 102" />
+    <lathe shape="p2" segments="8" name="PropTeal_turned_motor_casting" color=".24 .42 .43" pos="0 0 0" rot="0 0 0" />
+    <shape id="p3" closed="0" v="0 0 4 0 4 6 0 6" />
+    <lathe shape="p3" segments="6" name="PropSilver_turned_flange_bolt" color=".68 .70 .69" pos="78 20 0" rot="0 0 0" />
+    <shape id="p4" closed="0" v="0 0 4 0 4 6 0 6" />
+    <lathe shape="p4" segments="6" name="PropSilver_turned_flange_bolt" color=".68 .70 .69" pos="4.7761e-15 20 78" rot="0 0 0" />
+    <shape id="p5" closed="0" v="0 0 4 0 4 6 0 6" />
+    <lathe shape="p5" segments="6" name="PropSilver_turned_flange_bolt" color=".68 .70 .69" pos="-78 20 9.5522e-15" rot="0 0 0" />
+    <shape id="p6" closed="0" v="0 0 4 0 4 6 0 6" />
+    <lathe shape="p6" segments="6" name="PropSilver_turned_flange_bolt" color=".68 .70 .69" pos="-1.4328e-14 20 -78" rot="0 0 0" />
+    <shape name="PropIron_drive_housing" color=".23 .27 .29" closed="1" v="-28.5 -23.5 28.5 -23.5 34.5 -17.5 34.5 17.5 28.5 23.5 -28.5 23.5 -34.5 17.5 -34.5 -17.5" pos="0 74 40">
+      <extrude amount="19" />
+      <bevel amount="2" bevelSegments="1" />
+    </shape>
+    <box name="PropSilver_drive_clamp" color=".68 .70 .69" pos="-19 77 65" size="9 37 8" />
+    <box name="PropSilver_drive_clamp" color=".68 .70 .69" pos="19 77 65" size="9 37 8" />
+  </group>
+  <group name="load-bearing-dish-yoke">
+    <box name="PropSteel_crossbeam" color=".43 .47 .49" pos="0 111 -24" size="355 28 44" />
+    <group pos="-165 225 -30" rot="0 0 3.5">
+      <shape name="PropIron_yoke_cast_column" color=".23 .27 .29" closed="1" v="-15.5 -118 15.5 -118 23.5 -110 23.5 110 15.5 118 -15.5 118 -23.5 110 -23.5 -110" pos="0 0 0">
+        <extrude amount="48" />
+        <bevel amount="2" bevelSegments="1" />
+      </shape>
+      <box name="PropSteel_column_inner_spine" color=".43 .47 .49" pos="0 0 27" size="24 206 8" />
+    </group>
+    <shape id="p7" closed="0" v="0 -18 47 -18 52 -5 52 12 0 18" />
+    <lathe shape="p7" segments="8" name="PropSteel_turned_gimbal_hub" color=".43 .47 .49" pos="-165 335 -30" rot="0 0 90" />
+    <box name="PropIron_pivot_saddle" color=".23 .27 .29" pos="-140 335 -30" size="66 37 58" />
+    <group pos="165 225 -30" rot="0 0 -3.5">
+      <shape name="PropIron_yoke_cast_column" color=".23 .27 .29" closed="1" v="-15.5 -118 15.5 -118 23.5 -110 23.5 110 15.5 118 -15.5 118 -23.5 110 -23.5 -110" pos="0 0 0">
+        <extrude amount="48" />
+        <bevel amount="2" bevelSegments="1" />
+      </shape>
+      <box name="PropSteel_column_inner_spine" color=".43 .47 .49" pos="0 0 27" size="24 206 8" />
+    </group>
+    <shape id="p8" closed="0" v="0 -18 47 -18 52 -5 52 12 0 18" />
+    <lathe shape="p8" segments="8" name="PropSteel_turned_gimbal_hub" color=".43 .47 .49" pos="165 335 -30" rot="0 0 90" />
+    <box name="PropIron_pivot_saddle" color=".23 .27 .29" pos="140 335 -30" size="66 37 58" />
+  </group>
+  <group name="dish-and-radiating-horn" pos="0 335 0">
+    <shape id="p9" closed="0" v="0 0 100 11 200 49 300 112 307 113 307 121 300 124 200 58 100 20 0 9" />
+    <lathe shape="p9" segments="24" name="PropIvory_turnedSmooth_reflector_bowl" color=".72 .71 .64" pos="0 0 0" rot="90 0 0" />
+    <group rot="0 0 0">
+      <box name="PropSteel_rim_clamp" color=".43 .47 .49" pos="306 0 118" size="12 44 10" />
+    </group>
+    <group rot="0 0 60">
+      <box name="PropSteel_rim_clamp" color=".43 .47 .49" pos="306 0 118" size="12 44 10" />
+    </group>
+    <group rot="0 0 120">
+      <box name="PropSteel_rim_clamp" color=".43 .47 .49" pos="306 0 118" size="12 44 10" />
+    </group>
+    <group rot="0 0 180">
+      <box name="PropSteel_rim_clamp" color=".43 .47 .49" pos="306 0 118" size="12 44 10" />
+    </group>
+    <group rot="0 0 240">
+      <box name="PropSteel_rim_clamp" color=".43 .47 .49" pos="306 0 118" size="12 44 10" />
+    </group>
+    <group rot="0 0 300">
+      <box name="PropSteel_rim_clamp" color=".43 .47 .49" pos="306 0 118" size="12 44 10" />
+    </group>
+    <group rot="0 0 30">
+      <group pos="200 0 47" rot="0 -24.821 0">
+        <box name="PropSteel_back_reinforcing_rib" color=".43 .47 .49" pos="0 0 0" size="176.28 10 14" />
+      </group>
+    </group>
+    <group rot="0 0 90">
+      <group pos="200 0 47" rot="0 -24.821 0">
+        <box name="PropSteel_back_reinforcing_rib" color=".43 .47 .49" pos="0 0 0" size="176.28 10 14" />
+      </group>
+    </group>
+    <group rot="0 0 150">
+      <group pos="200 0 47" rot="0 -24.821 0">
+        <box name="PropSteel_back_reinforcing_rib" color=".43 .47 .49" pos="0 0 0" size="176.28 10 14" />
+      </group>
+    </group>
+    <group rot="0 0 210">
+      <group pos="200 0 47" rot="0 -24.821 0">
+        <box name="PropSteel_back_reinforcing_rib" color=".43 .47 .49" pos="0 0 0" size="176.28 10 14" />
+      </group>
+    </group>
+    <group rot="0 0 270">
+      <group pos="200 0 47" rot="0 -24.821 0">
+        <box name="PropSteel_back_reinforcing_rib" color=".43 .47 .49" pos="0 0 0" size="176.28 10 14" />
+      </group>
+    </group>
+    <group rot="0 0 330">
+      <group pos="200 0 47" rot="0 -24.821 0">
+        <box name="PropSteel_back_reinforcing_rib" color=".43 .47 .49" pos="0 0 0" size="176.28 10 14" />
+      </group>
+    </group>
+    <group rot="0 0 90">
+      <group pos="130 0 176" rot="0 30.311 0">
+        <box name="PropSteel_feed_truss" color=".43 .47 .49" pos="0 0 0" size="301.17 11 9" />
+      </group>
+      <box name="PropIron_strut_mount" color=".23 .27 .29" pos="260 0 100" size="24 31 24" />
+    </group>
+    <group rot="0 0 210">
+      <group pos="130 0 176" rot="0 30.311 0">
+        <box name="PropSteel_feed_truss" color=".43 .47 .49" pos="0 0 0" size="301.17 11 9" />
+      </group>
+      <box name="PropIron_strut_mount" color=".23 .27 .29" pos="260 0 100" size="24 31 24" />
+    </group>
+    <group rot="0 0 330">
+      <group pos="130 0 176" rot="0 30.311 0">
+        <box name="PropSteel_feed_truss" color=".43 .47 .49" pos="0 0 0" size="301.17 11 9" />
+      </group>
+      <box name="PropIron_strut_mount" color=".23 .27 .29" pos="260 0 100" size="24 31 24" />
+    </group>
+    <shape id="p10" closed="0" v="0 232 15 232 17 252 32 277 0 277" />
+    <lathe shape="p10" segments="8" name="PropOchre_turned_feed_horn" color=".64 .48 .23" pos="0 0 0" rot="90 0 0" />
+    <shape id="p11" closed="0" v="0 218 13 218 14 233 0 233" />
+    <lathe shape="p11" segments="6" name="PropIron_turned_cable_union" color=".23 .27 .29" pos="0 0 0" rot="90 0 0" />
+  </group>
+</prefab>

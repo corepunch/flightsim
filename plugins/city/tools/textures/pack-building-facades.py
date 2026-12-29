@@ -2,10 +2,14 @@
 """Split Harbor District building sheets and pack the street photo library."""
 import argparse
 import csv
+import hashlib
+import shutil
 import json
 import math
+from runpy import run_path
 from pathlib import Path
 from PIL import Image, ImageFont, ImageStat
+from photo_budget import runtime_photo_record
 
 
 def join_edges(tile, bands=(4, 4)):
@@ -171,14 +175,27 @@ def upper_floors(output):
             tile = pack_courses(tile,row['head'],row['courses'])
             entry = facade(tile,output,row['name'],(2,4,left,head,1-head))
             yield dict(entry,family=family,source=family+'.png')
+    yield from surveyed_photo_records()
+
+
+def surveyed_photo_records():
+    """Rebuild full-resolution survey geometry without loading a private master raster."""
+    receipt = json.loads((kit/'art/runtime-photo-lock.json').read_text())
     for photo in photos['facades']:
         if 'family' in photo:
             continue
         entry = photo.copy()
         file = entry.pop('file')
-        with Image.open(kit/'textures'/file) as image:
-            entry['features'] = mapped_features(image,photo)
-            yield dict(name=Path(file).stem,size=image.size,**entry)
+        measure = receipt[file]
+        # All geometry is surveyed on the source, not on the smaller shipping JPEG.
+        # The single marquee's sampled source colour is also a source measurement.
+        colours = measure.get('marqueeEdgeRGB', {})
+        marks = entry['features']
+        if set(colours) != {str(i) for i,m in enumerate(marks) if m['kind']=='marquee'}:
+            raise ValueError(f'Invalid source marquee measurements: {file}')
+        entry['features'] = [dict(m,edgeRGB=colours[str(i)]) if str(i) in colours else m
+                             for i,m in enumerate(marks)]
+        yield dict(name=Path(file).stem,size=measure['size'],**entry)
 
 
 def street_photo(tile, row, output):
@@ -201,14 +218,23 @@ def street_photo(tile, row, output):
             entry['tradeOnly']=True
     else:
         entry['opening'] = local('opening')
-    return dict(entry,source=row['source']+'.png',features=features)
+    ext = '.jpg' if row.get('packedSurvey') else '.png'
+    return dict(entry,source=row['source']+ext,features=features)
 
 
 def wall_panels(output, source):
     # Measurements use a 128 px reference square for the full source image.
+    roofs = json.loads((kit/'art/roof-sources.json').read_text())['roofs']
     for row in records(tools/'urban-street.csv'):
         name = row['file']
-        src_path = source/(name+'.png') if source else None
+        # The measured roofs have a separate exact CC0 cooker. A retired
+        # cached slate/roof PNG must not accidentally overwrite their maps.
+        if name in roofs:
+            for f in roofs[name]['source']['files'].values():
+                path=output/f['file']
+                if hashlib.sha256(path.read_bytes()).hexdigest()!=f['sha256']:
+                    raise ValueError(f'Run pinned pack-roof-materials.py first: {path}')
+        src_path = source/(name+'.png') if source and name not in roofs else None
         if src_path is not None and src_path.exists():
             with Image.open(src_path) as image:
                 box = tuple(int(v)*image.size[i%2]/128 for i,v in enumerate(row['outer'].split(':')))
@@ -230,7 +256,66 @@ shared = [
 ]
 
 
+def apply_floor_strips(facades):
+    """Compile authored storey & survey data; no inference or runtime warping."""
+    apply_one = run_path(str(tools/'rectify_floor_photos.py'))['apply_one']
+    rows = json.loads((kit/'art/floor-strips.json').read_text())
+    sources = {f['name']:f for f in facades if f.get('role') in ('upper','office','strip')}
+    if set(rows) != set(sources):
+        raise ValueError(f'Explicit floor strips must cover every elevation: {set(rows)^set(sources)}')
+    ids = set()
+    for name, strips in rows.items():
+        source = sources[name]
+        w,h = source['size']
+        end, seen = 0, []
+        for strip in strips:
+            l,t,r,b = strip['pixels']
+            def require(ok,message):
+                if not ok:
+                    raise ValueError(f'{name} F{strip["id"]:03d}: {message}')
+            require(l==0 and r==w and t==end and t<b<=h,'not one complete floor')
+            require(isinstance(strip['id'],int) and strip['id']>0 and strip['id'] not in ids,'duplicate or invalid ID')
+            ids.add(strip['id']);end=b
+            warp=strip['rectification']; head,sill=warp['windowBandPx'];width=warp['glazingWidthPx']
+            knots=warp['knots']; bounds=strip['baysPx']; piers=strip['pierPx']
+            require(t<head<sill<b and width>0,'wrong head/sill/width')
+            require(len(knots)>=4 and knots[0][:2]==[0,0] and knots[-1][:2]==[w,w] and
+                    all(a[0]<c[0] and a[1]<c[1] for a,c in zip(knots,knots[1:])) and
+                    all(t<a[2]<a[3]<b for a in knots),'invalid knot lattice')
+            require(bounds[0]==0 and bounds[-1]==w and all(x<y for x,y in zip(bounds,bounds[1:])) and
+                    len(piers)==2 and all(0<=x<y<=w for x,y in piers),'invalid bay or pier')
+            require(len(strip['features'])==len(warp['destFeaturesPx']),'missing feature projection')
+            for i,box in zip(strip['features'],warp['destFeaturesPx']):
+                require(0<=i<len(source['features']),'unknown feature index')
+                x,y,z,q=box
+                require(t<y<q<b and any(a<=x<z<=c for a,c in zip(bounds,bounds[1:])),
+                        'bay cuts physical opening')
+                require(all(max(a,x)>=min(c,z) for a,c in piers),'end pier cuts opening')
+                if source['features'][i]['kind']=='window':
+                    require(y==head and q==sill and abs(z-x-width)<.00001,'nonuniform window band/width')
+                seen.append(i)
+            require(any(source['features'][i]['kind']=='window' for i in strip['features']),'no window')
+        if end!=h or sorted(seen)!=list(range(len(source['features']))):
+            raise ValueError(f'Incomplete configured floors/features: {name}')
+        apply_one(source,strips)
+
+
 def write_catalog(output, facades, bays, panels):
+    apply_floor_strips(facades)
+    # The original measured rows are compiled first. Runtime raster sizing
+    # must not recalculate physical bay/door geometry from rounded dimensions.
+    facades=[runtime_photo_record(row) for row in facades]
+    # This catalog pass never re-encodes standalone surveyed photos. Produce
+    # their actual derived JPEG files with derive-archive-photos.py first.
+    # A caller may stage just the catalog in an empty authoring directory;
+    # existing runtime image files may never disagree with their raster size.
+    for row in facades:
+        if "calibrationSize" not in row:continue
+        file=output/(row['name']+'.jpg')
+        if file.exists():
+            with Image.open(file) as raster:
+                if list(raster.size)!=row['size']:
+                    raise ValueError(f'Use derive-archive-photos.py to stage the calibrated runtime raster: {file}')
     extras = {record['file']:record.copy() for record in photos['textures']}
     for panel in panels:
         record = extras.pop(panel['name']+'.jpg',None)
@@ -247,11 +332,15 @@ def write_catalog(output, facades, bays, panels):
 
 
 def pack(output, source=None, catalog_only=False, standalone_only=False):
+    # Missing/private originals must fail before touching or rewriting any output.
+    masters = run_path(str(tools/'facade_masters.py'))
+    masters['verify_all'](sheets, masters['lock']())
     output.mkdir(parents=True,exist_ok=True)
     if catalog_only and standalone_only:
         raise ValueError('Choose either catalog-only or standalone-only')
     target = None if catalog_only or standalone_only else output
     facades = list(upper_floors(target))
+    facades.extend(run_path(str(tools/"photo_elevations.py"))["elevation_records"]())
     panels = list(wall_panels(output,None if catalog_only or standalone_only else source))
     bays = []
     for name,(cols,rows) in street_grids.items():
@@ -280,6 +369,19 @@ def pack(output, source=None, catalog_only=False, standalone_only=False):
             raise ValueError(f'An independent photo must own its source: {name}')
         seen.add(name)
         authored[name]=row
+        if survey:=row.get('packedSurvey'):
+            # These separate CC0 photographs ship already cropped/encoded;
+            # never resample their runtime JPEG a second time.
+            file=kit/'textures'/(name+'.jpg')
+            if hashlib.sha256(file.read_bytes()).hexdigest()!=survey['sha256']:
+                raise ValueError(f'Packed photograph does not match calibrated source: {name}')
+            with Image.open(file) as tile:
+                if [0,0,*tile.size]!=row['bounds']:
+                    raise ValueError(f'Wrong packed photograph dimensions: {name}')
+                bays.append(street_photo(tile,row,None))
+            if not catalog_only and file.resolve()!=(output/file.name).resolve():
+                shutil.copyfile(file,output/file.name)
+            continue
         with Image.open(sheets/(source+'.png')) as tile:
             bays.append(street_photo(tile,row,None if catalog_only else output))
     assert len(bays)==len(photos['storefronts'])

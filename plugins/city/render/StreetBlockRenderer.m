@@ -16,8 +16,7 @@ static NSString *const WalkGeometry =
     @"#pragma body\n"
     @"out.lawnDepth = _geometry.color.g;\n"
     @"out.vergeDepth = _geometry.color.b;\n"
-    @"out.course = _geometry.texcoords[0].x;\n"
-    @"_geometry.texcoords[0].x = _geometry.color.a;\n"
+    @"out.course = _geometry.color.a;\n"
     @"_geometry.color = float4(_geometry.color.rrr,1.0);\n";
 static NSString *const RoadArguments =
     @"#pragma arguments\n"
@@ -92,28 +91,12 @@ static NSString *const PaintFinish =
     @"float scuff = saturate(0.52*silt+0.80*pits+0.36*traffic+0.28*fatigue+0.19*wheels);\n"
     @"float flake = smoothstep(0.42,0.78,scuff+1.6*(0.15-pores));\n"
     @"float coverage = chips.a*(0.78+0.19*wear)*(1.0-0.24*flake)*(1.0-0.95*crack);\n"
-    @"float3 ivory = chips.rgb/max(0.1,chips.a) * float3(1.0);\n"
-    @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);\n";
-static NSString *const YellowFinish =
-    @"// The paint photo has transparent margins. Mirror its interior so a\n"
-    @"// divider centred on the lane boundary stays a single solid stroke.\n"
-    @"float along = abs(fract(0.5*ribbon.x)*2.0-1.0);\n"
-    @"float4 chips = marking.sample(stripTile,0.08+0.84*float2(along,across)).rgba;\n"
-    @"// Worn paint exposes the exact bed underneath, even where an\n"
-    @"// old crosswalk crosses wheel paths or a split in the asphalt.\n"
-    @"float scuff = saturate(0.52*silt+0.80*pits+0.36*traffic+0.28*fatigue+0.19*wheels);\n"
-    @"float flake = smoothstep(0.42,0.78,scuff+1.6*(0.15-pores));\n"
-    @"float coverage = chips.a*(0.78+0.19*wear)*(1.0-0.24*flake)*(1.0-0.95*crack);\n"
-    @"float3 ivory = chips.rgb/max(0.1,chips.a) * float3(1.0,0.62,0.035);\n"
+    @"float3 ivory = chips.rgb/max(0.1,chips.a) * markingTint;\n"
     @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,ivory,coverage);\n";
 static NSString *const LotFinish =
     @"float3 coarse = aggregate.sample(tiled,washUV/4.0).rgb;\n"
     @"float neutral = dot(coarse,float3(0.2126,0.7152,0.0722))*0.40+0.155;\n"
-    @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(neutral)*grade,0.72);\n";
-static NSString *const AsphaltLotFinish =
-    @"float3 coarse = aggregate.sample(tiled,washUV/4.0).rgb;\n"
-    @"float neutral = dot(coarse,float3(0.2126,0.7152,0.0722))*0.40+0.155;\n"
-    @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(neutral)*grade,0.12);\n";
+    @"_surface.diffuse.rgb = mix(_surface.diffuse.rgb,float3(neutral)*grade,lotBlend);\n";
 static NSString *const AsphaltWalkShader =
     @"#pragma arguments\n"
     @"texture2d<float> aggregate;\n"
@@ -246,6 +229,7 @@ static NSString *const SidewalkShader =
     @"\n"
     @"texture2d<float> grassMap;\n"
     @"texture2d<float> landCover;\n"
+    @"float4 landCoverBounds;\n"
     @"\n"
     @"#pragma body\n"
     @"constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);\n"
@@ -256,7 +240,7 @@ static NSString *const SidewalkShader =
     @"constexpr sampler lawnTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));\n"
     @"float3 blade = grassMap.sample(lawnTile,p/4.0).rgb;\n"
     @"float3 grass = mix(blade,broad,0.22)*float3(0.52,0.83,0.47);\n"
-    @"float3 cover = landCover.sample(atlas,(p-%@)/(-2.0*%@)).rgb;\n"
+    @"float3 cover = landCover.sample(atlas,(p-landCoverBounds.xy)/landCoverBounds.zw).rgb;\n"
     @"float3 shade = mix(float3(1.0),float3(0.47,0.60,0.42),cover.b);\n"
     @"\n"
     @"float2 washUV = float2(0.8*p.x+0.6*p.y,0.8*p.y-0.6*p.x);\n"
@@ -317,10 +301,11 @@ static NSString *const SidewalkShader =
 static NSString *const TrailShader =
     @"#pragma arguments\n"
     @"texture2d<float> landCover;\n"
+    @"float4 landCoverBounds;\n"
     @"#pragma body\n"
     @"constexpr sampler atlas(filter::linear,mip_filter::linear,address::clamp_to_edge);\n"
     @"float2 p = (scn_frame.inverseViewTransform * float4(_surface.position,1.0)).xz;\n"
-    @"float shadow = landCover.sample(atlas,(p-%@)/(-2.0*%@)).b;\n"
+    @"float shadow = landCover.sample(atlas,(p-landCoverBounds.xy)/landCoverBounds.zw).b;\n"
     @"_surface.ambient.rgb *= mix(float3(1.0),float3(0.47,0.60,0.42),shadow);\n";
 static NSString *const LandShader =
     @"#pragma arguments\n"
@@ -328,6 +313,7 @@ static NSString *const LandShader =
     @"texture2d<float> hardscape;\n"
     @"texture2d<float> grassMap;\n"
     @"texture2d<float> landCover;\n"
+    @"float4 landCoverBounds;\n"
     @"\n"
     @"#pragma body\n"
     @"constexpr sampler tiled(filter::linear,mip_filter::linear,address::repeat);\n"
@@ -338,10 +324,9 @@ static NSString *const LandShader =
     @"constexpr sampler lawnTile(filter::linear,mip_filter::linear,address::repeat,max_anisotropy(8));\n"
     @"float3 blade = grassMap.sample(lawnTile,p/4.0).rgb;\n"
     @"float3 grass = mix(blade,broad,0.22)*float3(0.52,0.83,0.47);\n"
-    @"float3 cover = landCover.sample(atlas,(p-%@)/(-2.0*%@)).rgb;\n"
+    @"float3 cover = landCover.sample(atlas,(p-landCoverBounds.xy)/landCoverBounds.zw).rgb;\n"
     @"float3 shade = mix(float3(1.0),float3(0.47,0.60,0.42),cover.b);\n"
-    @"\n"
-    @"%@";
+    @"\n";
 // Polygon edges define turf coverage. The filtered map only darkens the
 // blades near paving, so a distant mip cannot turn the lawn into concrete.
 static NSString *const LawnFinish =
@@ -445,48 +430,114 @@ static void BindWeather(SCNMaterial *material,SCNMaterial *deck,SCNMaterialPrope
     [material setValue:fractures forKey:@"fractures"];
 }
 
-NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *roots,simd_float2 low,id landCover,
-                                                            SCNMaterial *deck,SCNMaterial *cast) {
-    NSMutableDictionary *palette = [NSMutableDictionary dictionary];
-    SCNMaterialProperty *fractures = LinearSampler(LCCityImage(roots,@"street-block/fractures.png",0));
-    SCNMaterial *white = StreetPhoto(roots,@"ivory-worn-marking",@"white.png",0,YES);
-    NSArray *names = @[@"lanes",@"bikeLane",@"paint",@"yellow",@"lot",@"asphaltLot"];
-    NSArray *finishes = @[@"",BikeFinish,PaintFinish,YellowFinish,LotFinish,AsphaltLotFinish];
-    for (NSUInteger i=0;i<names.count;++i) {
+// A different sampler set or shading operation is a different recipe; paint
+// color and parking blend weight are material data, not program source.
+typedef enum { RoadBare, RoadBike, RoadMarking, RoadParking, RoadRecipeCount } RoadRecipe;
+typedef struct {
+    __unsafe_unretained NSString *slot;
+    RoadRecipe recipe;
+    SCNVector3 tint;
+    float blend;
+} RoadStyle;
+
+static const RoadStyle RoadStyles[] = {
+    {.slot=@"lanes", .recipe=RoadBare},
+    {.slot=@"bikeLane", .recipe=RoadBike},
+    {.slot=@"paint", .recipe=RoadMarking, .tint={1,1,1}},
+    {.slot=@"yellow", .recipe=RoadMarking, .tint={1,.62f,.035f}},
+    {.slot=@"lot", .recipe=RoadParking, .blend=.72f},
+    {.slot=@"asphaltLot", .recipe=RoadParking, .blend=.12f},
+};
+
+static NSDictionary *RoadModifiers(NSString *arguments,NSString *finish) {
+    return @{SCNShaderModifierEntryPointGeometry:StripGeometry,SCNShaderModifierEntryPointSurface:
+        [@[RoadArguments,arguments,RoadBody,RoadWheels,finish,RoadFinish] componentsJoinedByString:@""]};
+}
+
+@implementation LCStreetFinishes {
+    NSArray<NSURL *> *_roots;
+    simd_float2 _low;
+    id _landCover;
+    __weak SCNMaterialProperty *_marking;
+}
+- (instancetype)initWithRoots:(NSArray<NSURL *> *)roots low:(simd_float2)low landCover:(id)landCover {
+    if ((self=[super init])) {
+        _roots=roots.copy;
+        _low=low;
+        _landCover=landCover;
+    }
+    return self;
+}
+
+// The material owns the shared sampler and its image while in use.
+- (SCNMaterialProperty *)marking {
+    SCNMaterialProperty *marking=_marking;
+    if (!marking) {
+        marking=StreetPhoto(_roots,@"ivory-worn-marking",@"white.png",0,YES).diffuse;
+        _marking=marking;
+    }
+    return marking;
+}
+
+- (SCNMaterial *)finish:(NSString *)name deck:(SCNMaterial *)deck cast:(SCNMaterial *)cast {
+    NSArray *roots=_roots;
+    simd_float2 low=_low;
+    id landCover=_landCover;
+    static NSDictionary *recipes[RoadRecipeCount];
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+            recipes[RoadBare] = RoadModifiers(@"",@"");
+            recipes[RoadBike] = RoadModifiers(@"",BikeFinish);
+            recipes[RoadMarking] = RoadModifiers(@"texture2d<float> marking;\nfloat3 markingTint;\n",PaintFinish);
+            recipes[RoadParking] = RoadModifiers(@"float lotBlend;\n",LotFinish);
+    });
+    for (NSUInteger i=0;i<sizeof(RoadStyles)/sizeof(*RoadStyles);++i) {
+        const RoadStyle *style = &RoadStyles[i];
+        if (![name isEqual:style->slot]) continue;
         SCNMaterial *road = StreetPhoto(roots,@"asphalt",@"asphalt.jpg",256,NO);
-        BindWeather(road,deck,fractures);
+        BindWeather(road,deck,LinearSampler(LCCityImage(roots,@"street-block/fractures.png",0)));
         [road setValue:LinearSampler(road.diffuse.contents) forKey:@"tar"];
         road.diffuse.contentsTransform = SCNMatrix4Identity;
-        BOOL marked = i==2 || i==3;
-        if (marked) [road setValue:white.diffuse forKey:@"marking"];
-        road.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:StripGeometry,SCNShaderModifierEntryPointSurface:
-            [NSString stringWithFormat:@"%@%@%@%@%@%@",RoadArguments,marked ? @"texture2d<float> marking;\n" : @"",
-             RoadBody,RoadWheels,finishes[i],RoadFinish]};
-        palette[names[i]] = road;
+        road.shaderModifiers = recipes[style->recipe];
+        if (style->recipe==RoadMarking) {
+            [road setValue:self.marking forKey:@"marking"];
+            [road setValue:[NSValue valueWithSCNVector3:style->tint] forKey:@"markingTint"];
+        } else if (style->recipe==RoadParking) {
+            [road setValue:@(style->blend) forKey:@"lotBlend"];
+        }
+        return road;
     }
-    names = @[@"asphaltWalk",@"paverWalk",@"curb"];
+    NSArray *names = @[@"asphaltWalk",@"paverWalk",@"curb"];
     NSArray *files = @[@"asphalt.jpg",@"paving-stones.jpg",@"curb.jpg"];
     NSArray *shaders = @[AsphaltWalkShader,PaverWalkShader,CurbShader];
     for (NSUInteger i=0;i<names.count;++i) {
+        if (![name isEqual:names[i]]) continue;
         SCNMaterial *walk = StreetPhoto(roots,[files[i] stringByDeletingPathExtension],files[i],i==2 ? 128 : 256,NO);
         if (i==2) walk.diffuse.wrapT = SCNWrapModeClamp;
-        BindWeather(walk,deck,fractures);
+        BindWeather(walk,deck,LinearSampler(LCCityImage(roots,@"street-block/fractures.png",0)));
         walk.shaderModifiers = @{SCNShaderModifierEntryPointSurface:shaders[i]};
-        palette[names[i]] = walk;
+        return walk;
     }
-    SCNMaterial *dust = StreetPhoto(roots,@"gutter-grit",@"dust.png",0,YES);
-    dust.transparency = .25;
-    palette[@"dust"] = dust;
-    SCNMaterial *repair = StreetPhoto(roots,@"asphalt-repair",@"repair.png",0,YES);
-    [repair setValue:deck.diffuse forKey:@"stone"];
-    repair.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:RepairGeometry,SCNShaderModifierEntryPointSurface:RepairShader};
-    palette[@"repair"] = repair;
+    if ([name isEqual:@"dust"]) {
+        SCNMaterial *dust = StreetPhoto(roots,@"gutter-grit",@"dust.png",0,YES);
+        dust.transparency = .25;
+        return dust;
+    }
+    if ([name isEqual:@"repair"]) {
+        SCNMaterial *repair = StreetPhoto(roots,@"asphalt-repair",@"repair.png",0,YES);
+        [repair setValue:deck.diffuse forKey:@"stone"];
+        repair.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:RepairGeometry,SCNShaderModifierEntryPointSurface:RepairShader};
+        return repair;
+    }
     // A real stamped paint photograph, independent of lane-axis UVs.
     // The clipped yard marking supplies its own short metric rectangle.
-    SCNMaterial *yardPaint=StreetPhoto(roots,@"yard-ivory-marking",@"white.png",0,YES);
-    yardPaint.diffuse.wrapS=yardPaint.diffuse.wrapT=SCNWrapModeClamp;
-    palette[@"yardMarking"]=yardPaint;
-    for(NSString *kind in @[@"manhole-a",@"manhole-b",@"storm-drain"]){
+    if ([name isEqual:@"yardMarking"]) {
+        SCNMaterial *yardPaint=StreetPhoto(roots,@"yard-ivory-marking",@"white.png",0,YES);
+        yardPaint.diffuse.wrapS=yardPaint.diffuse.wrapT=SCNWrapModeClamp;
+        return yardPaint;
+    }
+    if ([@[@"manhole-a",@"manhole-b",@"storm-drain"] containsObject:name]) {
+        NSString *kind=name;
         SCNMaterial *hardware=StreetPhoto(roots,kind,[kind stringByAppendingPathExtension:@"png"],0,NO);
         // Solid metal is an opaque cutout, not a translucent road film.
         // Retain real rim silhouettes, write depth on the fittings only,
@@ -496,64 +547,81 @@ NSDictionary<NSString *,SCNMaterial *> *LCStreetMaterials(NSArray<NSURL *> *root
             @"if (_output.color.a < 0.435) { discard_fragment(); }\n"
             @"_output.color.a = 1.0;\n"};
         hardware.diffuse.wrapS=hardware.diffuse.wrapT=SCNWrapModeClamp;
-        palette[kind]=hardware;
+        return hardware;
     }
-    SCNMaterial *slab = [deck copy];
-    slab.name = @"CityMap:ground-concrete";
-    BindWeather(slab,deck,fractures);
-    [slab setValue:cast.diffuse forKey:@"stains"];
-    slab.shaderModifiers = @{SCNShaderModifierEntryPointSurface:GroundConcreteShader};
-    palette[@"groundConcrete"] = slab;
+    if ([name isEqual:@"groundConcrete"]) {
+        SCNMaterial *slab = [deck copy];
+        slab.name = @"CityMap:ground-concrete";
+        BindWeather(slab,deck,LinearSampler(LCCityImage(roots,@"street-block/fractures.png",0)));
+        [slab setValue:cast.diffuse forKey:@"stains"];
+        slab.shaderModifiers = @{SCNShaderModifierEntryPointSurface:GroundConcreteShader};
+        return slab;
+    }
 
-    NSString *origin = [NSString stringWithFormat:@"float2(%g,%g)",low.x,low.y];
+    // The survey spans [low, -low]. xy is its world origin and zw its extent.
+    NSValue *bounds = [NSValue valueWithSCNVector4:SCNVector4Make(low.x,low.y,-2*low.x,-2*low.y)];
     SCNMaterialProperty *cover = LinearSampler(landCover);
-    SCNMaterialProperty *grass = LinearSampler(LCCityImage(roots,@"coast/grass.jpg",0));
-    SCNMaterial *sidewalk = LCCityMaterial(0xffffff,NO);
-    sidewalk.name = @"StreetBlock:sidewalk";
-    BindWeather(sidewalk,deck,fractures);
-    [sidewalk setValue:LinearSampler(LCCityImage(roots,@"street-block/pavement.jpg",0)) forKey:@"pavers"];
-    [sidewalk setValue:cover forKey:@"landCover"];
-    [sidewalk setValue:grass forKey:@"grassMap"];
-    sidewalk.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WalkGeometry,SCNShaderModifierEntryPointSurface:
-                                 [NSString stringWithFormat:SidewalkShader,origin,origin]};
-    palette[@"sidewalk"] = sidewalk;
-    SCNMaterial *trail = LCCityMaterial(0xffffff,NO);
-    trail.name = @"Coast:trail";
-    trail.diffuse.contents = LCCityImage(roots,@"coast/trail.png",0);
-    trail.diffuse.wrapS = SCNWrapModeClamp;
-    trail.diffuse.wrapT = SCNWrapModeRepeat;
-    trail.diffuse.mipFilter = SCNFilterModeLinear;
-    trail.diffuse.maxAnisotropy = 8;
-    [trail setValue:cover forKey:@"landCover"];
-    trail.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:TrailShader,origin,origin]};
-    palette[@"trail"] = trail;
-    SCNMaterial *earth = LCCityMaterial(0xffffff,NO);
-    earth.name = @"Coast:land-cover";
-    [earth setValue:cover forKey:@"landCover"];
-    [earth setValue:grass forKey:@"grassMap"];
-    [earth setValue:cast.diffuse forKey:@"hardscape"];
-    [earth setValue:LinearSampler(LCCityImage(roots,@"coast/sand.jpg",0)) forKey:@"soil"];
-    earth.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:LandShader,origin,origin,EarthFinish]};
-    palette[@"earth"] = earth;
-    SCNMaterial *lawn = [earth copy];
-    lawn.name = @"StreetBlock:lawn";
-    lawn.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:LandShader,origin,origin,LawnFinish]};
-    palette[@"lawn"] = lawn;
-    SCNMaterial *sand = LCCityMaterial(0xffffff,NO);
-    sand.name = @"Coast:beach-sand";
-    sand.diffuse.contents = LCCityImage(roots,@"coast/sand.jpg",0);
-    // Terrain UVs are in metres. Keep the photograph at consistent scale in all tiles.
-    sand.diffuse.wrapS = sand.diffuse.wrapT = SCNWrapModeRepeat;
-    sand.diffuse.contentsTransform = SCNMatrix4MakeScale(.16,.16,1);
-    sand.diffuse.mipFilter = SCNFilterModeLinear;
-    sand.diffuse.maxAnisotropy = 8;
-    palette[@"sand"] = sand;
-    SCNMaterial *water = LCCityMaterial(0xffffff,NO);
-    water.name = @"Coast:shallow-sea";
-    water.lightingModelName = SCNLightingModelBlinn;
-    water.specular.contents = LCCityPaint(0xa6b7c1,1);
-    water.shininess = .58;
-    water.shaderModifiers = @{SCNShaderModifierEntryPointSurface:WaterShader};
-    palette[@"water"] = water;
-    return palette;
+    if ([name isEqual:@"sidewalk"]) {
+        SCNMaterial *sidewalk = LCCityMaterial(0xffffff,NO);
+        sidewalk.name = @"StreetBlock:sidewalk";
+        BindWeather(sidewalk,deck,LinearSampler(LCCityImage(roots,@"street-block/fractures.png",0)));
+        [sidewalk setValue:LinearSampler(LCCityImage(roots,@"street-block/pavement.jpg",0)) forKey:@"pavers"];
+        [sidewalk setValue:cover forKey:@"landCover"];
+        [sidewalk setValue:bounds forKey:@"landCoverBounds"];
+        [sidewalk setValue:LinearSampler(LCCityImage(roots,@"coast/grass.jpg",0)) forKey:@"grassMap"];
+        sidewalk.shaderModifiers = @{SCNShaderModifierEntryPointGeometry:WalkGeometry,SCNShaderModifierEntryPointSurface:
+                                     SidewalkShader};
+        return sidewalk;
+    }
+    if ([name isEqual:@"trail"]) {
+        SCNMaterial *trail = LCCityMaterial(0xffffff,NO);
+        trail.name = @"Coast:trail";
+        trail.diffuse.contents = LCCityImage(roots,@"coast/trail.png",0);
+        trail.diffuse.wrapS = SCNWrapModeClamp;
+        trail.diffuse.wrapT = SCNWrapModeRepeat;
+        trail.diffuse.mipFilter = SCNFilterModeLinear;
+        trail.diffuse.maxAnisotropy = 8;
+        [trail setValue:cover forKey:@"landCover"];
+        [trail setValue:bounds forKey:@"landCoverBounds"];
+        trail.shaderModifiers = @{SCNShaderModifierEntryPointSurface:TrailShader};
+        return trail;
+    }
+    if ([name isEqual:@"earth"] || [name isEqual:@"lawn"]) {
+        SCNMaterial *earth = LCCityMaterial(0xffffff,NO);
+        earth.name = @"Coast:land-cover";
+        [earth setValue:cover forKey:@"landCover"];
+        [earth setValue:bounds forKey:@"landCoverBounds"];
+        [earth setValue:LinearSampler(LCCityImage(roots,@"coast/grass.jpg",0)) forKey:@"grassMap"];
+        [earth setValue:cast.diffuse forKey:@"hardscape"];
+        [earth setValue:LinearSampler(LCCityImage(roots,@"coast/sand.jpg",0)) forKey:@"soil"];
+        earth.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[LandShader stringByAppendingString:EarthFinish]};
+        if ([name isEqual:@"earth"]) return earth;
+        SCNMaterial *lawn = [earth copy];
+        lawn.name = @"StreetBlock:lawn";
+        lawn.shaderModifiers = @{SCNShaderModifierEntryPointSurface:[LandShader stringByAppendingString:LawnFinish]};
+        return lawn;
+    }
+    if ([name isEqual:@"sand"]) {
+        SCNMaterial *sand = LCCityMaterial(0xffffff,NO);
+        sand.name = @"Coast:beach-sand";
+        sand.diffuse.contents = LCCityImage(roots,@"coast/sand.jpg",0);
+        // Terrain UVs are in metres. Keep the photograph at consistent scale in all tiles.
+        sand.diffuse.wrapS = sand.diffuse.wrapT = SCNWrapModeRepeat;
+        sand.diffuse.contentsTransform = SCNMatrix4MakeScale(.16,.16,1);
+        sand.diffuse.mipFilter = SCNFilterModeLinear;
+        sand.diffuse.maxAnisotropy = 8;
+        return sand;
+    }
+    if ([name isEqual:@"water"]) {
+        SCNMaterial *water = LCCityMaterial(0xffffff,NO);
+        water.name = @"Coast:shallow-sea";
+        water.lightingModelName = SCNLightingModelBlinn;
+        water.specular.contents = LCCityPaint(0xa6b7c1,1);
+        water.shininess = .58;
+        water.shaderModifiers = @{SCNShaderModifierEntryPointSurface:WaterShader};
+        return water;
+    }
+    [NSException raise:NSInvalidArgumentException format:@"Unknown street finish %@",name];
+    return nil;
 }
+@end

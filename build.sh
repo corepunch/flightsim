@@ -16,6 +16,11 @@ log() {
 
 source tools/flight-packs.sh
 select_game
+# Preflight the external runtime pack before compiling, replacing an app, or
+# invoking the packaging phase. Source-only `make all` needs no private assets.
+if [[ $game_id == Driftline ]]; then
+    python3 tools/art/stage_driftline_crew.py --check
+fi
 game_dir=${game_dirs[$game_id]}
 # Arcline has UIKit menus and separate store metadata for its two mobile platforms.
 if [[ $game_id == Arcline ]]; then
@@ -136,7 +141,26 @@ else
     [[ -f "$game_icon" ]] || game_icon=resources/AppIcon.icns
     cp "$game_icon" "$bundle_resources/AppIcon.icns"
 fi
-/bin/zsh tools/bundle-resources.sh "$bundle_resources" build
+/bin/zsh tools/bundle-resources.sh "$bundle_resources" build "${platform:-macosx}"
+# A local game opts in through the same manifest the host reads at runtime.
+# Build once for this SDK/architecture; never ship source or per-material variants.
+hud_kind=$(plutil -extract presentation.desktopHUD raw -o - "$game_dir/game.json" 2>/dev/null || true)
+if [[ -z "$platform" && ( "$hud_kind" == triangles || "$hud_kind" == finalDrawable ) ]]; then
+    hud_name=TriangleHUD
+    if [[ "$hud_kind" == finalDrawable ]]; then hud_name=FinalHUD; fi
+    hud_build="build/metal-hud/$(xcrun --sdk macosx --show-sdk-version)"
+    mkdir -p "$hud_build" "$bundle_resources/shaders"
+    hud_src=sources/app/$hud_name.metal
+    if [[ ! -s "$hud_build/$hud_name.metallib" || "$hud_src" -nt "$hud_build/$hud_name.metallib" ]]; then
+        scratch=$(mktemp -d "$hud_build/cook.XXXXXX")
+        xcrun --sdk macosx metal -std=metal3.0 -c "$hud_src" -o "$scratch/$hud_name.air"
+        xcrun --sdk macosx metallib "$scratch/$hud_name.air" -o "$scratch/$hud_name.metallib"
+        mv "$scratch/$hud_name.metallib" "$hud_build/$hud_name.metallib"
+        rm -f "$scratch/$hud_name.air"
+        rmdir "$scratch"
+    fi
+    cp "$hud_build/$hud_name.metallib" "$bundle_resources/shaders/$hud_name.metallib"
+fi
 plutil -replace FSDefaultGame -string "$game_id" "$info_plist"
 locales=$(plutil -extract locales json -o - "$game_dir/game.json" 2>/dev/null || true)
 if [[ -n $locales ]]; then

@@ -1,4 +1,5 @@
 #import "BreachArachnid.h"
+#import "BreachAttackMotion.h"
 #import "BreachSpiderGait.h"
 
 typedef struct {
@@ -71,6 +72,7 @@ static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"
 @implementation BreachArachnid {
     SpiderLeg _legs[BreachSpiderLegCount];
     BreachSpiderGait _gait;
+    BreachAttackMotionClock _attackClock;
 }
 
 - (instancetype)initWithName:(NSString *)name art:(BreachSpiderArt *)art radius:(float)radius {
@@ -87,7 +89,11 @@ static NSArray<NSString *> *LegNames(void) { return @[@"FL", @"RR", @"FR", @"RL"
     const simd_float3 position = (simd_float3){x, 0, z} / self.radius;
     [super poseX:x z:z angle:angle moving:moving attack:attack dt:dt];
     const float drop = .14f * self.recoil + .53f * self.collapse;
-    const BreachSpiderPose pose = BreachSpiderGaitUpdate(&_gait, position, angle, attack, drop, dt);
+    const BreachAttackMotionSample cue=BreachSampleContactMotion(&_attackClock,attack,dt);
+    const float live=1-self.collapse;
+    const simd_float3 bias={0,-.17f*cue.anticipation*live,
+                            (.18f*cue.strike-.085f*cue.anticipation)*live};
+    const BreachSpiderPose pose = BreachSpiderGaitUpdateBiased(&_gait, position, angle, false, drop, dt,bias);
     self.node.simdEulerAngles = (simd_float3){0, pose.yaw, 0};
     self.body.simdPosition = pose.chassis;
     for (int i = 0; i < BreachSpiderLegCount; ++i) {

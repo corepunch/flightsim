@@ -35,14 +35,26 @@ The [rail coach recipe](tools/vehicles/panelcar/rail.py) uses the same corner
 rolls, inset window seals, material batches, and baked vertex shading as the
 buses. The 14.36 m body has a curved roof, a split cab windshield, glazed
 double doors, seats, roof equipment and two rail bogies. Both levels share
-the 1024 × 512 [finish atlas](data/vehicles/rail/loop-coach.png). Its long side
-uses about 70 texels per metre so the ribs, door seams and lettering hold up
-from the sidewalk. The atlas combines the CC0 [Metal Plate 02 photograph](FACADES.md#exterior-sources)
+the 512 × 512 [finish atlas](data/vehicles/rail/loop-coach.png). The
+authoring chart remains 1024 × 512, archived separately; the runtime cook
+reduces only horizontal density to about 35 texels per metre along the side
+and keeps the full vertical siding and stripe calibration. The normalized UV
+layout, all mesh topology/LOD budgets and physical contact geometry are
+unchanged. The atlas combines the CC0 [Metal Plate 02 photograph](FACADES.md#exterior-sources)
 with fitted siding, underframe details and original Lakefront Transit graphics.
 Upholstery, trim and the reflection strip reuse the road fleet's maps.
 
 Each bogie pivots according to both axle positions on the rendered rails.
 The treads use the rail heads as their zero height.
+
+To reproduce the bounded runtime art from the exact externally archived
+Harbor oversized-originals ZIP, run the archived-master replay recipe
+with Pillow 11.3.0 (it checks both source-master hashes and all sixteen
+original livery cells):
+
+```sh
+python3 games/harbor-district/tools/vehicles/derive-runtime-raster-budget.py   /path/to/Harbor-Oversized-Originals.zip games/harbor-district/data/vehicles
+```
 
 The full vehicle cook includes the coach. To rebuild just its 2,080-triangle
 near mesh, 1,088-triangle far mesh and finish, run
@@ -242,14 +254,15 @@ requires rebaking a texture.
 
 Run this from the repository root to pack the two
 [ImageGen source sheets](tools/vehicles/vehicle-source/logos/Prompts.md) into
-`shared/Logos.png`.
+`shared/Logos-0.png` and `shared/Logos-1.png` (two 512 × 512 pages).
 
 ```sh
 make -f games/harbor-district/tests/Checks.mk build/HarborChecks/cook-vehicle-logos && build/HarborChecks/cook-vehicle-logos
 ```
 
-Sixteen 256 × 128 cells sit in two columns and eight
-rows. VehicleArt crops each cell before building mip levels. A sedan
+Sixteen 256 × 128 cells sit in two columns and four rows per page.
+Page 0 retains indices 0–7 and page 1 indices 8–15; the source pixels and
+livery identifiers are unchanged. VehicleArt crops each cell before building mip levels. A sedan
 door carries a 66 cm sign and the solid cargo panel carries a fitted print
 centred between the cab door and rear pillar below the roof. Passenger
 vans use the lower door panel to leave the side glass clear.

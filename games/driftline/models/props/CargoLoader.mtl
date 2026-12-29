@@ -1,0 +1,32 @@
+newmtl PropPanel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-panels.jpg
+
+newmtl PropHazard
+Kd 0.940 0.740 0.220
+map_Kd ../../../../resources/industrial-surfaces/prop-detail.png
+
+newmtl PropScreen
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-screens.png
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl LightAmber
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-amber.jpg
+
+newmtl PropHeroCargoLoader0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherocargoloader0.jpg
+
+newmtl PropHeroCargoLoader1
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherocargoloader1.jpg
+
+newmtl PropHeroCargoLoader2
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherocargoloader2.jpg
+

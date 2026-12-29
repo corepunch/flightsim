@@ -238,7 +238,12 @@ typedef struct {
 + (NSArray<LCPhotoRecord *> *)recordsInDirectory:(NSString *)path;
 - (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)directory;
 - (instancetype)initWithRecord:(LCPhotoRecord *)record;
+/// Immutable authored calibration grid used for whole-bay geometry/UVs.
+/// Legacy photographs use their actual file dimensions; reduced rasters
+/// retain the surveyed original calibration independently of pixel density.
 @property (nonatomic, readonly) vector_float2 pixelSize;
+/// Actual packaged diffuse pixel dimensions, never display points.
+@property (nonatomic, readonly) vector_float2 rasterSize;
 @property (nonatomic, readonly, copy) NSString *path;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) LCTextureRole role;
@@ -246,6 +251,8 @@ typedef struct {
 @property (nonatomic, readonly) float tileMeters;
 /// Shop and garage atlases stack this many strips. 1 means the whole picture.
 @property (nonatomic, readonly) int rows;
+/// Explicit photographed floor rectangles (pixel edges) and exact feature indices, top to bottom.
+@property (nonatomic, readonly, copy) NSArray<NSDictionary *> *floorStrips;
 @property (nonatomic, readonly) int featureCount;
 - (LCFeatureMark)featureAtIndex:(int)index;
 - (BOOL)hasFeatureKind:(LCFeatureKind)kind;
@@ -258,11 +265,16 @@ NS_ASSUME_NONNULL_END
 NS_ASSUME_NONNULL_BEGIN
 
 @interface LCTexture : LCPhotoRecord
+/// Material-only renderer path. An already-sized opaque upright sRGB JPEG
+/// is bound directly; other sources keep the oriented/resized/backdrop raster.
+/// Does not compute the legacy texture average or create a retained LCTexture.
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record;
+/// True only if the material still contains the original ImageIO raster.
++ (SCNMaterial *)materialForRecord:(LCPhotoRecord *)record usesOriginal:(BOOL * _Nullable)original;
 /// Display aspect of one used slice. Shop atlases report the strip, not the whole file.
 @property (nonatomic, readonly) float aspect;
 @property (nonatomic, readonly, copy) LCColor *averageColor;
 @property (nonatomic, readonly) SCNMaterial *material;
-- (instancetype)initWithRecord:(LCPhotoRecord *)record maxPixelSize:(NSUInteger)maxPixelSize;
 @end
 
 @interface LCTextureCatalog : NSObject
@@ -547,6 +559,7 @@ enum {
     LCMeshWindowRecess = 28,
     LCMeshEntrance = 29,
     LCMeshStreetWindow = 49,
+    LCMeshGreenPaintedTrim = 50, // existing shared green painted surface
     LCMeshOrange = 52,
     LCMeshGroundConcrete = 53,
     LCMeshYellowPaint = 54,
@@ -597,11 +610,14 @@ enum {
 @property(nonatomic, readonly) uint32_t vertexCount;
 - (uint32_t)vertex:(vector_float3)p normal:(vector_float3)n uv:(vector_float2)uv color:(vector_float4)color;
 - (uint32_t)vertex:(vector_float3)p normal:(vector_float3)n uv:(vector_float2)uv light:(float)light;
-- (void)setAlpha:(float)alpha atVertex:(uint32_t)index;
+// Edit the semantic fourth color channel before taking an immutable snapshot.
+- (void)setColorW:(float)value atVertex:(uint32_t)index;
 - (void)appendTriangles:(NSData *)triangles slot:(NSInteger)slot offset:(uint32_t)offset;
 - (void)triangle:(NSInteger)slot;
 - (void)triangle:(NSInteger)slot a:(uint32_t)a b:(uint32_t)b c:(uint32_t)c;
 - (void)quad:(NSInteger)slot;
+/// Finish vertex edits first. Rewrites indices in place and invalidates prior vertex IDs.
+- (void)mergeMatchingVertices;
 - (nullable LCMesh *)mesh;
 @end
 
@@ -621,8 +637,23 @@ static inline BOOL LCDetachedUse(LCBuildingUse use) { return use >= LCBuildingUs
 
 typedef NS_ENUM(NSInteger, LCBuildingStyle) {
     LCBuildingStyleTenement, LCBuildingStyleStucco, LCBuildingStyleOffice, LCBuildingStyleFactory,
-    LCBuildingStyleWeathered, LCBuildingStyleModern, LCBuildingStyleVilla, LCBuildingStyleHistoric
+    LCBuildingStyleWeathered, LCBuildingStyleModern, LCBuildingStyleVilla, LCBuildingStyleHistoric,
+    LCBuildingStyleArtDeco, LCBuildingStyleGrandHotel, LCBuildingStyleGothic,
+    LCBuildingStyleClassicalCivic, LCBuildingStyleMarketHall, LCBuildingStyleHeritage,
+    LCBuildingStyleModernGlass, LCBuildingStyleSeasideHotel, LCBuildingStyleIndustrialLandmark,
+    LCBuildingStyleIndustrialStack, LCBuildingStyleIndustrialSilo, LCBuildingStyleMaritime,
+    LCBuildingStyleMaritimeLantern, LCBuildingStyleCivicClock
 };
+
+static inline BOOL LCBuildingLandmarkSolid(LCBuildingStyle style) {
+    return style==LCBuildingStyleIndustrialStack || style==LCBuildingStyleIndustrialSilo ||
+           style==LCBuildingStyleMaritimeLantern || style==LCBuildingStyleCivicClock;
+}
+static inline BOOL LCBuildingLandmarkMargins(LCBuildingStyle style) {
+    return style==LCBuildingStyleArtDeco || style==LCBuildingStyleGrandHotel ||
+           style==LCBuildingStyleClassicalCivic || style==LCBuildingStyleHeritage ||
+           style==LCBuildingStyleModernGlass || style==LCBuildingStyleSeasideHotel || style==LCBuildingStyleMaritime;
+}
 
 typedef NS_ENUM(NSInteger, LCBuildingRecess) {
     LCBuildingRecessFlush, LCBuildingRecessArcade, LCBuildingRecessInset
@@ -651,7 +682,7 @@ enum {
     LCBuildingOpeningRevolving, LCBuildingOpeningOpenPassage, LCBuildingOpeningSliding
 };
 
-@class LCPlate, LCPhotoRecord;
+@class LCPlate, LCPhotoRecord, LCPhotoSource;
 
 @interface LCBuildingSupport : NSObject
 @property(nonatomic, readonly) vector_float2 center, along, extent;
@@ -721,12 +752,21 @@ typedef struct {
 @end
 
 @interface LCRegionalBuilding : NSObject
+/// Optional surveyed terrain for ground-level wall art; standalone models use their street datum.
+@property(nonatomic,copy,nullable) LCGround siteGround;
+/// The standalone catalog viewer adds its own surveyed crown, vents and HVAC.
+@property(nonatomic) BOOL suppliesRoofEquipment;
 - (nullable instancetype)initWithReader:(LCMeshReader *)reader;
 @property(nonatomic, readonly, nullable) LCBuildingRoof *roofDetails;
 @property(nonatomic, readonly, nullable) LCBuildingFacade *facade;
 @property(nonatomic, readonly) float bottom, top, street, streetHeight, storey, parapetHeight;
 @property(nonatomic, readonly) NSInteger seed, floors, wear, stripe;
+/// Appearance only; the stable building seed still owns geometry, doors and simulation.
+@property(nonatomic, readonly) uint32_t facadeVariation;
+@property(nonatomic, readonly) LCPhotoSource *photographicSource;
 @property(nonatomic, readonly) LCBuildingStyle style;
+/// Optional authored district-art portfolio ID; 0 preserves surveyed/default appearance.
+@property(nonatomic, readonly) uint8_t districtArt;
 @property(nonatomic, readonly) LCBuildingUse use;
 @property(nonatomic, readonly) BOOL open, usesHistoricBrick;
 @property(nonatomic, readonly) NSArray<LCBuildingSupport *> *supports;
@@ -740,14 +780,25 @@ typedef struct {
 @end
 
 @interface LCRegionalPlans : NSObject
+@property(nonatomic,copy,nullable) LCGround siteGround;
 @property(nonatomic, readonly) vector_float2 low;
 - (nullable instancetype)initWithData:(NSData *)data error:(NSError * _Nullable * _Nullable)error;
+/// Independent editable decode for authoring and standalone catalogue clients.
 - (nullable NSArray<LCRegionalBuilding *> *)plansForKey:(NSInteger)key error:(NSError * _Nullable * _Nullable)error;
+/// Runtime immutable view. Consumers retain the returned array while using its
+/// plans; the index shares that exact decode without owning its lifetime.
+- (nullable NSArray<LCRegionalBuilding *> *)residentPlansForKey:(NSInteger)key error:(NSError * _Nullable * _Nullable)error;
 @end
 
 typedef struct { float l, r, b, t; } LCFacadeRect;
 typedef struct { LCFacadeRect rect; float depth; BOOL arched; } LCFacadeCut;
-typedef struct { LCFacadeRect rect; float depth; BOOL measured; } LCWindowBay;
+// The opening is architectural. Its fitted joinery can change without moving the sill,
+// head, reveals or wall. Closed timber panels have no breakable panes.
+typedef NS_ENUM(uint8_t, LCWindowFinish) { LCWindowOriginal, LCWindowBoarded, LCWindowRefitted };
+typedef struct { LCFacadeRect rect; float depth; BOOL measured; LCWindowFinish finish; } LCWindowBay;
+typedef struct { LCWindowFinish finish; NSInteger floor; float center, radius; } LCWindowRepairRun;
+LCWindowRepairRun LCWindowRepairForWall(LCRegionalBuilding *plan, LCBuildingWall *wall);
+LCWindowFinish LCWindowFinishInRun(LCWindowRepairRun run, NSInteger floor, LCFacadeRect opening);
 typedef struct { vector_float2 start, along; LCFacadeRect rect; } LCWindowBayID;
 typedef NS_ENUM(NSInteger, LCFacadeEdge) { LCFacadeEdgeLeft, LCFacadeEdgeRight, LCFacadeEdgeHead, LCFacadeEdgeBase };
 typedef struct { LCFacadeEdge edge; vector_float3 origin, across, up; } LCFacadeReveal;
@@ -807,6 +858,21 @@ NSInteger LCMeshWeatheredPlaster(void);
 NSInteger LCMeshCleanPlaster(void);
 NSInteger LCMeshPlasterTrim(void);
 NSInteger LCMeshElevationStart(void);
+NSInteger LCMeshPhotoPierStart(void);
+BOOL LCMeshIsPhotoPier(NSInteger slot);
+NSInteger LCMeshLandmarkAshlar(void);
+NSInteger LCMeshLandmarkStainedGlass(void);
+NSInteger LCMeshLandmarkClock(void);
+// Eight source-exact 512² decal pages preserve the original 1024×2048 ink
+// chart. Page zero retains the old reserved slot; all other roles append.
+#define LCStreetArtPageCount 8
+NSInteger LCStreetArtPageForIndex(NSInteger index);
+NSInteger LCMeshStreetArtPageStart(void);
+NSInteger LCMeshStreetArtPageSlot(NSInteger page, BOOL overpaint);
+NSInteger LCStreetArtPageForSlot(NSInteger slot);
+BOOL LCMeshIsStreetArt(NSInteger slot);
+BOOL LCMeshIsStreetArtOverpaint(NSInteger slot);
+vector_float2 LCStreetArtAtlasUV(NSInteger slot, vector_float2 pageUV);
 NSInteger LCMeshMaterialCount(void);
 // Additional materials are only for the actual front of an authored illuminated fascia.
 NSArray<NSNumber *> *LCNightMarqueeSources(void);
@@ -819,20 +885,33 @@ BOOL LCMeshIsElevation(NSInteger slot);
 
 @interface LCPhotoSource : NSObject
 @property(nonatomic, readonly) LCPhotoRecord *record;
-@property(nonatomic, readonly) NSInteger levels, slot;
+@property(nonatomic, readonly) BOOL landmarkOnly;
+@property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
+/// Return an independent wall material and let its live original feed a pier crop.
+- (SCNMaterial *)makeElevationMaterial;
+- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL * _Nullable)original;
+@property(nonatomic, readonly) SCNMaterial *masonryMaterial;
 @property(nonatomic, readonly) float aspect;
 @end
 @interface LCPhotoTile : NSObject
 @property(nonatomic, readonly) LCPhotoSource *source;
 @property(nonatomic, readonly) LCFacadeRect area;
-@property(nonatomic, readonly) float coverage, anchor, vertical;
+@property(nonatomic, readonly) float coverage, anchor, vertical, verticalOrigin;
+@property(nonatomic, readonly) NSInteger floorStrip;
+@property(nonatomic, readonly) BOOL masonry;
 @end
 NSArray<LCPhotoSource *> *LCPhotoElevationCatalog(void);
 NSString *LCPhotoSeries(NSString *name);
-NSArray<LCPhotoSource *> *LCPhotoRhythm(NSArray<LCPhotoSource *> *family);
+/// The chosen complete photographed source is stable across wall, storey and LOD.
+LCPhotoSource *LCSelectPhotoElevationSource(LCRegionalBuilding *plan);
 NSArray<LCPhotoSource *> *LCPhotoElevationChoices(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
+/// All named finishes reference the existing shared photo catalogue.
+NSDictionary * _Nullable LCDistrictArtProfile(uint8_t identifier);
+NSString * _Nullable LCDistrictArtFamilyBlind(NSString *family);
+NSInteger LCArchitecturePanelNamed(NSString *name);
 NSArray<LCPhotoTile *> *LCPhotoElevationTiles(LCRegionalBuilding *plan, LCBuildingRun *run, NSRange floors);
 LCPlate *LCPhotoElevationPlate(LCPhotoTile *tile, LCBuildingDetail detail);
+LCPlate *LCPhotoElevationPlateForWall(LCPhotoTile *tile, LCBuildingDetail detail, LCWindowRepairRun repair, NSInteger floor);
 LCPlate *LCPhotoElevationPlateInArea(LCPhotoTile *tile, LCBuildingDetail detail, LCFacadeRect area, NSInteger slot);
 
 typedef struct { NSInteger slot; vector_float2 origin, size; } LCPlatePhoto;
@@ -840,16 +919,19 @@ typedef struct { LCWindowBay bay; LCPlatePhoto photo; NSInteger lining; BOOL thr
 typedef struct { LCFacadeRect door; float depth; } LCPlateBalcony;
 typedef struct { LCFacadeRect rect; float depth; LCPlatePhoto print; NSInteger paint; uint32_t edgeRGB; vector_float2 miter; } LCPlateSign;
 typedef struct {
-    NSInteger slot, lining, row;
+    NSInteger slot, lining, row, floorStrip;
     float tile, coverage, anchor, vertical;
     NSInteger signPaint;
     BOOL replaceDoors, replaceGarage, signsOnly, skyline;
+    LCWindowRepairRun repair;
+    NSInteger floor;
 } LCPlateOptions;
 
 @interface LCPlate : NSObject
 @property(nonatomic) LCPlatePhoto photo, doorPrint;
 @property(nonatomic) BOOL hasDoorPrint;
 @property(nonatomic, readonly) NSMutableData *openings, *balconies, *signs;
+- (void)insertBay:(LCWindowBay)bay photo:(LCPlatePhoto)photo lining:(NSInteger)lining area:(LCFacadeRect)area;
 - (void)insert:(LCFacadeRect)rect depth:(float)depth photo:(LCPlatePhoto)photo lining:(NSInteger)lining area:(LCFacadeRect)area;
 @end
 
@@ -861,6 +943,7 @@ LCPlatePhoto LCPlateCrop(LCPlatePhoto photo, LCFacadeRect rect, LCFacadeRect are
 
 typedef struct { NSInteger index; float left, bottom, width, height; } LCBuildingMural;
 BOOL LCBuildingWallMural(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *mural);
+BOOL LCBuildingWallOverpaint(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural primary, LCBuildingMural *tag);
 BOOL LCBuildingWallGhostSign(LCBuildingWall *wall, LCRegionalBuilding *plan, LCBuildingMural *sign);
 
 float LCParkingCeiling(LCRegionalBuilding * _Nonnull plan, NSInteger floor);
@@ -883,6 +966,7 @@ typedef struct {
     float footing, top, ventBottom, pitch, rib;
     NSInteger count;
 } LCIndustrialServiceLayout;
+BOOL LCIndustrialBayHasVent(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout layout, NSInteger bay);
 BOOL LCIndustrialServiceWallLayout(LCRegionalBuilding *plan, LCBuildingWall *wall, LCIndustrialServiceLayout * _Nullable out);
 BOOL LCIndustrialServiceWallEligible(LCRegionalBuilding *plan, LCBuildingWall *wall);
 BOOL LCIndustrialServiceWallDraw(LCElevation e);
@@ -919,12 +1003,18 @@ void LCRoofFittings(LCElevation e, LCBuildingRoof *roof, LCBuildingFront *front)
 void LCParkingBays(LCElevation e);
 void LCParkingColumns(LCMeshBatch *batch, LCRegionalBuilding *plan, LCBuildingDetail detail, NSArray<LCGarage *> *garages);
 void LCPlateMarquee(LCElevation e, LCPlateSign sign);
+NSInteger LCHouseVillaFamily(LCRegionalBuilding *plan);
 NSInteger LCHouseRoofSlot(LCRegionalBuilding *plan);
+vector_float2 LCHouseRoofUV(LCRegionalBuilding *plan,vector_float3 p,vector_float3 n);
 NSInteger LCHouseTrimSlot(LCRegionalBuilding *plan);
 NSInteger LCHouseWallSlot(LCRegionalBuilding *plan);
 void LCHouseElevation(LCElevation e);
+void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger floor,
+                      void (^emit)(LCWindowBay window, NSUInteger sequence));
 BOOL LCHouseWindow(LCBuildingWall *wall, vector_float2 point, LCRegionalBuilding *plan, LCWindowBay *bay);
+void LCDrawWindowRepair(LCElevation e, LCMeshBatch *batch, LCWindowBay bay, float depth, NSSet * _Nullable damage);
 void LCPlateSurface(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch);
+void LCUpperPhotoSurface(LCElevation e, LCPlate *plate, LCFacadeRect area);
 void LCBalcony(LCElevation e, LCFacadeRect door, float depth);
 void LCLedge(LCElevation e, LCMeshBatch *batch, float l, float r, float y, float depth,
              float thickness, float z, NSInteger slot, void (^ _Nullable front)(void));
@@ -966,6 +1056,19 @@ typedef struct {
 } LCStreetTile;
 NSArray<LCStorefrontPhoto *> *LCStorefronts(NSString *trade);
 LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index, NSString *trade);
+/// Outward distances from the surveyed structural wall; cap includes the face.
+typedef struct { float face, cap, bandHeight; NSInteger finish; } LCGroundSection;
+typedef struct { LCGroundSection section; vector_float2 turns; } LCStreetCourse;
+LCGroundSection LCGroundSectionForGrid(NSInteger grid);
+SCNMaterial *LCGroundSectionMaterial(NSInteger slot);
+NSArray<SCNMaterial *> *LCGroundSectionMaterials(void);
+SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect pixels);
+LCGroundSection LCStreetCladding(LCRegionalBuilding *plan, LCBuildingWall *wall);
+LCStreetCourse LCStreetCourseForWall(LCRegionalBuilding *plan, LCBuildingWall *wall);
+/// Solid quadrilateral cross-sections including mitered returns and open door recesses.
+void LCStreetVolumes(LCRegionalBuilding *plan, LCBuildingWall *wall,
+                     void (^box)(const vector_float2 *corners, float bottom, float top));
+void LCCladGroundFront(LCElevation e, LCStreetCourse course, NSData *tiles);
 float LCStreetProjection(LCRegionalBuilding *plan, LCBuildingWall *wall);
 NSData *LCStreetTiles(LCRegionalBuilding *plan, LCBuildingWall *wall);
 NSInteger LCPlanBaseSkyline(LCRegionalBuilding *plan);

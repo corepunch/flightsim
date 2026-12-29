@@ -204,7 +204,10 @@ def stops_on(line,fixtures,walk,road,obstacles,half,anchors):
         if any(area.intersects(p) for p in parked):
             if added:new.pop()
             continue
-        proposals.append((d,q.round(3).tolist(),added));reserve.append(area)
+        # Preserve which physical canopy actually produced this pole. Never infer
+        # service from the nearest shelter across a road or around the corner.
+        canopy=[round(float(v),3) for v in item['point']] if added else None
+        proposals.append((d,q.round(3).tolist(),added,canopy));reserve.append(area)
     proposals.sort(key=lambda r:r[0])
     if len(proposals)<3:raise ValueError('Bus circuit has fewer than three physically compatible stops')
     return proposals,reserve
@@ -218,7 +221,7 @@ def bake(recipes,sections,road,walk,obstacles,fixtures,city,models,anchors):
     edges,counts,starts=bus_edges(sections)
     surface=continuous(road).difference(geo.union_all([g for g in obstacles if road.intersects(g)])).buffer(.005)
     geo.prepare(surface);geo.prepare(road);geo.prepare(walk)
-    output=[];added=[];reserved=[];ids=set()
+    output=[];added=[];reserved=[];ids=set();canopy_by_pole={}
     for recipe in recipes:
         key=recipe['id'];models=[byid[name] for name in recipe['models']]
         if not isinstance(key,str) or not key or key in ids or not models or len(models)>2:raise ValueError('Invalid bus line identity/model roster')
@@ -228,6 +231,10 @@ def bake(recipes,sections,road,walk,obstacles,fixtures,city,models,anchors):
         if not 600<line.length<5000:raise ValueError('Bus service length outside metro circuit range')
         stops,areas=stops_on(line,fixtures+added,walk,road,obstacles+[geo.Point(r['point']).buffer(.18) for r in added],half,anchors)
         actual=[row[1] for row in stops];added.extend(r[2] for r in stops if r[2]);reserved.extend(areas)
+        for _,pole,_,canopy in stops:
+            if canopy is not None:canopy_by_pole[tuple(pole)]=canopy
+        # A later service can share the original fitted pole and its canopy.
+        canopy_rows=[[i,*canopy_by_pole[tuple(q)]] for i,q in enumerate(actual) if tuple(q) in canopy_by_pole]
         reserved.append(line.buffer(float(half[0]+.2)))
         seeds=[]
         for ordinal in range(len(models)):
@@ -238,6 +245,6 @@ def bake(recipes,sections,road,walk,obstacles,fixtures,city,models,anchors):
             if valid is None:raise ValueError('No straight bus starting lane')
             seeds.append(int(valid))
         output.append(dict(id=key,name=recipe['name'],models=[m['id'] for m in models],points=p.round(3).tolist(),
-                           speed=BUS_SPEED,spacing=80,stops=actual,starts=seeds))
+                           speed=BUS_SPEED,spacing=80,stops=actual,starts=seeds,stopShelters=canopy_rows))
         print('Bus service',key,recipe['name'],round(line.length),'metres',len(actual),'stops',len(models),'vehicles',flush=True)
     return output,added,reserved

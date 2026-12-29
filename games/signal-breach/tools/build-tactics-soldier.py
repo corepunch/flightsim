@@ -216,7 +216,7 @@ def attack(idle, paths):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out",type=Path,default=GAME/"models")
+    parser.add_argument("--out",type=Path,default=GAME/"data/people")
     parser.add_argument("--body-only",action="store_true",help="emit only the squad bodies")
     opts=parser.parse_args()
     opts.out.mkdir(exist_ok=True,parents=True)

@@ -34,10 +34,17 @@ class BreachEffectLights(unittest.TestCase):
     def test_overhead_keys_and_emissive_guides(self):
         self.assertIn("(simd_float3){-M_PI_2,0,0}",DEPOT)
         self.assertIn('hasPrefix:@"andromeda-lamp/guide-"',DEPOT)
-        self.assertIn('JSONFloat(plan[@"radiosity"],@"range",1)',DEPOT)
+        self.assertIn('FSGameProviderIdentifier(@"world")', DEPOT)
+        self.assertIn('material.multiply.mappingChannel=1', (NATIVE.parents[2]/'plugins/bsp/render/BSPGeometry.m').read_text())
         self.assertIn('BreachBakedSurfaceShader(grille,range)',DEPOT)
-        self.assertIn('DepotEnableEffects(material,grille,lightmapRange,activeMaterials)',DEPOT)
-        self.assertIn('DepotEnableEffects(finish,NO,1,activeMaterials)',DEPOT)
+        # Spatial batches share the same static material. Configure each real
+        # binding once; checking only the first material in each node no
+        # longer covers multi-material geometry or the shared BSP registry.
+        self.assertIn('WorldEnumerateStaticMaterials(_levelRenderer,',DEPOT)
+        self.assertIn('if (!m.multiply.contents) return;',DEPOT)
+        provider=(NATIVE.parents[2]/'plugins/bsp/render/BSPWorld.m').read_text()
+        self.assertIn('[_bindings enumerateMaterials:visitor]',provider)
+        self.assertIn('DepotEnableEffects(m,[roles[m.name] isEqual:@"industrial/service-panels"],1,plan[@"propPaint"][m.name],materialsWithEffects)',DEPOT)
 
     def test_no_extra_light_when_no_effect_is_in_range(self):
         self.assertIn('float3 movingLight = float3(0)',SHADER)
@@ -72,7 +79,7 @@ class BreachEffectLights(unittest.TestCase):
         self.assertIn('_effectActive=active;',DEPOT)
 
     def test_only_cold_return_baked_materials_receive_dynamic_incidence(self):
-        self.assertIn('_studyEffectMaterials=[materialsWithEffects copy]',DEPOT)
+        self.assertIn('_bspEffectMaterials=[materialsWithEffects copy]',DEPOT)
         self.assertIn('SCNLightingModelConstant',DEPOT)
         self.assertNotIn('SCNLight',SHADER)
         self.assertIn('if (_surface.diffuse.a < 0.5) discard_fragment()',SHADER)

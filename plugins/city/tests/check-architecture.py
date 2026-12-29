@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check shipping photos before running the standalone Mac Metal review."""
-from hashlib import md5
+from hashlib import md5, sha256
 from pathlib import Path
 import json
 import re
@@ -56,10 +56,26 @@ for record in records:
     path = folder/record['file']
     with Image.open(path) as image:
         assert record['role']=='ad' and image.format=='JPEG' and max(image.size)==512, path
+# Newly added straight photographs are deliberately smaller than legacy
+# 1024px plates. Verify the approved per-photo resolution, not an upscale.
+compact={r['file']:r for r in json.loads((kit/'art/elevation-sources.json').read_text())['images']}
 for entry in facades:
     path = folder/(entry['name']+'.jpg')
     with Image.open(path) as image:
-        assert image.format=='JPEG' and list(image.size)==entry['size'] and max(image.size)==1024, path
+        assert image.format=='JPEG' and list(image.size)==entry['size'], path
+        if path.name in compact:
+            assert list(image.size)==compact[path.name]['loadedSize'] and max(image.size)<=512, path
+        else:
+            # The legacy whole-front photographed calibration is kept exactly
+            # while the runtime texture has a strict 512-pixel budget.
+            assert max(image.size)==512 and max(entry['calibrationSize'])==1024, path
+            old=entry['calibrationSize'];actual=entry['size']
+            assert [int(k*512/max(old)+.5) for k in old]==actual
+            for strip in entry.get('floorStrips',[]):
+                from math import ceil,floor
+                x0,y0,x1,y1=strip['masonryPx'];W,H=old;w,h=actual
+                expected=[ceil(x0*w/W),ceil(y0*h/H),floor(x1*w/W),floor(y1*h/H)]
+                assert strip['masonryRasterPx']==expected and min(expected[2]-expected[0],expected[3]-expected[1])>=2
         if entry in fronts:
             photo = image.convert('L')
             transposed = photo.transpose(Image.Transpose.TRANSPOSE)
@@ -161,16 +177,51 @@ assert {item['name'] for item in catalog['shared']} == assets
 for item in catalog['shared']:
     with Image.open(folder/(item['name']+'.jpg')) as image:
         assert list(image.size)==item['size'], item
-expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','storefront-relief.json','street-art.png'}
+expected = {name+'.jpg' for name in assets.union(packed)} | {'catalog.json','storefront-relief.json','district-art.json','street-art-pages.json',*(f'street-art-{i}.png' for i in range(8))}
 photos = {record['file'] for record in records}
 assert len(photos)==len(records) and expected.isdisjoint(photos)
 expected |= photos | {'roof_gravel.jpg','canopy_metal.jpg'}
+expected |= {p['normalMap'] for p in catalog['panels'] if p.get('roofKind')}
 faces = ('px','nx','py','ny','pz','nz')
 expected |= {side+'.png' for side in faces} | {'Entrance.png','Front.png','Roof.png','Side.png'}
+# Original landmark raster recipe is tiny and additive. The calibrated upper
+# limestone alias deliberately references an existing fitted image, not a
+# duplicated bitmap or an ordinary random facade portfolio entry.
+landmarks = json.loads((folder/'landmark-elevations.json').read_text())
+assert landmarks['version']==1
+assert {r['file'] for r in landmarks['materials']}=={'landmark-ashlar.jpg','landmark-stained-glass.jpg','landmark-clock.jpg'}
+assert {r['file'] for r in landmarks['elevations']}=={'limestone-facade.jpg'}
+for row in landmarks['materials']:
+    with Image.open(folder/row['file']) as image:
+        assert list(image.size)==row['size']==[256,256] and image.mode=='RGB'
+    expected.add(row['file'])
+expected.add('landmark-elevations.json')
+for row in landmarks['elevations']:
+    assert row['file'] in expected and row['rows']==1 and len(row['floorStrips'])==4 and len(row['features'])==8
+    for floor,strip in enumerate(row['floorStrips']):
+        assert strip['pixels']==[0,128*floor,256,128*(floor+1)] and strip['features']==[2*floor,2*floor+1]
+        for col,index in enumerate(strip['features']):
+            mark=row['features'][index]
+            assert mark['kind']=='window' and abs(mark['u0']-(col*128+28)/256)<1e-8
+            assert abs(mark['v0']-(1-(floor*128+106)/512))<1e-8
+# Shared neutral sky uses precisely one horizon tile, alongside (not instead
+# of) the six urban reflection cube faces. The catalog guard must verify the
+# new explicit asset rather than silently permitting arbitrary extra files.
+sky = json.loads((folder/'horizon.json').read_text())
+assert sky['schema']==1 and sky['id']=='ts_urban_sky/horizon'
+assert sky['texture']=='horizon.png' and [sky['width'],sky['height']]==[512,256]
+assert sky['sides']==['forward','mirror','forward','mirror'] and sky['zenith']=='solid'
+sky_path = folder/sky['texture']
+assert sha256(sky_path.read_bytes()).hexdigest()==sky['sha256']
+with Image.open(sky_path) as image:
+    assert image.size==(512,256) and image.mode=='RGB'
+expected |= {'horizon.json','horizon.png'}
 actual = {p.name for p in folder.iterdir() if not p.name.startswith('.')}
 assert actual == expected, ('Unexpected or missing building textures', sorted(actual ^ expected))
-with Image.open(folder/'street-art.png') as im:
-    assert im.size == (1024,1536) and im.mode == 'RGBA'
+import runpy, io
+packer=runpy.run_path(str(Path(__file__).resolve().parents[1]/'tools/textures/pack-street-art.py'))
+with packer['load_pages'](folder) as im:
+    assert im.size == (1024,2048) and im.mode == 'RGBA'
     pieces = set()
     for x in range(0,1024,256):
         for y in range(0,1536,256):
@@ -182,21 +233,40 @@ with Image.open(folder/'street-art.png') as im:
             assert 0<sum(alpha.histogram()[1:])<256*256*.55
             pieces.add(alpha.tobytes())
     assert len(pieces)==24
+    # Four archived full-width pieces, with the original 512×256 resolution.
+    for y in (1536,1792):
+        for x in (0,512):
+            alpha=im.crop((x,y,x+512,y+256)).getchannel("A")
+            l,t,r,b=alpha.getbbox()
+            assert 0<l<r<512 and 0<t<b<256 and r-l>450 and 0<sum(alpha.histogram()[1:])<512*256
+            pieces.add(alpha.tobytes())
+    assert len(pieces)==28
+
+# The placement policy uses the width of ink on the wall, not blank texels.
+# Verify the compiled geometry metadata even without the original source ZIP.
+atlas=io.BytesIO();packer['load_pages'](folder).save(atlas,format='PNG')
+assert (folder.parent/'src/LCGraffitiBounds.inc').read_text() == packer['graffiti_bounds'](atlas.getvalue())
 
 with Image.open(folder/'doors.jpg') as im:
     assert im.size == (256,512)
     im.verify()
 
-with Image.open(folder/'panes.jpg') as im, Image.open(kit/'art/building-sheets/windows.png') as sheet:
-    assert sheet.size==(1024,1024)
+from contextlib import nullcontext
+masters=runpy.run_path(str(plugin/'tools/textures/facade_masters.py'))
+pane_records=[r for r in json.loads((folder/'catalog.json').read_bytes())['shared'] if r['name']=='panes']
+sheet_path=masters['check_products']('windows.png',pane_records,folder,masters['lock']())
+with Image.open(folder/'panes.jpg') as im, (Image.open(sheet_path) if sheet_path else nullcontext()) as sheet:
+    if sheet is not None:
+        assert sheet.size==(1024,1024)
     assert im.size == (512,512)
     windows = set()
     for i in range(64):
         x,y = 64*(i%8),64*(i//8)
-        source = sheet.crop((2*x,2*y,2*x+128,2*y+128))
         packed = im.crop((x,y,x+64,y+64))
-        diff = ImageChops.difference(packed,source.resize((64,64),Image.Resampling.LANCZOS))
-        assert max(ImageStat.Stat(diff).mean)<4, i
+        if sheet is not None:
+            source = sheet.crop((2*x,2*y,2*x+128,2*y+128))
+            diff = ImageChops.difference(packed,source.resize((64,64),Image.Resampling.LANCZOS))
+            assert max(ImageStat.Stat(diff).mean)<4, i
         cell = packed.crop((3,3,61,61))
         assert max(ImageStat.Stat(cell).stddev)>1, i
         windows.add(cell.tobytes())
@@ -204,7 +274,13 @@ with Image.open(folder/'panes.jpg') as im, Image.open(kit/'art/building-sheets/w
 
 source = (plugin/'render/CityMaterials.m').read_text()
 for tile in ('fit[@"name"]', 'bay[@"name"]', 'name'):
-    assert f'LCArchitecturePhoto({tile},NO)' in source, tile
+    assert f'[library photoNamed:{tile}]' in source, tile
+# Resolve the compressed chain before assigning any fallback URL to SceneKit.
+recipe=source.split('- (SCNMaterial *)photoNamed:(NSString *)name {',1)[1].split('\n}',1)[0]
+assert recipe.index('[_photos textureNamed:') < recipe.index('ArchitecturePhoto(name,NO,blocks)')
+assert 'diffuse.contents' not in recipe
+factory=source.split('static SCNMaterial *ArchitecturePhoto(',1)[1].split('\n}',1)[0]
+assert re.search(r'if \(blocks\) \{\s*material.diffuse.contents\s*=\s*blocks;\s*\} else if \(tiled\)',factory)
 assert 'LCBuildingTextureFile(file)' in source
 for retired in ('shop-signs','hotel-fascias','cinema-fascias','corner-fascias','storefronts.jpg'):
     assert retired not in source, retired
@@ -214,9 +290,11 @@ assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
 # Only these two existing CC0 street-prop photos are deliberately shared
 # with city architecture: timber and the flush coastal sporting textile.
 # Other surface images must continue to resolve through the building catalog.
-city_images = re.findall(r'\b\w+\.diffuse\.contents\s*=\s*LCCityImage\([^;]+;', source)
-assert city_images == ['timber.diffuse.contents = LCCityImage(city.roots,@"street-props/wood2.jpg",0);',
-                       'courtTape.diffuse.contents=LCCityImage(city.roots,@"street-props/fabric.jpg",0);']
+city_images = re.findall(r'\b(\w+)\.diffuse\.contents\s*=\s*(LCCityImage|LCCityTileSource)\(([^;]+)\);', source)
+assert city_images == [
+    ('timber', 'LCCityTileSource', 'city.roots,@"street-props/wood2.jpg"'),
+    ('courtTape', 'LCCityTileSource', 'city.roots,@"street-props/fabric.jpg"'),
+], city_images
 cloth = plugin.parents[1]/'games/harbor-district/data/street-props/fabric.jpg'
 assert md5(cloth.read_bytes()).hexdigest() == '4ef81a3b67d9b7b14c0635c3f0c62c08'
 with Image.open(cloth) as photo: assert photo.size == (256,256)

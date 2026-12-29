@@ -29,6 +29,13 @@ The optional `surface_lights` object maps material names to Q3Map2
 `-emit` texture, which supplies the area light colour and the additive
 shader stage in the Radiant export.
 
+Optional `ambient` and `minlight` write Quake III worldspawn fill so
+enclosed rooms keep a readable bounce instead of crushed black. Values
+at or below 1 are treated as 0–1 fractions. Optional `brightness` scales
+the finished lightmaps. Point lights stay `[x, y, z, radius, r, g, b]`
+and may add an eighth intensity value; dict lights can set `intensity`
+separately from falloff radius.
+
 Optional `spotlights` entries contain `origin` and `target` vectors in
 map metres, a full cone angle in degrees as `cone`, a Q3Map2 light
 `strength`, and an RGB `color`. Each emits a light and its target
@@ -36,7 +43,9 @@ entity in the exported map.
 
 Optional `clip_boxes` contain `min` and `max` corners in map metres and a
 `kind`. `playerclip` blocks player hulls. `solidclip` blocks player hulls and
-shot traces. Both compile to invisible Quake III brushes.
+shot traces. Both let q3map2 light the mesh inside the invisible brush.
+The compiler emits `surfaceparm trans` for `solidclip` and `collisionOnly`
+solids. Quake III's `playerclip` already passes light.
 
 Quake III's draw vertices carry diffuse and lightmap UVs, a normal, and RGBA.
 Its triangle surfaces can use vertex lighting and its moving entities query a

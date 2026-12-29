@@ -1,4 +1,5 @@
 #import "Harbor.h"
+#import "HServiceDock.h"
 
 enum { HTrafficLookAhead = 22, HTrafficSampleStep = 2 };
 
@@ -127,6 +128,11 @@ typedef struct {
     float levels[1 + HTrafficLookAhead / HTrafficSampleStep];
 } HTrafficLane;
 
+static simd_float2 ConflictHeading(const HTrafficLane *lane,NSUInteger sample,HCar *car){
+    NSUInteger a=sample?sample-1:0,b=MIN(sample+1,lane->count-1);
+    simd_float2 d=lane->points[b]-lane->points[a];
+    return simd_length_squared(d)>.0001f ? simd_normalize(d) : HForward(car.yaw);
+}
 static void FillLaneLevels(HTrafficLane *lane,HCar *car,id<HCity> city) {
     if (lane->levelsReady) return;
     for (NSUInteger i=0;i<lane->count;++i)
@@ -154,6 +160,77 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
            HIntersects(delta, b, theirs, own, cosine, sine, margin);
 }
 
+// A private route can coincide with its source lane before the atomic handback.
+// Establish that its whole real body and upcoming private rear-axle path are
+// already on the following car's public lane. Sharing a source ID or having
+// a negative dot product alone is not a completed lateral merge.
+static BOOL PrivateLeadEstablished(HCar *lead,HCar *follower) {
+    simd_float2 u=HForward(lead.yaw),v=HForward(follower.yaw);
+    if(simd_dot(u,v)<.995f)return NO;
+    simd_float2 delta=lead.position-follower.position;
+    if(simd_dot(delta,v)<=lead.model.halfSize.y+follower.model.halfSize.y+.15f)return NO;
+    simd_float2 rear=follower.position-v*follower.model.rearOffset;
+    HPatrol *public=follower.patrol,*private=lead.patrol;
+    NSInteger leadCursor=private.next,followCursor=public.next;
+    simd_float2 leadRear=lead.position-u*lead.model.rearOffset;
+    // Do not sample beyond the signed original-source handback of a finite leg.
+    float remaining=[private remainingFrom:leadRear maximum:6];
+    simd_float2 witness[]={lead.position-u*lead.model.halfSize.y,lead.position+u*lead.model.halfSize.y,
+        [private lookAheadFrom:leadRear metres:fminf(6,fmaxf(0,remaining)) cursor:&leadCursor]};
+    for(unsigned i=0;i<sizeof(witness)/sizeof(witness[0]);i++){
+        float forward=simd_dot(witness[i]-rear,v);
+        if(forward<0 || simd_distance([public lookAheadFrom:rear metres:forward cursor:&followCursor],witness[i])>.4f)return NO;
+    }
+    return YES;
+}
+
+// Widest separation on the actual rectangles' four unit separating axes:
+// always a lower bound on Euclidean body clearance.
+static float HCarHullGap(simd_float2 a,simd_float2 u,simd_float2 ah,simd_float2 b,simd_float2 v,simd_float2 bh) {
+    simd_float2 across={-u.y,u.x},side={-v.y,v.x},d=b-a;
+    simd_float2 axes[]={u,across,v,side};float result=-INFINITY;
+    for(int k=0;k<4;k++){simd_float2 q=axes[k];
+        float width=ah.y*fabsf(simd_dot(q,u))+ah.x*fabsf(simd_dot(q,across))
+                  +bh.y*fabsf(simd_dot(q,v))+bh.x*fabsf(simd_dot(q,side));
+        result=fmaxf(result,fabsf(simd_dot(q,d))-width);
+    }return result;
+}
+// At a bend exit the current nose cone can project onto a parallel curb
+// car while the planned rear axle is straightening. Keep the normal rule
+// for moving traffic, oblique bays, same-lane obstacles or uncertain fits.
+static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose,simd_float2 rear) {
+    HCar *park=other.car;
+    if(!bus.bus||!bus.patrol.circuit||fabsf(bus.speed)>1.1f||!park||park.patrol||park.bus||
+       park.civilianDriver||park.civilianPassenger||park.damage||fabsf(park.speed)>.005f)return 0;
+    simd_float2 v=HForward(park.yaw),side={-v.y,v.x},delta=other.position-bus.position,h=bus.model.halfSize;
+    if(simd_dot(v,nose)<.96f||fabsf(simd_dot(side,delta))<h.x+other.halfSize.x+.20f)return 0;
+    float first=HCarHullGap(bus.position,nose,h,other.position,v,other.halfSize);
+    const float skin=.20f,ds=.080f,lock=.76f;
+    if(first<=skin+.055f)return 0;
+    float wheel=bus.model.wheelbase,offset=bus.model.rearOffset;
+    if(!isfinite(wheel)||wheel<=0||offset<0)return 0;
+    float radius=hypotf(h.x,h.y+offset),maxCurve=tanf(lock)/wheel;
+    float length=simd_length(delta)+h.y+other.halfSize.y+offset+1.f;
+    if(!isfinite(length)||length>21.f)return 0;
+    HPatrol *preview=bus.patrol;
+    NSInteger cursor=preview.next;
+    float yaw=bus.yaw,last=first;
+    // The real 3m look-ahead controller, not an imaginary straight chord.
+    // A footprint point travels at most ds + radius*abs(angle). Deduct half
+    // that bound from endpoint gaps to include the middle of every interval.
+    for(float s=0;s<length;s+=ds) {
+        simd_float2 right={-nose.y,nose.x},aim=[preview lookAheadFrom:rear metres:3 cursor:&cursor]-rear;
+        float curve=HClamp(2*simd_dot(aim,right)/fmaxf(.01f,simd_length_squared(aim)),-maxCurve,maxCurve);
+        float angle=curve*ds;rear+=HForward(yaw+.5f*angle)*ds;yaw+=angle;nose=HForward(yaw);
+        float gap=HCarHullGap(rear+nose*offset,nose,h,other.position,v,other.halfSize);
+        if(fminf(gap,last)-.5f*(ds+radius*fabsf(angle))<skin)return 0;
+        last=gap;
+    }
+    // Recheck the real pose every physics tick. Even at full lock this
+    // much travel cannot consume the present body clearance.
+    return (first-skin)/(1.f+radius*maxCurve);
+}
+
 @implementation HCar (Physics)
 - (BOOL)overlaps:(HCar *)other margin:(float)margin {
     return HFootprintsOverlap(self.position,self.yaw,self.model.halfSize,
@@ -178,7 +255,9 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     HPatrol *path = self.patrol;
     if (!path.flow) return nil;
     NSInteger segment = path.next - 1;
-    simd_float2 a = HVec(path.route[segment]), delta = HVec(path.route[path.next]) - a;
+    NSArray *line=path.route;
+    if(path.serviceDock){segment=[path.serviceDock sourceSegment:segment];line=path.serviceDock.original.route;}
+    simd_float2 a=HVec(line[segment]),delta=HVec(line[segment+1])-a;
     float offset = simd_dot(self.position - a, delta) / simd_length(delta) + self.model.halfSize.y;
     return [city signalLimitForFlow:path.flow.integerValue segment:segment frontOffset:offset speed:self.speed time:time];
 }
@@ -187,22 +266,34 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     return [self approachLimits:cars signals:signals gradeCity:nil];
 }
 + (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals gradeCity:(id<HCity>)city {
-    __attribute__((objc_precise_lifetime)) NSMutableData *laneStorage = [NSMutableData dataWithLength:cars.count * sizeof(HTrafficLane)];
-    HTrafficLane *lanes = laneStorage.mutableBytes;
+    return [self approachLimits:cars signals:signals gradeCity:city laneStorage:[NSMutableData data]];
+}
++ (NSDictionary<NSString *, NSNumber *> *)approachLimits:(NSArray<HCar *> *)cars signals:(NSDictionary<NSString *, NSNumber *> *)signals
+                                                gradeCity:(id<HCity>)city laneStorage:(NSMutableData *)storage {
+    // One world owns this scratch space. Only moving lanes need samples.
+    NSUInteger capacity=storage.length/sizeof(HTrafficLane);
+    HTrafficLane *lanes=storage.mutableBytes;
     NSUInteger laneCount = 0;
     for (NSUInteger i = 0; i < cars.count; ++i) {
         HCar *car = cars[i];
         if (!car.patrol.flow || car.patrol.dwellUntil>0) continue;
-        HPatrol *path = [car.patrol copy];
+        HPatrol *path=car.patrol;
+        NSInteger cursor=path.next;
+        if(laneCount==capacity) {
+            capacity=MIN(cars.count,MAX((NSUInteger)8,capacity*2));
+            storage.length=capacity*sizeof(HTrafficLane);
+            lanes=storage.mutableBytes;
+        }
         NSNumber *signal = signals[car.identifier];
         float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
         HTrafficLane *lane = &lanes[laneCount++];
+        lane->levelsReady=NO;
         lane->carIndex = i;
         lane->points[0] = car.position;
         lane->graded=city && (car.patrol.heights || car.travelHeight);
         lane->count = 1;
         for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i)
-            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep];
+            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep cursor:&cursor];
     }
     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
     for (NSUInteger i = 0; i < laneCount; ++i) {
@@ -226,7 +317,27 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
                                                   separation,0.4f,order==NSOrderedAscending,&conflict)) continue;
             }
             NSUInteger first = conflict.first, second = conflict.second;
-            BOOL aYields=cars[a->carIndex].patrol.yielding,bYields=cars[b->carIndex].patrol.yielding;
+            BOOL aYields=firstCar.patrol.yielding,bYields=secondCar.patrol.yielding;
+            if(aYields && firstCar.patrol.yieldScopes)
+                aYields=[firstCar.patrol yieldsAt:b->points[second] toHeading:ConflictHeading(b,second,secondCar)];
+            if(bYields && secondCar.patrol.yieldScopes)
+                bYields=[secondCar.patrol yieldsAt:a->points[first] toHeading:ConflictHeading(a,first,firstCar)];
+            // Departing a public lane into a private driveway doesn't give a
+            // trailing car priority over the leading physical vehicle. The
+            // sidewalk has its own real reserve, while the outbound merge
+            // yields to the through flow. Preserve generic collision/signal
+            // limits and all other crossing arbitration.
+            BOOL followerB=firstCar.patrol.serviceSourceFlow &&
+                [firstCar.patrol.serviceSourceFlow isEqual:secondCar.flow] &&
+                simd_dot(secondCar.position-firstCar.position,HForward(secondCar.yaw))<0 &&
+                (!firstCar.patrol.serviceReturning || PrivateLeadEstablished(firstCar,secondCar));
+            BOOL followerA=secondCar.patrol.serviceSourceFlow &&
+                [secondCar.patrol.serviceSourceFlow isEqual:firstCar.flow] &&
+                simd_dot(firstCar.position-secondCar.position,HForward(firstCar.yaw))<0 &&
+                (!secondCar.patrol.serviceReturning || PrivateLeadEstablished(secondCar,firstCar));
+            if(followerB){aYields=NO;bYields=YES;}
+            if(followerA){aYields=YES;bYields=NO;}
+
             // A signed entry ramp must defer to the established main lane.
             // Its yielding zone ends where the car actually joins that lane.
             NSString *identifier=aYields!=bYields ? (aYields?aID:bID) :
@@ -257,6 +368,7 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     const float brake = 2.25f;
     float steeringLimit = sqrtf(3.25f * self.model.wheelbase / fmaxf(0.001f, fabsf(tanf(self.steering))));
     __block float goal = fmaxf(self.speed - brake * dt, fminf(steeringLimit, [path safeSpeedFrom:rear brake:brake]));
+    if(path.serviceDock)goal=fminf(goal,[path.serviceDock speedLimit:path car:self dt:dt]);
     if (self.bus) goal = fminf(goal, [self.bus speedLimitFor:path rear:rear nose:nose speed:self.speed dt:dt]);
     if (path.journeyDestination && simd_distance(position,HVec(path.route.lastObject))<60) {
         float metres=[path remainingFrom:rear maximum:60]-self.model.rearOffset;
@@ -264,10 +376,15 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     }
     __block float clearance = approach ? approach.floatValue : INFINITY;
     if (approach) goal = fminf(goal, sqrtf(2 * brake * approach.floatValue));
-    void (^yieldTo)(simd_float2, float, float, float) = ^(simd_float2 point, float width, float gap, float contact) {
+    void (^yieldTo)(simd_float2, float, float, float, BOOL) =
+        ^(simd_float2 point, float width, float gap, float contact, BOOL pedestrian) {
         simd_float2 offset = point - position;
-        if (simd_dot(offset, nose) <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
-        float separation = simd_length(offset);
+        float forward=simd_dot(offset,nose);
+        if (forward <= 0 || fabsf(simd_dot(offset, right)) >= width) return;
+        // A walker must be able to pass the entire flat front of the car.
+        // Radial distance gives extra travel at a bumper corner and can trap
+        // a walker inside the 38 cm occupied-body margin during a hard stop.
+        float separation = pedestrian ? forward : simd_length(offset);
         goal = fminf(goal, sqrtf(2 * brake * fmaxf(0, separation - gap)));
         if (isfinite(contact)) clearance = fminf(clearance, fmaxf(0, separation - contact));
     };
@@ -275,17 +392,45 @@ BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
     float front = fmaxf(2.4f, half.y);
     float lane = half.x + (path.flow ? 0.2f : 0.7f);
     if (!traffic.driver && (!traffic.gradeCity || fabsf(traffic.playerLevel-ExpectedLevel(traffic.gradeCity,self,player))<=2.25f))
-        yieldTo(player, 2, front + 1.6f, front + 0.3f);
+        yieldTo(player, 2, front + 1.6f, front + 0.3f, YES);
     for (NSUInteger i = 0; i < traffic.walkerCount; ++i) {
-        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.4f);
+        yieldTo(traffic.walkers[i], half.x + 0.65f, front + 1.4f, front + 0.55f, YES);
     }
     for (NSUInteger i = 0; i < traffic.carCount; ++i) {
         const HCarObstacle *other = &traffic.cars[i];
         if (other->car == self) continue;
         float contact = half.y + other->halfSize.y;
-        // The driven car's contact impulse handles late cut-ins.
+        // Only reconsider the low-speed near stop in the current forward
+        // cone; preserve the inexpensive normal controller everywhere else.
+        simd_float2 to=other->position-position;
+        if(self.bus&&other->car!=traffic.driver&&simd_dot(to,nose)>0&&
+           simd_length_squared(to)<(contact+1.6f)*(contact+1.6f)&&
+           fabsf(simd_dot(to,right))<lane+other->halfSize.x) {
+            float room=HBusParkedPassingRoom(self,*other,nose,rear);
+            if(room>0){goal=fminf(goal,fminf(.75f,sqrtf(2*brake*room)));
+                clearance=fminf(clearance,room);continue;}
+        }
+        // Preserve the established parallel/centre-lane controller. Ordinary
+        // AI also has the route-conflict approach solver; the driven car
+        // has no authored upcoming route, so its body is the only witness.
         yieldTo(other->position, lane + other->halfSize.x, contact + 0.9f,
-                other->car == traffic.driver ? INFINITY : contact);
+                other->car == traffic.driver ? INFINITY : contact, NO);
+        if(traffic.driver && other->car==traffic.driver){
+            float along=simd_dot(to,nose),side=fabsf(simd_dot(to,right));
+            // The old lateral cone uses vehicle WIDTH even for a car
+            // emerging broadside from a real driveway. If that cone misses
+            // the center, test the actual oriented body's transverse extent
+            // against our physical lane, not a larger fixed player bubble.
+            simd_float2 otherNose=HForward(other->car.yaw),otherRight={-otherNose.y,otherNose.x};
+            float transverse=fabsf(simd_dot(otherNose,right))*other->halfSize.y+
+                             fabsf(simd_dot(otherRight,right))*other->halfSize.x;
+            if(along>0&&side>=lane+other->halfSize.x&&side<half.x+transverse){
+                float ahead=fabsf(simd_dot(otherNose,nose))*other->halfSize.y+
+                            fabsf(simd_dot(otherRight,nose))*other->halfSize.x;
+                float gap=along-half.y-ahead;
+                goal=fminf(goal,sqrtf(2*brake*fmaxf(0,gap-.9f)));
+            }
+        }
     }
     float effort = HClamp((goal - self.speed) / dt, -7.5f, 2.6f);
     return (HCarControls){self.steering, fmaxf(0, effort), fmaxf(0, -effort), clearance};

@@ -78,6 +78,7 @@ int main(int argc, const char *argv[]) {
         ReviewRequire(argc==3 || argc==4,@"Usage: PublicSpaceReview MAP OUTPUT [--capture|--validate-map]");
         HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCCityMap *city=(LCCityMap *)world.city;
+        LCStreetPropCatalog *props=[[LCStreetPropCatalog alloc] initWithRoots:city.roots];
         NSURL *out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
         [NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL];
         NSArray<NSString *> *names=@[@"parkSlide",@"parkRoundabout",@"parkPergola",@"beachChanging",@"beachNet",@"dockForklift",@"dockFence",@"vendorCart"];
@@ -92,7 +93,7 @@ int main(int argc, const char *argv[]) {
         BOOL validate=argc==4 && [@(argv[3]) isEqualToString:@"--validate-map"];
         for (NSDictionary *row in catalog[@"models"]) if ([names containsObject:row[@"name"]]) {
             NSString *name=row[@"name"];
-            SCNGeometry *near=LCStreetProp(city.roots,name),*far=near.levelsOfDetail.firstObject.geometry;
+            SCNGeometry *near=[props geometryNamed:name],*far=near.levelsOfDetail.firstObject.geometry;
             NSInteger a=ReviewTriangles(near),b=ReviewTriangles(far);
             ReviewRequire(a>b && b>0 && a<1250,@"Unexpected public space LOD budget");
             SCNVector3 low={0},high={0},lo2={0},hi2={0};

@@ -1,0 +1,24 @@
+newmtl PropDetail
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-details.png
+
+newmtl PropLabel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-labels.png
+
+newmtl PropPanel
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/prop-panels.jpg
+
+newmtl Light
+Kd 1.000 1.000 1.000
+map_Kd ../../../../resources/industrial-surfaces/fixture-strip-cyan.jpg
+
+newmtl PropHeroCryoCanister0
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherocryocanister0.jpg
+
+newmtl PropHeroCryoCanister1
+Kd 1.000 1.000 1.000
+map_Kd ../../textures/propherocryocanister1.jpg
+
