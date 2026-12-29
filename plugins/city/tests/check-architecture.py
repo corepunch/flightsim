@@ -286,7 +286,9 @@ for retired in ('shop-signs','hotel-fascias','cinema-fascias','corner-fascias','
     assert retired not in source, retired
 for asset in set(originals) | {'panes'}:
     assert f'@"{asset}"' in source or f'@"{asset}.jpg"' in source, asset
-assert 'ArchitectureImage(@"doors.jpg",0,NO)' in source
+# The Metal exporter and the SceneKit loader must use the same door atlas.
+assert re.search(r'door\.name\s*=\s*@"doors\.jpg";\s*'
+                 r'door\.diffuse\.contents\s*=\s*ArchitectureImage\(door\.name,0,NO\);', source)
 # Only these two existing CC0 street-prop photos are deliberately shared
 # with city architecture: timber and the flush coastal sporting textile.
 # Other surface images must continue to resolve through the building catalog.
