@@ -291,9 +291,9 @@ static void SetSurface(SCNMaterial *material,NSString *surface) {
 static NSString *const PhotoNightShader =
     @"#pragma arguments\n"
     @"texture2d<float> windowMask;\n"
-    @"float windowMaskRepeat;\n"
-    @"float nightWindows;\n"
+    @"float3 photoLighting;\n"
     @"#pragma body\n"
+    @"float nightWindows=photoLighting.x, windowMaskRepeat=photoLighting.y;\n"
     @"if (nightWindows > 0.001) {\n"
     @"    constexpr sampler nearestWindow(filter::nearest,address::clamp_to_edge);\n"
     @"    float2 uv = _surface.diffuseTexcoord;\n"
@@ -317,8 +317,7 @@ static void ApplyPhotoNight(LCNightWindowMasks *masks,SCNMaterial *material,LCPh
     SCNMaterialProperty *mask=[masks propertyForRecord:record fittedGrid:fit];
     if (!mask) return;
     [material setValue:mask forKey:@"windowMask"];
-    [material setValue:@(fit!=nil ? 1.f : 0.f) forKey:@"windowMaskRepeat"];
-    [material setValue:@0.f forKey:@"nightWindows"];
+    [material setValue:[NSValue valueWithSCNVector3:SCNVector3Make(0,fit!=nil,0)] forKey:@"photoLighting"];
     SetSurface(material,PhotoNightShader);
 }
 

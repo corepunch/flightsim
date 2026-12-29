@@ -116,12 +116,12 @@ static void CheckPanelSigns(HVehicleArt *art) {
             SCNMaterial *marked=body.materials.lastObject;
             SCNMaterial *clean=Surface(far?plain.far:plain.near,@"Vehicle:body").firstMaterial;
             HCheck([marked.shaderModifiers isEqual:clean.shaderModifiers]);
-            HCheck([[marked valueForKey:@"signRect"] SCNVector3Value].z>0);
-            HCheck([[clean valueForKey:@"signRect"] SCNVector3Value].z==0);
+            HCheck([[marked valueForKey:@"panelData"] SCNMatrix4Value].m13>0);
+            HCheck([[clean valueForKey:@"panelData"] SCNMatrix4Value].m13==0);
             HCheck([marked valueForKey:@"companySign"]!=[clean valueForKey:@"companySign"]);
             if (livery==4) {
                 HCheck(body.materials.count==2);
-                HCheck([[body.firstMaterial valueForKey:@"signRect"] SCNVector3Value].z==0);
+                HCheck([[body.firstMaterial valueForKey:@"panelData"] SCNMatrix4Value].m13==0);
             }
         }
     }
@@ -176,6 +176,13 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
             ExactMaterialSharing(near,far);ExactTrim(near,Surface(b.near,@"Vehicle:molding"),colors[wear]);
             ExactTrim(far,Surface(b.far,@"Vehicle:molding"),colors[wear]);
             HCheck((near==trimNear)==(wear==2));
+            SCNMaterial *paint=Surface(a.near,@"Vehicle:body").firstMaterial;
+            SCNMatrix4 data=[[paint valueForKey:@"panelData"] SCNMatrix4Value];
+            HCheck(fabs(data.m44-wear/3.f)<1e-6);
+            if([paint.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]){
+                HCheck(data.m21<data.m22&&data.m23<data.m24);
+                HCheck(data.m31<data.m32&&data.m33<data.m34);
+            }
         }
         [art setLampPower:NO on:first];
         ExactTrim(trimNear,Surface(first.near,@"Vehicle:molding"),0x545557);

@@ -249,6 +249,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     SCNNode *_fragments,*_node;
     NSMutableArray<SCNNode *> *_tunnelLights;
     NSHashTable<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
+    NSHashTable<SCNMaterial *> *_photoWindows[2];
     float _windowStrength,_reflectionStrength;
     float _foliageNight;
     simd_float3 _lastEye;
@@ -320,6 +321,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
         return [receivers containsIndex:index] ? [occlusion receiverForSurface:surface] : surface;
     }];
     _nightWindows=[NSHashTable weakObjectsHashTable];
+    for(int repeat=0;repeat<2;repeat++) _photoWindows[repeat]=[NSHashTable weakObjectsHashTable];
     _nightMarquees=[NSHashTable weakObjectsHashTable];
     _skyReflection=[NSHashTable weakObjectsHashTable];
     _reflectionStrength=1;
@@ -345,7 +347,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
 // receiver immediately, without retaining material graphs from retired cells.
 - (void)registerLighting:(SCNMaterial *)material {
     NSString *surface=material.shaderModifiers[SCNShaderModifierEntryPointSurface];
-    if ([surface containsString:@"nightWindows"]) {
+    if ([surface containsString:@"photoLighting"]) {
+        // Keep the authored UV mode when a cell arrives between clock ticks.
+        BOOL repeat=[[material valueForKey:@"photoLighting"] SCNVector3Value].y!=0;
+        [_photoWindows[repeat] addObject:material];
+        [material setValue:[NSValue valueWithSCNVector3:SCNVector3Make(_windowStrength,repeat,0)] forKey:@"photoLighting"];
+    } else if ([surface containsString:@"nightWindows"]) {
         [_nightWindows addObject:material];
         [material setValue:@(_windowStrength) forKey:@"nightWindows"];
     }
@@ -499,6 +506,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _windowStrength=windows;
     _reflectionStrength=reflection;
     [_plants setNight:street];
+    for(int repeat=0;repeat<2;repeat++){
+        NSValue *lighting=[NSValue valueWithSCNVector3:SCNVector3Make(windows,repeat,0)];
+        for(SCNMaterial *material in _photoWindows[repeat]) [material setValue:lighting forKey:@"photoLighting"];
+    }
     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
     for (SCNMaterial *material in _nightMarquees) [material setValue:@(street) forKey:@"nightMarquee"];
     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
