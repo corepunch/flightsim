@@ -282,7 +282,9 @@ static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger ref
                      [r[@"cullFront"] boolValue] ? MTLCullModeFront : MTLCullModeBack;
         RCPMaterial m={.pipeline=InternRecord(programs,&p,sizeof(p)),.uniforms=InternRecord(uniforms,&u,sizeof(u)),
             .firstMap=(uint16_t)first,.mapCount=(uint8_t)ids.count,.sampler=(uint8_t)sampler,
-            .flags=cull|(p.blend ? RCPBlend : 0)|([r[@"alphaTest"] boolValue] ? RCPCutout : 0)|
+            .flags=cull|([r[@"stages"][@"geometry"] containsString:@"_geometry.position"] ? RCPDisplaced : 0)|
+                   ([[[r[@"stages"] allValues] componentsJoinedByString:@"\n"] containsString:@"discard_fragment"] ? RCPDiscard : 0)|
+                   (p.blend ? RCPBlend : 0)|([r[@"alphaTest"] boolValue] ? RCPCutout : 0)|
                    ([r[@"writesDepth"] boolValue] ? RCPWritesDepth : 0),
             .mipLimit=MipLimit(r,u,tex[[ids[0] unsignedShortValue]],[references countForObject:ids[0]])};
         [materials appendBytes:&m length:sizeof(m)];

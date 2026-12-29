@@ -101,11 +101,13 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
 }
 
 - (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
-        allocate:(void *(^)(NSUInteger size))allocate {
+          timing:(RCJobTiming *)timing allocate:(void *(^)(NSUInteger size))allocate {
     NSError *error=nil;
     if (item->layer!=RCPBuilding) {
+        if (timing) timing->decoded=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         LCMesh *mesh=[_terrain mesh:cell detail:item->layer==RCPRoad error:&error];
         Check(mesh!=nil,error.localizedDescription ?: @"Missing terrain");
+        if (timing) timing->built=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         Upload(mesh,_streets,NO,RCPVector(item->low),RCPVector(item->high),allocate);
         return;
     }
@@ -116,7 +118,9 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
         [_decoded setObject:plans forKey:@(cell)];
     }
     Check(item->building<plans.count,@"Invalid house plan index");
+    if (timing) timing->decoded=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     LCBuildingOutput *geometry=LCBuildingGenerate(@[plans[item->building]],@[@(level)],nil,_garages);
+    if (timing) timing->built=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     LCMesh *pieces[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
     // All parts meeting along a facade edge need the same rounding grid.
     simd_float3 low=(simd_float3)INFINITY,high=-low;

@@ -44,3 +44,12 @@ vertex float4 castShadow(uint i [[vertex_id]],device const uchar *rows [[buffer(
                          constant float4x4& clip [[buffer(1)]],constant PackedDecode& d [[buffer(3)]]) {
     return clip*float4(fetchPosition(rows+i*d.stride,d),1);
 }
+
+// Match the two transforms in cityVertex. Combining them on the CPU can
+// change sample coverage at building edges. Building rows are in world space.
+vertex float4 cityDepth(uint i [[vertex_id]],device const uchar *rows [[buffer(0)]],
+                        constant float4x4& view [[buffer(1)]],constant float4x4& projection [[buffer(2)]],
+                        constant PackedDecode& d [[buffer(3)]]) {
+    float4 v=view*float4(fetchPosition(rows+i*d.stride,d),1);
+    return projection*v;
+}

@@ -13,7 +13,7 @@ typedef struct {
     simd_float4x4 model;
     uint32_t mesh,cell;
     float pixelsPerMetre;
-    bool shadow,camera;
+    bool shadow:1,camera:1,blocker:1,probe:1,hidden:1,volume:1;
 } RCDraw;
 
 @interface RCBuffer : NSObject {
@@ -150,9 +150,10 @@ static id<MTLDepthStencilState> Depth(id<MTLDevice> device,MTLCompareFunction co
     return [device newDepthStencilStateWithDescriptor:desc];
 }
 
-static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> lib,BOOL sky) {
+static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> lib,NSString *vertex) {
+    BOOL sky=[vertex isEqual:@"horizonVertex"];
     MTLRenderPipelineDescriptor *p=[MTLRenderPipelineDescriptor new];
-    p.vertexFunction=[lib newFunctionWithName:sky ? @"horizonVertex" : @"castShadow"];
+    p.vertexFunction=[lib newFunctionWithName:vertex];
     MTLVertexDescriptor *v=[MTLVertexDescriptor vertexDescriptor];
     v.layouts[4].stride=3*sizeof(float);
     v.attributes[0].bufferIndex=4;
@@ -188,17 +189,29 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     RCBuffer *__strong *_resident;
     NSMutableIndexSet *_used,*_next;
     NSMutableArray<id<MTLHeap>> *_heaps;
-    id<MTLRenderPipelineState> _sky,_caster;
+    id<MTLRenderPipelineState> _sky,_caster,_buildingDepth;
     id<MTLDepthStencilState> _background,_depth,_transparent,_shadow;
     id<MTLTexture> _tile,_sunMap;
     id<MTLBuffer> _skyIndices;
     MTLRenderPassDescriptor *_shadowPass;
+    NSMutableData *_probes;
+    id<MTLBuffer> _visibility;
+    double _probeMS;
+    BOOL _defer;
+    NSMutableData *_timings;
+    uint64_t _generationNS,_waitNS;
+    uint32_t _generated,_deferred,_avoided;
+    uint32_t _blockerCalls,_blockerTriangles;
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory
                            map:(NSString *)map {
     if (!(self=[super init])) return nil;
     _device=device;
+    NSString *occlusion=NSProcessInfo.processInfo.environment[@"CITY_OCCLUSION"];
+    _defer=!occlusion || [occlusion isEqual:@"stream"];
+    Require([occlusion isEqual:@"off"] || [occlusion isEqual:@"buildings"] || _defer,@"Invalid CITY_OCCLUSION");
+    if (_defer || [occlusion isEqual:@"buildings"]) _probes=[NSMutableData data];
     _index=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"world.bin"]
                                   options:NSDataReadingMappedAlways error:NULL];
     _file=[NSFileHandle fileHandleForReadingAtPath:[directory stringByAppendingPathComponent:@"geometry.bin"]];
@@ -222,9 +235,13 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     _heaps=[NSMutableArray array];
     _center=(simd_int2){-1,-1};
     _palette=[[RCMetalMaterials alloc] initWithDevice:device directory:directory];
+    // A missing mesh cannot be inspected for displaced vertices until it is built.
+    // Fall back to the full generation path if the pack contains such programs.
+    if (_defer && [_palette hasDisplacement]) _defer=NO;
     _tile=[_palette texture:_world->sky];
     id<MTLLibrary> lib=_palette.library;
-    _sky=Pipeline(device,lib,YES); _caster=Pipeline(device,lib,NO);
+    _sky=Pipeline(device,lib,@"horizonVertex"); _caster=Pipeline(device,lib,@"castShadow");
+    if (_probes) _buildingDepth=Pipeline(device,lib,@"cityDepth");
     _background=Depth(device,MTLCompareFunctionAlways,NO);
     _depth=Depth(device,MTLCompareFunctionGreaterEqual,YES);
     _transparent=Depth(device,MTLCompareFunctionGreaterEqual,NO);
@@ -306,9 +323,11 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     return buffer;
 }
 
-- (RCBuffer *)generate:(uint32_t)index cell:(uint32_t)cell {
+- (RCBuffer *)generate:(uint32_t)index cell:(uint32_t)cell timing:(RCJobTiming *)timing {
+    if (timing) *timing=(RCJobTiming){.start=clock_gettime_nsec_np(CLOCK_UPTIME_RAW),
+        .item=index,.cell=cell,.layer=_objects[index].layer,.level=_lod[index]};
     __block RCBuffer *first=nil,*last=nil;
-    [_plans generate:_objects+index cell:cell level:_lod[index] allocate:^void *(NSUInteger size) {
+    [_plans generate:_objects+index cell:cell level:_lod[index] timing:timing allocate:^void *(NSUInteger size) {
         RCBuffer *buffer=[RCBuffer new];
         @synchronized (self->_heaps) { buffer->data=[self allocate:size]; }
         Require(buffer->data.contents!=NULL,@"Cannot allocate generated mesh");
@@ -318,8 +337,10 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         return buffer->data.contents;
     }];
     Require(first!=nil,@"Empty procedural city item");
+    if (timing) timing->packed=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     first->level=_lod[index];
     for (RCBuffer *buffer=first;buffer;buffer=buffer->next) BindLayout(buffer,_palette);
+    if (timing) timing->done=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     return first;
 }
 
@@ -402,6 +423,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     float projection=.5f*sqrtf(focal*focal+SCWidth*SCWidth+SCHeight*SCHeight);
     const RCActive *active=_active.bytes;
     _draws.length=0;
+    _probes.length=0;
     [_next removeAllIndexes];
     for (NSUInteger i=0;i<_active.length/sizeof(*active);i++) {
         uint32_t ordinal=active[i].index;
@@ -438,10 +460,22 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         draw.camera=InView(center,extent,camera);
         draw.shadow=item->castsShadow && InView(center,extent,sun);
         if (!draw.camera && !draw.shadow) continue;
+        RCPMeshHeader box={0};
         if (draw.camera) {
             float near=simd_dot(front,center-pose.eye)-simd_dot(simd_abs(front),extent);
             draw.pixelsPerMetre=active[i].scale*projection/fmaxf(near,.1f);
+            if (_probes) {
+                // Use the nearest street block as occluders. All other
+                // camera items, including farther buildings, are candidates.
+                draw.blocker=item->layer==RCPBuilding && near<100.f;
+                // Terrain spans a whole cell. Preserve the depth slope across it.
+                // For smaller models a two-triangle screen bound is cheaper.
+                draw.volume=item->layer==RCPGround || item->layer==RCPRoad;
+                draw.probe=!draw.blocker && (draw.volume ? ProbeCell(&_frame,center,extent,&box)
+                                                         : ProbeBox(&_frame,center,extent,&box));
+            }
         }
+        if (_probes) [_probes appendBytes:&box length:sizeof(box)];
         [_next addIndex:draw.mesh];
         [_draws appendBytes:&draw length:sizeof(draw)];
     }
@@ -451,31 +485,213 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     for (NSInteger i=(NSInteger)_heaps.count-1;i>=0;i--)
         if (!_heaps[i].usedSize) [_heaps removeObjectAtIndex:i];
     const RCDraw *draws=_draws.bytes;
+    _generated=_deferred=_avoided=0;
+    if (_timings) {
+        _timings.length=0;
+        _generationNS=_waitNS=0;
+        [_palette beginFrameProfile];
+    }
     _pending.length=0;
     for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
         uint32_t index=draws[i].mesh;
         if (_resident[index]) continue;
         if (index<_world->meshCount) _resident[index]=[self load:index];
+        else if (_defer && draws[i].probe && !draws[i].shadow) _deferred++;
         else {
             // Generated items occur exactly once in their owning cell.
             RCJob job={index,draws[i].cell};
             [_pending appendBytes:&job length:sizeof(job)];
         }
     }
+    [self generatePending];
+}
+
+- (void)generatePending {
     NSUInteger count=_pending.length/sizeof(RCJob);
     if (!count) return;
+    RCJobTiming *times=NULL;
+    uint64_t start=0;
+    if (_timings) {
+        [_timings increaseLengthBy:count*sizeof(RCJobTiming)];
+        times=(RCJobTiming *)_timings.mutableBytes+_generated;
+        start=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    }
+    _generated+=(uint32_t)count;
     const RCJob *jobs=_pending.bytes;
-    // Keep at most three scratch meshes in flight. Work stays off the
-    // submission path once an item is resident. Preserve draw order.
+    // Each worker builds a different item. Keep the resident table in
+    // survey order so scheduling never affects draw order.
     __block atomic_uint cursor=0;
     dispatch_apply(MIN(count,3u),DISPATCH_APPLY_AUTO,^(size_t worker) {
         for (;;) @autoreleasepool {
             unsigned i=atomic_fetch_add_explicit(&cursor,1,memory_order_relaxed);
             if (i>=count) break;
             uint32_t index=jobs[i].index;
-            self->_resident[index]=[self generate:index-self->_world->meshCount cell:jobs[i].cell];
+            self->_resident[index]=[self generate:index-self->_world->meshCount cell:jobs[i].cell
+                                              timing:times ? times+i : NULL];
         }
     });
+    if (times) _generationNS+=clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-start;
+}
+
+- (void)enableProfile { _timings=[NSMutableData data]; }
+
+- (NSDictionary *)generationProfile {
+    NSMutableArray *jobs=[NSMutableArray arrayWithCapacity:_generated];
+    const RCJobTiming *t=_timings.bytes;
+    for (uint32_t i=0;i<_generated;i++,t++) {
+        [jobs addObject:@{@"item":@(t->item),@"cell":@(t->cell),@"layer":@(t->layer),@"level":@(t->level),
+            @"decode_us":@((t->decoded-t->start)/1000),@"build_us":@((t->built-t->decoded)/1000),
+            @"pack_us":@((t->packed-t->built)/1000),@"bind_us":@((t->done-t->packed)/1000)}];
+    }
+    return @{@"generation_ms":@(_generationNS*1e-6),@"wait_ms":@(_waitNS*1e-6),
+             @"upload_ms":@(_palette.uploadMS),@"jobs":jobs};
+}
+
+// MARK: - Current-view building occlusion
+// Rasterize an enclosing world-space box. In a diagonal view a screen
+// rectangle extends well beyond the nearest street corner. Preserve the
+// actual depth variation across a cell and keep near-plane crossings visible.
+static BOOL ProbeCell(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMeshHeader *box) {
+    simd_float4x4 view=frame->viewTransform;
+    float depth=-simd_mul(view,simd_make_float4(center,1)).z;
+    simd_float3 axis=simd_abs(simd_make_float3(view.columns[0].z,view.columns[1].z,view.columns[2].z));
+    float far=depth+simd_dot(axis,extent);
+    if (!isfinite(far) || far<=.1f) return NO;
+    float pad=.01f+2.f*far/(SCHeight*frame->projection.columns[1].y);
+    extent+=pad;
+    if (depth-simd_dot(axis,extent)<=.1f) return NO;
+    simd_float3 low=center-extent,span=2*extent;
+    *box=(RCPMeshHeader){.low={low.x,low.y,low.z},.extent={span.x,span.y,span.z},.stride=6};
+    return YES;
+}
+
+// Bound the whole draw in view space, not just its centre. Reverse Z maps
+// the nearest point to the largest depth. Leave near-plane crossings visible.
+// A padded rectangle is conservative even for subpixel and flat geometry.
+static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMeshHeader *box) {
+    simd_float4x4 view=frame->viewTransform;
+    simd_float3 c=simd_mul(view,simd_make_float4(center,1)).xyz;
+    simd_float3 e=simd_abs(view.columns[0].xyz)*extent.x+
+                  simd_abs(view.columns[1].xyz)*extent.y+
+                  simd_abs(view.columns[2].xyz)*extent.z+.01f;
+    float near=-c.z-e.z,far=-c.z+e.z;
+    if (near<=.1f || !isfinite(far)) return NO;
+    simd_float4x4 p=frame->projection;
+    simd_float2 scale={p.columns[0].x,p.columns[1].y};
+    simd_float2 a=(c.xy-e.xy)*scale,b=(c.xy+e.xy)*scale;
+    simd_float2 lo=simd_min(a/near,a/far),hi=simd_max(b/near,b/far);
+    if (simd_any(lo>=1) || simd_any(hi<=-1)) return NO;
+    const simd_float2 pixel={2.f/SCWidth,2.f/SCHeight};
+    lo=simd_max(lo-pixel,(simd_float2)-1.f);
+    hi=simd_min(hi+pixel,(simd_float2)1.f);
+    *box=(RCPMeshHeader){.low={lo.x,lo.y,p.columns[3].z/near-p.columns[2].z},
+                         .extent={hi.x-lo.x,hi.y-lo.y,0},.stride=6};
+    return YES;
+}
+
+// A fresh test for this camera. No previous-frame visibility, no feedback
+// through the sun map and no removal of a partially covered object.
+- (id<MTLCommandBuffer>)probeBuildings:(id<MTLCommandQueue>)queue depth:(id<MTLTexture>)depth {
+    NSUInteger count=_draws.length/sizeof(RCDraw);
+    if (!count) return nil;
+    NSUInteger bytes=count*sizeof(uint64_t);
+    if (_visibility.length<bytes)
+        _visibility=[_device newBufferWithLength:(bytes+4095)&~4095UL options:MTLResourceStorageModeShared];
+    Require(_visibility!=nil,@"Cannot allocate visibility queries");
+    memset(_visibility.contents,0,bytes);
+    MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
+    pass.depthAttachment.texture=depth;
+    pass.depthAttachment.loadAction=MTLLoadActionClear;
+    pass.depthAttachment.clearDepth=0;
+    pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    pass.visibilityResultBuffer=_visibility;
+    id<MTLCommandBuffer> cb=[queue commandBuffer];
+    id<MTLRenderCommandEncoder> enc=[cb renderCommandEncoderWithDescriptor:pass];
+    [enc setRenderPipelineState:_buildingDepth];
+    [enc setFrontFacingWinding:MTLWindingCounterClockwise];
+    [enc setDepthStencilState:_depth];
+    [enc setVertexBytes:&_frame.viewTransform length:sizeof(simd_float4x4) atIndex:1];
+    [enc setVertexBytes:&_frame.projection length:sizeof(simd_float4x4) atIndex:2];
+    const RCDraw *draws=_draws.bytes;
+    _blockerCalls=0;
+    _blockerTriangles=0;
+    for (NSUInteger i=0;i<count;i++) {
+        const RCDraw *d=draws+i;
+        if (!d->blocker) continue;
+        for (RCBuffer *b=_resident[d->mesh];b;b=b->next) {
+            [enc setVertexBuffer:b->data offset:b->vertices atIndex:0];
+            [enc setVertexBuffer:b->data offset:0 atIndex:3];
+            for (unsigned j=0;j<b->count;j++) {
+                RCPPart part=b->parts[j];
+                RCPMaterial state=[_palette material:part.material];
+                if ((state.flags&(RCPWritesDepth|RCPBlend|RCPCutout|RCPDiscard|RCPDisplaced))!=RCPWritesDepth) continue;
+                [enc setCullMode:(MTLCullMode)(state.flags&RCPCullMask)];
+                [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:part.count
+                    indexType:part.width==2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32
+                    indexBuffer:b->data indexBufferOffset:b->indices+part.offset];
+                _blockerCalls++;
+                _blockerTriangles+=part.count/3;
+            }
+        }
+    }
+    // Twelve triangles, no depth writes. Keep the same transforms as the
+    // building geometry and accept either side of the inflated bounds.
+    static const uint16_t cube[][3]={
+        {0,0,0},{65535,0,0},{0,65535,0},{65535,65535,0},
+        {65535,65535,65535},{65535,0,0},{65535,0,65535},{0,0,0},
+        {0,0,65535},{0,65535,0},{0,65535,65535},{65535,65535,65535},
+        {0,0,65535},{65535,0,65535}};
+    [enc setDepthStencilState:_transparent];
+    [enc setCullMode:MTLCullModeNone];
+    [enc setVertexBytes:cube length:sizeof(cube) atIndex:0];
+    const RCPMeshHeader *boxes=_probes.bytes;
+    for (NSUInteger i=0;i<count;i++) if (draws[i].probe && draws[i].volume) {
+        [enc setVisibilityResultMode:MTLVisibilityResultModeBoolean offset:i*sizeof(uint64_t)];
+        [enc setVertexBytes:boxes+i length:sizeof(*boxes) atIndex:3];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:sizeof(cube)/sizeof(*cube)];
+    }
+    // Same packed vertex decoder, four corners of a clip-space rectangle.
+    static const uint16_t quad[][3]={{0,0,0},{65535,0,0},{0,65535,0},{65535,65535,0}};
+    simd_float4x4 identity=matrix_identity_float4x4;
+    [enc setRenderPipelineState:_caster];
+    [enc setVertexBytes:quad length:sizeof(quad) atIndex:0];
+    [enc setVertexBytes:&identity length:sizeof(identity) atIndex:1];
+    for (NSUInteger i=0;i<count;i++) if (draws[i].probe && !draws[i].volume) {
+        [enc setVisibilityResultMode:MTLVisibilityResultModeBoolean offset:i*sizeof(uint64_t)];
+        [enc setVertexBytes:boxes+i length:sizeof(*boxes) atIndex:3];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+    }
+    [enc endEncoding];
+    [cb commit];
+    return cb;
+}
+
+- (double)visibilityGPUTime { return _probeMS; }
+
+// Called only after completion by the untimed frame audit.
+- (NSDictionary *)visibilityAudit {
+    const RCDraw *draws=_draws.bytes;
+    NSUInteger objects=0,hidden=0,queries=0,calls=0,skipped=0,triangles=0,removed=0,shadow=0;
+    for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
+        const RCDraw *d=draws+i;
+        objects+=d->camera;
+        hidden+=d->hidden;
+        queries+=d->probe;
+        for (RCBuffer *b=_resident[d->mesh];b;b=b->next) {
+            for (unsigned j=0;j<b->count;j++) {
+                RCPPart p=b->parts[j];
+                shadow+=d->shadow && !p.noShadow;
+                if (!d->camera) continue;
+                calls++; triangles+=p.count/3;
+                if (d->hidden) { skipped++; removed+=p.count/3; }
+            }
+        }
+    }
+    return @{@"objects":@(objects),@"hidden":@(hidden),@"queries":@(queries),
+             @"generated":@(_generated),@"deferred":@(_deferred),@"avoided":@(_avoided),
+             @"draws":@(calls),@"skipped":@(skipped),@"triangles":@(triangles),
+             @"removed":@(removed),@"shadows":@(shadow),@"depthDraws":@(_blockerCalls),
+             @"depthTriangles":@(_blockerTriangles),@"probeBytes":@(_visibility.length+_probes.length)};
 }
 
 // MARK: - Draw submission
@@ -499,7 +715,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     NSUInteger count=_draws.length/sizeof(RCDraw);
     for (NSUInteger i=0;i<count;i++) {
         const RCDraw *draw=&draws[i];
-        if (shadow ? !draw->shadow : !draw->camera) continue;
+        if (shadow ? !draw->shadow : (!draw->camera || draw->hidden)) continue;
         BOOL transformBound=NO;
         for (RCBuffer *buffer=_resident[draw->mesh];buffer;buffer=buffer->next) {
             BOOL bound=NO;
@@ -571,7 +787,45 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     }
 }
 
+- (void)resolveVisibility:(id<MTLCommandBuffer>)visibility {
+    uint64_t start=_timings ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
+    [visibility waitUntilCompleted];
+    if (_timings) _waitNS=clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-start;
+    Require(visibility.status==MTLCommandBufferStatusCompleted,
+            visibility.error.localizedDescription ?: @"Building visibility failed");
+    _probeMS=(visibility.GPUEndTime-visibility.GPUStartTime)*1000;
+    const uint64_t *samples=_visibility.contents;
+    RCDraw *items=_draws.mutableBytes;
+    for (NSUInteger i=0;i<_draws.length/sizeof(*items);i++) {
+        RCDraw *d=items+i;
+        if (!d->probe || samples[i]) continue;
+        d->hidden=true;
+        for (RCBuffer *b=_resident[d->mesh];b;b=b->next)
+            for (unsigned j=0;j<b->count;j++)
+                if ([_palette material:b->parts[j].material].flags&RCPDisplaced) d->hidden=false;
+    }
+}
+
 - (void)render:(id<MTLCommandBuffer>)command pass:(MTLRenderPassDescriptor *)pass {
+    id<MTLCommandBuffer> visibility=_probes ? [self probeBuildings:command.commandQueue depth:pass.depthAttachment.texture] : nil;
+    if (_deferred) {
+        // Only camera-only, missing procedural items reach this point.
+        // Generate every survivor now, before resolving shared mip demand.
+        Require(visibility!=nil,@"Deferred geometry requires a visibility result");
+        [self resolveVisibility:visibility];
+        visibility=nil;
+        _pending.length=0;
+        const RCDraw *items=_draws.bytes;
+        for (NSUInteger i=0;i<_draws.length/sizeof(*items);i++) {
+            const RCDraw *d=items+i;
+            if (_resident[d->mesh]) continue;
+            if (d->hidden) { _avoided++; continue; }
+            RCJob job={d->mesh,d->cell};
+            [_pending appendBytes:&job length:sizeof(job)];
+        }
+        [self generatePending];
+    }
+    // Otherwise overlap visibility with texture requests and shadow commands.
     // Resolve the most demanding instance before binding a shared surface.
     const RCDraw *draws=_draws.bytes;
     for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
@@ -585,6 +839,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     id<MTLRenderCommandEncoder> sun=[command renderCommandEncoderWithDescriptor:_shadowPass];
     [self draw:sun shadow:YES translucent:NO];
     [sun endEncoding];
+    if (visibility) [self resolveVisibility:visibility];
     pass.depthAttachment.clearDepth=0;
     id<MTLRenderCommandEncoder> color=[command renderCommandEncoderWithDescriptor:pass];
     [self sky:color frame:&_frame];
@@ -605,7 +860,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         for (RCBuffer *buffer=_resident[draw->mesh];buffer;buffer=buffer->next) {
             for (unsigned j=0;j<buffer->count;j++) {
                 RCPPart part=buffer->parts[j];
-                if (draw->camera) [color addIndex:part.material];
+                if (draw->camera && !draw->hidden) [color addIndex:part.material];
                 if (draw->shadow && !part.noShadow) [shadows addIndex:part.material];
             }
         }
@@ -647,14 +902,14 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     RCPStats stats=[self resourceStats];
     stats.skyIndices=_skyIndices.allocatedSize;
     stats.shadow=_sunMap.allocatedSize;
-    stats.drawList=_active.length+_draws.length+_pending.length;
+    stats.drawList=_active.length+_draws.length+_pending.length+_probes.length;
     for (id<MTLHeap> heap in _heaps) stats.heapUsed+=heap.usedSize;
     [_palette collectMemory:&stats];
     const RCDraw *draws=_draws.bytes;
     for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
         const RCDraw *draw=&draws[i];
         for (RCBuffer *b=_resident[draw->mesh];b;b=b->next) {
-            if (draw->camera) stats.drawCalls+=b->count;
+            if (draw->camera && !draw->hidden) stats.drawCalls+=b->count;
             if (draw->shadow) for (unsigned j=0;j<b->count;j++)
                 if (!b->parts[j].noShadow) stats.shadowCalls++;
         }
