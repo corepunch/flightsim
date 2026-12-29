@@ -161,14 +161,10 @@ def interior(mesh,lod):
 
 
 def headrest(mesh,x,y,z,w,h,d):
-    # The seat hides the base. At distance the two broad faces
-    # taper to a common ridge, retaining the silhouette from both sides.
-    top=0 if mesh.distant else .5
-    if top:
-        mesh.polygon("fabric",[(x+a*w,y+h/2,z+b*d) for a,b in
-                     ((-.5,-top),(.5,-top),(.5,top),(-.5,top))],(0,1,0))
+    # Both LODs keep the full width and height and meet along one padded
+    # ridge. The six triangles leave room for the contact faces on the seat.
     for sign in (-1,1):
         mesh.polygon("fabric",[(x+a*w,y+b*h,z+sign*c*d) for a,b,c in
-                     ((-.5,-.5,.5),(.5,-.5,.5),(.5,.5,top),(-.5,.5,top))],(0,0,sign))
+                     ((-.5,-.5,.5),(.5,-.5,.5),(.5,.5,0),(-.5,.5,0))],(0,0,sign))
         mesh.polygon("fabric",[(x+sign*w/2,y+b*h,z+a*d) for a,b in
-                     ((-.5,-.5),(.5,-.5),(top,.5),(-top,.5))],(sign,0,0))
+                     ((-.5,-.5),(.5,-.5),(0,.5))],(sign,0,0),recipe=((0,1),(1,1),(1,0)))

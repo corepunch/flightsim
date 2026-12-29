@@ -13,8 +13,17 @@ def scale(a, k):
     return tuple(x*k for x in a)
 
 
+def _ordered_sum(values):
+    # Diagonal selection on nearly planar quads depends on the original
+    # reduction order. Python 3.12 changed how sum accumulates floats.
+    result = 0.0
+    for value in values:
+        result += value
+    return result
+
+
 def unit(p):
-    return scale(p, 1/math.sqrt(sum(x*x for x in p)))
+    return scale(p, 1/math.sqrt(_ordered_sum(x*x for x in p)))
 
 
 def lerp(a, b, t):
@@ -28,7 +37,7 @@ def cross(a, b):
 
 
 def dot(a, b):
-    return sum(x*y for x,y in zip(a,b))
+    return _ordered_sum(x*y for x,y in zip(a,b))
 
 
 def clamp(t):
