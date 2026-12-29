@@ -339,6 +339,7 @@ live with the renderer. Harbor keeps [actor and quest tools](Tools) and
 
 | Content | Entry point | Check |
 | --- | --- | --- |
+| Owner-local BaseMesh characters | [Cook a verified native roster](CHARACTERS.md#harbor-basemesh-roster) for the shared character pack loader and the same Harbor renderer. | The optional [checks](tests/Checks.mk) provide `basemesh-tests` and `character-pack-check`. |
 | Characters, clothing and motion | [cook-wardrobe.py](tools/characters/cook-wardrobe.py) exports the [native 38-joint rig](tools/characters/wardrobe_rig.py), [approved Mixamo animation clips](tools/characters/mixamo_motion.py), [wardrobe meshes and atlases](tools/characters/bind_wardrobe.py), [actions](tools/characters/wardrobe_actions.py) and [original geometry-fitted vehicle poses](tools/characters/original_doors.py). | [check-wardrobe.py](tests/check-wardrobe.py), [simulation and district](tests/check.sh) |
 | Standalone pixel character | [cook-clerk.py](tools/characters/cook-clerk.py) builds the [night clerk](CHARACTERS.md#night-clerk) as a wardrobe USDZ and a [Mixamo-style GLB](tools/characters/pixel_glb.py). | [check-clerk.py](tests/check-clerk.py) |
 | Street furniture, foliage and piers | [Props/pack_street_props.py](../../plugins/city/tools/props/pack_street_props.py) and the other mesh packers read [Scener prefabs](../../plugins/city/tools/scener/prefabs). | [check-prop-bakes.py](../../plugins/city/tests/check-prop-bakes.py) |

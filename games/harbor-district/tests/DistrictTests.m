@@ -208,6 +208,8 @@ static void CheckMotions(void) {
     HCheck([female.idle isEqual:@"idle-female"] && [female.walk.take isEqual:@"walk-female"] && [female.run.take isEqual:@"run-female"]);
     HCheck(female.run.strides==3 && set.run.strides==1);
     HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==11);
+    HCheck([set.playerAppearance isEqual:@"player"] && [set.wardAppearance isEqual:@"local"] &&
+           [set.pikeAppearance isEqual:@"street"] && !set.vehicleFits && !set.benchSources);
     for (NSString *key in @[@"woman",@"vera",@"mara",@"ruth"]) HCheck([set motionForAppearance:key]==female);
     for (NSString *key in @[@"player",@"street",@"local",@"hoodie",@"cruz",@"drew",@"hank",@"rico"]) HCheck([set motionForAppearance:key]==set);
     HCheck(![set motionForAppearance:@"unknown"] && fabsf(HAppearanceHeight(@"ruth")-1.6f)<.0001f);
@@ -234,6 +236,49 @@ static void CheckMotions(void) {
     NSURL *url=[people URLByAppendingPathComponent:@"motions.json"];
     NSData *manifest=[NSData dataWithContentsOfURL:url];HCheck(manifest);
     NSDictionary *json=[NSJSONSerialization JSONObjectWithData:manifest options:0 error:&error];
+    // Two named families use the same actor IDs as stock games, but their
+    // visual roles and measured cabin fits belong to the selected roster.
+    NSMutableDictionary *custom=[json mutableCopy];
+    [custom addEntriesFromDictionary:@{@"player":@"male-one", @"ward":@"female-two", @"pike":@"male-three",
+        @"cast":@[@{@"key":@"male-one",@"motion":@"male",@"height":@1.8},
+                  @{@"key":@"female-two",@"motion":@"female",@"height":@1.7},
+                  @{@"key":@"male-three",@"motion":@"male",@"height":@1.8}]}];
+    NSDictionary *bench=@{@"female-two":@"ruth",@"male-three":@"hank"};
+    NSDictionary *fit=@{@"driver":@[@"male-three"],@"passenger":@[@"female-two"]};
+    NSMutableDictionary *local=[@{@"version":@1,@"motions":custom,@"bench":bench,
+        @"vehicleMotion":@{@"version":@2,@"referenceCushion":@.48,@"vehicles":@{@"sedan":fit}}} mutableCopy];
+    NSMutableDictionary *looks=[NSMutableDictionary dictionary],*profiles=[NSMutableDictionary dictionary];
+    for(NSDictionary *row in custom[@"cast"]) {
+        NSString *key=row[@"key"];
+        NSMutableDictionary *look=[@{@"family":row[@"motion"],@"variants":@[key]} mutableCopy];
+        if(bench[key])look[@"actionSet"]=bench[key];
+        looks[key]=look;
+        profiles[key]=@{@"height":row[@"height"],@"family":row[@"motion"]};
+    }
+    NSMutableDictionary *pack=[@{@"schema":@3,@"privateLocalOnly":@YES,@"harbor":local,
+                                  @"appearances":looks,@"profiles":profiles} mutableCopy];
+    HMotionSet *native=[HMotionSet motionsForLocalManifest:pack];
+    HCheck([native.playerAppearance isEqual:@"male-one"] && [native.wardAppearance isEqual:@"female-two"] &&
+           [native.pikeAppearance isEqual:@"male-three"] && [native.civilianCast isEqual:@[@"female-two",@"male-three"]]);
+    HCheck([native motionForAppearance:native.wardAppearance]==native.female && [native.vehicleFits[@"sedan"] isEqual:fit]);
+    pack[@"privateLocalOnly"]=@1;
+    HCheck(![HMotionSet motionsForLocalManifest:pack]);
+    pack[@"privateLocalOnly"]=@YES;
+    NSDictionary *ward=profiles[@"female-two"];
+    profiles[@"female-two"]=@{@"height":@1.7,@"family":@"male"};
+    HCheck(![HMotionSet motionsForLocalManifest:pack]);
+    profiles[@"female-two"]=ward;
+    for (NSString *wrong in @[@"male-one",@"male-three",@"female-missing"]) {
+        custom[@"ward"]=wrong;
+        HCheck(![HMotionSet motionsForLocalManifest:pack]);
+    }
+    custom[@"ward"]=@"female-two";
+    local[@"bench"]=@{@"female-two":@"ruth",@"male-three":@"cruz"};
+    HCheck(![HMotionSet motionsForLocalManifest:pack]);
+    local[@"bench"]=bench;
+    local[@"vehicleMotion"]=@{@"version":@2,@"referenceCushion":@.48,@"vehicles":
+        @{@"sedan":@{@"driver":@[@"male-one"],@"passenger":@[@"female-two"]}}};
+    HCheck(![HMotionSet motionsForLocalManifest:pack]);
     NSArray *invalidValues=@[@[@"idle",@"walk"],@[@"jump",@"idle"],@[@"female",@"idle",@"idle"],
                               @[@"walk",@"take",@"run"],@[@"run",@"metresPerSecond",@0],
                               @[@"walk",@"leftStance",@1],@[@"run",@"strides",@.5],@[@"cast",@[]]];

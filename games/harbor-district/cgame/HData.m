@@ -123,6 +123,8 @@ NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger) {
     // Public buses have no authored player door tracks; retain their
     // normal existing cast. Passenger cars use actual skin/roof/grip fits.
     if([model.identifier hasPrefix:@"bus"])return HCivilianCast();
+    NSDictionary *native=HActiveMotions().vehicleFits;
+    if (native) return native[model.identifier][passenger ? @"passenger" : @"driver"] ?: @[];
     static NSDictionary *fits;
     static dispatch_once_t once;
     dispatch_once(&once,^{

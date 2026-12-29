@@ -590,7 +590,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 @end
 @interface SkeletalLocalCharacter ()
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
-                        identity:(NSString *)identity targetHeight:(double)height;
+                        identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented;
 @end
 @implementation SkeletalLocalPack {
     SkeletalSkinBatch *_batch;
@@ -605,10 +605,14 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 - (void)commitSkinning { [_batch commit]; }
 - (void)waitForSkinning { [_batch wait]; }
 - (instancetype)initWithURL:(NSURL *)url {
+    return [self initWithURL:url expectedManifestSHA256:nil];
+}
+- (instancetype)initWithURL:(NSURL *)url expectedManifestSHA256:(NSString *)expected {
     NSURL *file = url.URLByResolvingSymlinksInPath;
     NSNumber *size = nil;
     if (![file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > 256*1024) return nil;
     NSData *bytes = [NSData dataWithContentsOfURL:file];
+    if (expected && ![Digest(bytes) isEqual:expected]) return nil;
     NSDictionary *m = bytes ? Dictionary([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]) : nil;
     BOOL compact=[m[@"schema"] isEqual:@3];
     if ((!compact&&![m[@"schema"] isEqual:@2]) || ![m[@"privateLocalOnly"] isEqual:@YES]) return nil;
@@ -695,21 +699,25 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return YES;
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
-                                         identity:(NSString *)identity heightOverride:(NSNumber *)height {
+                                         identity:(NSString *)identity heightOverride:(NSNumber *)height presented:(BOOL)presented {
     NSDictionary *row=_appearances[appearance];NSArray *variants=row[@"variants"];
     if (!variants.count) return nil;
     SkeletalLocalProfile *profile=_profiles[variants[variant%variants.count]];
     NSDictionary *clips=[profile.rig clipsForMotionSet:profile.motionSet actionSet:row[@"actionSet"]];
     return [[SkeletalLocalCharacter alloc] initWithProfile:profile clips:clips identity:identity
-                                            targetHeight:height ? height.doubleValue : profile.height];
+                                            targetHeight:height ? height.doubleValue : profile.height presented:presented];
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
                                          identity:(NSString *)identity targetHeight:(double)height {
-    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:@(height)];
+    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:@(height) presented:YES];
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
                                          identity:(NSString *)identity {
-    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:nil];
+    return [self characterForAppearance:appearance variant:variant identity:identity presented:YES];
+}
+- (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
+                                         identity:(NSString *)identity presented:(BOOL)presented {
+    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:nil presented:presented];
 }
 @end
 
@@ -730,7 +738,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 @synthesize node = _node;
 - (double)height { return _profile.height * _scale; }
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
-                        identity:(NSString *)identity targetHeight:(double)height {
+                        identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented {
     if (!profile || !clips || !isfinite(height) || height<1.4 || height>2.2) return nil;
     double scale = height/profile.height;
     SkeletalOffsetPlayback *animation = [[SkeletalOffsetPlayback alloc] initWithRig:profile.rig.rig clips:clips identity:identity scale:scale];
@@ -741,9 +749,9 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         _identity = identity.copy;
         _scale = scale;
         _onFoot = YES;
-        _visible = YES;
+        _visible = presented;
         _missingActions = [NSMutableSet set];
-        if (![self resumePresentation]) return nil;
+        if (presented && ![self resumePresentation]) return nil;
     }
     return self;
 }

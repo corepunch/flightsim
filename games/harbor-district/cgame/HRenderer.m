@@ -121,7 +121,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     __weak HPerson *_lastActor;
     simd_float2 _lastPosition;
     double _lastDistance;
-    float _lastAnimationSpeed, _height;
+    float _lastAnimationSpeed, _height, _seatCorrection;
     NSString *_requestedSemantic;
 }
 - (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
@@ -140,6 +140,10 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         if(!_visual) return nil;
         _height=[_visual respondsToSelector:@selector(presentationHeight)] ? [_visual presentationHeight] : HAppearanceHeight(appearance);
         if(_height<=0)_height=HVehicleSeatReferenceHeight;
+        // The native family poses were measured at the authored cushion.
+        // Only the scaled stock seats need the nominal-height correction.
+        if (!HActiveMotions().vehicleFits)
+            _seatCorrection=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight);
         if (_visual.node) [_root addChildNode:_visual.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
@@ -169,7 +173,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame {
     simd_float4x4 anchor=matrix_identity_float4x4;
-    anchor.columns[3]=(simd_float4){seat.x,seat.y+HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight),seat.z,1};
+    anchor.columns[3]=(simd_float4){seat.x,seat.y+_seatCorrection,seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
     _lastOnFoot=NO;
     [self present:HCharacterActionForTake(take,1) eligible:YES frame:frame];
@@ -186,7 +190,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     float facing = driver.side == HCarSideLeft ? M_PI_2 : -M_PI_2;
     simd_float4x4 anchor = simd_matrix4x4(simd_quaternion(-facing, (simd_float3){0,1,0}));
     HCarSample sample = driver.sample;
-    float shift=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight)*sample.seatBlend;
+    float shift=_seatCorrection*sample.seatBlend;
     anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
     _lastOnFoot=NO;

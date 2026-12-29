@@ -29,7 +29,7 @@ class BodyStyle:
     tire_radius: float = metres(.34,.31,.42)
     width: float = metres(1.868,1.82,2.02)
     overhang: float = metres(.98,.58,1.29)
-    roof_height: float = metres(1.50,1.40,2.30)
+    roof_height: float = metres(1.565,1.40,2.30)
     roof_width: float = metres(1.312,1.21,1.61)
     windshield_run: float = metres(.545,.13,.68)
     rear_pillar: float = metres(.22,.14,.29)

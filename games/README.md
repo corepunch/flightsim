@@ -98,6 +98,14 @@ files from two versions. No loose head textures, clips or donor files need to
 travel with it. These are private local previews; neither the packets nor raw
 reference data belong in Git, an app archive or a public release.
 
+The [local pack loader](../plugins/character-pack/SkeletalLocalCharacterPack.h)
+can pin the manifest already read by a game's simulation. The `presented:`
+creation option starts an offscreen actor with playback state alone. Resume
+before attaching its draw node and suspend to release the draw resources.
+[Harbor's optional roster](harbor-district/CHARACTERS.md#harbor-basemesh-roster)
+uses this path for its own story roles and measured seating assignments.
+Building it leaves the approved package pins unchanged.
+
 For cooked animation packs, schema 3 declares `animationCodec: "offset-cpk1"`
 and pins the original schema-2 manifest/rig hashes. CPK1 keeps fixed authored
 sample times and clip metadata but stores rigid local tracks: constant

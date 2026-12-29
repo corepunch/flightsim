@@ -360,6 +360,11 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) NSString *jump;
 @property(nonatomic, readonly, nullable) HMotionSet *female;
 @property(nonatomic, readonly) NSArray<NSString *> *civilianCast;
+@property(nonatomic, readonly, nullable) NSString *playerAppearance, *wardAppearance, *pikeAppearance;
+@property(nonatomic, readonly, nullable) NSDictionary *vehicleFits;
+@property(nonatomic, readonly, nullable) NSString *localManifestSHA256;
+@property(nonatomic, readonly, nullable) NSDictionary<NSString *, NSString *> *benchSources;
++ (nullable instancetype)motionsForLocalManifest:(NSDictionary *)manifest;
 - (nullable HMotionSet *)motionForAppearance:(NSString *)appearance;
 - (float)heightForAppearance:(NSString *)appearance;
 - (nullable HMovement *)movement:(NSString *)slot;
@@ -367,7 +372,12 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 + (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
 @end
 // The authored character manifest is the single source for population,
-// height scaling and locomotion families, including headless world tests.
+// story roles and locomotion families, including headless world tests.
+NSURL * _Nullable HLocalCharacterPackURL(void);
+HMotionSet * _Nullable HActiveMotions(void);
+NSString *HPlayerAppearance(void);
+NSString *HWardAppearance(void);
+NSString *HPikeAppearance(void);
 NSArray<NSString *> *HCivilianCast(void);
 float HAppearanceHeight(NSString *appearance);
 NSString * _Nullable HAppearanceFamily(NSString *appearance);

@@ -127,6 +127,25 @@ character-actions: $(build)/checks
 character-animation: $(build)/checks
 	@$< character-animation
 
+# These opt-in commands use the owner's authoring environment and never stage
+# private characters in a game package or in the normal test build.
+BASEMESH_ROOT ?= $(HOME)/Desktop/basemesh
+basepack := $(game)/tools/characters/basepack
+basepack_python = uv run --no-project --python 3.14 --with-requirements "$(BASEMESH_ROOT)/requirements.txt" -- python -B
+.PHONY: basemesh-pack basemesh-tests character-pack-check
+basemesh-pack:
+	@test -n "$(HARBOR_PACK_OUTPUT)" || { echo "Set HARBOR_PACK_OUTPUT to a new directory outside Git"; exit 1; }
+	@VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(basepack_python) $(basepack)/cook.py \
+	    --basemesh "$(BASEMESH_ROOT)" $(if $(BASEMESH_BUILD),--build "$(BASEMESH_BUILD)") --output "$(HARBOR_PACK_OUTPUT)"
+basemesh-tests:
+	@$(basepack_python) -m unittest discover -s $(basepack) -p 'test_*.py'
+character-pack-check:
+	@test -s "$(HARBOR_LOCAL_CHARACTER_PACK)" || { echo "Set HARBOR_LOCAL_CHARACTER_PACK to a local manifest.json"; exit 1; }
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=CharacterPackReview $(root)/Reviews/CharacterPackReview/review
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=CharacterSkinningGPUReview $(root)/Reviews/CharacterSkinningGPUReview/review
+	@HARBOR_LOCAL_CHARACTER_PACK="$(HARBOR_LOCAL_CHARACTER_PACK)" $(root)/Reviews/CharacterPackReview/review "$(HARBOR_LOCAL_CHARACTER_PACK)" --lifetime-only
+	@$(root)/Reviews/CharacterSkinningGPUReview/review "$(HARBOR_LOCAL_CHARACTER_PACK)"
+
 .PHONY: player player-grade pedestrian-traffic pedestrian-traffic-world civilian-vehicles
 civilian-vehicles: $(build)/checks | metal
 	@$< civilian-vehicles

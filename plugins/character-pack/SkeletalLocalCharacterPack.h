@@ -39,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,readonly) NSUInteger retainedSkinInfluenceBytes;
 @property(nonatomic,readonly) NSArray<NSString *> *appearanceKeys;
 - (nullable instancetype)initWithURL:(NSURL *)url;
+// Pin the visual data to a catalog the simulation has already read.
+- (nullable instancetype)initWithURL:(NSURL *)url expectedManifestSHA256:(nullable NSString *)expected;
 // In addition to ordinary looping locomotion, all required action names
 // denote finite non-distance authored clips.
 - (BOOL)validateAppearance:(NSString *)appearance family:(nullable NSString *)family
@@ -47,6 +49,12 @@ NS_ASSUME_NONNULL_BEGIN
                                                      variant:(NSUInteger)variant
                                                     identity:(NSString *)identity
                                                 targetHeight:(double)height;
+// A hidden actor starts only its timeline. Allocate its first draw stream
+// when the caller resumes presentation on approach.
+- (nullable SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance
+                                                     variant:(NSUInteger)variant
+                                                    identity:(NSString *)identity
+                                                   presented:(BOOL)presented;
 // Keep this profile at its source scale for both geometry and playback.
 - (nullable SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance
                                                      variant:(NSUInteger)variant

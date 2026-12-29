@@ -537,7 +537,16 @@ int main(int argc, const char *argv[]) {
             }
             if (police) {
                 CheckBudget(art, marked, root, model);
-                HCheck(fabs(beacon.simdPosition.y - 1.44055) < 0.01);
+                // Patrol lights sit on the authored roof even when a new
+                // occupant fit changes the height of this car.
+                float crown=-INFINITY;
+                for (NSDictionary *part in model[@"parts"]) {
+                    if (![part[@"material"] isEqual:@"body"]) continue;
+                    NSArray *xyz=part[@"positions"];
+                    for (NSUInteger j=0;j+2<xyz.count;j+=3)
+                        if ([xyz[j] floatValue]==0) crown=fmaxf(crown,[xyz[j+1] floatValue]);
+                }
+                HCheck(isfinite(crown) && beacon.simdPosition.x==0 && fabsf(beacon.simdPosition.y-crown)<.00001f);
                 for (HVehiclePanel panel = HVehiclePanelHood; panel <= HVehiclePanelRearRight; panel++) {
                     [art setOpening:0.7 forPanel:panel on:marked];
                     for (SCNNode *group in @[marked.near, marked.far]) {

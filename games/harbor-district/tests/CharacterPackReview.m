@@ -2,6 +2,7 @@
 #import "../cgame/HCharacterAnimation.h"
 #import "../cgame/HCharacterVisual.h"
 #import "Shared.h"
+#import "SkeletalLocalCharacterPack.h"
 
 // A streaming native oracle for independently computed expectations. The
 // executable contains no retail source record, bone name or rig-specific
@@ -28,9 +29,12 @@ static void CheckCharacterLibraryLifetime(void) {
             __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library=[[HCharacterVisualLibrary alloc]initWithError:&error];
             HCheck(library&&library.localPackRequested&&!error);
             priorLibrary=library;priorPack=[library valueForKey:@"pack"];HCheck(priorPack);
-            __attribute__((objc_precise_lifetime)) id<HCharacterVisual> actor=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
-            id<HCharacterVisual> second=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
+            __attribute__((objc_precise_lifetime)) id<HCharacterVisual> actor=[library characterWithIdentity:@"player" appearance:HPlayerAppearance() clothVariant:0];
+            id<HCharacterVisual> second=[library characterWithIdentity:@"player" appearance:HPlayerAppearance() clothVariant:0];
             HCheck(actor.externalPack&&second.externalPack&&actor.node!=second.node);
+            id<HCharacterVisual> dormant=[library characterWithIdentity:@"player" appearance:HPlayerAppearance()
+                                                            clothVariant:0 presented:NO];
+            HCheck(dormant && !dormant.node && !dormant.materialInstances);
             priorVisual=actor;priorNode=actor.node;
             priorProfile=[[(id)actor valueForKey:@"character"] valueForKey:@"profile"];
             HCheck(priorProfile&&priorProfile==[[(id)second valueForKey:@"character"] valueForKey:@"profile"]);
@@ -39,6 +43,18 @@ static void CheckCharacterLibraryLifetime(void) {
             HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.5f,NSNotFound};
             HCheck([actor playAction:idle identity:@"player" player:YES deltaTime:.125f]);
             HCheck([actor playAction:walk identity:@"player" player:YES deltaTime:.25f]);
+            [dormant setVisible:NO];
+            HCheck([dormant playAction:idle identity:@"player" player:YES deltaTime:.125f]);
+            HCheck([dormant playAction:walk identity:@"player" player:YES deltaTime:.25f]);
+            HCheck(!dormant.node && !dormant.materialInstances && [dormant resumePresentation]);
+            [dormant setVisible:YES];
+            HCheck([dormant playAction:walk identity:@"player" player:YES deltaTime:.125f]);
+            HCheck([actor playAction:walk identity:@"player" player:YES deltaTime:.125f]);
+            HCheck([dormant.animationReceipt[@"worldPose"] isEqual:actor.animationReceipt[@"worldPose"]]);
+            HCheck([dormant.node.name isEqual:actor.node.name] &&
+                   simd_equal(dormant.node.simdOrientation.vector,actor.node.simdOrientation.vector));
+            HCheck([dormant suspendPresentation] && !dormant.node && !dormant.materialInstances);
+            HCheck([dormant resumePresentation] && [dormant.node.name isEqual:actor.node.name]);
             NSDictionary *receipt=actor.animationReceipt;
             HCheck([receipt[@"provider"] isEqual:@"external"]&&[receipt[@"worldPose"] length]);
             if(pass)HCheck([firstReceipt isEqual:receipt]);else firstReceipt=receipt;
@@ -54,6 +70,8 @@ int main(int argc,const char **argv) { @autoreleasepool {
     HCheck(argc==2||lifetimeOnly);FSSetGame(@"HarborDistrict");
     NSString *path=@(argv[1]), *root=path.stringByDeletingLastPathComponent;
     HCheck([NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"] isEqual:path]);
+    NSString *stale=[@"0" stringByPaddingToLength:64 withString:@"0" startingAtIndex:0];
+    HCheck(![[SkeletalLocalPack alloc] initWithURL:HLocalCharacterPackURL() expectedManifestSHA256:stale]);
     // Test the same strict loader as the normal game before reading any
     // profile, including ordered bind signatures and SHA256-pinned streams.
     CheckCharacterLibraryLifetime();

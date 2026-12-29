@@ -24,7 +24,7 @@
 NSArray<NSString *> *HPlayableMotionFamilies(NSString *appearance) {
     NSString *family = HAppearanceFamily(appearance);
     if (!family) return @[];
-    if (![appearance isEqualToString:@"player"]) return @[family];
+    if (HActiveMotions().vehicleFits || ![appearance isEqualToString:HPlayerAppearance()]) return @[family];
     NSMutableOrderedSet *families = [NSMutableOrderedSet orderedSetWithObject:family];
     for (NSString *key in HCivilianCast()) {
         NSString *candidate = HAppearanceFamily(key);
@@ -42,24 +42,9 @@ void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharac
 }
 
 #if TARGET_OS_OSX
-// Retain the immutable launch intent, not the loaded assets. Re-entering
-// a game validates the same manifest again, without a process-global pack.
-static NSString *RequestedPackPath(BOOL *comparisonAllowed) {
-    static NSString *path;
-    static BOOL allowComparison;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        path=[([NSUserDefaults.standardUserDefaults stringForKey:@"HarborCharacterPack"] ?:
-                NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"]) copy];
-        allowComparison=[NSProcessInfo.processInfo.environment[@"HARBOR_CHARACTER_COMPARISON_ONLY"] isEqual:@"1"];
-    });
-    *comparisonAllowed=allowComparison;
-    return path;
-}
-
 static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     NSMutableArray *actions=[NSMutableArray arrayWithObject:@"punch"];
-    if ([appearance isEqual:@"player"]) [actions addObject:@"jump"];
+    if ([appearance isEqual:HPlayerAppearance()]) [actions addObject:@"jump"];
     if (HBenchMotionForAppearance(appearance)) [actions addObject:@"bench"];
     for (NSString *profile in HVehicleEntryProfiles())
         for (HCarSide side=HCarSideLeft;side<=HCarSideRight;++side)
@@ -82,10 +67,19 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     if (!character) return nil;
     if ((self=[super init])) {
         _character=character;
-        _character.node.name=@"Harbor:character:external";
-        _character.node.simdOrientation=SkeletalModelFacing((simd_float2){0,-1});
+        if (character.node) [self configureVisual];
     }
     return self;
+}
+- (void)configureVisual {
+    _character.node.name=@"Harbor:character:external";
+    _character.node.simdOrientation=SkeletalModelFacing((simd_float2){0,-1});
+}
+- (BOOL)suspendPresentation { return [_character suspendPresentation]; }
+- (BOOL)resumePresentation {
+    if (![_character resumePresentation]) return NO;
+    [self configureVisual];
+    return YES;
 }
 - (SCNNode *)node { return _character.node; }
 - (NSArray<SCNMaterial *> *)materialInstances {return _character.materials;}
@@ -122,15 +116,17 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     if (!(self=[super init])) return nil;
     if (HReviewSkip(HReviewPeople)) return self;
 #if TARGET_OS_OSX
-    BOOL comparisonAllowed=NO;
-    NSString *path=RequestedPackPath(&comparisonAllowed);
-    _localPackRequested=path.length>0;
+    NSURL *url=HLocalCharacterPackURL();
+    _localPackRequested=url!=nil;
     if (_localPackRequested) {
-        _pack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:path]];
-        NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
+        if (!HActiveMotions()) { HInvalid(error,@"Invalid local character catalog"); return nil; }
+        BOOL comparisonAllowed=[NSProcessInfo.processInfo.environment[@"HARBOR_CHARACTER_COMPARISON_ONLY"] isEqual:@"1"];
+        _pack=[[SkeletalLocalPack alloc]initWithURL:url expectedManifestSHA256:HActiveMotions().localManifestSHA256];
+        NSArray *cast=[@[HPlayerAppearance()] arrayByAddingObjectsFromArray:HCivilianCast()];
         BOOL valid=_pack && (!_pack.comparisonOnly || comparisonAllowed) &&
               [[NSSet setWithArray:_pack.appearanceKeys] isEqualToSet:[NSSet setWithArray:cast]];
         for (NSString *appearance in cast) {
+            if (HActiveMotions().benchSources[appearance] && !HBenchMotionForAppearance(appearance)) valid=NO;
             if (!valid) break;
             NSArray *required = _pack.comparisonOnly ? @[] : RequiredActions(appearance);
             valid = NO;
@@ -162,7 +158,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 #if TARGET_OS_OSX
     if (_localPackRequested)
         return [[HExternalCharacter alloc]initWithCharacter:
-            [_pack characterForAppearance:appearance variant:clothVariant identity:identity]];
+            [_pack characterForAppearance:appearance variant:clothVariant identity:identity presented:presented]];
 #endif
     // Each imported character retains its rig, materials and playback.
     // Release temporary SceneKit and motion objects before the next import.

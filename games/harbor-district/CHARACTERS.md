@@ -327,6 +327,61 @@ screenshots. Neither test knows a particular source skeleton or contains
 retail data. Keep all private packets, comparison images and media outside
 the checkout and never publish them with the distributable asset build.
 
+### Harbor BaseMesh roster
+
+The [Harbor cooker](tools/characters/basepack/cook.py) builds an optional
+macOS roster from the owner's authorized BaseMesh workspace. Clay is the
+player, Ocean represents Ward and Blazer represents Pike. The 22 non-player
+profiles form the street cast. Story identifiers, mission state and the
+release wardrobe do not depend on these private assets.
+
+Run these commands from the repository root with uv, the BaseMesh toolchain
+and a new destination outside every checkout. The output parent must exist.
+Set `BASEMESH_ROOT` to override `~/Desktop/basemesh`. Set `BASEMESH_BUILD`
+only to reuse a completed native export. Without it, the cooker builds in a
+temporary directory. Both paths verify every recipe, source head, bind,
+material, atlas, skin and action before installation.
+
+```sh
+checks=games/harbor-district/tests/Checks.mk
+make -f "$checks" basemesh-tests
+make -f "$checks" basemesh-pack HARBOR_PACK_OUTPUT="$NEW_OWNER_LOCAL_FOLDER"
+python3 tools/characters/verify_pack.py --folder "$NEW_OWNER_LOCAL_FOLDER"
+make -f "$checks" character-pack-check HARBOR_LOCAL_CHARACTER_PACK="$NEW_OWNER_LOCAL_FOLDER/manifest.json"
+```
+
+Select the resulting manifest with the same explicit launch argument above.
+Do not run the generic stage a second time. This format adds a `harbor`
+catalog to the shared compact pack. The simulation reads roles, family
+locomotion, bench paths and cabin assignments. Each scene checks the same
+manifest digest and owns its draw resources. A hidden actor can advance its
+timeline with no node or vertex stream. Reopening restores its current pose.
+The independent release cast and earlier preview packs remain usable.
+
+- Edit the body, face, clothing and weights in BaseMesh. Use its shared section
+  loops for seams and its native family bind for both the skin and the actions.
+- In BaseMesh's `config/wardrobe.json`, `headScale` applies to the skull and
+  rigid headwear together. A group can specify `headScale` of 1 to keep the
+  authored dimensions. Other groups inherit the wardrobe scale.
+- A group with multiple head meshes maps each profile to a BaseMesh head ID
+  in `heads`. The importer checks the receipt against that source's digest
+  before portrait and skull variations. Profiles without a mapping share
+  their family's default head. An incomplete mapping fails the build.
+- Count the complete outfit including hair, hands, shoes and accessories. The
+  limit is 1,500 triangles and three normalized nonzero weights per vertex.
+  Use rigid regions and two influences at joints where the shape permits.
+- Keep one embedded 256 × 256 atlas per profile. Keep seam duplicates
+  coincident and identically weighted. Preserve alpha on overlays.
+
+The [bench fitter](tools/characters/basepack/bench.py) transfers the credited
+capture below onto the native family skeletons. It checks full skin triangles
+at 120 Hz, foot and seat support, motion continuity and loop seams with a
+0.5 mm allowance for compact track error. It shares a take only across
+compatible profiles. The [car fitter](tools/characters/basepack/fit_vehicle_cast.py)
+samples both entry paths, roof clearance and the grip at the steering wheel.
+Rebuild the pack after editing a cabin, bench, profile or action. The existing
+release seat corrections apply only to the release-sized poses.
+
 ## Public seating
 
 [Real public bench visits](BENCH_SEATING.md) use the separately licensed HOLD chair capture
