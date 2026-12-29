@@ -13,6 +13,7 @@ typedef struct {
     simd_float4x4 model;
     uint32_t mesh,cell;
     float pixelsPerMetre;
+    uint16_t firstRange;
     bool shadow:1,camera:1,blocker:1,probe:1,hidden:1,volume:1;
 } RCDraw;
 
@@ -22,7 +23,7 @@ typedef struct {
     const RCPPart *parts;
     float *texelSize;
     uint32_t vertices,indices;
-    uint16_t count;
+    uint16_t count,rangeCount;
     uint8_t level;
     RCBuffer *next;
 }
@@ -201,7 +202,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     NSMutableData *_timings;
     uint64_t _generationNS,_waitNS;
     uint32_t _generated,_deferred,_avoided;
-    uint32_t _blockerCalls,_blockerTriangles;
+    uint32_t _blockerCalls,_blockerTriangles,_rangeQueries,_rangeTriangles;
 }
 
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory
@@ -320,6 +321,17 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     }
     Require(!memcmp(base,h,sizeof(*h)),@"Mismatched geometry and world index");
     BindLayout(buffer,_palette);
+    if (_probes && h->indexBytes>=2*RCRangeIndices*sizeof(uint16_t)) {
+        unsigned ranges=0;
+        for (unsigned j=0;j<buffer->count;j++) {
+            RCPPart p=buffer->parts[j];
+            unsigned n=RCRangeCount(p);
+            if (!n) continue;
+            if ([_palette material:p.material].flags&RCPDisplaced) return buffer;
+            ranges+=n;
+        }
+        if (ranges<=RCRangeBudget) buffer->rangeCount=(uint16_t)ranges;
+    }
     return buffer;
 }
 
@@ -547,6 +559,26 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
              @"upload_ms":@(_palette.uploadMS),@"jobs":jobs};
 }
 
+// Combine only adjacent, depth-only ranges using the same index layout
+// and face winding. Cutouts still sample their own material in the sun pass.
+static BOOL Blocks(uint8_t flags) {
+    return (flags&(RCPWritesDepth|RCPBlend|RCPCutout|RCPDiscard|RCPDisplaced))==RCPWritesDepth;
+}
+
+static RCPPart DepthRun(RCBuffer *buffer,unsigned *j,RCMetalMaterials *palette,uint8_t flags,BOOL sun) {
+    RCPPart run=buffer->parts[*j];
+    while (*j+1<buffer->count) {
+        RCPPart next=buffer->parts[*j+1];
+        if (next.width!=run.width || next.offset!=run.offset+run.count*run.width) break;
+        uint8_t other=[palette material:next.material].flags;
+        if ((flags^other)&RCPCullMask) break;
+        if (sun ? (next.noShadow || (other&RCPCutout)) : !Blocks(other)) break;
+        run.count+=next.count;
+        (*j)++;
+    }
+    return run;
+}
+
 // MARK: - Current-view building occlusion
 // Rasterize an enclosing world-space box. In a diagonal view a screen
 // rectangle extends well beyond the nearest street corner. Preserve the
@@ -594,7 +626,17 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
 - (id<MTLCommandBuffer>)probeBuildings:(id<MTLCommandQueue>)queue depth:(id<MTLTexture>)depth {
     NSUInteger count=_draws.length/sizeof(RCDraw);
     if (!count) return nil;
-    NSUInteger bytes=count*sizeof(uint64_t);
+    RCDraw *draws=_draws.mutableBytes;
+    _rangeQueries=_rangeTriangles=0;
+    for (NSUInteger i=0;i<count;i++) {
+        RCDraw *d=draws+i;
+        if (!d->camera || d->mesh>=_world->meshCount) continue;
+        unsigned n=_resident[d->mesh]->rangeCount;
+        if (!n || n>RCRangeBudget-_rangeQueries || count+_rangeQueries>UINT16_MAX) continue;
+        d->firstRange=(uint16_t)(count+_rangeQueries);
+        _rangeQueries+=n;
+    }
+    NSUInteger bytes=(count+_rangeQueries)*sizeof(uint64_t);
     if (_visibility.length<bytes)
         _visibility=[_device newBufferWithLength:(bytes+4095)&~4095UL options:MTLResourceStorageModeShared];
     Require(_visibility!=nil,@"Cannot allocate visibility queries");
@@ -612,7 +654,6 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
     [enc setDepthStencilState:_depth];
     [enc setVertexBytes:&_frame.viewTransform length:sizeof(simd_float4x4) atIndex:1];
     [enc setVertexBytes:&_frame.projection length:sizeof(simd_float4x4) atIndex:2];
-    const RCDraw *draws=_draws.bytes;
     _blockerCalls=0;
     _blockerTriangles=0;
     for (NSUInteger i=0;i<count;i++) {
@@ -624,7 +665,8 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
             for (unsigned j=0;j<b->count;j++) {
                 RCPPart part=b->parts[j];
                 RCPMaterial state=[_palette material:part.material];
-                if ((state.flags&(RCPWritesDepth|RCPBlend|RCPCutout|RCPDiscard|RCPDisplaced))!=RCPWritesDepth) continue;
+                if (!Blocks(state.flags)) continue;
+                part=DepthRun(b,&j,_palette,state.flags,NO);
                 [enc setCullMode:(MTLCullMode)(state.flags&RCPCullMask)];
                 [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:part.count
                     indexType:part.width==2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32
@@ -634,6 +676,34 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
             }
         }
     }
+    // Test rigid index ranges against the same opaque building depths.
+    // These probes never write depth, so neither the order of the models
+    // nor skipping a range can change another query or the sun map.
+    [enc setDepthStencilState:_transparent];
+    for (NSUInteger i=0;i<count;i++) {
+        const RCDraw *d=draws+i;
+        if (!d->firstRange) continue;
+        RCBuffer *b=_resident[d->mesh];
+        NSUInteger slot=d->firstRange;
+        simd_float4x4 view=simd_mul(_frame.viewTransform,d->model);
+        [enc setVertexBytes:&view length:sizeof(view) atIndex:1];
+        [enc setVertexBuffer:b->data offset:b->vertices atIndex:0];
+        [enc setVertexBuffer:b->data offset:0 atIndex:3];
+        for (unsigned j=0;j<b->count;j++) {
+            RCPPart part=b->parts[j];
+            if (!RCRangeCount(part)) continue;
+            _rangeTriangles+=part.count/3;
+            [enc setCullMode:(MTLCullMode)([_palette material:part.material].flags&RCPCullMask)];
+            for (unsigned k=0;k<part.count;k+=RCRangeIndices) {
+                [enc setVisibilityResultMode:MTLVisibilityResultModeBoolean offset:slot++*sizeof(uint64_t)];
+                [enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:MIN(RCRangeIndices,part.count-k)
+                    indexType:part.width==2 ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32
+                    indexBuffer:b->data indexBufferOffset:b->indices+part.offset+k*part.width];
+            }
+        }
+    }
+    if (_rangeQueries)
+        [enc setVertexBytes:&_frame.viewTransform length:sizeof(simd_float4x4) atIndex:1];
     // Twelve triangles, no depth writes. Keep the same transforms as the
     // building geometry and accept either side of the inflated bounds.
     static const uint16_t cube[][3]={
@@ -641,7 +711,6 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
         {65535,65535,65535},{65535,0,0},{65535,0,65535},{0,0,0},
         {0,0,65535},{0,65535,0},{0,65535,65535},{65535,65535,65535},
         {0,0,65535},{65535,0,65535}};
-    [enc setDepthStencilState:_transparent];
     [enc setCullMode:MTLCullModeNone];
     [enc setVertexBytes:cube length:sizeof(cube) atIndex:0];
     const RCPMeshHeader *boxes=_probes.bytes;
@@ -671,26 +740,31 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
 // Called only after completion by the untimed frame audit.
 - (NSDictionary *)visibilityAudit {
     const RCDraw *draws=_draws.bytes;
-    NSUInteger objects=0,hidden=0,queries=0,calls=0,skipped=0,triangles=0,removed=0,shadow=0;
+    NSUInteger objects=0,hidden=0,queries=0,calls=0,skipped=0,triangles=0,probeTriangles=0;
+    const uint64_t *samples=_visibility.contents;
     for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
         const RCDraw *d=draws+i;
         objects+=d->camera;
         hidden+=d->hidden;
         queries+=d->probe;
+        if (d->probe) probeTriangles+=d->volume ? 12 : 2;
+        const uint64_t *ranges=d->firstRange ? samples+d->firstRange : NULL;
         for (RCBuffer *b=_resident[d->mesh];b;b=b->next) {
             for (unsigned j=0;j<b->count;j++) {
                 RCPPart p=b->parts[j];
-                shadow+=d->shadow && !p.noShadow;
                 if (!d->camera) continue;
                 calls++; triangles+=p.count/3;
-                if (d->hidden) { skipped++; removed+=p.count/3; }
+                if (d->hidden || !RCVisibleRanges(p,&ranges)) skipped++;
             }
         }
     }
     return @{@"objects":@(objects),@"hidden":@(hidden),@"queries":@(queries),
              @"generated":@(_generated),@"deferred":@(_deferred),@"avoided":@(_avoided),
              @"draws":@(calls),@"skipped":@(skipped),@"triangles":@(triangles),
-             @"removed":@(removed),@"shadows":@(shadow),@"depthDraws":@(_blockerCalls),
+             @"removed":@(triangles-_stats.colorTriangles),@"submitted":@(_stats.drawCalls),
+             @"rangeQueries":@(_rangeQueries),@"rangeTriangles":@(_rangeTriangles),
+             @"probeTriangles":@(probeTriangles),@"shadowTriangles":@(_stats.shadowTriangles),
+             @"shadows":@(_stats.shadowCalls),@"depthDraws":@(_blockerCalls),
              @"depthTriangles":@(_blockerTriangles),@"probeBytes":@(_visibility.length+_probes.length)};
 }
 
@@ -760,20 +834,30 @@ static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPa
     uint32_t lastMaterial=UINT32_MAX;
     unsigned lastCull=UINT_MAX,lastDepth=UINT_MAX,lastSampler=UINT_MAX,lastUniform=UINT_MAX;
     BOOL worldSpace=NO;
+    const uint64_t *samples=!shadow && _rangeQueries ? _visibility.contents : NULL;
     const RCDraw *draws=_draws.bytes;
     NSUInteger count=_draws.length/sizeof(RCDraw);
     for (NSUInteger i=0;i<count;i++) {
         const RCDraw *draw=&draws[i];
         if (shadow ? !draw->shadow : (!draw->camera || draw->hidden)) continue;
         BOOL transformBound=NO;
+        const uint64_t *ranges=samples && draw->firstRange ? samples+draw->firstRange : NULL;
         for (RCBuffer *buffer=_resident[draw->mesh];buffer;buffer=buffer->next) {
             BOOL bound=NO;
             for (unsigned j=0;j<buffer->count;j++) {
                 const RCPPart *part=&buffer->parts[j];
                 if (shadow && part->noShadow) continue;
+                // Both opaque and blended passes walk the same query slots.
+                uint16_t visible=RCVisibleRanges(*part,&ranges);
+                if (!visible) continue;
                 RCPMaterial state=[_palette material:part->material];
                 if (!shadow && !!(state.flags&RCPBlend)!=translucent) continue;
                 BOOL sampled=!shadow || (state.flags&RCPCutout);
+                RCPPart run;
+                if (!sampled) {
+                    run=DepthRun(buffer,&j,_palette,state.flags,YES);
+                    part=&run;
+                }
                 if (!bound) {
                     // Procedural pieces are in world space. Bind their
                     // shared identity transform once per consecutive run.
@@ -828,11 +912,14 @@ static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPa
                             [encoder setFragmentTexture:bindings.textures[bindings.maps[slot]] atIndex:slot ? slot+1 : 0];
                     }
                 }
+                do {
+                    RCPPart span=RCNextRun(*part,&visible);
 #ifdef RC_QUEUE_STUDY
-                StudyDraw(encoder,buffer,*part,&work,test);
+                    StudyDraw(encoder,buffer,span,&work,test);
 #else
-                Submit(encoder,buffer,*part,&work);
+                    Submit(encoder,buffer,span,&work);
 #endif
+                } while (visible);
             }
         }
     }
@@ -915,12 +1002,14 @@ static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPa
 - (NSDictionary *)textureAudit {
     NSMutableIndexSet *color=[NSMutableIndexSet indexSet],*shadows=[NSMutableIndexSet indexSet];
     const RCDraw *draws=_draws.bytes;
+    const uint64_t *samples=_visibility.contents;
     for (NSUInteger i=0;i<_draws.length/sizeof(RCDraw);i++) {
         const RCDraw *draw=&draws[i];
+        const uint64_t *ranges=draw->firstRange ? samples+draw->firstRange : NULL;
         for (RCBuffer *buffer=_resident[draw->mesh];buffer;buffer=buffer->next) {
             for (unsigned j=0;j<buffer->count;j++) {
                 RCPPart part=buffer->parts[j];
-                if (draw->camera && !draw->hidden) [color addIndex:part.material];
+                if (draw->camera && !draw->hidden && RCVisibleRanges(part,&ranges)) [color addIndex:part.material];
                 if (draw->shadow && !part.noShadow) [shadows addIndex:part.material];
             }
         }

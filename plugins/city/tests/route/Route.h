@@ -94,6 +94,43 @@ static inline simd_float3 RCPVector(const float *p) {return (simd_float3){p[0],p
 _Static_assert(sizeof(RCPMeshHeader)==52 && offsetof(RCPMeshHeader,stride)==50,"Packed vertex decoder ABI");
 
 #ifdef RC_DIRECT
+// MARK: - Visibility of indexed model ranges
+// Query only existing rigid models. Use the same positions, matrices and
+// depth test as the color pass. Each bit covers 256 complete triangles.
+// Small parts keep the object test. For a larger part than one mask, or
+// when the per-frame budget runs out, keep the full draw as well.
+enum { RCRangeIndices=3*256, RCRangeBits=16, RCRangeBudget=256 };
+static inline unsigned RCRangeCount(RCPPart part) {
+    if (part.count<2*RCRangeIndices || part.count>RCRangeBits*RCRangeIndices) return 0;
+    return (part.count+RCRangeIndices-1)/RCRangeIndices;
+}
+
+static inline uint16_t RCVisibleRanges(RCPPart part,const uint64_t **samples) {
+    if (!*samples) return UINT16_MAX;
+    unsigned n=RCRangeCount(part);
+    if (!n) return UINT16_MAX;
+    uint16_t mask=0;
+    for (unsigned i=0;i<n;i++) if ((*samples)[i]) mask|=1u<<i;
+    *samples+=n;
+    return mask;
+}
+
+// Preserve index order and turn adjacent visible ranges back into one draw.
+static inline RCPPart RCNextRun(RCPPart part,uint16_t *mask) {
+    if (*mask==UINT16_MAX) {
+        *mask=0;
+        return part;
+    }
+    // The caller consumed zero masks. The high 16 bits of the inverted
+    // word guarantee a terminating zero in the visible run.
+    unsigned first=__builtin_ctz(*mask);
+    unsigned end=first+__builtin_ctz(~((unsigned)*mask>>first));
+    *mask&=UINT32_MAX<<end;
+    part.offset+=first*RCRangeIndices*part.width;
+    part.count=MIN(end*RCRangeIndices,part.count)-first*RCRangeIndices;
+    return part;
+}
+
 // MARK: - Independent Metal runtime
 // Populated only by --profile. Timestamps on concurrent workers overlap.
 typedef struct {
