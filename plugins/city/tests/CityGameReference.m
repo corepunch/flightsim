@@ -2,6 +2,7 @@
 #import "route/Route.h"
 #import <mach/mach.h>
 #import <mach/mach_time.h>
+#import <malloc/malloc.h>
 #import <unistd.h>
 #import <math.h>
 #import <stdlib.h>
@@ -57,6 +58,16 @@ static Memory SampleMemory(id<MTLDevice> device) {
     ReviewRequire(result==KERN_SUCCESS,@"Cannot measure physical footprint");
     return (Memory){vm.phys_footprint,device.currentAllocatedSize};
 }
+static uint64_t SampleMalloc(void) {
+    malloc_statistics_t stats={0};
+    malloc_zone_statistics(malloc_default_zone(),&stats);
+    return stats.size_in_use;
+}
+static void Inventory(int frame,id<MTLDevice> device) {
+    Memory sample=SampleMemory(device);
+    fprintf(stderr,"inventory_frame=%d phys=%llu malloc=%llu mtl=%llu\n",
+            frame,sample.footprint,SampleMalloc(),sample.allocated);
+}
 static int CompareMS(const void *a,const void *b) {
     double x=*(const double *)a,y=*(const double *)b;
     return (x>y)-(x<y);
@@ -69,7 +80,8 @@ static double SortAndMedian(double *values) {
 int main(int argc,const char **argv) { @autoreleasepool {
     BOOL capture=argc==4 && !strcmp(argv[3],"--capture");
     BOOL residency=argc==4 && !strcmp(argv[3],"--residency");
-    ReviewRequire(argc==3 || capture || residency,@"usage: CityGameReference MAP OUTPUT [--capture | --residency]");
+    BOOL inventory=argc==4 && !strcmp(argv[3],"--inventory");
+    ReviewRequire(argc==3 || capture || residency || inventory,@"usage: CityGameReference MAP OUTPUT [--capture | --residency | --inventory]");
     double processStart=NowMS();
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Metal unavailable");
@@ -81,6 +93,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     ReviewRequire([NSFileManager.defaultManager createDirectoryAtPath:output withIntermediateDirectories:YES attributes:nil error:&error],error.localizedDescription?:@"Cannot create output directory");
     HSurvey *survey=[[HSurvey alloc]initWithDirectory:map error:&error];
     ReviewRequire(survey.city!=nil,error.localizedDescription?:@"Cannot load survey");
+    if (inventory) Inventory(-2,device);
     SCNScene *scene=SCNScene.scene; SCNNode *camera=SCNNode.node; camera.camera=SCNCamera.camera;
 #ifdef RC_METAL
     // Metal consumes the model nodes directly. Mounting them in a renderable
@@ -115,7 +128,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     pass.depthAttachment.texture=depth;
     pass.depthAttachment.loadAction=MTLLoadActionClear; pass.depthAttachment.storeAction=MTLStoreActionDontCare; pass.depthAttachment.clearDepth=1;
 #ifdef RC_METAL
-    NSString *backend=@"native";
+    NSString *backend=@"hybrid";
     RCRenderer *renderer=[[RCRenderer alloc]initWithDevice:device queue:queue scene:scene root:root];
     ReviewRequire(renderer!=nil,@"Cannot create native route renderer");
 #else
@@ -170,6 +183,9 @@ int main(int argc,const char **argv) { @autoreleasepool {
         peak=MAX(peak,sample.footprint);
         if (!iteration) first=sample;
         if (iteration==Warmup-1) warm=sample;
+        if (inventory && iteration==0) Inventory(0,device);
+        if (inventory && iteration==Warmup-1) Inventory(-1,device);
+        if (inventory && (frame==40 || frame==70 || frame==SCIRouteFrames)) Inventory(frame,device);
         if (frame==SCIRouteFrames) {
             finish=sample;
             if (residency)

@@ -157,7 +157,15 @@ NSDictionary * _Nullable LCWoodlandHorizonRecipe(id _Nullable data,simd_float2 l
 LCMesh * _Nullable LCWoodlandLandHorizon(LCMesh *terrain,simd_float2 low,simd_float2 high,NSDictionary * _Nullable industrial,NSDictionary * _Nullable woodland);
 NSArray<NSArray<NSNumber *> *> *LCWoodlandHorizonTrees(LCMesh *terrain,LCMesh * _Nullable land,simd_float2 low,simd_float2 high,NSDictionary * _Nullable recipe);
 
-BOOL LCJSONPoint(id _Nullable value, simd_float2 *point);
+static inline float LCJSONFloat(id _Nullable value) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()
+        ? [value floatValue] : NAN;
+}
+static inline BOOL LCJSONPoint(id _Nullable value, simd_float2 *point) {
+    if (![value isKindOfClass:NSArray.class] || [value count]!=2) return NO;
+    *point = (simd_float2){LCJSONFloat(value[0]),LCJSONFloat(value[1])};
+    return isfinite(point->x) && isfinite(point->y);
+}
 id _Nullable LCReadCityJSON(NSURL *directory, NSString *name, NSError * _Nullable * _Nullable error);
 @interface LCCityNavigation : NSObject <HNavigation>
 - (nullable instancetype)initWithJSON:(id)json limit:(simd_float2)limit error:(NSError **)error;

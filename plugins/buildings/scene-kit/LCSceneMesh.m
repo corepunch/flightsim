@@ -134,7 +134,7 @@ SCNMaterial *LCSceneTexture(NSString *file, BOOL tiled) {
     return m;
 }
 
-static NSArray *BalconyMaterials(void) {
+NSArray<SCNMaterial *> *LCSceneBalconyMaterials(void) {
     static NSArray *materials;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -173,7 +173,7 @@ static void LCInstallParts(LCBuildingOutput *output, SCNNode *root, NSArray *mat
                 continue;
             }
         }
-        SCNNode *node = make(meshes[i],i,meshes[i].groups,i==3 ? BalconyMaterials() : materials);
+        SCNNode *node = make(meshes[i],i,meshes[i].groups,i==3 ? LCSceneBalconyMaterials() : materials);
         node.name = names[i];
         [root addChildNode:node];
     }

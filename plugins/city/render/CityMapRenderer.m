@@ -437,6 +437,39 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     }
 }
 
+- (void)addBoundaryHorizon:(LCMesh *)base parent:(SCNNode *)terrain {
+    LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
+    if (horizon) {
+        SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
+        sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
+        [terrain addChildNode:sea];
+    }
+    LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
+    if (land) {
+        SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
+        outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
+        [terrain addChildNode:outside];
+    }
+    // Explicit far-only broadleaf kit; all roots lie on
+    // the sampled visual extension beyond the actual map.
+    for(NSArray *row in (_skipTrees ? @[] : LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon))){
+        SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
+        if(!far)continue;
+        SCNNode *plant=[SCNNode nodeWithGeometry:far];
+        plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
+        plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
+        float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
+        plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
+        [terrain addChildNode:plant];
+    }
+    LCMesh *industry=_skipProps ? nil : LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
+    if (industry) {
+        SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
+        sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
+        [terrain addChildNode:sheds];
+    }
+}
+
 - (void)fixtures:(NSInteger)key parent:(SCNNode *)parent {
     NSArray *names = @[@"lamp",@"bin",@"bench",@"hydrant",@"meter",@"news",@"tree",@"post",@"stop",@"phone",@"palm",@"bollard",@"shelter",
                       @"parasol",@"lounger",@"loungerRaised",@"picnicTable",@"lifeRing",@"pierLight",
@@ -541,6 +574,28 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _housing[key] = cell;
     _hasLastEye = NO;
 }
+
+#ifdef RC_COOK
+// Only the model library and fixture placements need a scene adapter.
+// Terrain and housing use the same native plans as the game.
+- (NSArray *)rcStreetPalette { return _streetPalette; }
+- (NSArray *)rcBuildingPalette { return _buildingPalette; }
+- (void)rcCookCell:(NSInteger)key base:(SCNNode *)base detail:(SCNNode *)detail {
+    LCSurveyGrid grid=_city.grid;
+    NSInteger x=key%grid.columns,z=key/grid.columns;
+    LCMesh *bridges=[_city bridgeGeometry:key];
+    if (bridges) [base addChildNode:LCSceneMeshNode(bridges,_streetPalette)];
+    LCMesh *far=[_city landmarkBridgeGeometry:key detail:NO];
+    LCMesh *near=[_city landmarkBridgeGeometry:key detail:YES];
+    if (far || near) [base addChildNode:LCLandmarkNode(near,far,_streetPalette)];
+    if (!x || !z || x+1==grid.columns || z+1==grid.rows) {
+        LCMesh *ground=[_city terrainMesh:key detail:NO error:NULL];
+        if (ground) [self addBoundaryHorizon:ground parent:base];
+    }
+    [self industrialLandmarks:key parent:base];
+    [self fixtures:key parent:detail];
+}
+#endif
 
 - (void)updateGlass:(float)time {
     NSInteger hits = _city.windowHitCount;
@@ -717,38 +772,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
                     NSAssert(terrain,@"Missing ground geometry for cell %@",box);
                     terrain.name = @"CityMap:terrain";
                     if (terrain) MeshPoolStaticIndices(@[terrain],_meshDevice);
-                    if (boundary && base) {
-                        LCMesh *horizon=LCCoastHorizon(base,_city.low,_city.high);
-                        if (horizon) {
-                            SCNNode *sea=LCSceneMeshNode(horizon,_streetPalette);
-                            sea.name=@"CityMap:sea-horizon"; sea.castsShadow=NO;
-                            [terrain addChildNode:sea];
-                        }
-                        LCMesh *land=LCWoodlandLandHorizon(base,_city.low,_city.high,_industrialHorizon,_woodlandHorizon);
-                        if (land) {
-                            SCNNode *outside=LCSceneMeshNode(land,_streetPalette);
-                            outside.name=@"CityMap:land-horizon";outside.castsShadow=NO;
-                            [terrain addChildNode:outside];
-                        }
-                        // Explicit far-only broadleaf kit; all roots lie on
-                        // the sampled visual extension beyond the actual map.
-                        for(NSArray *row in (_skipTrees ? @[] : LCWoodlandHorizonTrees(base,land,_city.low,_city.high,_woodlandHorizon))){
-                            SCNGeometry *far=[_plants distantTree:[row[4] unsignedIntegerValue]];
-                            if(!far)continue;
-                            SCNNode *plant=[SCNNode nodeWithGeometry:far];
-                            plant.name=@"CityMap:woodland-horizon";plant.castsShadow=NO;
-                            plant.simdPosition=(simd_float3){[row[0] floatValue],[row[1] floatValue],[row[2] floatValue]};
-                            float scale=[row[3] floatValue];plant.simdScale=(simd_float3){scale,scale,scale};
-                            plant.eulerAngles=SCNVector3Make(0,[row[5] floatValue],0);
-                            [terrain addChildNode:plant];
-                        }
-                        LCMesh *industry=_skipProps ? nil : LCIndustrialHorizonBuildings(base,_city.low,_city.high,_industrialHorizon);
-                        if (industry) {
-                            SCNNode *sheds=LCSceneMeshNode(industry,_streetPalette);
-                            sheds.name=@"CityMap:industrial-horizon";sheds.castsShadow=NO;
-                            [terrain addChildNode:sheds];
-                        }
-                    }
+                    if(boundary && base)[self addBoundaryHorizon:base parent:terrain];
                     terrain.castsShadow = NO;
                     LCMesh *bridges = _skipRoads ? nil : [_city bridgeGeometry:key];
                     if (bridges) {

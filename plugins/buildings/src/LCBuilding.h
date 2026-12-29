@@ -883,15 +883,21 @@ BOOL LCMeshIsFittedWindow(NSInteger slot);
 BOOL LCMeshIsStorefront(NSInteger slot);
 BOOL LCMeshIsElevation(NSInteger slot);
 
-@interface LCPhotoSource : NSObject
+@interface LCPhotoSource : NSObject {
+    __weak SCNMaterial *_masonryMaterial;
+    __weak id _originalRaster;
+}
 @property(nonatomic, readonly) LCPhotoRecord *record;
 @property(nonatomic, readonly) BOOL landmarkOnly;
 @property(nonatomic, readonly) NSInteger levels, slot, masonrySlot;
+@property(nonatomic, readonly) float aspect;
+@end
+
+@interface LCPhotoSource (Materials)
 /// Return an independent wall material and let its live original feed a pier crop.
 - (SCNMaterial *)makeElevationMaterial;
 - (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL * _Nullable)original;
 @property(nonatomic, readonly) SCNMaterial *masonryMaterial;
-@property(nonatomic, readonly) float aspect;
 @end
 @interface LCPhotoTile : NSObject
 @property(nonatomic, readonly) LCPhotoSource *source;
@@ -1060,6 +1066,8 @@ LCStorefrontPhoto *LCStorefrontSelect(LCRegionalBuilding *plan, NSInteger index,
 typedef struct { float face, cap, bandHeight; NSInteger finish; } LCGroundSection;
 typedef struct { LCGroundSection section; vector_float2 turns; } LCStreetCourse;
 LCGroundSection LCGroundSectionForGrid(NSInteger grid);
+NSInteger LCGroundMaterialStart(void);
+NSDictionary *LCGroundSwatch(NSInteger slot);
 SCNMaterial *LCGroundSectionMaterial(NSInteger slot);
 NSArray<SCNMaterial *> *LCGroundSectionMaterials(void);
 SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect pixels);
