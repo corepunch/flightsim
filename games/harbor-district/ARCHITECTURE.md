@@ -813,6 +813,12 @@ The flight post-processing setting `r_post` has no effect on Harbor gameplay
 or photos. Run [check-camera-render.sh](../../plugins/city/tests/check-camera-render.sh) to
 verify that the camera has no post-processing technique and check streaming
 and scene ownership in [CameraReview](../../plugins/city/tests/CameraReview.m).
+
+[ShadowStabilityReview](../../plugins/city/tests/ShadowStabilityReview.m) measures
+the lamp shadow with the installed cast by default. Hosted checks pass
+`shadow_review_args=--fixture-actors` to `shadow-stability` to use rigid capsule
+occluders at the same actor positions. Both modes use the gameplay renderer,
+the same moving cameras and the same minimum contrast.
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
 [Static Smena](../../plugins/city/tests/static/README.md) compares offscreen Metal and
 SceneKit submission, memory and pixels on a shared city snapshot.

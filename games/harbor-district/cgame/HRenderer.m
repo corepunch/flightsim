@@ -105,9 +105,9 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 @property(nonatomic, readonly) int footContacts;
 @property(nonatomic, readonly) BOOL hasRig;
 - (NSDictionary *)animationReceipt;
-- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters;
+- (instancetype)initWithActor:(HPerson *)actor characters:(id<HCharacterVisualSource>)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(id<HCharacterVisualSource>)characters;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(id<HCharacterVisualSource>)characters;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model frame:(const HCharacterFrame *)frame;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point frame:(const HCharacterFrame *)frame;
@@ -124,16 +124,16 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     float _lastAnimationSpeed, _height;
     NSString *_requestedSemantic;
 }
-- (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
+- (instancetype)initWithActor:(HPerson *)actor characters:(id<HCharacterVisualSource>)characters {
     self = [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters];
     return self;
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(id<HCharacterVisualSource>)characters {
     return [self initWithIdentity:identity appearance:appearance clothVariant:0 presented:YES characters:characters];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(id<HCharacterVisualSource>)characters {
     if ((self = [super init])) {
         _root = [SCNNode node];
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
@@ -318,7 +318,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 @end
 
 @implementation HRenderer {
-    HCharacterVisualLibrary *_characters;
+    id<HCharacterVisualSource> _characters;
     id<HCityPresentation> _district;
     SCNNode *_moving;
     HPersonView *_player;
@@ -345,7 +345,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     return [self initWithWorld:world scene:scene camera:camera parent:parent worldScene:worldScene characters:characters];
 }
 - (instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(HCharacterVisualLibrary *)characters {
+                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(id<HCharacterVisualSource>)characters {
     if (!characters) return nil;
     if ((self = [super init])) {
         _characters=characters;

@@ -25,16 +25,20 @@ void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharac
 
 NSURL * _Nullable HCharacterPackURL(void);
 
-@interface HCharacterVisualLibrary : NSObject
+// The world renderer needs actor visuals and frame submission, not pack ownership.
+@protocol HCharacterVisualSource <NSObject>
 - (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue;
 - (void)commitSkinning;
+- (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
+                 appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented;
+@end
+
+@interface HCharacterVisualLibrary : NSObject <HCharacterVisualSource>
 - (void)waitForSkinning;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 - (nullable instancetype)initWithError:(NSError **)error;
 - (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
                                     appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant;
-- (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
-                 appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented;
 @end
 NS_ASSUME_NONNULL_END
