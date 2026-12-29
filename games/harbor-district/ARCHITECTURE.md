@@ -33,8 +33,9 @@ The `review-session-startup` target runs the numerical and display sessions
 in separate processes and compares 240 physics ticks byte for byte.
 `SESSION_MEMORY` reports physical footprint and malloc bytes before startup,
 after construction, after draining startup temporaries, after the ticks and
-after release. Neither arm draws a frame. Use `first-frame-memory` for the
-completed GPU frame.
+after release. Neither arm draws a frame. Use `first-display-memory` for
+the desktop HUD and cooked stock tracks. The older `first-frame-memory`
+probe uses a SpriteKit overlay.
 
 ## One frame
 
@@ -426,6 +427,16 @@ the app, unset `CITY_VIEW_METRES` and run
 `make -f games/harbor-district/tests/Checks.mk first-display-memory` for the
 default view. The startup receipt records the distance and shadow settings
 under `cityView`. Use `first-compact-display-memory` for a separate 100 m run.
+
+Run `make -f games/harbor-district/tests/Checks.mk display-cycle-memory`
+to check the full Smena view across two loads in the same process. At
+noon the test holds the simulation still and turns the camera in four
+90° steps. Each view completes twelve GPU frames without reading pixels
+back. The test checks that the session, world, scene and renderers are
+released after each load. The two `resident-stages.plist` files under
+`build/HarborChecks/DisplayCycle/` record bytes at startup, at each turn
+and after teardown. The console prints decimal MB. Physical footprint,
+live heap and Metal allocation counters overlap.
 
 In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
 keeps a spatial index of shared construction patterns. Each 16-byte run

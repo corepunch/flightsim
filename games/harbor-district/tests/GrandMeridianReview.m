@@ -128,7 +128,8 @@ static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientD
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
-    if (StartupMode) SampleStartup(@"00-ready-before-draw");
+    BOOL firstView=StartupMode && !ResidentStages[@"01-first-completed-frame"];
+    if (firstView) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
         @autoreleasepool {
             id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
@@ -142,7 +143,7 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
             }
             [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
         }
-        if (StartupMode && !frame) SampleStartup(@"01-first-completed-frame");
+        if (firstView && !frame) SampleStartup(@"01-first-completed-frame");
     }
     if (StartupMode) SampleStartup(name);
     else RecordStage(name,renderer.scene);
@@ -154,15 +155,16 @@ static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scen
     HCheck(!old);RecordStage(phase,scene);
     @autoreleasepool {*slot=[SCNRenderer rendererWithDevice:ReviewDevice options:nil];(*slot).scene=scene;(*slot).pointOfView=camera;}
 }
-static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name) {
+static void ShotAtPose(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name,
+                       const simd_float4x4 *pose) {
     @autoreleasepool {
         // A direct update to the installed WorldScene hides stale provider
         // ownership. Poll through the same bounds, camera and publishing
         // path as gameplay without advancing the frozen simulation clock.
         if (!session.insideLocalInterior&&[worldScene.renderer respondsToSelector:@selector(buildingsReady)]) {
             HRenderer *active=[session valueForKey:@"renderer"];NSUInteger polls=0;
-            while(polls<180&&![(id)worldScene.renderer buildingsReady]) {
-                @autoreleasepool { [active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:NULL]; }
+            while(polls<180 && ((pose && !polls) || ![(id)worldScene.renderer buildingsReady])) {
+                @autoreleasepool { [active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:pose]; }
                 polls++;[NSThread sleepForTimeInterval:.01];
             }
             HCheck([(id)worldScene.renderer buildingsReady]);
@@ -175,6 +177,9 @@ static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
     }
+}
+static void Shot(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name) {
+    ShotAtPose(session,worldScene,renderer,out,name,NULL);
 }
 static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     for(int tick=0;tick<1200;tick++) @autoreleasepool {
@@ -331,20 +336,19 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
-int main(int argc,char **argv){@autoreleasepool {
-    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autoreleasepool {
     if(argc==4){
         ResidentMode=YES;
-        StartupMode=!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
+        StartupMode=owners||!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
         ResetRendererMode=!strcmp(argv[3],"--resident-reset");
         HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident"));
     }
-    NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+    NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
     float displayDistance=0;
-    if(StartupMode&&!strcmp(argv[3],"--startup-display")) @autoreleasepool {
+    if(owners || (StartupMode&&!strcmp(argv[3],"--startup-display"))) @autoreleasepool {
         NSDictionary *presentation=FSGameManifest(FSGame())[@"presentation"];
         HCheck([presentation[@"desktopHUD"] isEqual:@"triangles"]);
         displayDistance=HCityConfigureView(presentation);
@@ -385,7 +389,7 @@ int main(int argc,char **argv){@autoreleasepool {
         HCheck(physical>0);
         // The ownership census can materialize lazy SceneKit objects.
         // Run it after all scored samples and keep it out of those rows.
-        @autoreleasepool {
+        if (!owners) @autoreleasepool {
             ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
             HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
             ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
@@ -405,15 +409,34 @@ int main(int argc,char **argv){@autoreleasepool {
             ResidentStages[@"cityView"]=@{@"metres":@(displayDistance),
                 @"shadowWidth":@(size.width),@"shadowHeight":@(size.height),
                 @"shadowMetres":@(sun.maximumShadowDistance),@"castsShadow":@(sun.castsShadow)};
-            if (!NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"].length) {
+            if (owners || !NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"].length) {
                 HCheck(displayDistance==525 && size.width==1536 && size.height==1536);
                 HCheck(sun.maximumShadowDistance==84);
             }
         }
         ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
-        RecordStreetPrefetch(presentation);
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
+        if (owners) {
+            // Same spawn and frozen simulation as the first draw. Keep the
+            // original camera transform for the exact return at 360 degrees.
+            HCheck(w.cars.count==330 && w.npcs.count==121 && [ResidentStages[@"cityView"][@"castsShadow"] boolValue]);
+            simd_float4x4 initial=cam.simdTransform;
+            for (int step=1;step<=4;step++) @autoreleasepool {
+                simd_float4x4 pose=initial;
+                if (step<4) pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(step*(float)M_PI_2,(simd_float3){0,1,0})));
+                NSString *stage=[NSString stringWithFormat:@"turn-%d",90*step];
+                ShotAtPose(session,presentation,renderer,out,stage,&pose);
+                HCheck(simd_equal(cam.simdTransform.columns[3],initial.columns[3]));
+                HCheck(simd_distance(cam.simdTransform.columns[2],pose.columns[2])<1e-5f);
+            }
+            for (id object in @[session,w,scene,renderer,presentation,presentation.renderer,[session valueForKey:@"renderer"]])
+                [owners addObject:object];
+            DisplayHUD=nil;renderer.scene=nil;renderer.pointOfView=nil;
+            ReviewPass=nil;ReviewQueue=nil;
+            return 0;
+        }
+        RecordStreetPrefetch(presentation);
         SaveResidentStages();
         return 0;
     }
@@ -547,4 +570,33 @@ int main(int argc,char **argv){@autoreleasepool {
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
     renderer.scene=nil;renderer.pointOfView=nil;[SCNTransaction flush];return 0;
+}}
+
+int main(int argc,char **argv){@autoreleasepool {
+    HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
+    NSURL *out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
+    if (argc!=4 || strcmp(argv[3],"--display-cycle")) return ReviewMap(argc,argv,out,nil);
+    for (int cycle=1;cycle<=2;cycle++) @autoreleasepool {
+        NSHashTable *owners=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
+        NSURL *folder=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"cycle-%d",cycle] isDirectory:YES];
+        int result=ReviewMap(argc,argv,folder,owners);
+        if (result) return result;
+        @autoreleasepool {
+            [SCNTransaction flush];
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.75]];
+        }
+        SampleStartup(@"unloaded");
+        NSArray *retained=owners.allObjects;
+        NSCAssert(!retained.count,@"Retained after city teardown: %@",[retained valueForKey:@"class"]);
+        ResidentStages[@"retainedOwners"]=@(retained.count);
+        for (NSString *stage in @[@"01-first-completed-frame",@"02-twelfth-completed-frame",@"turn-360",@"unloaded"]) {
+            NSDictionary *r=ResidentStages[stage];
+            HCheck([r[@"physicalBytes"] unsignedLongLongValue]>0);
+            printf("Harbor cycle %d %s %.2f MB physical, %.2f MB live heap, %.2f MB Metal\n",cycle,stage.UTF8String,
+                   [r[@"physicalBytes"] doubleValue]/1e6,[r[@"mallocLiveBytes"] doubleValue]/1e6,
+                   [r[@"deviceAllocatedBytes"] doubleValue]/1e6);
+        }
+        SaveResidentStages();
+    }
+    return 0;
 }}
