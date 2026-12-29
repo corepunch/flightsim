@@ -367,6 +367,11 @@ The independent release cast and earlier preview packs remain usable.
   in `heads`. The importer checks the receipt against that source's digest
   before portrait and skull variations. Profiles without a mapping share
   their family's default head. An incomplete mapping fails the build.
+- The female group uses WFYRI for Patrol, Rose and Sage and WFYJG for
+  Island and Ivory. Both use the original dimensions (`headScale` of 1)
+  and the Harbor portrait atlas. Store the prepared `wfyri.plist` and
+  `wfyjg.plist` meshes in BaseMesh's local `.local/harbor-district/heads/`
+  directory alongside `male.plist`.
 - Count the complete outfit including hair, hands, shoes and accessories. The
   limit is 1,500 triangles and three normalized nonzero weights per vertex.
   Use rigid regions and two influences at joints where the shape permits.
