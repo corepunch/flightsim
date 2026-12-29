@@ -77,7 +77,7 @@ static simd_float4 Argument(id value) {
                                @"surface":modifiers[SCNShaderModifierEntryPointSurface] ?: @"",
                                @"lighting":modifiers[SCNShaderModifierEntryPointLightingModel] ?: @"",
                                @"fragment":modifiers[SCNShaderModifierEntryPointFragment] ?: @""};
-        program=[RCShader compileDevice:_device base:_base modifiers:stages blend:blend label:m.name ?: @"Harbor" direct:NO];
+        program=[RCShader compileDevice:_device base:_base modifiers:stages blend:blend label:m.name ?: @"Harbor"];
         _programs[key]=program;
     }
     surface->pipeline=program->pipeline;

@@ -3,24 +3,38 @@ using namespace metal;
 
 // All spans are in metres or authored UV units. Mesh rows are aligned to
 // two bytes. Float channels are only used in four-byte-aligned records.
-struct PackedDecode { float4 low,extent,uv; uint stride,flags; };
+// Exact RCPMeshHeader at byte zero of the immutable geometry buffer.
+struct PackedDecode {
+    packed_float3 low,extent;
+    packed_float2 uvLow,uvExtent;
+    uint vertices,indexBytes;
+    ushort partCount;
+    uchar stride,flags;
+};
+static_assert(sizeof(PackedDecode)==52, "Invalid city mesh header");
 
 static float3 fetchPosition(device const uchar *p,constant PackedDecode& d) {
     float3 q=float3(*reinterpret_cast<device const packed_ushort3 *>(p));
-    return fma(q*(1.f/65535.f),d.extent.xyz,d.low.xyz);
+    return fma(q*(1.f/65535.f),float3(d.extent),float3(d.low));
 }
 
 static float2 fetchUV(device const uchar *p,constant PackedDecode& d) {
     if (d.flags&1) return *reinterpret_cast<device const packed_float2 *>(p+12);
     float2 q=float2(*reinterpret_cast<device const packed_ushort2 *>(p+10));
-    return fma(q*(1.f/65535.f),d.uv.zw,d.uv.xy);
+    return fma(q*(1.f/65535.f),float2(d.uvExtent),float2(d.uvLow));
 }
 
-static float4 fetchColor(device const uchar *p,constant PackedDecode& d) {
+static float4 fetchColor(device const uchar *rows,device const uchar *p,constant PackedDecode& d) {
     if (d.flags&2) return float4(1);
-    if (d.flags&4) return float4(*reinterpret_cast<device const packed_half4 *>(p+d.stride-8));
-    if (d.flags&8) return *reinterpret_cast<device const packed_float4 *>(p+d.stride-16);
-    if (d.flags&16) return float4(*reinterpret_cast<device const packed_uchar4 *>(p+d.stride-4))/255.f;
+    device const uchar *end=p+d.stride;
+    if (d.flags&64) {
+        ushort code=*reinterpret_cast<device const ushort *>(p+((d.flags&1) ? 10 : 14));
+        uint bytes=(d.flags&8) ? 16 : (d.flags&4) ? 8 : 4;
+        end=rows+d.vertices*d.stride+(uint(code)+1)*bytes;
+    }
+    if (d.flags&4) return float4(*reinterpret_cast<device const packed_half4 *>(end-8));
+    if (d.flags&8) return *reinterpret_cast<device const packed_float4 *>(end-16);
+    if (d.flags&16) return float4(*reinterpret_cast<device const packed_uchar4 *>(end-4))/255.f;
     float value=float(p[9])/255.f;
     if (d.flags&32) return float4(float3(value),1);
     return float4(value,0,0,1);

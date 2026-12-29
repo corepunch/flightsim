@@ -198,12 +198,117 @@ static NSString *Digest(NSData *data) {
     if (!limit) [_materialIDs setObject:ident forKey:m];
     return ident.unsignedIntValue;
 }
+// MARK: - Fixed-width native material library
+static void MaterialCheck(BOOL valid,NSString *reason) {
+    if (!valid) [NSException raise:@"CityMaterial" format:@"%@",reason];
+}
+
+static uint16_t InternRecord(NSMutableData *table,const void *record,NSUInteger stride) {
+    const uint8_t *bytes=table.bytes;
+    NSUInteger count=table.length/stride;
+    for (NSUInteger i=0;i<count;i++) if (!memcmp(bytes+i*stride,record,stride)) return (uint16_t)i;
+    MaterialCheck(count<UINT16_MAX,@"Too many native material records");
+    [table appendBytes:record length:stride];
+    return (uint16_t)count;
+}
+
+static simd_float4 MaterialVector(NSArray *v) {
+    MaterialCheck(v.count==4,@"Invalid material vector");
+    return (simd_float4){[v[0] floatValue],[v[1] floatValue],[v[2] floatValue],[v[3] floatValue]};
+}
+
+static RCUniforms MaterialUniforms(NSDictionary *r) {
+    RCUniforms u={.tint=MaterialVector(r[@"tint"]),.ambient=MaterialVector(r[@"ambient"]),
+        .multiply=MaterialVector(r[@"multiply"]),.emission=MaterialVector(r[@"emission"]),
+        .uv0=MaterialVector(r[@"uv0"]),.uv1=MaterialVector(r[@"uv1"]),.params=MaterialVector(r[@"params"])};
+    NSArray *args=r[@"args"];
+    MaterialCheck(args.count<=sizeof(u.args)/sizeof(u.args[0]),@"Too many material arguments");
+    for (NSUInteger i=0;i<args.count;i++) u.args[i]=MaterialVector(args[i]);
+    return u;
+}
+
+// The coverage bound assumes unmodified positions and UVs, an implicit
+// sample and a unique diffuse map. Exact halving preserves the UV footprint.
+static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger references) {
+    if (references!=1 || ![r[@"mip"] boolValue] || [r[@"alphaTest"] boolValue] ||
+        t.type!=MTLTextureType2D || t.mips<2 || !u.uv0.x || !u.uv1.y || u.uv0.y || u.uv1.x) return 0;
+    NSDictionary *stages=r[@"stages"];
+    NSString *geometry=[stages[@"geometry"] stringByReplacingOccurrencesOfString:@"_geometry.color" withString:@""];
+    if ([geometry containsString:@"_geometry"] || [stages[@"surface"] containsString:@"albedo"] ||
+        [stages[@"fragment"] containsString:@"albedo"] || [stages[@"lighting"] containsString:@"albedo"]) return 0;
+    return MIN(__builtin_ctz(t.width|t.height),t.mips-1);
+}
+
+- (NSData *)nativeTable:(NSData *)functions {
+    MaterialCheck(_materials.count && _materials.count<=UINT16_MAX && _textureRecords.count<=UINT16_MAX &&
+                  functions.length==sizeof(RCPFunctions)*_materials.count,@"Invalid native material counts");
+    NSMutableData *textures=[NSMutableData data],*programs=[NSMutableData data],*samplers=[NSMutableData data];
+    NSMutableData *materials=[NSMutableData data],*maps=[NSMutableData data],*uniforms=[NSMutableData data];
+    for (NSDictionary *r in _textureRecords) {
+        MaterialCheck([r[@"offset"] unsignedLongLongValue]<=UINT32_MAX && [r[@"length"] unsignedLongLongValue]<=UINT32_MAX,
+                      @"Texture pack exceeds 32-bit file ranges");
+        for (NSString *key in @[@"width",@"height",@"depth",@"arrayLength",@"format"])
+            MaterialCheck([r[key] unsignedIntegerValue] && [r[key] unsignedIntegerValue]<=UINT16_MAX,@"Invalid texture dimensions");
+        for (NSString *key in @[@"type",@"mips",@"block",@"bytes"])
+            MaterialCheck([r[key] unsignedIntegerValue]<=UINT8_MAX,@"Texture descriptor exceeds 8 bits");
+        RCPTexture t={.offset=[r[@"offset"] unsignedIntValue],.length=[r[@"length"] unsignedIntValue],
+            .width=[r[@"width"] unsignedShortValue],.height=[r[@"height"] unsignedShortValue],
+            .depth=[r[@"depth"] unsignedShortValue],.arrayLength=[r[@"arrayLength"] unsignedShortValue],
+            .format=[r[@"format"] unsignedShortValue],.type=[r[@"type"] unsignedCharValue],
+            .mips=[r[@"mips"] unsignedCharValue],.block=[r[@"block"] unsignedCharValue],.bytes=[r[@"bytes"] unsignedCharValue]};
+        [textures appendBytes:&t length:sizeof(t)];
+    }
+    const RCPTexture *tex=textures.bytes;
+    const RCPFunctions *shaders=functions.bytes;
+    NSCountedSet *references=[NSCountedSet set];
+    for (NSDictionary *r in _materials) [references addObjectsFromArray:r[@"maps"]];
+    for (NSUInteger i=0;i<_materials.count;i++) {
+        NSDictionary *r=_materials[i];
+        NSArray *ids=r[@"maps"];
+        NSUInteger first=maps.length/sizeof(uint16_t);
+        MaterialCheck(ids.count && ids.count<=UINT8_MAX && first+ids.count<=UINT16_MAX,@"Too many material bindings");
+        for (NSNumber *map in ids) {
+            MaterialCheck(map.unsignedIntegerValue<_textureRecords.count,@"Missing texture ID");
+            uint16_t ident=map.unsignedShortValue;
+            [maps appendBytes:&ident length:sizeof(ident)];
+        }
+        RCUniforms u=MaterialUniforms(r);
+        RCPPipeline p={.functions=shaders[i],.blend=[r[@"blend"] boolValue]};
+        RCPSampler s={.wrapS=[r[@"wrapS"] unsignedCharValue],.wrapT=[r[@"wrapT"] unsignedCharValue],
+            .mip=[r[@"mip"] boolValue],.anisotropy=MIN(16,MAX(1,[r[@"anisotropy"] unsignedIntegerValue]))};
+        uint16_t sampler=InternRecord(samplers,&s,sizeof(s));
+        MaterialCheck(sampler<=UINT8_MAX,@"Too many sampler states");
+        uint8_t cull=[r[@"doubleSided"] boolValue] ? MTLCullModeNone :
+                     [r[@"cullFront"] boolValue] ? MTLCullModeFront : MTLCullModeBack;
+        RCPMaterial m={.pipeline=InternRecord(programs,&p,sizeof(p)),.uniforms=InternRecord(uniforms,&u,sizeof(u)),
+            .firstMap=(uint16_t)first,.mapCount=(uint8_t)ids.count,.sampler=(uint8_t)sampler,
+            .flags=cull|(p.blend ? RCPBlend : 0)|([r[@"alphaTest"] boolValue] ? RCPCutout : 0)|
+                   ([r[@"writesDepth"] boolValue] ? RCPWritesDepth : 0),
+            .mipLimit=MipLimit(r,u,tex[[ids[0] unsignedShortValue]],[references countForObject:ids[0]])};
+        [materials appendBytes:&m length:sizeof(m)];
+    }
+    RCPMaterialHeader h={RCPMaterialMagic,(uint16_t)_textureRecords.count,
+        (uint16_t)(programs.length/sizeof(RCPPipeline)),(uint16_t)(samplers.length/sizeof(RCPSampler)),
+        (uint16_t)_materials.count,(uint16_t)(maps.length/sizeof(uint16_t)),(uint16_t)(uniforms.length/sizeof(RCUniforms))};
+    NSMutableData *table=[NSMutableData dataWithBytes:&h length:sizeof(h)];
+    for (NSData *part in @[textures,programs,samplers,materials,maps]) [table appendData:part];
+    table.length=(table.length+15)&~(NSUInteger)15;
+    [table appendData:uniforms];
+    return table;
+}
+
 - (void)finish {
     NSError *error=nil; [[NSFileManager defaultManager] createDirectoryAtPath:_directory withIntermediateDirectories:YES attributes:nil error:&error];
     NSData *sources=[NSJSONSerialization dataWithJSONObject:_sources options:NSJSONWritingSortedKeys error:&error];
     if (![sources writeToFile:[_directory stringByAppendingPathComponent:@"texture-sources.json"]
                        options:NSDataWritingAtomic error:&error])
         [NSException raise:@"CityMaterial" format:@"Cannot write texture sources: %@",error];
+    NSString *source=[_directory stringByAppendingPathComponent:@"CityLibrary.metal"];
+    NSData *functions=[RCShader writeLibrarySource:source materials:_materials];
+    NSData *table=[self nativeTable:functions];
+    if (![table writeToFile:[_directory stringByAppendingPathComponent:@"materials.bin"] options:NSDataWritingAtomic error:&error])
+        [NSException raise:@"CityMaterial" format:@"Cannot write native materials: %@",error];
+    // The full recipes are an offline audit sidecar. Native never opens them.
     NSDictionary *manifest=@{@"version":@1,@"materials":_materials,@"textures":_textureRecords};
     NSData *plist=[NSPropertyListSerialization dataWithPropertyList:manifest format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
     if(!plist || ![plist writeToFile:[_directory stringByAppendingPathComponent:@"materials.plist"] options:NSDataWritingAtomic error:&error] || ![_blob writeToFile:[_directory stringByAppendingPathComponent:@"textures.bin"] options:NSDataWritingAtomic error:&error]) [NSException raise:@"CityMaterial" format:@"Could not write material pack: %@",error.localizedDescription];

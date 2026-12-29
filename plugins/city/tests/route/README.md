@@ -22,7 +22,8 @@ command-line tools, Python 3 and Pillow. Build the map assets if needed.
 
 ```sh
 make terrain-assets GAME=harbor-district
-make -j3 -f plugins/city/tests/route/Makefile inspect
+make -j3 -f plugins/city/tests/route/Makefile inspect vertex-tests
+make -j3 -f plugins/city/tests/route/Makefile memory
 make -j3 -f plugins/city/tests/route/Makefile inventory
 make -j3 -f plugins/city/tests/route/Makefile residency
 make -j3 -f plugins/city/tests/route/Makefile textures
@@ -40,7 +41,7 @@ use the host's little-endian layout. They are scoped to this review.
 references, file ranges, indices and procedural records. It writes
 `build/CityRoute/pack-stats.json`. [compare.py](compare.py) writes the
 captures, `contact-sheet.png`, per-view errors, raw run data, summary,
-inventory and residency JSON to `build/CityRoute/TextureRun`. The strict
+inventory and residency JSON to `build/CityRoute/MemoryRun`. The strict
 comparison returns a failure after saving diagnostic timings if any RGB
 channel in any pixel differs by more than 8/255. Use the `views` target to
 run only the image check.
@@ -81,13 +82,25 @@ Any differing frame fails the check. The timed runs do no image readback.
    parts use one grid to preserve shared edges. Two 16-bit UVs bring the
    smallest row to 14 bytes. Wide repeats, colors and encoded shader data
    can require wider rows. Indices use 16 bits when the range permits.
-   Existing models use a direct read into a heap allocation. Instances
-   reference the same model. Buffers retire when no pass needs them.
-4. [RCMetalMaterials](RCMetalMaterials.m) resolves maps on the first color
-   or cutout draw. Opaque shadow casters only need winding and depth state.
-   [RCShader](RCShader.m) composes the city modifiers with [City.metal](City.metal).
-   A 1536 × 1536 directional shadow map tracks the camera and is drawn every
-   frame, including foliage cutouts. Color output uses BGRA8 sRGB.
+   Generated meshes use a 16-bit index into a local color table when the
+   resulting rows and table are smaller. The table keeps the exact encoded
+   bytes, including extended shader values. It follows 16- or 20-byte rows.
+   The `vertex-tests` target checks reconstruction and inline fallback.
+   Existing models use a direct read into a heap allocation. Heaps start
+   at 512 KiB. Instances reference the same model. Buffers retire when no
+   pass needs them. [LCMeshBatch](../../../buildings/src/LCMesh.m) transfers
+   consumed arrays to immutable views and retains an explicit snapshot API.
+4. [RCShader](RCShader.m) compiles shared stages offline with the Xcode
+   Metal toolchain. The native reader opens `City.metallib` and the 44,656-byte
+   `materials.bin` table. Its 354 materials share 107 constant blocks,
+   35 pipeline recipes and seven sampler states. `materials.plist` and
+   `CityLibrary.metal` are offline diagnostics. Native uses the mesh header
+   as the GPU vertex decoder and switches constant offsets per material.
+   [RCMetalMaterials](RCMetalMaterials.m) resolves maps on the first color
+   or cutout draw. A 1536 × 1536 Depth32Float shadow map tracks the camera
+   every frame, including foliage cutouts. Color output uses BGRA8 sRGB.
+   Apple tile GPUs discard memoryless main depth after the color pass.
+   Other GPUs use private depth storage.
 
 ### Texture residency
 
@@ -143,6 +156,87 @@ GPU time uses command buffer timestamps. First-frame time starts before
 device creation. File and shader caches were warm. The one-time offline
 export and a cold shader compilation are outside these numbers.
 
+### Tracking the process peak
+
+Run `make -f plugins/city/tests/route/Makefile memory` to collect
+`MemoryRun/memory.csv` and `memory.json`. [memory.py](memory.py) pauses the
+native process for macOS `footprint` at each new high and at lifecycle
+checkpoints. The native ledger samples the device and queue (step −3),
+renderer (−2), targets (−1), 12 stationary frames (0–11), 120 moving frames
+(12–131), renderer release (−4) and queue release (−5). This
+exterior run does no readback. Measure timings without this observer.
+
+The previous 127.68 MB came from a different set of runs. A detailed replay
+of `ed0d601b` with passive counters reached 128.71 MB at frame 39. Its four
+disjoint OS charges were 84.26 MB graphics, 22.99 MB malloc pages, 18.35 MB
+owned unmapped memory outside graphics and 3.11 MB other charges. The
+unmapped charge survived renderer release and cleared on queue release.
+Its exact driver use is unknown. Live malloc was 11.56 MB. The Metal
+device reported 75.78 MB and macOS recorded a 130.61 MB high-water mark
+between checkpoints. These counters overlap.
+
+The table compares frame 39 in the two detailed replays. The 402 active
+meshes contained 396,102 vertices and 938,490 indices. There were 2,908
+color and 1,038 shadow draws, excluding the sky. All sizes are decimal MB.
+
+| Resource | Previous | Optimized |
+| --- | ---: | ---: |
+| 217 textures | 42.457 | 42.457 |
+| Vertex rows | 9.962 | 7.441 |
+| Local vertex color tables | 0 | 0.503 |
+| Indices | 1.877 | 1.877 |
+| Headers, part ranges and alignment | 0.066 | 0.066 |
+| Unused space in live geometry heaps | 2.775 | 2.172 |
+| Depth32Float shadow map | 9.568 | 9.568 |
+| Offscreen sRGB color target | 3.998 | 3.998 |
+| Main depth allocation | 3.998 | 0 |
+| Material constants and sky indices | <0.001 | 0.033 |
+| Device balance outside these allocations | 1.075 | 1.075 |
+| **Metal currentAllocatedSize** | **75.776** | **69.190** |
+
+The optimized replay peaked at frame 5 with 113.71 MB footprint, 69.98 MB
+Metal and 8.20 MB live malloc. The process high-water mark was 115.28 MB.
+Metal dropped to 1.13 MB after releasing the renderer and 0.52 MB after
+releasing the queue. Driver retirement can continue between the native
+sample and the independent OS snapshot.
+
+Five alternating pairs of fresh native processes used identical model,
+texture and plan payloads, with no captures or OS observer in the timed
+runs. The median sampled peak fell 11.45 MB (9.2%). First-frame time
+includes device and pipeline startup with warm system caches.
+
+| Median per run | Previous | Optimized |
+| --- | ---: | ---: |
+| First frame, MB | 97.83 | 90.44 |
+| After warmup, MB | 108.25 | 99.63 |
+| Peak after completed frames, MB | 124.47 | 113.02 |
+| Return, MB | 121.59 | 110.25 |
+| First frame, ms | 233.84 | 204.20 |
+| CPU through commit, ms | 3.629 | 3.300 |
+| Submission, ms | 1.634 | 1.247 |
+| GPU, ms | 2.935 | 2.665 |
+| Frame, ms | 7.187 | 7.163 |
+| Frame p95, ms | 21.983 | 22.102 |
+
+Both native executables produced the same 121 BGRA digests, texture bindings,
+resident mip levels and uploads in the paired audit. The optimized one also
+passed with Metal API validation. Six independently captured BGRA frames
+matched. Repeats can still vary. The control reproduced the alternate
+initial digest twice in three extra runs. A separate integration test
+showed a few changed pixels in one of six replays, up to 7/255 per
+channel. Seven diagnostic replays with geometry and shadow readback
+matched throughout. The strict hash gate is unchanged.
+
+A three-lap check returned at 111.20, 111.36 and 111.95 MB. A 16-bit
+shadow experiment changed all 121 frames and was rejected.
+
+A separate five-pair game comparison measured 390.37 MB and 12.05 ms for
+SceneKit and 113.57 MB and 6.88 ms for Metal. The strict comparison with
+the game still failed at 0.900% of pixels beyond 8/255. The earlier
+texture measurements and their corresponding game comparison follow.
+
+### Earlier SceneKit and Metal comparison
+
 | Measurement | SceneKit | Direct Metal |
 | --- | ---: | ---: |
 | First frame, ms | 2,214 | 214 |
@@ -173,14 +267,14 @@ and 10.88 MB in the native process.
 ### Texture changes against the previous Metal renderer
 
 A separate five-pair run alternated the previous native renderer at
-`b49fc35b` with this version. All 121 BGRA frame hashes matched the
+`b49fc35b` with `ed0d601b`. All 121 BGRA frame hashes matched the
 rebuilt control. The original renderer also produced a second hash on
 frame 0 in an earlier run. Frames 1–120 agreed in every control. The six
 saved RGB views matched the previous Metal captures pixel for pixel.
 This route does not establish full-resolution equivalence for closer views
 of the smaller graffiti pages.
 
-| Measurement | Previous Metal | Current Metal |
+| Measurement | Before mip streaming | After mip streaming |
 | --- | ---: | ---: |
 | Packed texture payload, MB | 65.46 | 52.41 |
 | First-view textures resident / bound | 257 / 245 | 205 / 205 |
@@ -205,7 +299,7 @@ texture chains in either pack. Two faces of the street reflection cube
 share 349,524 bytes of identical content. The GPU needs six faces to
 sample the cube. Other repeated mip blocks total 432 bytes.
 
-The on-disk review library contains 611 models (10.70 MB with headers),
+The `ed0d601b` review library contains 611 models (10.70 MB with headers),
 a 1.07 MB spatial index, 52.41 MB of texture data and 0.48 MB of material
 and palette tables. The two game plans add 0.32 MB for housing and 2.67 MB
 for terrain. Together these files total 67.64 MB. The intermediate export

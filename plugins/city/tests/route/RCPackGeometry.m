@@ -92,7 +92,7 @@ NSData *RCPackGeometry(SCNGeometry *geometry, uint32_t (^materialID)(SCNMaterial
     memcpy(bytes + sizeof(header), parts, (NSUInteger)header.partCount * sizeof(RCPPart));
     free(parts);
     uint8_t *vertices = bytes + sizeof(header) + (NSUInteger)header.partCount * sizeof(RCPPart);
-    RCWriteVertices(vertices,&header,position,normal,uv,color);
+    RCWriteVertices(vertices,&header,position,normal,uv,color,NULL);
     uint8_t *indices = bytes + indexStart;
     NSUInteger cursor = 0;
     for (SCNGeometryElement *element in geometry.geometryElements) {

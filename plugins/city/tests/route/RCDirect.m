@@ -19,7 +19,6 @@ typedef struct {
 @interface RCBuffer : NSObject {
 @public
     id<MTLBuffer> data;
-    RCPDecode decode;
     const RCPPart *parts;
     float *texelSize;
     uint32_t vertices,indices;
@@ -40,7 +39,8 @@ static float TexelSize(RCBuffer *buffer,RCPPart part,simd_float2 step) {
     const uint8_t *base=buffer->data.contents;
     const RCPMeshHeader *h=(const RCPMeshHeader *)base;
     const uint8_t *src=base+buffer->indices+part.offset;
-    RCPDecode d=buffer->decode;
+    simd_float3 extent=RCPVector(h->extent);
+    simd_float2 uvExtent={h->uvExtent[0],h->uvExtent[1]};
     float maximum=0;
     for (uint32_t i=0;i<part.count;i+=3) {
         simd_float3 p[3];
@@ -48,11 +48,11 @@ static float TexelSize(RCBuffer *buffer,RCPPart part,simd_float2 step) {
         for (int j=0;j<3;j++) {
             uint32_t index=part.width==2 ? ((const uint16_t *)src)[i+j] : ((const uint32_t *)src)[i+j];
             if (index>=h->vertices) Require(NO,@"Invalid triangle index");
-            const uint8_t *row=base+buffer->vertices+(size_t)index*d.stride;
+            const uint8_t *row=base+buffer->vertices+(size_t)index*h->stride;
             const uint16_t *q=(const uint16_t *)row;
-            p[j]=(simd_float3){q[0],q[1],q[2]}*(d.extent.xyz/65535.f);
-            if (d.flags&RCPWideUV) memcpy(&uv[j],row+12,sizeof(uv[j]));
-            else uv[j]=(simd_float2){q[5],q[6]}*(d.uv.zw/65535.f);
+            p[j]=(simd_float3){q[0],q[1],q[2]}*(extent/65535.f);
+            if (h->flags&RCPWideUV) memcpy(&uv[j],row+12,sizeof(uv[j]));
+            else uv[j]=(simd_float2){q[5],q[6]}*(uvExtent/65535.f);
         }
         simd_float3 a=p[1]-p[0],b=p[2]-p[0];
         simd_float2 u=uv[1]-uv[0],v=uv[2]-uv[0];
@@ -72,10 +72,12 @@ static void BindLayout(RCBuffer *buffer,RCMetalMaterials *palette) {
     buffer->parts=(const RCPPart *)(h+1);
     buffer->vertices=(uint32_t)(sizeof(*h)+h->partCount*sizeof(RCPPart));
     buffer->indices=(buffer->vertices+h->vertices*h->stride+3)&~3u;
+    if (h->flags&RCPIndexedColor) {
+        Require((h->stride==16 || h->stride==20) && (uint64_t)buffer->indices+h->indexBytes<buffer->data.length &&
+                buffer->data.length<=UINT32_MAX,@"Invalid indexed vertex layout");
+        buffer->indices=(uint32_t)(buffer->data.length-h->indexBytes);
+    }
     Require((uint64_t)buffer->indices+h->indexBytes==buffer->data.length,@"Invalid buffer layout");
-    buffer->decode=(RCPDecode){.low=simd_make_float4(RCPVector(h->low),0),
-        .extent=simd_make_float4(RCPVector(h->extent),0),
-        .uv={h->uvLow[0],h->uvLow[1],h->uvExtent[0],h->uvExtent[1]},.stride=h->stride,.flags=h->flags};
     for (unsigned i=0;i<buffer->count;i++) {
         RCPPart p=buffer->parts[i];
         Require((p.width==2 || p.width==4) && !(p.count%3) && p.offset<=h->indexBytes &&
@@ -219,14 +221,9 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     _used=[NSMutableIndexSet indexSet]; _next=[NSMutableIndexSet indexSet];
     _heaps=[NSMutableArray array];
     _center=(simd_int2){-1,-1};
-    _palette=[[RCMetalMaterials alloc] initWithDevice:device queue:queue directory:directory];
+    _palette=[[RCMetalMaterials alloc] initWithDevice:device directory:directory];
     _tile=[_palette texture:_world->sky];
-    NSString *source=[NSString stringWithContentsOfFile:@"plugins/sky/shaders/HorizonTileSky.metal" encoding:NSUTF8StringEncoding error:NULL];
-    NSString *packed=[NSString stringWithContentsOfFile:@"plugins/city/tests/route/Packed.metal" encoding:NSUTF8StringEncoding error:NULL];
-    source=[source stringByAppendingString:packed];
-    NSError *error=nil;
-    id<MTLLibrary> lib=[device newLibraryWithSource:source options:nil error:&error];
-    if (!lib) [NSException raise:@"CitySky" format:@"%@",error];
+    id<MTLLibrary> lib=_palette.library;
     _sky=Pipeline(device,lib,YES); _caster=Pipeline(device,lib,NO);
     _background=Depth(device,MTLCompareFunctionAlways,NO);
     _depth=Depth(device,MTLCompareFunctionGreaterEqual,YES);
@@ -277,7 +274,9 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
             return [heap newBufferWithLength:size options:options];
     MTLHeapDescriptor *desc=[MTLHeapDescriptor new];
     desc.storageMode=MTLStorageModeShared;
-    desc.size=MAX(1u<<20,layout.size);
+    // Bound stranded space as 100 m cells turn over. Large meshes get
+    // their own full allocation when no existing free range will fit.
+    desc.size=MAX(1u<<19,layout.size);
     id<MTLHeap> heap=[_device newHeapWithDescriptor:desc];
     Require(heap!=nil,@"Cannot allocate city heap");
     [_heaps addObject:heap];
@@ -490,49 +489,78 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         [encoder setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
         [encoder setFragmentTexture:_sunMap atIndex:1];
     }
-    id<MTLRenderPipelineState> previous=nil;
+    [encoder setFragmentBuffer:_palette.uniforms offset:0 atIndex:2];
+    NSUInteger stride=_palette.uniformStride;
+    __unsafe_unretained id<MTLRenderPipelineState> previous=nil;
+    uint32_t lastMaterial=UINT32_MAX;
+    unsigned lastCull=UINT_MAX,lastDepth=UINT_MAX,lastSampler=UINT_MAX,lastUniform=UINT_MAX;
+    BOOL worldSpace=NO;
     const RCDraw *draws=_draws.bytes;
     NSUInteger count=_draws.length/sizeof(RCDraw);
     for (NSUInteger i=0;i<count;i++) {
         const RCDraw *draw=&draws[i];
         if (shadow ? !draw->shadow : !draw->camera) continue;
+        BOOL transformBound=NO;
         for (RCBuffer *buffer=_resident[draw->mesh];buffer;buffer=buffer->next) {
             BOOL bound=NO;
             for (unsigned j=0;j<buffer->count;j++) {
                 const RCPPart *part=&buffer->parts[j];
                 if (shadow && part->noShadow) continue;
-                RCDrawState state=[_palette state:part->material];
-                if (!shadow && state.blend!=translucent) continue;
-                RCSurface *surface=(!shadow || state.alphaTest) ? [_palette surface:part->material] : nil;
+                RCPMaterial state=[_palette material:part->material];
+                if (!shadow && !!(state.flags&RCPBlend)!=translucent) continue;
+                BOOL sampled=!shadow || (state.flags&RCPCutout);
                 if (!bound) {
-                    if (shadow) {
-                        simd_float4x4 clip=simd_mul(_frame.light,draw->model);
-                        [encoder setVertexBytes:&clip length:sizeof(clip) atIndex:1];
-                    } else {
-                        RCNode node={0};
-                        node.modelViewTransform=simd_mul(_frame.viewTransform,draw->model);
-                        node.normalTransform=simd_transpose(simd_inverse(node.modelViewTransform));
-                        [encoder setVertexBytes:&node length:sizeof(node) atIndex:2];
+                    // Procedural pieces are in world space. Bind their
+                    // shared identity transform once per consecutive run.
+                    BOOL world=draw->mesh>=_world->meshCount;
+                    if (!transformBound && !(world && worldSpace)) {
+                        if (shadow) {
+                            simd_float4x4 clip=simd_mul(_frame.light,draw->model);
+                            [encoder setVertexBytes:&clip length:sizeof(clip) atIndex:1];
+                        } else {
+                            RCNode node={0};
+                            node.modelViewTransform=simd_mul(_frame.viewTransform,draw->model);
+                            node.normalTransform=simd_transpose(simd_inverse(node.modelViewTransform));
+                            [encoder setVertexBytes:&node length:sizeof(node) atIndex:2];
+                        }
+                        transformBound=YES;
+                        worldSpace=world;
                     }
                     [encoder setVertexBuffer:buffer->data offset:buffer->vertices atIndex:0];
-                    [encoder setVertexBytes:&buffer->decode length:sizeof(RCPDecode) atIndex:3];
+                    [encoder setVertexBuffer:buffer->data offset:0 atIndex:3];
                     bound=YES;
                 }
-                [encoder setCullMode:(MTLCullMode)state.cull];
-                id<MTLRenderPipelineState> pipeline=shadow ? (state.alphaTest ? surface->cutout : _caster) : surface->pipeline;
-                if (previous!=pipeline) {
-                    [encoder setRenderPipelineState:pipeline];
-                    previous=pipeline;
-                }
-                if (!shadow) [encoder setDepthStencilState:surface->writesDepth ? _depth : _transparent];
-                if (surface) {
-                    [encoder setFragmentBytes:&surface->uniforms length:sizeof(RCUniforms) atIndex:2];
-                    [encoder setFragmentSamplerState:surface->sampler atIndex:0];
-                    NSUInteger slot=0;
-                    for (id<MTLTexture> texture in surface->maps) {
-                        [encoder setFragmentTexture:texture atIndex:slot ? slot+1 : 0];
-                        if (shadow) break;
-                        slot++;
+                if (part->material!=lastMaterial) {
+                    lastMaterial=part->material;
+                    unsigned cull=state.flags&RCPCullMask;
+                    if (lastCull!=cull) {
+                        [encoder setCullMode:(MTLCullMode)cull];
+                        lastCull=cull;
+                    }
+                    RCBindings bindings={0};
+                    if (sampled) bindings=[_palette bindings:part->material shadow:shadow];
+                    __unsafe_unretained id<MTLRenderPipelineState> pipeline=shadow ? (sampled ? bindings.cutout : _caster) : bindings.pipeline;
+                    if (previous!=pipeline) {
+                        [encoder setRenderPipelineState:pipeline];
+                        previous=pipeline;
+                    }
+                    unsigned depth=state.flags&RCPWritesDepth;
+                    if (!shadow && lastDepth!=depth) {
+                        [encoder setDepthStencilState:depth ? _depth : _transparent];
+                        lastDepth=depth;
+                    }
+                    if (sampled) {
+                        if (lastUniform!=state.uniforms) {
+                            [encoder setFragmentBufferOffset:stride*state.uniforms atIndex:2];
+                            lastUniform=state.uniforms;
+                        }
+                        if (lastSampler!=state.sampler) {
+                            [encoder setFragmentSamplerState:bindings.sampler atIndex:0];
+                            lastSampler=state.sampler;
+                        }
+                        NSUInteger count=shadow ? 1 : state.mapCount;
+                        for (NSUInteger slot=0;slot<count;slot++)
+                            [encoder setFragmentTexture:bindings.textures[bindings.maps[slot]] atIndex:slot ? slot+1 : 0];
                     }
                 }
                 [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:part->count
@@ -586,8 +614,13 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
 }
 
 - (RCPStats)stats {
-    __block RCPStats stats=_stats;
+    RCPStats stats=[self resourceStats];
     _stats.entered=_stats.exited=0;
+    return stats;
+}
+
+- (RCPStats)resourceStats {
+    __block RCPStats stats=_stats;
     stats.textures=_palette.textureBytes;
     stats.indexFile=_index.length;
     for (id<MTLHeap> heap in _heaps) stats.heaps+=heap.size;
@@ -596,9 +629,36 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
             const RCPMeshHeader *h=buffer->data.contents;
             stats.vertices+=(uint64_t)h->vertices*h->stride;
             stats.indices+=h->indexBytes;
+            stats.vertexCount+=h->vertices;
+            for (unsigned j=0;j<h->partCount;j++) stats.indexCount+=buffer->parts[j].count;
+            if (h->flags&RCPIndexedColor)
+                stats.colorTables+=buffer->indices-buffer->vertices-(uint64_t)h->vertices*h->stride;
+            stats.geometry+=buffer->data.length;
+            if (i<self->_world->meshCount) stats.modelBytes+=buffer->data.length;
             stats.activeMeshes++;
         }
     }];
+    return stats;
+}
+
+// Diagnostic pass only. Do not retain resources, issue commands or consume
+// the streaming counters used by the timed route.
+- (RCPStats)memoryStats {
+    RCPStats stats=[self resourceStats];
+    stats.skyIndices=_skyIndices.allocatedSize;
+    stats.shadow=_sunMap.allocatedSize;
+    stats.drawList=_active.length+_draws.length+_pending.length;
+    for (id<MTLHeap> heap in _heaps) stats.heapUsed+=heap.usedSize;
+    [_palette collectMemory:&stats];
+    const RCDraw *draws=_draws.bytes;
+    for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
+        const RCDraw *draw=&draws[i];
+        for (RCBuffer *b=_resident[draw->mesh];b;b=b->next) {
+            if (draw->camera) stats.drawCalls+=b->count;
+            if (draw->shadow) for (unsigned j=0;j<b->count;j++)
+                if (!b->parts[j].noShadow) stats.shadowCalls++;
+        }
+    }
     return stats;
 }
 @end

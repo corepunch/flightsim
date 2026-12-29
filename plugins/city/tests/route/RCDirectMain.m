@@ -3,6 +3,7 @@
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 #import <malloc/malloc.h>
+#import <poll.h>
 #import <unistd.h>
 #import <math.h>
 #import <stdlib.h>
@@ -70,19 +71,45 @@ static NSString *RCFrameDigest(id<MTLTexture> texture,NSMutableData *readback) {
     return @(hex);
 }
 
-int main(int argc, const char **argv) {
+// The observer reads only completed frames, after their autorelease pool
+// drains. An optional pipe handshake lets footprint inspect this same step.
+static void RCMemory(int step,int frame,id<MTLDevice> device,RCDirect *renderer,
+                     id<MTLTexture> color,id<MTLTexture> depth,BOOL observe) {
+    RCPStats s={0};
+    if (renderer) @autoreleasepool { s=[renderer memoryStats]; }
+    task_vm_info_data_t vm={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    RCRequire(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS &&
+              count>=TASK_VM_INFO_REV3_COUNT,@"Cannot read process ledger");
+    malloc_statistics_t heap={0};
+    malloc_zone_statistics(NULL,&heap);
+    printf("step=%d frame=%d phys=%llu high_water=%lld graphics=%lld compressed=%llu "
+           "malloc=%zu malloc_reserved=%zu metal=%zu color=%zu depth=%zu shadow=%llu "
+           "textures=%llu texture_count=%u vertices=%llu indices=%llu geometry=%llu "
+           "vertex_count=%llu index_count=%llu color_tables=%llu "
+           "model_bytes=%llu heap_used=%llu heaps=%llu sky_indices=%llu uniforms=%llu "
+           "meshes=%llu draws=%u shadow_draws=%u draw_list=%llu pipelines=%u index_file=%llu\n",
+           step,frame,vm.phys_footprint,vm.ledger_phys_footprint_peak,vm.ledger_tag_graphics_footprint,
+           vm.compressed,heap.size_in_use,heap.size_allocated,device.currentAllocatedSize,
+           color.allocatedSize,depth.allocatedSize,s.shadow,s.textures,s.textureCount,s.vertices,s.indices,
+           s.geometry,s.vertexCount,s.indexCount,s.colorTables,s.modelBytes,s.heapUsed,s.heaps,s.skyIndices,s.uniforms,s.activeMeshes,
+           s.drawCalls,s.shadowCalls,s.drawList,s.programs,s.indexFile);
+    fflush(stdout);
+    if (observe) {
+        struct pollfd input={.fd=STDIN_FILENO,.events=POLLIN};
+        RCRequire(poll(&input,1,20000)>0 && getchar()=='\n',@"Missing memory observer");
+    }
+}
+
+static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommandQueue> queue,
+                   double launch,BOOL memory,BOOL observe) {
     @autoreleasepool {
         BOOL capture = argc == 4 && !strcmp(argv[3], "--capture");
         BOOL residency = argc == 4 && !strcmp(argv[3], "--residency");
         BOOL inventory = argc == 4 && !strcmp(argv[3], "--inventory");
         BOOL textures = argc == 4 && !strcmp(argv[3], "--textures");
-        RCRequire(argc == 3 || capture || residency || inventory || textures,
-                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures]");
-        double launch = RCTimeMS();
-        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        RCRequire(device != nil, @"Metal unavailable");
-        id<MTLCommandQueue> queue = [device newCommandQueue];
-        RCRequire(queue != nil, @"Cannot create Metal queue");
+        RCRequire(argc == 3 || capture || residency || inventory || textures || memory,
+                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures | --memory [--observe]]");
         NSString *output = @(argv[2]);
         NSError *error = nil;
         RCRequire([NSFileManager.defaultManager createDirectoryAtPath:output
@@ -90,8 +117,12 @@ int main(int argc, const char **argv) {
             error.localizedDescription ?: @"Cannot create output directory");
         if (inventory) RCInventory(-2, (RCPStats){0}, device);
         NSString *pack = @"build/CityRoute/Pack";
-        RCDirect *renderer = [[RCDirect alloc] initWithDevice:device queue:queue directory:pack map:@(argv[1])];
+        RCDirect *renderer;
+        @autoreleasepool {
+            renderer = [[RCDirect alloc] initWithDevice:device queue:queue directory:pack map:@(argv[1])];
+        }
         RCRequire(renderer != nil, @"Cannot open native city pack");
+        if (memory) RCMemory(-2,-1,device,renderer,nil,nil,observe);
 
         MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
             texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
@@ -101,7 +132,10 @@ int main(int argc, const char **argv) {
         id<MTLTexture> color = [device newTextureWithDescriptor:descriptor];
         RCRequire(color != nil, @"Cannot allocate color target");
         descriptor.pixelFormat = MTLPixelFormatDepth32Float;
-        descriptor.storageMode = MTLStorageModePrivate;
+        // The depth attachment is only tested inside the color pass and
+        // discarded at its end. Tile GPUs need no memory backing for it.
+        descriptor.storageMode = [device supportsFamily:MTLGPUFamilyApple1] ?
+            MTLStorageModeMemoryless : MTLStorageModePrivate;
         descriptor.usage = MTLTextureUsageRenderTarget;
         id<MTLTexture> depth = [device newTextureWithDescriptor:descriptor];
         RCRequire(depth != nil, @"Cannot allocate depth target");
@@ -115,6 +149,7 @@ int main(int argc, const char **argv) {
         pass.depthAttachment.storeAction = MTLStoreActionDontCare;
         pass.depthAttachment.clearDepth = 1;
 
+        if (memory) RCMemory(-1,-1,device,renderer,color,depth,observe);
         enum { Warmup = 12 };
         int laps = residency ? 3 : 1;
         double firstMS = 0, cpu[SCIRouteFrames], submit[SCIRouteFrames];
@@ -181,6 +216,7 @@ int main(int argc, const char **argv) {
                            (iteration - Warmup + 1) / SCIRouteFrames, finish, finishGPU);
             }
             peak = MAX(peak, footprint);
+            if (memory) RCMemory(iteration,frame,device,renderer,color,depth,observe);
         }
         if (textures) {
             NSString *file=[output stringByAppendingPathComponent:@"texture-frames.json"];
@@ -189,7 +225,7 @@ int main(int argc, const char **argv) {
                       error.localizedDescription ?: @"Cannot write texture audit");
             return 0;
         }
-        if (residency) return 0;
+        if (residency || memory) return 0;
         RCRequire(!capture || shot == SCIShotCount, @"Not all route views were captured");
         double sorted[SCIRouteFrames];
         memcpy(sorted, wall, sizeof(wall));
@@ -203,5 +239,25 @@ int main(int argc, const char **argv) {
                firstMS, RCMedian(cpu), RCMedian(submit), RCMedian(gpu), RCMedian(wall),
                sorted[(int)ceil(SCIRouteFrames * .95) - 1], sorted[SCIRouteFrames - 1]);
         return 0;
+    }
+}
+
+int main(int argc,const char **argv) {
+    @autoreleasepool {
+        BOOL observe=argc==5 && !strcmp(argv[4],"--observe");
+        BOOL memory=(argc==4 || observe) && !strcmp(argv[3],"--memory");
+        double launch=RCTimeMS();
+        id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+        RCRequire(device!=nil,@"Metal unavailable");
+        int status;
+        @autoreleasepool {
+            __attribute__((objc_precise_lifetime)) id<MTLCommandQueue> queue=[device newCommandQueue];
+            RCRequire(queue!=nil,@"Cannot create Metal queue");
+            if (memory) RCMemory(-3,-1,device,nil,nil,nil,observe);
+            status=RCRoute(argc,argv,device,queue,launch,memory,observe);
+            if (memory) RCMemory(-4,-1,device,nil,nil,nil,observe);
+        }
+        if (memory) RCMemory(-5,-1,device,nil,nil,nil,observe);
+        return status;
     }
 }
