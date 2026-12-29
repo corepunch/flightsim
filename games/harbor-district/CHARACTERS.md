@@ -80,29 +80,33 @@ baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,078–3,764 triangles (player 3,414). No extra runtime
 material or extra texture allocation was added for hair. The fourteen models
-and 27 cooked clips total about 5.2 MB, including all animations and
+and 28 cooked clips total about 5.2 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
 ## Motion provenance and timing
 
-[mixamo_motion.py](tools/characters/mixamo_motion.py) converts six approved
+[mixamo_motion.py](tools/characters/mixamo_motion.py) converts seven approved
 Adobe Mixamo takes offline onto the shared rig. It transfers segment
-directions, fits the walk to the wardrobe and aligns the soles to the ground.
+directions, fits each walk to its wardrobe and grounds the cooked shoe soles.
 The source catalogue and local-cache hash/recovery
 instructions are [here](tools/characters/mixamo/README.md). Adobe permits
 royalty-free motion use in video games; these are not CC0 source files. The
 current cook never loads San Andreas motion caches. The old male `run-civi`
 track and SA cache reader are superseded and removed from the current tree.
 
-All actors share Walking. The former Unarmed Walk Forward take spread the
-ankles beyond the hip joints. [arm_clearance.py](tools/characters/arm_clearance.py)
-measures the forearm and hand against every clothed torso at each step.
-The cooker smooths the smallest feasible elbow angles across the loop
-and bakes two upper-arm tracks. The source leg motion and stride timing
-stay intact. There are no per-actor pose offsets or runtime limb solves for walking.
-The male family uses Catwalk Idle 01 and Standard Run. The female
-family uses Female Idle and Jogging.
+The male family uses Catwalk Idle 01, Walking and Standard Run. The
+female family uses Female Idle, Unarmed Walk Forward and Jogging.
+[walk_posture.py](tools/characters/walk_posture.py) fits the crouched take
+to the standing posture of Female Idle. It transfers the relaxed elbow
+bend and shoulder height, then fits the knees to narrower foot tracks.
+Both tracks retain their original forward and vertical travel, foot roll
+and contact timing. The 41-frame female loop preserves its own pelvis
+sway and shoulder motion. The male loop runs for 37 frames.
+
+[arm_clearance.py](tools/characters/arm_clearance.py) fits each family's
+arm swing against the clothed meshes in that family. All adjustments are
+baked offline into the two walk clips. Actors keep their own stride phase.
 
 The approved Unarmed Jump remains a 30 Hz one-shot on the player; physics
 provides the gameplay ballistic rise. The punch is an original authored
@@ -121,8 +125,9 @@ duplicate reversed animation assets are shipped.
 
 The motion catalogue stores measured flat-stance toe speeds and phase
 on the converted skeleton, not the original source-character stride length.
-At reference rig scale everyone walks at ~1.07 m/s. The male run covers
-~4.42 m/s and the female jog ~1.98 m/s. The jog has three strides.
+At reference rig scale the male family walks at ~1.07 m/s and runs at
+~4.42 m/s. The female family walks at ~1.00 m/s and jogs at ~1.98 m/s.
+The jog has three strides.
 `HMotionSet` selects each appearance’s family. HPeople independently clocks
 and phase-matches the selected walk/run streams. Per-character idles and
 locomotion phases are staggered, and no bind A/T-pose is presented between
@@ -190,7 +195,7 @@ cooker removes obsolete exit assets, and the independently calculated
 fit catalogue must match every current vehicle before the game loads.
 
 The package test checks exact rig signatures, atlas counts, finite geometry,
-triangles, seam weights, source conversion, walk stance and arm clearance,
+triangles, seam weights, sleeve alignment, source conversion, walk stance, elbow bend, arm clearance,
 planted soles, measured seat/door contact, exact mirrored final poses, and the actual cast/roof/rim fit catalogue. The native
 review renders actual runtime SceneKit models: `check-people-render.sh
 <output-directory> --cast`, or use the isolated review entry point. Keep

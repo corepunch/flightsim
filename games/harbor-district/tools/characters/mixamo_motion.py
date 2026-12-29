@@ -10,12 +10,13 @@ import numpy as np
 
 from wardrobe_actions import aim
 from arm_clearance import fit_walk
+from walk_posture import standing_walk
 
 SOURCE = Path(__file__).with_name('mixamo')
 TAKES = {'idle':'idle-male','walk':'walk-male','run':'run-male','jump':'jump',
-         'idle-female':'idle-female','run-female':'run-female'}
+         'idle-female':'idle-female','walk-female':'walk','run-female':'run-female'}
 MOVEMENT={'walk':('male','walk'),'run':('male','run'),
-          'run-female':('female','run')}
+          'walk-female':('female','walk'),'run-female':('female','run')}
 
 
 def read_take(slot):
@@ -53,27 +54,20 @@ def read_take(slot):
     return dict(zip(names,bind[:,:3,3])),dict(zip(names,rotations.swapaxes(0,1))),offset
 
 
-def align_soles(rig, world, positions, offset, slot):
-    """Match the wardrobe outsole to the floor without editing any joint rotation."""
-    from garments import basemesh
-    from shoes import sneaker
-    from garment_rig import weights
-    model = basemesh()
-    sole = {}
-    for side in (-1,1):
+def align_soles(rig, world, positions, offset, slot, model):
+    """Align the feet using the shipped reference mesh and its skin weights."""
+    p,j,weights,_=model
+    sole={}
+    for side,sign in [('L_',1),('R_',-1)]:
         heights=[]
-        for point in sneaker(model,side)[0]:
-            if point[2]>.001:
-                continue
-            x,y,z = point
-            vertex = np.array([x,z,-y])*.01
-            height = np.zeros(len(offset))
-            for joint,w in zip(*weights(point,'shoes')):
+        for i in np.flatnonzero((p[:,1]==0)&(sign*p[:,0]>0)):
+            height=np.zeros(len(offset))
+            for joint,w in zip(j[i],weights[i]):
                 if w:
-                    name = rig.names[joint]
-                    height += w*(positions[name][:,1]+world[name][:,1]@(vertex-rig.points[name]))
+                    name=rig.names[joint]
+                    height+=w*(positions[name][:,1]+world[name][:,1]@(p[i]-rig.points[name]))
             heights.append(height)
-        sole['L_' if side>0 else 'R_']=np.min(heights,axis=0)
+        sole[side]=np.min(heights,axis=0)
     floor=np.minimum(sole['L_'],sole['R_'])
     if slot.startswith('run') or slot=='jump':
         floor=np.minimum(floor,0.) # Preserve source airborne frames.
@@ -102,6 +96,11 @@ def retarget(rig,slot):
         world[side+'Foot'] = source[prefix+'Foot']
         world[side+'Toe0'] = source[prefix+'ToeBase']
 
+    return world,offset
+
+
+def pose(rig,tracks,offset):
+    world=tracks.copy()
     # Unmatched helpers follow their parent. Convert world rotations to
     # parent-relative rotations once, then use the native wardrobe joint axes.
     local = np.tile(np.eye(3),(len(offset),len(rig.names),1,1))
@@ -121,16 +120,25 @@ def retarget(rig,slot):
         else:
             parent = rig.names[rig.parents[i]]
             positions[name] = positions[parent]+world[parent]@(p-rig.points[parent])
-    return local,world,positions,offset
+    return local,world,positions
 
 
-def transfer(rig,slot,*,details=False,wardrobe=None):
-    local,world,positions,offset=retarget(rig,slot)
-    if slot=='walk':
-        if wardrobe is None:
-            raise ValueError('Walk fitting requires the cooked wardrobe')
-        fit_walk(rig,local,world,positions,wardrobe)
-    soles=align_soles(rig,world,positions,offset,slot)
+def transfer(rig,slot,*,wardrobe,details=False):
+    from cast_design import manifest
+    tracks,offset=retarget(rig,slot)
+    local,world,positions=pose(rig,tracks,offset)
+    soles=align_soles(rig,world,positions,offset,slot,wardrobe['player'])
+    if slot=='walk-female':
+        idle,shift=retarget(rig,'idle-female')
+        _,idle,standing=pose(rig,idle,shift)
+        p=wardrobe['player'][0]
+        width=np.ptp(p[(p[:,1]==0)&(p[:,0]>0),0])
+        standing_walk(rig,tracks,positions,offset,(idle,standing),soles,width)
+        local,world,positions=pose(rig,tracks,offset)
+    if slot in ('walk','walk-female'):
+        family,_=MOVEMENT[slot]
+        models=(wardrobe[row['key']] for row in manifest() if row['motion']==family)
+        fit_walk(rig,local,world,positions,models)
     if slot!='jump':
         local[-1],offset[-1] = local[0],offset[0]
     result=rig.clip(local,offset)

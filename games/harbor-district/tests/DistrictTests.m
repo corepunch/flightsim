@@ -198,7 +198,8 @@ static void CheckMotions(void) {
     HCheck([set.idle isEqual:@"idle"] && [set.jump isEqual:@"jump"]);
     HCheck([set.walk.take isEqual:@"walk"] && [set.run.take isEqual:@"run"]);
     HMotionSet *female=set.female;
-    HCheck([female.idle isEqual:@"idle-female"] && female.walk==set.walk && [female.run.take isEqual:@"run-female"]);
+    HCheck([female.idle isEqual:@"idle-female"] && [female.walk.take isEqual:@"walk-female"] &&
+           female.walk.strides==1 && [female.run.take isEqual:@"run-female"]);
     HCheck(female.run.strides==3 && set.run.strides==1);
     HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==13);
     HCheck([set.civilianCast[11] isEqual:@"otis"] && [set.civilianCast.lastObject isEqual:@"inez"]);
@@ -206,7 +207,7 @@ static void CheckMotions(void) {
     for (NSString *key in @[@"player",@"street",@"local",@"hoodie",@"cruz",@"drew",@"hank",@"rico",@"otis"]) HCheck([set motionForAppearance:key]==set);
     HCheck(![set motionForAppearance:@"unknown"] && fabsf(HAppearanceHeight(@"ruth")-1.6f)<.0001f);
     HCheck(fabsf(HAppearanceHeight(@"inez")-1.71f)<.0001f);
-    for (NSString *take in @[set.idle,set.walk.take,set.run.take,female.idle,female.run.take,
+    for (NSString *take in @[set.idle,set.walk.take,set.run.take,female.idle,female.walk.take,female.run.take,
                               set.jump,@"punch",@"seat-driver",@"seat-passenger"]) {
         NSURL *clip=[people URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
         HCheck([clip checkResourceIsReachableAndReturnError:NULL]);

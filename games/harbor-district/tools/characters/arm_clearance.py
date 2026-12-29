@@ -1,4 +1,4 @@
-"""Fit one continuous arm swing to the wardrobe at cook time."""
+"""Fit an arm swing to the outfits using that walk at cook time."""
 import numpy as np
 
 from wardrobe_actions import rz
@@ -81,7 +81,7 @@ def smooth_loop(bounds):
 
 
 def fit_walk(rig, local, world, positions, models):
-    """Bake the shared clearance into just the two upper-arm tracks."""
+    """Bake the family’s clearance into the two upper-arm tracks."""
     # The last sample repeats the first. Measure each pose once.
     skin = np.tile(np.eye(4), (len(local)-1, len(rig.names), 1, 1))
     for k, name in enumerate(rig.names):

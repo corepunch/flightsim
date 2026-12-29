@@ -3,6 +3,12 @@
   "jump": "jump",
   "female": {
     "idle": "idle-female",
+    "walk": {
+      "take": "walk-female",
+      "strides": 1,
+      "leftStance": 0.474046,
+      "metresPerSecond": 0.999312
+    },
     "run": {
       "take": "run-female",
       "strides": 3,

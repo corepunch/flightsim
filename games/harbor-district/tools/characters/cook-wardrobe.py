@@ -44,7 +44,7 @@ def main():
                 usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,texture)
     manifest = dict(idle='idle',jump='jump',female={'idle':'idle-female'},cast=cast_design.manifest())
     source = fit_vehicle_cast.wardrobe_directory(out)
-    wardrobe = (fit_vehicle_cast.mesh(source/(key+'.usdz'),rig,triangles=True) for key in bind_wardrobe.CAST)
+    wardrobe = {key:fit_vehicle_cast.mesh(source/(key+'.usdz'),rig,triangles=True) for key in bind_wardrobe.CAST}
     for name in mixamo_motion.TAKES:
         clip,positions,soles = mixamo_motion.transfer(rig,name,details=True,wardrobe=wardrobe)
         usd.cook(rig.usd(clip=clip),name+'.usdz',out)
@@ -56,7 +56,6 @@ def main():
     (out/'motions.json').write_text(json.dumps(manifest,indent=2)+'\n')
     # Retire superseded tracks in an existing output directory.
     (out/'run-civi.usdz').unlink(missing_ok=True)
-    (out/'walk-female.usdz').unlink(missing_ok=True)
     original_doors.cook(rig,args.vehicles,out)
 
 

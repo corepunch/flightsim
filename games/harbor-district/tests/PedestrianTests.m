@@ -549,7 +549,7 @@ static void CheckCharacterPlayback(void) {
     person.speed = 1.2;
     [actor apply:person driverTake:nil progress:0 dt:.07];
     SCNAnimationPlayer *walk = Motion(actor, @"walk");
-    HCheck(fabs(walk.animation.duration-37.0/30)<.001);
+    HCheck(fabs(walk.animation.duration-41.0/30)<.001);
     double walkOffset = walk.animation.timeOffset;
     HCheck(fabs(walk.blendFactor - .5) < .001);
     HSkinnedPerson *other = [HSkinnedPerson make:@"woman"];
@@ -575,22 +575,23 @@ static void CheckCharacterPlayback(void) {
     [other apply:walker driverTake:nil progress:0 dt:.2];
     HCheck(Motion(other, @"punch").blendFactor == 1);
 
-    // At the same initial phase and speed relative to height, every NPC
-    // samples the shared walk at the same time. Idle and run vary by family.
+    // At the same initial phase and speed relative to height, each family
+    // samples its own walk at the same time. Idle and run also vary by family.
     HMotionSet *motions=[HMotionSet load:[HDataDirectory() URLByAppendingPathComponent:@"people"] error:NULL];
     HCheck(motions.female);
-    double sharedOffset = NAN;
+    double familyOffset[2] = {NAN,NAN};
     for (NSString *look in HCivilianCast()) {
         HSkinnedPerson *model=[HSkinnedPerson make:look];HCheck(model);
         BOOL female=[motions motionForAppearance:look]==motions.female;
+        int family=female?1:0;
         HCheck(fabs(Motion(model,@"idle").animation.duration-(female?300.:133.)/30)<.001);
         HPerson *samePhase = Person(@"shared-walk", (simd_float2){0,0}, 0, look);
         samePhase.speed = 1.2f * HAppearanceHeight(look) / 1.79f;
         [model apply:samePhase driverTake:nil progress:0 dt:.07];
-        SCNAnimation *sharedWalk = Motion(model,@"walk").animation;
-        HCheck(fabs(sharedWalk.duration-37.0/30)<.001);
-        if (isnan(sharedOffset)) sharedOffset = sharedWalk.timeOffset;
-        HCheck(fabs(sharedWalk.timeOffset-sharedOffset)<.001);
+        SCNAnimation *familyWalk = Motion(model,@"walk").animation;
+        HCheck(fabs(familyWalk.duration-(female?41.:37.)/30)<.001);
+        if (isnan(familyOffset[family])) familyOffset[family] = familyWalk.timeOffset;
+        HCheck(fabs(familyWalk.timeOffset-familyOffset[family])<.001);
         samePhase.speed = 4;
         [model apply:samePhase driverTake:nil progress:0 dt:.07];
         HCheck(fabs(Motion(model,@"run").animation.duration-(female?77.:22.)/30)<.001);
@@ -601,6 +602,7 @@ static void CheckCharacterPlayback(void) {
         [model apply:nil driverTake:HCarExitTake(HCarSideLeft) progress:.25 dt:0];
         HCheck(model.skeleton.animationKeys.count==1 && fabs(Motion(model,HCarEntryTake(HCarSideLeft)).animation.timeOffset-35.0/30*.75)<.001);
     }
+    HCheck(fabs(familyOffset[0]-familyOffset[1])>.001);
     for(NSString *profile in HVehicleEntryProfiles()) {
         HSkinnedPerson *fit=[HSkinnedPerson make:@"player"];HCheck(fit);
         for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side) {

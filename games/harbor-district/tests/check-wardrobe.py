@@ -101,7 +101,7 @@ def main():
     add_mesh_options(parser)
     args = parser.parse_args()
     data = args.data
-    clips={'idle':133,'walk':37,'run':22,'idle-female':300,'run-female':77,
+    clips={'idle':133,'walk':37,'run':22,'idle-female':300,'walk-female':41,'run-female':77,
            'jump':27,'punch':12}
     seat_clips=[];door_clips=[]
     for profile in door_motion.POSTURES:
@@ -118,12 +118,12 @@ def main():
     assert meta['idle']=='idle' and meta['jump']=='jump' and meta['female']['idle']=='idle-female'
     assert meta['cast']==cast_manifest()
     for key,gait,source,strides in [('walk','walk',meta,1),('run','run',meta,1),
-                                    ('run-female','run',meta['female'],3)]:
+                                    ('walk-female','walk',meta['female'],1),('run-female','run',meta['female'],3)]:
         movement=source[gait]
         assert movement['take']==key and movement['strides']==strides and 0<=movement['leftStance']<1
         assert movement['metresPerSecond']>0
     assert 1.03<meta['walk']['metresPerSecond']<1.10 and 4.30<meta['run']['metresPerSecond']<4.50
-    assert 'walk' not in meta['female'] and 1.90<meta['female']['run']['metresPerSecond']<2.08
+    assert .97<meta['female']['walk']['metresPerSecond']<1.04 and 1.90<meta['female']['run']['metresPerSecond']<2.08
     women={row['key'] for row in meta['cast'] if row['motion']=='female'}
     signatures,textures,worlds,models = set(),set(),{},{}
     for key in (*CAST,*clips):
@@ -164,7 +164,7 @@ def main():
         import mixamo_motion
         cabins=door_motion.Cabins(args.vehicles)
         for key in mixamo_motion.TAKES:
-            clip,positions,soles=mixamo_motion.transfer(rig,key,details=True,wardrobe=models.values())
+            clip,positions,soles=mixamo_motion.transfer(rig,key,details=True,wardrobe=models)
             # Compare the exported joint transforms against all actual sampled
             # source-derived keys, not just a duration or file name.
             expected=world_matrices(rig.usd(clip=clip),rig.paths,clips[key])
@@ -187,11 +187,11 @@ def main():
                 key='car-entry'+side+suffix
                 expected=world_matrices(rig.usd(clip=pose_clip(rig,poses)),rig.paths,clips[key])
                 np.testing.assert_allclose(worlds[key],expected,atol=5e-6)
-        print('PASS: all six active Mixamo takes and all independently authored door/seat families match every rig key.')
+        print('PASS: all seven active Mixamo takes and all independently authored door/seat families match every rig key.')
     # The geometry varies independently of each unique atlas. Original male
     # mission keys are retained; all skins preserve the same rig.
     assert len({sha256(p.tobytes()).digest() for p,j,w in meshes.values()})==len(CAST)
-    for key in ('idle','walk','run','idle-female','run-female',*seat_clips):
+    for key in ('idle','walk','run','idle-female','walk-female','run-female',*seat_clips):
         np.testing.assert_allclose(worlds[key][0],worlds[key][-1],atol=1e-6)
     R=np.eye(4);R[:3,:3]=ry(np.pi/2)
     for entry,(profile,_) in door_motion.ENTRY_REPRESENTATIVES.items():
@@ -205,10 +205,13 @@ def main():
     assert right[:36]==[dict(offset=[-s['offset'][0],s['offset'][1]],opening=s['opening']) for s in left]
     assert all(not s['opening'] for s in right[36:])
     assert all(a['offset'][0]>b['offset'][0] for a,b in zip(right[35:],right[36:]))
-    for key in ('idle','walk','run','idle-female','run-female','jump'):
+    for key in ('idle','walk','run','idle-female','walk-female','run-female','jump'):
         skin=worlds[key]@np.linalg.inv(bind)
-        if key=='walk':
-            # The shared walking stance stays inside the hip pivots. Elbows
+        if key.startswith('walk'):
+            # Both civilian walks stay upright through weight transfer.
+            trunk=worlds[key][:,names.index('Neck'),:3,3]-worlds[key][:,names.index('Pelvis'),:3,3]
+            assert np.max(abs(np.arctan2(trunk[:,2],trunk[:,1]))) < np.radians(8), (key,'crouch')
+            # The stance stays inside the hip pivots. Elbows
             # hang closer to the body than in the spread bind pose.
             hips = [names.index(side+'Thigh') for side in ('L_','R_')]
             ankles = [names.index(side+'Foot') for side in ('L_','R_')]
@@ -218,9 +221,21 @@ def main():
                 joints = [names.index(side+part) for part in ('UpperArm','ForeArm')]
                 spread = np.diff(worlds[key][:,joints,0,3],axis=1)
                 assert np.max(abs(spread)) < np.ptp(bind[joints,0,3]), (key,side,'arm flare')
+                if key=='walk-female':
+                    # An inward-folded forearm can force the elbow out
+                    # even when the wrist never touches the torso.
+                    chain=joints+[names.index(side+'Hand')]
+                    def bend(clip):
+                        delta=np.diff(worlds[clip][:,chain][:,:,:3,3],axis=1)
+                        return np.diff(np.arctan2(delta[:,:,0],-delta[:,:,1]),axis=1)
+                    assert np.max(abs(bend(key))) < np.max(abs(bend('idle-female')))+np.radians(3), (key,side,'elbow plane')
             # No loose forearm or hand may enter an outfit at a sampled pose.
-            overlap=arm_clearance.swing(names,bind,skin[:-1],models.values(),margin=0.)
-            assert np.isfinite(overlap).all() and overlap.max()<=0, ('walk arm contact',np.unravel_index(overlap.argmax(),overlap.shape))
+            outfits=(mesh for actor,mesh in models.items() if (actor in women)==key.endswith('-female'))
+            overlap=arm_clearance.swing(names,bind,skin[:-1],outfits,margin=0.)
+            # A hand entirely in front of or behind the body has no
+            # intersecting surface (-inf). Both arms must pass the torso.
+            worst=overlap.max(axis=1)
+            assert np.isfinite(worst).all() and (worst<=0).all(), (key,'arm contact',worst)
         for side in ('L_','R_'):
             wrist=worlds[key][:,names.index(side+'Hand'),:3,3]
             shoulder=worlds[key][:,names.index(side+'UpperArm'),:3,3]
@@ -228,7 +243,7 @@ def main():
             assert np.min(shoulder[:,1]-wrist[:,1])>.05,(key,side,'rest pose leaked')
         for model,(p,j,w) in meshes.items():
             if key=='jump' and model!='player': continue
-            if key not in ('jump','walk') and ((model in women)!=key.endswith('-female')): continue
+            if key!='jump' and ((model in women)!=key.endswith('-female')): continue
             ids=np.where(p[:,1]<.04)[0]
             posed=np.zeros((len(skin),len(ids),3))
             for bone in np.unique(j[ids]):
