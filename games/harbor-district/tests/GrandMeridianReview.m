@@ -3,6 +3,7 @@
 #import "Checks.h"
 #import "../../../sources/app/FinalHUD.h"
 #import "../cgame/HInterior.h"
+#import "../cgame/HCharacterVisual.h"
 #import "../../../plugins/bsp/BSP.h"
 #import "TextureImages.h"
 #import "Common.h"
@@ -363,6 +364,9 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
     if(ResidentMode){
         PrepareResidentTarget(device,DisplayHUD!=nil,DisplayHUD!=nil,NO);
+        // SceneKitRefresh supplies the draw queue before character creation.
+        // The local pack must skin on the same queue as the reviewed frames.
+        presentation.commandQueue=ReviewQueue;
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
         if(StartupMode) SampleStartup(@"00-target-before-world");
         else RecordStage(@"00-target-before-world",scene);
@@ -378,7 +382,7 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
     else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
     if(StartupMode) {
-        // Original spawn, public roster, normal HUD and no input or camera override.
+        // Original spawn, selected roster, normal HUD and no input or camera override.
         @autoreleasepool {
             if(!DisplayHUD)renderer.overlaySKScene=session.hud;
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
@@ -415,6 +419,11 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
             }
         }
         ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
+        HCheck(session.characterLibrary.localPackRequested==(HLocalCharacterPackURL()!=nil));
+        if (session.characterLibrary.localPackRequested)
+            HCheck([scene.rootNode childNodeWithName:@"Harbor:character:external" recursively:YES]);
+        ResidentStages[@"roster"]=@{@"local":@(session.characterLibrary.localPackRequested),
+                                    @"appearances":@(HCivilianCast().count+1)};
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
         if (owners) {
@@ -430,7 +439,8 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
                 HCheck(simd_equal(cam.simdTransform.columns[3],initial.columns[3]));
                 HCheck(simd_distance(cam.simdTransform.columns[2],pose.columns[2])<1e-5f);
             }
-            for (id object in @[session,w,scene,renderer,presentation,presentation.renderer,[session valueForKey:@"renderer"]])
+            for (id object in @[session,w,scene,renderer,presentation,presentation.renderer,
+                                [session valueForKey:@"renderer"],session.characterLibrary])
                 [owners addObject:object];
             DisplayHUD=nil;renderer.scene=nil;renderer.pointOfView=nil;
             ReviewPass=nil;ReviewQueue=nil;

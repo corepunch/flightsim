@@ -439,8 +439,11 @@ Run `make -f games/harbor-district/tests/Checks.mk display-cycle-memory`
 to check the full Smena view across two loads in the same process. At
 noon the test holds the simulation still and turns the camera in four
 90° steps. Each view completes twelve GPU frames without reading pixels
-back. The test checks that the session, world, scene and renderers are
-released after each load. The two `resident-stages.plist` files under
+back. The test checks that the session, world, scene, character library
+and renderers are released after each load. Set `HARBOR_LOCAL_CHARACTER_PACK`
+to a verified manifest to exercise GPU skinning on the display queue.
+The `roster` record identifies the selected source and appearance count.
+The two `resident-stages.plist` files under
 `build/HarborChecks/DisplayCycle/` record bytes at startup, at each turn
 and after teardown. The console prints decimal MB. Physical footprint,
 live heap and Metal allocation counters overlap.
