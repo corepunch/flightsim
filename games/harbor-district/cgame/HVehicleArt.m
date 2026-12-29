@@ -63,10 +63,10 @@ static NSString *const CoatShader =
 
 static NSString *const SignUniformsShader =
 @"    texture2d<float> companySign;\n"
-@"    float3 signRect;\n"
 ;
 
 static NSString *const SignShader =
+@"float3 signRect = panelData[0].xyz;\n"
 @"if (signRect.z > 0.0) {\n"
 @"    float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;\n"
 @"    constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);\n"
@@ -96,11 +96,10 @@ static NSString *const PaintShader =
 ;
 
 static NSString *const LampUniformsShader =
-@"float vehicleNight;\n"
-@"float4 lampRows;\n"
-@"float4 frontBeams;\n";
+@"float vehicleNight;\n";
 
 static NSString *const LampShader =
+@"float4 lampRows = panelData[1], frontBeams = panelData[2];\n"
 @"if (vehicleNight > 0.001 && paintUV.y > 0.625) {\n"
 @"    float u=abs(paintUV.x-0.25)*(256.0/62.0);\n"
 @"    float front=step(lampRows.x,paintUV.y)*step(paintUV.y,lampRows.y)*step(paintUV.x,0.5);\n"
@@ -113,11 +112,11 @@ static NSString *const LampShader =
 
 static NSString *const WearUniformsShader =
 @"    texture2d<float> roadGrain;\n"
-@"    float4 roadProfile;\n"
-@"    float sillHeight;\n"
 ;
 
 static NSString *const WearShader =
+@"    float4 roadProfile = panelData[3];\n"
+@"    float sillHeight = panelData[0].w;\n"
 @"    constexpr sampler roadSampler(filter::linear,mip_filter::linear,address::repeat);\n"
 @"    float age = roadProfile.w;\n"
 @"    float r = roadProfile.z;\n"
@@ -1143,15 +1142,15 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
 - (void)applyFinish:(HVehicleFinish)finish material:(SCNMaterial *)material trimOnly:(BOOL)trimOnly {
     NSMutableString *uniforms = [NSMutableString string], *graphics = [NSMutableString string];
+    simd_float3 rect = {0,0,0};
     if (_hasSide) {
         // Keep one paint program for plain and signed panels. Zero width
         // skips the projection and texture sample, including two-tone trim.
         // Reuse an already bound map for the inactive texture slot.
         BOOL signedPanel = !trimOnly && finish.livery >= 0;
-        simd_float3 rect = signedPanel ? _side : (simd_float3){0,0,0};
+        if (signedPanel) rect = _side;
         if (finish.livery == 4) rect.z = fminf(rect.z,.42);
         [material setValue:(signedPanel ? _signs[finish.livery] : _detail) forKey:@"companySign"];
-        [material setValue:[NSValue valueWithSCNVector3:S(rect)] forKey:@"signRect"];
         [uniforms appendString:SignUniformsShader];
         [graphics appendString:SignShader];
     }
@@ -1167,16 +1166,24 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     // albedo and specular work; no baked shadow can multiply direct sun.
     [graphics appendFormat:PaintShader,_shade ? @"vehicleShade = panelShade.sample(paintSampler,paintUV).r*1.35;" : @""];
     if (_lampRows.y>_lampRows.x) {
-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_lampRows.x,_lampRows.y,_lampRows.z,_lampRows.w)] forKey:@"lampRows"];
-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_frontBeams.x,_frontBeams.y,_frontBeams.z,_frontBeams.w)] forKey:@"frontBeams"];
         [uniforms appendString:LampUniformsShader];
         [graphics appendString:LampShader];
     }
+    // SceneKit binds each numeric modifier argument in its own Metal
+    // buffer. Pack the immutable finish in columns, leaving the live
+    // electrical state independent for parked and occupied copies.
+    float age = trimOnly ? 0.f : finish.wear/3.f;
+    if (_hasSide || _lampRows.y>_lampRows.x || age) {
+        [uniforms appendString:@"float4x4 panelData;\n"];
+        simd_float4x4 data = { .columns = {
+            {rect.x,rect.y,rect.z,_sill}, _lampRows, _frontBeams,
+            {_axles.x,_axles.y,_radius,age}
+        }};
+        [material setValue:[NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(data)] forKey:@"panelData"];
+    }
     NSString *layers = graphics;
-    if (!trimOnly && finish.wear) {
+    if (age) {
         if (!_road) [NSException raise:NSInternalInconsistencyException format:@"Missing vehicle weathering texture concrete_wall_006.jpg"];
-        [material setValue:@(_sill) forKey:@"sillHeight"];
-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_axles.x,_axles.y,_radius,finish.wear/3.f)] forKey:@"roadProfile"];
         [material setValue:_road forKey:@"roadGrain"];
         [uniforms appendString:WearUniformsShader];
         layers = [NSString stringWithFormat:WearShader,graphics];
