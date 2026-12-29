@@ -1,0 +1,21 @@
+name: Check cloth alpha planes on Metal
+on:
+  push:
+    branches: [qa/harbor-cloth-alpha-28]
+permissions:
+  contents: read
+jobs:
+  native-startup:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact source
+        run: |
+          git init
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Match original SceneKit texture alpha at nine mip levels
+        run: |
+          set -euo pipefail
+          clang -fobjc-arc -O2 -framework Foundation -framework AppKit -framework ImageIO -framework Metal -framework SceneKit -framework CoreGraphics tools/harbor-frame-cost/cloth.m -o "$RUNNER_TEMP/alpha"
+          "$RUNNER_TEMP/alpha" games/harbor-district/data/people/wardrobe-colors/*-cloth-mask.png
