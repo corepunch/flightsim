@@ -14,9 +14,7 @@ static simd_float3 Chase(HRenderer *view, HWorld *world, simd_float2 center, sim
     return eye;
 }
 
-static void CheckStation(HRenderer *view, HWorld *world, NSDictionary *rail) {
-    NSDictionary *station = [rail[@"stations"] firstObject];
-    NSCAssert(station,@"No elevated station");
+static void CheckStation(HRenderer *view, HWorld *world, NSDictionary *station) {
     simd_float2 along = SurveyPoint(station[@"along"]), origin = SurveyPoint(station[@"center"]);
     float lowest = INFINITY;
     for (int heading=-1; heading<=1; heading+=2) {
@@ -25,12 +23,25 @@ static void CheckStation(HRenderer *view, HWorld *world, NSDictionary *rail) {
         for (float offset=-18; offset<=18; offset+=.25f) {
             float y = Chase(view,world,origin+axis*(offset+8.7f),axis,0).y;
             lowest = fminf(lowest,y);
-            NSCAssert(fabsf(offset)>=5.25f || y<=4.66f-.32f-.38f+.001f,@"Mezzanine clearance");
+            if (fabsf(offset)<5.25f) {
+                // Side-access stations leave the centre under the tracks open.
+                if (station[@"sideAccess"]) NSCAssert(fabsf(y-4.7f)<.02f,@"Obsolete centre crossing");
+                else NSCAssert(y<=4.66f-.32f-.38f+.001f,@"Mezzanine clearance");
+            }
             NSCAssert(fabsf(offset)<=15 || fabsf(y-4.7f)<.02f,@"Approach height");
             NSCAssert(isnan(previous) || fabsf(previous-y)<.26f,@"Abrupt camera change");
             previous = y;
         }
     }
+    printf("PASS: chase camera at %s (minimum %.3f m).\n",[station[@"name"] UTF8String],lowest);
+}
+
+static void CheckRail(HRenderer *view, HWorld *world, NSDictionary *rail) {
+    NSArray *stations = rail[@"stations"];
+    NSCAssert(stations.count,@"No elevated station");
+    for (NSDictionary *station in stations) CheckStation(view,world,station);
+    NSDictionary *first = stations.firstObject;
+    simd_float2 along = SurveyPoint(first[@"along"]), origin = SurveyPoint(first[@"center"]);
     simd_float2 approach = origin+along*42.f, track = {0};
     NSArray *points = [rail[@"tracks"] firstObject][@"points"];
     float nearest = INFINITY;
@@ -42,7 +53,6 @@ static void CheckStation(HRenderer *view, HWorld *world, NSDictionary *rail) {
     }
     simd_float3 eye = Chase(view,world,track+along*(8.7f*cosf(-.5f)),along,-.5f);
     NSCAssert(simd_distance(eye.xz,track)<.02f && eye.y<[rail[@"height"] floatValue]-.60f,@"Deck clearance");
-    printf("PASS: chase camera clears the mezzanine (minimum %.3f m).\n",lowest);
 }
 
 int main(int argc, const char *argv[]) {
@@ -52,7 +62,7 @@ int main(int argc, const char *argv[]) {
         WorldScene *scene;
         HRenderer *view = ReviewRenderer(world,&scene);
         NSCAssert(view.camera.camera && !view.camera.camera.technique,@"Unexpected camera processing");
-        if (city.elevatedRail) CheckStation(view,world,city.elevatedRail);
+        if (city.elevatedRail) CheckRail(view,world,city.elevatedRail);
         id<WorldRenderer> renderer = scene.renderer;
         SCNNode *root = view.scene.rootNode;
         NSCAssert(renderer.node.parentNode == root,@"Missing scenery");
