@@ -1,7 +1,9 @@
 #pragma once
 #import <SceneKit/SceneKit.h>
-@protocol MTLDevice;
+#import <Metal/Metal.h>
 #import <simd/simd.h>
+
+// MARK: - Static world draws
 
 // A material binding is one static source shader/texture variant. Different
 // draw batches may share it; per-instance changes require a material copy.
@@ -17,6 +19,24 @@ typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *ma
 - (void)enumerateStaticMaterials:(WorldStaticMaterialVisitor)visitor;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
 - (void)updateForCamera:(SCNNode *)camera viewport:(CGSize)viewport time:(double)time;
+@end
+
+// Load-time inputs only. The renderer shares identical maps across surfaces.
+@interface WorldSurfaceRecipe : NSObject
+@property(nonatomic,copy) NSURL *diffuse, *emission;
+@property(nonatomic) BOOL repeatU, repeatV;
+@property(nonatomic) float alphaThreshold, emissionScale;
+@property(nonatomic) simd_float3 tint, glow;
+@end
+typedef WorldSurfaceRecipe *(^WorldSurfaceResolver)(NSString *name);
+// Inspection only. RGBA8 rows are borrowed for the duration of a batch visit.
+typedef void (^WorldVertexColorVisitor)(NSString *name, const uint8_t *rgba, NSUInteger count, NSUInteger stride);
+
+@protocol WorldMetalSurfaceRenderer <WorldRenderer>
+- (void)setVisibilityTexture:(id<MTLTexture>)texture bounds:(simd_float4)bounds;
+- (void)setEffectPosition:(simd_float4)position color:(simd_float4)color;
+- (NSDictionary *)metalGeometryStats;
+- (void)enumerateVertexColors:(WorldVertexColorVisitor)visitor;
 @end
 
 // Other scenery providers can use the scene graph fallback without knowing
@@ -74,6 +94,9 @@ typedef SCNMaterial *(^WorldMaterialResolver)(NSString *name, CGSize *pixelSize)
 @protocol WorldAssetV1 <NSObject>
 @property(nonatomic, readonly) id<WorldCollisionV1> collision;
 - (id<WorldRenderer>)rendererWithMaterials:(WorldMaterialResolver)materials error:(NSError **)error;
+@optional
+- (id<WorldMetalSurfaceRenderer>)metalRendererWithDevice:(id<MTLDevice>)device
+                                               surfaces:(WorldSurfaceResolver)surfaces error:(NSError **)error;
 @end
 
 @protocol WorldLoaderV1 <NSObject>

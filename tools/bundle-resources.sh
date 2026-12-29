@@ -61,6 +61,11 @@ if (( ${local_packages[(Ie)city]} )); then
 else
     rm -f -- "$destination/shaders/RailInstances.metallib"
 fi
+if (( ${local_packages[(Ie)bsp]} )); then
+    tools/build-bsp-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/BSP.metallib"
+else
+    rm -f -- "$destination/shaders/BSP.metallib"
+fi
 
 # This library is shared once, not copied per game or into unrelated titles.
 if (( ${games[(Ie)SignalBreach]} || ${games[(Ie)Driftline]} )); then

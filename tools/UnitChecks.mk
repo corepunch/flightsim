@@ -119,7 +119,7 @@ endif
 # Directory prerequisites trigger a relink when a wildcard source is removed.
 CORE_LINK := $(CORE_OBJECTS)
 $(OUT)/UnitChecks: $(CORE_LINK) $(CORE_DIRS) resources/Info.plist $(RULES)
-	@clang $(CORE_LINK) $(addprefix -framework ,Foundation QuartzCore CoreGraphics CoreText SceneKit ImageIO) \
+	@clang $(CORE_LINK) $(addprefix -framework ,Foundation QuartzCore CoreGraphics CoreText SceneKit ImageIO Metal MetalKit) \
 	    -sectcreate __TEXT __info_plist resources/Info.plist -o "$@.tmp"
 	@mv "$@.tmp" "$@"
 

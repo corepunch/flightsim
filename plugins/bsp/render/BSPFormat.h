@@ -23,6 +23,8 @@ BOOL BSPReadExtensions(NSData *file, const BSPXEntry **entries, int32_t *count);
 // camera row means outside the clustered world (all registered batches).
 @interface BSPVisibilityBatches : NSObject
 - (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters;
+- (uint32_t)registerClusters:(NSIndexSet *)clusters;
+- (const uint8_t *)hiddenGroups;
 - (void)finishRegistration;
 - (void)applyVisibleBits:(const uint8_t *)row byteCount:(NSUInteger)bytes;
 @end

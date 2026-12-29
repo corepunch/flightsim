@@ -27,14 +27,14 @@ bundle_package_shaders() {
     local -a active=("$@")
     for existing in "$destination"/plugins/*/shaders(N/); do
         package=${existing:h:t}
-        if [[ $package == mesh ]] || (( ! ${active[(Ie)$package]} )); then
+        if [[ $package == mesh || $package == bsp ]] || (( ! ${active[(Ie)$package]} )); then
             rm -rf -- "$existing"
             rmdir "${existing:h}" 2>/dev/null || true
         fi
     done
     for package in "$@"; do
-        # MeshSurface is shipped exclusively as an SDK-specific metallib.
-        if [[ $package != mesh && -d plugins/$package/shaders ]]; then
+        # BSP and MeshSurface ship only as SDK-specific libraries.
+        if [[ $package != mesh && $package != bsp && -d plugins/$package/shaders ]]; then
             mkdir -p "$destination/plugins/$package/shaders"
             rsync -a --delete "plugins/$package/shaders/" "$destination/plugins/$package/shaders/"
         fi

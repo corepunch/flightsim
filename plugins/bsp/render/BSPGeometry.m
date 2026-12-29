@@ -101,6 +101,36 @@ enum { PositionOffset=0, NormalOffset=3, DiffuseOffset=6, LightOffset=8, BaseFlo
     return self;
 }
 - (NSUInteger)vertexCount { return _vertices.length/(_stride*sizeof(float)); }
+- (BOOL)writeMetalVertices:(BSPMetalVertex *)vertices atlasSize:(simd_float2)size low:(simd_float3 *)low high:(simd_float3 *)high {
+    if (!vertices || !low || !high || _authoredUVs || !_vertexColors || !isfinite(size.x) || !isfinite(size.y) || size.x<=0 || size.y<=0) return NO;
+    const float *source=_vertices.bytes;
+    NSUInteger count=self.vertexCount;
+    // Validate before writing so a bad authored color cannot leave a partial upload.
+    const float epsilon=1e-5f;
+    for (NSUInteger i=0;i<count;i++) {
+        const float *color=source+i*_stride+_colorOffset;
+        for (int c=0;c<4;c++) if (!isfinite(color[c]) || color[c]<-epsilon || color[c]>1+epsilon) return NO;
+    }
+    simd_float3 minimum=simd_make_float3(INFINITY,INFINITY,INFINITY),maximum=simd_make_float3(-INFINITY,-INFINITY,-INFINITY);
+    for (NSUInteger i=0;i<count;i++) {
+        const float *row=source+i*_stride;
+        BSPMetalVertex *out=&vertices[i];
+        for (int c=0;c<3;c++) {
+            out->position[c]=row[PositionOffset+c];
+            minimum[c]=fminf(minimum[c],row[PositionOffset+c]);
+            maximum[c]=fmaxf(maximum[c],row[PositionOffset+c]);
+            float normal=fmaxf(-1.f,fminf(1.f,row[NormalOffset+c]));
+            out->normal[c]=(int8_t)lrintf(normal*127.f);
+        }
+        out->normal[3]=0;
+        out->uv[0]=row[DiffuseOffset]; out->uv[1]=row[DiffuseOffset+1];
+        out->light[0]=row[LightOffset]/size.x; out->light[1]=row[LightOffset+1]/size.y;
+        const float *color=row+_colorOffset;
+        for (int c=0;c<4;c++) out->color[c]=(uint8_t)lrintf(fmaxf(0.f,fminf(1.f,color[c]))*255.f);
+    }
+    *low=minimum; *high=maximum;
+    return YES;
+}
 - (void)appendVertex:(BSPVertex)v {
     float row[BaseFloats+2+4]={v.position.x,v.position.y,v.position.z,v.normal.x,v.normal.y,v.normal.z,
                             v.diffuse.x,v.diffuse.y,v.light.x,v.light.y};

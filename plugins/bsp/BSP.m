@@ -36,6 +36,17 @@
     return [[BSPWorld alloc] initWithFile:_file unitsPerMeter:_scale materialFor:materials directDocument:_directDocument patchGrid:_patchGrid error:error];
 }
 
+- (id<WorldMetalSurfaceRenderer>)metalRendererWithDevice:(id<MTLDevice>)device
+                                               surfaces:(WorldSurfaceResolver)surfaces error:(NSError **)error {
+    if (_directDocument.length) {
+        if (error) *error=[NSError errorWithDomain:@"FlightSim.BSP" code:2 userInfo:@{
+            NSLocalizedDescriptionKey:@"This map requires a separate direct light receiver."}];
+        return nil;
+    }
+    return [[BSPMetalWorld alloc] initWithFile:_file scale:_scale patchGrid:_patchGrid
+                                        device:device surfaces:surfaces error:error];
+}
+
 - (WorldTrace)traceFrom:(simd_float3)start to:(simd_float3)end
                   mins:(simd_float3)mins maxs:(simd_float3)maxs purpose:(WorldTracePurpose)purpose {
     uint32_t mask = BSPContentsSolid;
