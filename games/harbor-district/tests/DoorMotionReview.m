@@ -22,8 +22,8 @@ static void Frame(SCNRenderer *renderer,double now, CGSize size) {
 }
 static NSArray<NSValue *> *Joints(HSkinnedPerson *actor) {
     NSMutableArray *out=[NSMutableArray array];
-    NSArray *names=@[@"Pelvis",@"Spine_1",@"Spine_2",@"Head",@"L_UpperArm",@"L_ForeArm",@"L_Hand",@"L_Finger",@"R_Hand",@"R_Finger",
-                     @"L_Thigh",@"L_Calf",@"L_Foot",@"R_Thigh",@"R_Calf",@"R_Foot"];
+    NSArray *names=@[@"Hips",@"Spine1",@"Spine2",@"Head",@"LeftArm",@"LeftForeArm",@"LeftHand",@"LeftHandMiddle1",@"RightHand",@"RightHandMiddle1",
+                     @"LeftUpLeg",@"LeftLeg",@"LeftFoot",@"RightUpLeg",@"RightLeg",@"RightFoot"];
     for(NSString *name in names) {
         SCNNode *joint=[actor.skeleton childNodeWithName:name recursively:YES];
         HCheck(joint);
@@ -44,12 +44,11 @@ static float Difference(NSArray<NSValue *> *a,NSArray<NSValue *> *b) {
 }
 
 static void Pose(HSkinnedPerson *actor,SCNNode *anchor,HCarModel *model,HCarTracks *track,
-                 NSUInteger frame,BOOL exiting,NSString *appearance,HVehicleArt *art,HVehicleMounted *mounted) {
+                 NSUInteger frame,BOOL exiting,HVehicleArt *art,HVehicleMounted *mounted) {
     HCarSide side=track.side;HCarSample s=[track frame:frame];
     float facing=side==HCarSideLeft?M_PI_2:-M_PI_2;
     simd_float4x4 transform=simd_matrix4x4(simd_quaternion(-facing,(simd_float3){0,1,0}));
-    float h=HAppearanceHeight(appearance),shift=HVehicleSeatReferenceCushion*(1-h/HVehicleSeatReferenceHeight)*s.seatBlend;
-    transform.columns[3]=(simd_float4){s.offset.x,s.lift+shift,s.offset.y,1};
+    transform.columns[3]=(simd_float4){s.offset.x,s.lift,s.offset.y,1};
     anchor.simdTransform=transform;
     [art setOpening:side==HCarSideLeft?s.opening:0 forPanel:HVehiclePanelFrontLeft on:mounted];
     [art setOpening:side==HCarSideRight?s.opening:0 forPanel:HVehiclePanelFrontRight on:mounted];
@@ -94,7 +93,7 @@ int main(int argc,const char *argv[]) {
             SCNNode *car=SCNNode.node;[scene.rootNode addChildNode:car];
             HVehicleMounted *mounted=[art mountOn:car paint:0x527F8C disc:0 livery:-1 wear:0];
             SCNNode *anchor=SCNNode.node;[scene.rootNode addChildNode:anchor];
-            HSkinnedPerson *actor=[HSkinnedPerson make:@"player"];HCheck(actor);
+            HSkinnedPerson *actor=[HSkinnedPerson make:HPlayerAppearance()];HCheck(actor);
             [anchor addChildNode:actor.node];
             for(HCarTracks *base in tracks) {
                 HCarTracks *track=[base fittedTo:model];BOOL left=track.side==HCarSideLeft;
@@ -105,7 +104,7 @@ int main(int argc,const char *argv[]) {
                 // mirrored sample time, not an independently authored exit.
                 for(NSNumber *f in @[@5,@11,@17,@23,@(track.frameCount-1)]) {
                     NSUInteger i=f.unsignedIntegerValue;
-                    Pose(actor,anchor,model,track,i,NO,@"player",art,mounted);
+                    Pose(actor,anchor,model,track,i,NO,art,mounted);
                     Frame(renderer,now+=.2,CGSizeMake(32,32));
                     // Let SceneKit publish the seek on the next actual render;
                     // a single presentation frame can be stale during a clip switch.
@@ -113,7 +112,7 @@ int main(int argc,const char *argv[]) {
                     Frame(renderer,now+=.01,CGSizeMake(32,32));
                     NSArray *forward=Joints(actor);
                     float d1=Difference(f0,forward);
-                    Pose(actor,anchor,model,track,i,YES,@"player",art,mounted);
+                    Pose(actor,anchor,model,track,i,YES,art,mounted);
                     Frame(renderer,now+=.2,CGSizeMake(32,32));
                     NSArray *r0=Joints(actor);
                     Frame(renderer,now+=.01,CGSizeMake(32,32));
@@ -128,7 +127,7 @@ int main(int argc,const char *argv[]) {
                 }
                 // Compare exact final door frame and independently sampled
                 // static mounted driver pose after changing the world anchor.
-                Pose(actor,anchor,model,track,track.frameCount-1,NO,@"player",art,mounted);
+                Pose(actor,anchor,model,track,track.frameCount-1,NO,art,mounted);
                 Frame(renderer,now+=.2,CGSizeMake(32,32));
                 NSArray *door=Joints(actor);HCarSample sample=track.seat;
                 simd_float4x4 seat=matrix_identity_float4x4;seat.columns[3]=(simd_float4){sample.offset.x,sample.lift,sample.offset.y,1};

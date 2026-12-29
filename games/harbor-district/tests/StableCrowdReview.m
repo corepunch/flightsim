@@ -31,7 +31,7 @@ static void Observe(LCCityMap *map,BOOL stable) {
     NSUInteger initial=people.count,starts=0;
     for(HPerson *p in people)starts+=simd_distance(p.position,spawn)<50;
     HCheck(initial>=60&&initial<=138&&starts>=20);
-    HPerson *focus=[[HPerson alloc]initWithID:@"crowd-review" position:spawn yaw:0 appearance:@"local"];
+    HPerson *focus=[[HPerson alloc]initWithID:@"crowd-review" position:spawn yaw:0 appearance:HCivilianCast()[0]];
     NSUInteger completed=0,steps=0,closePairs=0,blocked=0,typed=0,newVisible=0,cap=0;
     float minimum=INFINITY,travelled=0;NSUInteger recent=0,samples=0;
     NSMutableSet *known=[NSMutableSet set];

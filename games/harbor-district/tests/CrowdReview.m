@@ -114,10 +114,10 @@ static void ValidateOldTownObserver(HWorld *world, HRenderer *view, simd_float2 
 }
 
 static void CheckIdleVariation(void) {
-    HSkinnedPerson *first = [HSkinnedPerson make:@"street"], *second = [HSkinnedPerson make:@"street"];
+    HSkinnedPerson *first = [HSkinnedPerson make:HWardAppearance()], *second = [HSkinnedPerson make:HWardAppearance()];
     HCheck(first && second);
-    HPerson *a = [[HPerson alloc] initWithID:@"idle-crowd-17" position:(simd_float2){0,0} yaw:0 appearance:@"street"];
-    HPerson *b = [[HPerson alloc] initWithID:@"idle-crowd-43" position:(simd_float2){0,0} yaw:0 appearance:@"street"];
+    HPerson *a = [[HPerson alloc] initWithID:@"idle-crowd-17" position:(simd_float2){0,0} yaw:0 appearance:HWardAppearance()];
+    HPerson *b = [[HPerson alloc] initWithID:@"idle-crowd-43" position:(simd_float2){0,0} yaw:0 appearance:HWardAppearance()];
     [first apply:a driverTake:nil progress:0 dt:1.f/60];
     [second apply:b driverTake:nil progress:0 dt:1.f/60];
     SCNAnimationPlayer *pa = [first.skeleton animationPlayerForKey:@"Harbor:locomotion:idle"];
@@ -135,8 +135,8 @@ static void CheckIdleVariation(void) {
     renderer.scene=scene;renderer.pointOfView=camera;renderer.playing=YES;
     [renderer snapshotAtTime:0 withSize:CGSizeMake(32,32) antialiasingMode:SCNAntialiasingModeNone];
     [renderer snapshotAtTime:.15 withSize:CGSizeMake(32,32) antialiasingMode:SCNAntialiasingModeNone];
-    SCNNode *ha=[first.skeleton childNodeWithName:@"L_Hand" recursively:YES];
-    SCNNode *hb=[second.skeleton childNodeWithName:@"L_Hand" recursively:YES];
+    SCNNode *ha=[first.skeleton childNodeWithName:@"LeftHand" recursively:YES];
+    SCNNode *hb=[second.skeleton childNodeWithName:@"LeftHand" recursively:YES];
     HCheck(ha && hb);
     float difference=simd_distance(ha.presentationNode.simdWorldPosition,hb.presentationNode.simdWorldPosition);
     HCheck(difference>.001f);

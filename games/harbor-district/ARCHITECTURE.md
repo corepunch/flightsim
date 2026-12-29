@@ -280,7 +280,7 @@ returns to idle below 0.13 m/s. A pedestrian starts running above 2.4 m/s
 and returns to walking at 2.1 m/s. These thresholds allow a brisk walk
 while keeping all current patrols at walking pace. The player runs at up to
 6.5 m/s. [Character cooking and playback](CHARACTERS.md) describes how
-measured stride length and actor scale determine the animation rate.
+native stride length and ground speed determine the animation rate.
 
 [Headless checks](tests/check.sh) cover character scale and bone ownership,
 interrupted animation blends, culling, jump and door poses, punch recovery,
@@ -298,7 +298,7 @@ live with the renderer. Harbor keeps [actor and quest tools](Tools) and
 
 | Content | Entry point | Check |
 | --- | --- | --- |
-| Characters, clothing and motion | [cook-wardrobe.py](tools/characters/cook-wardrobe.py) exports the [native 38-joint rig](tools/characters/wardrobe_rig.py), [approved Mixamo animation clips](tools/characters/mixamo_motion.py), [wardrobe meshes and atlases](tools/characters/bind_wardrobe.py), [Otis’s dockworker outfit](tools/characters/otis.py), [Inez’s ferry uniform](tools/characters/inez.py), [standing walk posture](tools/characters/walk_posture.py), [arm clearance](tools/characters/arm_clearance.py), [actions](tools/characters/wardrobe_actions.py) and [original geometry-fitted vehicle poses](tools/characters/original_doors.py). | [check-wardrobe.py](tests/check-wardrobe.py), [simulation and district](tests/check.sh) |
+| Characters, clothing and motion | [make characters](tools/characters/Characters.mk) builds the [BaseMesh roster](tools/characters/basemesh.py), [native rigs](tools/characters/wardrobe_rig.py) and [vehicle assignments](tools/characters/fit_vehicle_cast.py) through the [shared cooker](tools/characters/cook-wardrobe.py). | [Package validator](tests/check-wardrobe.py) and [roster sheet](tests/CharacterReview.m) |
 | Street furniture, foliage and piers | [Props/pack_street_props.py](../../plugins/city/tools/props/pack_street_props.py) and the other mesh packers read [Scener prefabs](../../plugins/city/tools/scener/prefabs). | [check-prop-bakes.py](../../plugins/city/tests/check-prop-bakes.py) |
 | Facades and ground textures | [Textures](../../plugins/city/tools/textures) contains the [door packer](../../plugins/city/tools/textures/pack-doors.py), [sheet importer](../../plugins/city/tools/textures/import-building-sheets.py) and [street surfaces](../../plugins/city/tools/textures/cook-street-block.py). | `tests/check.sh assets` for façade art, `tests/check.sh survey` for terrain |
 | Building sheets and resolution | [pack](../../plugins/city/tools/textures/pack-building-facades.py) splits [source sheets](../../plugins/buildings/art/building-sheets) and writes [catalog.json](../../plugins/buildings/textures/catalog.json). [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m) fixes the building texture directory. | `tests/check.sh assets` |

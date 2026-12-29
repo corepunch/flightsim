@@ -8,7 +8,6 @@ static const float HFadeDuration = 0.14f;
 @property(nonatomic, strong) SCNNode *templateNode;
 @property(nonatomic, copy) NSDictionary<NSNumber *, SkeletalClip *> *clips;
 @property(nonatomic, strong) HMotionSet *motions;
-@property(nonatomic) float scale;
 @end
 @implementation HPersonRecipe
 @end
@@ -79,14 +78,14 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = libraryError;
         return nil;
     }
-    BOOL player = [appearance isEqualToString:@"player"];
+    BOOL player = [appearance isEqualToString:motions.playerAppearance];
     HMotionSet *family=[motions motionForAppearance:appearance];
     float height=[motions heightForAppearance:appearance];
     if (!family || height<=0) {*error=HCharacterError(NSFileReadCorruptFileError);return nil;}
     NSMutableDictionary<NSNumber *, SkeletalClip *> *clips = [NSMutableDictionary dictionary];
     for (NSString *slot in HClipSlots()) {
         if (!player && [slot isEqualToString:@"jump"]) continue;
-        NSString *take=[family movement:slot].take ?: ([slot isEqualToString:@"idle"] ? family.idle : slot);
+        NSString *take=[family takeForSlot:slot];
         NSURL *url = [directory URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
         SkeletalClip *clip = HCharacterClip(slot, url, error);
         if (!clip) return nil;
@@ -96,7 +95,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     SCNNode *templateNode = [SCNScene sceneWithURL:model options:nil error:error].rootNode;
     if (!templateNode) return nil;
     SCNNode *rig = [templateNode childNodeWithName:@"Armature" recursively:YES];
-    if (![rig childNodeWithName:@"L_Foot" recursively:YES]) {
+    if (![rig childNodeWithName:@"LeftFoot" recursively:YES]) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
     }
@@ -104,7 +103,6 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
     recipe.templateNode = templateNode;
     recipe.clips = clips;
     recipe.motions = family;
-    recipe.scale = height / 1.88f;
     return recipe;
 }
 
@@ -144,7 +142,6 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         _player = [[SkeletalPlayer alloc] initWithNode:_skeleton clips:_clips];
         if (!_player) return nil;
         _motions = recipe.motions;
-        _node.simdScale = (simd_float3){recipe.scale, recipe.scale, recipe.scale};
         // Wardrobe forward +Z, Harbor actor forward -Z.
         _node.simdEulerAngles = (simd_float3){0, M_PI, 0};
         _node.name = @"Harbor:character";
@@ -155,7 +152,7 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
 
 - (void)apply:(HPerson *)person driverTake:(NSString *)take progress:(float)progress dt:(float)dt {
     float rate;
-    BOOL player = [person.appearance isEqualToString:@"player"];
+    BOOL player = [person.appearance isEqualToString:HPlayerAppearance()];
     NSString *ground = [_motions slotForGait:person.gait speed:person.speed scale:_node.simdScale.x rate:&rate];
     BOOL punching = person.swingAge != nil;
     BOOL jumping = player && person.jumpElapsed != nil;

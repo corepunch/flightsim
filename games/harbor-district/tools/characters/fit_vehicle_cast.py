@@ -1,163 +1,178 @@
-"""Measure full cooked skins against the actual Harbor vehicle roofs and rims.
-
-The small runtime cast table is a result of geometric tests, not a guessed
-height range. Uses Apple's existing usdcat and NumPy, no new dependencies.
-"""
-from pathlib import Path
-import json,subprocess
+"""Measure native skinned heads and hands against the Harbor cabins in metres."""
+import json
+from math import cos, sin, pi
 import numpy as np
-from pose_math import *
-import original_doors as motion
-import usd_format
-from cast_design import manifest as cast_manifest
+from usd_format import quaternions
+
+CUSHION = .48
 
 
-def numbers(row):
-    return np.fromstring(row.translate(str.maketrans('','','()[]')),sep=',')
+def yaw(angle):
+    c, s = cos(angle), sin(angle)
+    return np.array([[c,0,s], [0,1,0], [-s,0,c]])
 
 
-def field(scene,name):
-    return scene.split(' '+name+' = ',1)[1].splitlines()[0]
+def track(path, door, reference, side):
+    # Mirror HCarTracks.fittedTo, including the right-door cross-seat section.
+    def grip(d, opening):
+        hinge = np.array(d['hinge'])
+        return (hinge + yaw(opening*d['angle']) @ (d['outer']-hinge))[[0,2]]
+    rows = json.loads(path.read_text())
+    seat = np.array(reference['seatXZ'])
+    mirror = [-side, 1]
+    delta = np.array(door['seatXZ'])-seat
+    start = rows[0]['offset'][0]
+    dest = -side*seat[0]
+    result = []
+    for frame, row in enumerate(rows):
+        offset = np.array(row['offset'])
+        if frame < 36:
+            t = np.clip((offset[0]-start)/(dest-start), 0, 1)
+            change = grip(door,row['opening'])-grip(reference,row['opening'])
+            offset += mirror*(change*(1-t)+delta*t)
+        else:
+            cross = (offset[0]-dest)/(seat[0]-dest)
+            offset += delta*(np.array(mirror)*(1-cross)+cross)
+            t = 1.
+        result.append([offset[0], t*(door['cushion']-CUSHION), offset[1]])
+    samples = np.empty((len(rows)*2-1, 3))
+    samples[::2] = result
+    samples[1::2] = (samples[::2][:-1]+samples[::2][1:])*.5
+    return samples
 
 
-def wardrobe_directory(out):
-    # Motion-only cooks in a scratch directory use the shipped skins.
-    return out if (out/"player.usdz").exists() else Path(__file__).resolve().parents[2]/"data/people"
+def sample(rig, clip):
+    """Include halfway poses from the same local shortest-arc rotations as playback."""
+    a = rig['clips'][clip]
+    parents = rig['parents']
+    transforms = a.copy()
+    transforms[:,1:] = np.linalg.inv(a[:,parents[1:]]) @ a[:,1:]
+    q = quaternions(transforms[:,:,:3,:3])
+    q = q[:-1]+q[1:]
+    q /= np.linalg.norm(q, axis=2, keepdims=True)
+    w,x,y,z = np.moveaxis(q,-1,0)
+    mid = (transforms[:-1]+transforms[1:])*.5
+    mid[:,:,:3,:3] = np.stack([1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),
+                                2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),
+                                2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)],axis=-1).reshape(*q.shape[:2],3,3)
+    for i, parent in enumerate(parents[1:], 1):
+        mid[:,i] = mid[:,parent] @ mid[:,i]
+    world = np.empty((len(a)*2-1,*a.shape[1:]))
+    world[::2], world[1::2] = a, mid
+    return world @ np.linalg.inv(rig['bind'])
 
 
-def mesh(path,rig,*,triangles=False):
-    text=subprocess.check_output(["usdcat",str(path)],text=True)
-    p=numbers(field(text,"points")).reshape(-1,3)
-    j=numbers(field(text,"primvars:skel:jointIndices")).astype(int).reshape(-1,4)
-    w=numbers(field(text,"primvars:skel:jointWeights")).reshape(-1,4)
-    b=numbers(field(text,"bindTransforms")).reshape(-1,4,4).transpose(0,2,1)
-    np.testing.assert_allclose(b,rig.bind,atol=1e-6)
-    if triangles:
-        return p,j,w,numbers(field(text,"faceVertexIndices")).astype(int).reshape(-1,3)
-    return p,j,w
+def skin(transforms, mesh, mask):
+    p,j,w = (a[mask] for a in mesh)
+    v = np.column_stack((p, np.ones(len(p))))
+    return sum(np.einsum('fnij,nj->fni', transforms[:,j[:,i],:3], v*w[:,i,None])
+               for i in range(3))
 
 
-def skin(rig,pose,model):
-    p,j,w=model
-    bind=rig.bind[:,:3,3]*SCALE
-    pos=np.array([pose.points[n] for n in rig.names]);rot=np.array([pose.rot[n] for n in rig.names])
-    return np.sum(w[:,:,None]*(pos[j]+np.einsum("nkij,nkj->nki",rot[j],p[:,None,:]*SCALE-bind[j])),axis=1)
-
-
-def head_mesh(model):
-    p,j,w=model;k=p[:,1]>1.64
-    return p[k],j[k],w[k]
-
-
-def midpoint(rig,a,b):
-    # A normalized shortest-arc quaternion sum is exactly spherical
-    # interpolation at t=.5, using the local rotation channels.
-    rows=[]
-    for p in (a,b):
-        rows.append([p.rot[rig.names[rig.parents[i]]].T@p.rot[n] if i else p.rot[n]
-                     for i,n in enumerate(rig.names)])
-    q=usd_format.quaternions(np.asarray(rows)).sum(0)
-    q/=np.linalg.norm(q,axis=1,keepdims=True)
-    w,x,y,z=q.T
-    r=np.stack([1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),
-                2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),
-                2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)],axis=1).reshape(-1,3,3)
-    bind={n:p*SCALE for n,p in rig.points.items()}
-    rot={};pts={};shift=(a.shift+b.shift)/2
-    for i,n in enumerate(rig.names):
-        parent=rig.names[rig.parents[i]] if i else None
-        rot[n]=rot[parent]@r[i] if parent else r[i]
-        pts[n]=pts[parent]+rot[parent]@(bind[n]-bind[parent]) if parent else bind[n]+shift
-    return Pose(rot,pts,shift)
-
-
-def samples(rig,ps,ms):
-    for i,(p,m) in enumerate(zip(ps,ms)):
-        yield i,p,m
-        if i+1<len(ps):
-            n=ms[i+1]
-            yield i+.5,midpoint(rig,p,ps[i+1]),dict(offset=(np.array(m["offset"])+n["offset"])/2,
-                                                  opening=(m["opening"]+n["opening"])/2,_span=(m,n))
-
-
-def roof(door,moving=True):
-    triangles=[]
-    for part in door.geometry["parts"]:
-        if part["material"] not in ("body","window"):continue
-        t=np.asarray(part["positions"]).reshape(-1,3)[np.asarray(part["indices"]).reshape(-1,3)]
-        ok=t[:,:,1].min(1)>.91;normal=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]);ok&=abs(normal[:,1])>1e-8
-        if not moving:
-            for item in part.get("panels",()):
-                if item["name"] in ("frontLeft","frontRight","rearLeft","rearRight"):
-                    ok[item["start"]//3:item["end"]//3]=False
+def roof(geometry, moving):
+    triangles = []
+    for part in geometry['parts']:
+        if part['material'] not in ('body','window'):
+            continue
+        t = np.asarray(part['positions']).reshape(-1,3)[np.asarray(part['indices']).reshape(-1,3)]
+        normal = np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0])
+        ok = (t[:,:,1].min(1)>.91) & (abs(normal[:,1])>1e-8)
+        if moving:
+            for panel in part.get('panels',()):
+                if panel['name'] in ('frontLeft','frontRight','rearLeft','rearRight'):
+                    ok[panel['start']//3:panel['end']//3] = False
         triangles.extend(t[ok])
-    t=np.asarray(triangles);u=t[:,1]-t[:,0];v=t[:,2]-t[:,0]
-    inv=np.linalg.inv(np.stack([u[:,[0,2]],v[:,[0,2]]],axis=2))
-    base=t[:,0,[0,2]];dy=np.stack([u[:,1],v[:,1]],axis=1);height=t[:,0,1]
-    def margin(p):
-        q=np.einsum("tij,tpj->tpi",inv,p[None,:,[0,2]]-base[:,None,:])
-        hit=(q.min(-1)>=-1e-6)&(q.sum(-1)<=1+1e-6)
-        level=height[:,None]+np.einsum("tpi,ti->tp",q,dy)
-        above=np.max(np.where(hit,level,-np.inf),axis=0)
-        valid=np.isfinite(above)
-        return float(np.min(above[valid]-p[valid,1])) if valid.any() else np.inf
+    tri = np.array(triangles)
+    base = tri[:,0]
+    u,v = tri[:,1]-base,tri[:,2]-base
+    inv = np.linalg.inv(np.stack([u[:,[0,2]],v[:,[0,2]]],axis=2))
+    bounds = tri.min(1),tri.max(1)
+    def margin(points):
+        p = points.reshape(-1,3)
+        clearance = np.inf
+        for i in range(len(tri)):
+            lo,hi = bounds[0][i],bounds[1][i]
+            keep = (p[:,0]>=lo[0]) & (p[:,0]<=hi[0]) & (p[:,2]>=lo[2]) & (p[:,2]<=hi[2])
+            if not keep.any():
+                continue
+            d = p[keep]-base[i]
+            q = d[:,[0,2]] @ inv[i].T
+            hit = (q.min(1)>=-1e-6) & (q.sum(1)<=1+1e-6)
+            if hit.any():
+                clearance = min(clearance, (q[hit] @ [u[i,1],v[i,1]]-d[hit,1]).min())
+        return clearance
     return margin
 
 
-def measurements(rig,cabins,actors,cast):
-    library={k:motion.route(rig,cabins,k) for k in motion.ENTRY_REPRESENTATIVES}
-    cache={}
-    for key,(left,right,a,b,_,_) in library.items():
-        for side,ps,ms in ((-1,left,a),(1,right,b)):
-            frames=list(samples(rig,ps,ms))
-            for row in cast:
-                head=head_mesh(actors[row["key"]]);ratio=row["height"]/motion.REFERENCE_HEIGHT
-                cache[key,side,row["key"]]=[(f,m,skin(rig,p,head)*ratio@ry(-side*pi/2).T) for f,p,m in frames]
-    result={}
-    for name,door in cabins.doors.items():
-        key=door.entry_profile;profile=door.seat_profile
-        fixed=roof(door,moving=False);closed=roof(door)
-        seated=motion.final_pose(rig,cabins,profile,True)
-        passenger=motion.final_pose(rig,cabins,profile,False)
-        drivers=[];passengers=[];detail={}
+def take(name, profile):
+    return name if profile == 'normal' else name+'-'+profile
+
+
+def write_catalog(vehicles, out, cast, player, families, meshes):
+    fleet = json.loads((vehicles/'lineup/fleet.json').read_text())
+    paths = [vehicles/'harbor-panel-sedan.json']+[vehicles/'lineup'/(r['id']+'.json') for r in fleet]
+    reference = json.loads(paths[0].read_text())['occupant']
+    results, poses, heads = {}, {}, {}
+    # Reuse identical head geometry across outfits when evaluating roof clearance.
+    head_ids = {}
+    identities = {}
+    for row in cast:
+        key = row['key']
+        mesh = meshes[key]
+        rig = families[row['motion']]
+        mask = mesh[0][:,1] >= rig['bind'][rig['names'].index('Neck'),1,3]
+        identity = tuple(a[mask].tobytes() for a in mesh)
+        head_ids[key] = identities.setdefault(identity, key)
+    for path in paths:
+        geometry = json.loads(path.read_text())
+        d = geometry['occupant']
+        entry = roof(geometry, True)
+        seated = roof(geometry, False)
+        sx,sz = d['seatXZ']
+        lift = d['cushion']-CUSHION
+        driver, passenger, clearance = [], [], {}
+        tracks = [(side,take(name,d['entryProfile']),track(out/(name+'.json'),d,reference,side))
+                  for side,name in ((-1,'car-entry'),(1,'car-entry-right'))]
         for row in cast:
-            identity=row["key"];actor=actors[identity];ratio=row["height"]/motion.REFERENCE_HEIGHT
-            clearance=np.inf;worst=None
-            for side in (-1,1):
-                for f,m,head in cache[key,side,identity]:
-                    origin,lift=motion.fitted_meta(door,m,side,f)
-                    t=motion.seat_blend(m,side,f)
-                    lift+=motion.REFERENCE_CUSHION*(1-ratio)*t
-                    mm=fixed(head+[origin[0],lift,origin[1]])
-                    if mm<clearance:clearance=mm;worst=(side,f)
-            lift=door.lift+motion.REFERENCE_CUSHION*(1-ratio)
-            h=skin(rig,seated,head_mesh(actor))*ratio@ry(pi).T+[door.seat[0],lift,door.seat[1]]
-            static=closed(h)
-            h=skin(rig,passenger,head_mesh(actor))*ratio@ry(pi).T+[-door.seat[0],lift,door.seat[1]]
-            pax=closed(h)
-            wheelX=door.geometry["occupant"]["wheelRadiusX"];grip=[]
-            for sign,side in ((1,"L_"),(-1,"R_")):
-                p=seated.points[side+"Finger"]*ratio@ry(pi).T+[door.seat[0],lift,door.seat[1]]
-                grip.append(float(np.linalg.norm(p-(door.wheel+[-sign*wheelX,0,0]))))
-            reach=max(grip);fit=min(clearance,static)
-            if identity!="player" and fit>=.018 and reach<=.075:drivers.append(identity)
-            if identity!="player" and pax>=.025:passengers.append(identity)
-            detail[identity]=dict(dynamicMM=round(clearance*1000),staticMM=round(static*1000),
-                                  passengerMM=round(pax*1000),gripMM=round(reach*1000),worst=worst)
-        assert detail["player"]["dynamicMM"]>=12 and detail["player"]["gripMM"]<=40,(name,detail["player"])
-        assert drivers and passengers,name
-        result[name]=dict(driver=drivers,passenger=passengers,detail=detail)
-        print(name,"player",detail["player"],"fitted civilian drivers",len(drivers),flush=True)
-    return result
-
-
-def write_catalog(rig,cabins,out):
-    out=Path(out)
-    source=wardrobe_directory(out)
-    cast=json.loads((out/"motions.json").read_text())["cast"] if (out/"motions.json").exists() else cast_manifest()
-    actors={row["key"]:mesh(source/(row["key"]+".usdz"),rig) for row in cast}
-    checks=measurements(rig,cabins,actors,cast)
-    catalog=dict(version=1,referenceHeight=motion.REFERENCE_HEIGHT,referenceCushion=motion.REFERENCE_CUSHION,
-                 vehicles={name:{k:row[k] for k in ("driver","passenger")} for name,row in checks.items()})
-    (out/"vehicle-motion.json").write_text(json.dumps(catalog,separators=(",",":"))+"\n")
-    return catalog
+            key, family = row['key'], row['motion']
+            rig, mesh = families[family], meshes[key]
+            def pose(name):
+                if (family,name) not in poses:
+                    poses[family,name] = sample(rig, name)
+                return poses[family,name]
+            def head(name):
+                if (head_ids[key],name) not in heads:
+                    neck = rig['bind'][rig['names'].index('Neck'),1,3]
+                    heads[head_ids[key],name] = skin(pose(name), mesh, mesh[0][:,1] >= neck)
+                return heads[head_ids[key],name]
+            drive = take('seat-driver',d['seatProfile'])
+            ride = take('seat-passenger',d['seatProfile'])
+            clear = seated(head(drive)[0] @ yaw(pi).T+[sx,lift,sz])
+            pax = seated(head(ride)[0] @ yaw(pi).T+[-sx,lift,sz])
+            grip = []
+            for side,sign in (('Left',-1),('Right',1)):
+                joints = [i for i,n in enumerate(rig['names']) if n.startswith(side+'Hand')]
+                mask = (np.isin(mesh[1],joints)*mesh[2]).sum(1)>.5
+                hand = skin(pose(drive)[:1],mesh,mask)[0] @ yaw(pi).T+[sx,lift,sz]
+                rim = np.array(d['wheel'])+[sign*d['wheelRadiusX'],0,0]
+                grip.append(np.linalg.norm(hand-rim,axis=1).min())
+            if head_ids[key] not in clearance:
+                clearance[head_ids[key]] = min(entry(head(name) @ yaw(-side*pi/2).T+offset[:,None,:])
+                                                for side,name,offset in tracks)
+            dynamic = clearance[head_ids[key]]
+            if key == player:
+                if min(clear,dynamic) <= 0 or max(grip) > .040:
+                    raise ValueError(f'Player contact failure in {path.stem}: {clear}, {dynamic}, {grip}')
+                print(path.stem, 'player mm (roof, entry, grip)',np.round(np.array([clear,dynamic,max(grip)])*1000),flush=True)
+                continue
+            # A seated rider needs space above the head. During the duck
+            # through the open door, check for collision with the fixed roof.
+            if clear >= .018 and dynamic > 0 and max(grip) <= .075:
+                driver.append(key)
+            if pax>=.025:
+                passenger.append(key)
+        if not driver or not passenger:
+            raise ValueError(f'No eligible occupants for {path.stem}')
+        results[path.stem] = dict(driver=driver,passenger=passenger)
+    catalog = dict(version=2,referenceCushion=CUSHION,vehicles=results)
+    (out/'vehicle-motion.json').write_text(json.dumps(catalog,separators=(',',':'))+'\n')

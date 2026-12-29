@@ -27,7 +27,6 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 @implementation HPersonView {
     HSkinnedPerson *_skinned;
-    float _height;
 }
 - (instancetype)initWithActor:(HPerson *)actor {
     return [self initWithIdentity:actor.identifier appearance:actor.appearance];
@@ -37,7 +36,6 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if ((self = [super init])) {
         _root = [SCNNode node];
         _skinned = [HSkinnedPerson make:appearance];
-        _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
         if (_skinned) [_root addChildNode:_skinned.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
@@ -46,7 +44,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt {
     simd_float4x4 anchor=matrix_identity_float4x4;
-    anchor.columns[3]=(simd_float4){seat.x,seat.y+HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight),seat.z,1};
+    anchor.columns[3]=(simd_float4){seat.x,seat.y,seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
     _root.hidden=NO;
     [_skinned setVisible:YES];
@@ -57,8 +55,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     float facing = driver.side == HCarSideLeft ? M_PI_2 : -M_PI_2;
     simd_float4x4 anchor = simd_matrix4x4(simd_quaternion(-facing, (simd_float3){0,1,0}));
     HCarSample sample = driver.sample;
-    float shift=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight)*sample.seatBlend;
-    anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
+    anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
     _root.hidden = NO;
     [_skinned setVisible:YES];

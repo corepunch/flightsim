@@ -472,7 +472,7 @@ void HCheckPlaythrough(void) {
     simd_float2 start = {-120,62}, stop = {-120,52}, drop = {-120,45};
     world.cars = @[Car(@"parked-0",start,0,0,1)];
     world.player.position = start+(simd_float2){-2,0};
-    HPerson *rider = [[HPerson alloc] initWithID:@"rider" position:start+(simd_float2){-3,0} yaw:0 appearance:@"local"];
+    HPerson *rider = [[HPerson alloc] initWithID:@"rider" position:start+(simd_float2){-3,0} yaw:0 appearance:HCivilianCast()[0]];
     world.npcs = @[rider];
     NSData *trip = [@"[{\"id\":\"trip\",\"title\":\"Trip\",\"steps\":["
         "{\"kind\":\"drive\",\"target\":\"parked-0\",\"objective\":\"Get in\",\"boardOnComplete\":\"rider\"},"
@@ -516,7 +516,7 @@ void HCheckPlaythrough(void) {
 
     HWorld *photoWorld = FreeRoam();
     simd_float2 target = {-120,55};
-    HPerson *misty = [[HPerson alloc] initWithID:@"misty" position:target yaw:0 appearance:@"woman"];
+    HPerson *misty = [[HPerson alloc] initWithID:@"misty" position:target yaw:0 appearance:@"female-island"];
     photoWorld.npcs = @[misty];
     NSData *photo = [@"[{\"id\":\"photo\",\"title\":\"Photo\",\"steps\":[{\"kind\":\"photo\",\"target\":\"misty\",\"objective\":\"Frame Misty\"}]}]" dataUsingEncoding:NSUTF8StringEncoding];
     HCheck([photoWorld installQuestPack:photo error:nil]);

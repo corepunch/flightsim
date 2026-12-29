@@ -41,7 +41,7 @@ static void CheckSignals(void) {
     HCheck(LCSignalAspectAt(clock,1,22) == LCSignalGreen);
     float period = LCSignalPeriod(clock);
     HCheck(LCSignalAspectAt(clock,0,period) == LCSignalGreen);
-    HPerson *person = Person(@"crossing",0,0,@"local");
+    HPerson *person = Person(@"crossing",0,0,HWardAppearance());
     HPatrol *path = Patrol(@[HBox(0),HBox((simd_float2){0,-3}),HBox((simd_float2){0,-6}),HBox((simd_float2){0,-3})],1.5,1);
     HCheckCrossing *crossing = [HCheckCrossing new];
     crossing.cycle = clock;
@@ -92,7 +92,7 @@ static void CheckThroughTraffic(void) {
 }
 
 static void CheckVisibility(void) {
-    HPerson *walker = Person(@"walker",(simd_float2){4,7},0,@"local");
+    HPerson *walker = Person(@"walker",(simd_float2){4,7},0,HWardAppearance());
     float (^unexpected)(void) = ^float { HCheck(NO); return 0; };
     float (^height)(void) = ^float { return 2; };
     simd_float3 point;
@@ -104,7 +104,7 @@ static void CheckVisibility(void) {
 }
 
 static void CheckTurns(void) {
-    HPerson *walker = Person(@"walker",0,0,@"local");
+    HPerson *walker = Person(@"walker",0,0,HWardAppearance());
     [walker startPatrol:Patrol(@[HBox((simd_float2){0,-1}),HBox((simd_float2){3,-1}),
                                 HBox((simd_float2){3,2}),HBox((simd_float2){0,2})],1.5,0)];
     for (int i = 0; i < 80; i++) {
@@ -115,8 +115,8 @@ static void CheckTurns(void) {
         HCheck(fabsf(simd_dot(walker.position-position,HForward(walker.yaw))-walker.speed*dt) < 0.0001);
     }
     HCheck(walker.position.x > 0.8 && fabsf(walker.yaw-(float)M_PI_2) < 0.1);
-    HPerson *contact = Person(@"contact",0,3,@"local");
-    HPerson *player = Person(@"player",HForward(-1.5)*2,0,@"player");
+    HPerson *contact = Person(@"contact",0,3,HWardAppearance());
+    HPerson *player = Person(@"player",HForward(-1.5)*2,0,HPlayerAppearance());
     [contact react:HReactionTalking];
     HCheck(contact.yaw == 3);
     for (int i = 0; i < 120; i++) {
@@ -342,7 +342,7 @@ static void CheckFittedDoorGeometry(NSArray<HCarTracks *> *tracks) {
         HCarTracks *left=[tracks[HCarSideLeft] fittedTo:model],*right=[tracks[HCarSideRight] fittedTo:model];
         HCheck(left.frameCount==36&&right.frameCount==48);
         HCheck(simd_distance(left.seat.offset,(simd_float2){model.seat.x,model.seat.z})<.0001f);
-        HCheck(simd_equal(left.seat.offset,right.seat.offset)&&left.seat.seatBlend==1&&right.seat.seatBlend==1);
+        HCheck(simd_equal(left.seat.offset,right.seat.offset)&&fabsf(left.seat.lift-right.seat.lift)<.0001f);
         HCheck(fabsf(left.seat.lift-model.seatLift)<.0001f);
         simd_float2 closed=[model doorGripAtOpening:0]-[HCarModel.sedan doorGripAtOpening:0];
         HCheck(simd_distance(left.stance,tracks[HCarSideLeft].stance+closed)<.0001f);
@@ -354,7 +354,7 @@ static void CheckFittedDoorGeometry(NSArray<HCarTracks *> *tracks) {
             simd_float2 seat=(simd_float2){model.seat.x,model.seat.z}-tracks[HCarSideLeft].seat.offset;
             HCheck(simd_distance(a.offset,raw.offset+grip*(1-t)+seat*t)<.0001f);
             HCheck(simd_distance(b.offset,a.offset*(simd_float2){-1,1})<.0001f);
-            HCheck(a.opening==raw.opening&&a.seatBlend==t&&fabsf(a.lift-model.seatLift*t)<.0001f);
+            HCheck(a.opening==raw.opening&&fabsf(a.lift-model.seatLift*t)<.0001f);
         }
         // The outer swing now includes a real step around the trailing
         // edge. A blocker there must reject entry even with clear stance.
@@ -521,7 +521,7 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
     HCheck(passengerOpened && [world.occupiedCar isEqual:car.identifier]);
     HCheck(world.driverPose);
     HCarSample seat = world.driverPose.sample, expected = leftTrack.seat;
-    HCheck(simd_equal(seat.offset,expected.offset) && seat.opening == expected.opening && seat.lift == expected.lift && seat.seatBlend==1 && expected.seatBlend==1);
+    HCheck(simd_equal(seat.offset,expected.offset) && seat.opening == expected.opening && seat.lift == expected.lift);
     world.cars = @[other,car,leftBlocker];
     Tick(world,(HarborInput){.interact=true});
     HCheck(world.carTransition && world.carTransition.side == HCarSideRight && world.carTransition.direction == HCarExit);
@@ -541,26 +541,26 @@ static SCNAnimationPlayer *Motion(HSkinnedPerson *actor, NSString *slot) {
 }
 
 static void CheckCharacterPlayback(void) {
-    HSkinnedPerson *actor = [HSkinnedPerson make:@"woman"];
-    HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"woman");
+    HSkinnedPerson *actor = [HSkinnedPerson make:@"female-island"];
+    HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"female-island");
     SCNAnimationPlayer *idle = Motion(actor, @"idle");
     HCheck(idle.speed == 1 && idle.blendFactor == 1);
     HCheck(fabs(idle.animation.duration-300.0/30)<.001);
     person.speed = 1.2;
     [actor apply:person driverTake:nil progress:0 dt:.07];
     SCNAnimationPlayer *walk = Motion(actor, @"walk");
-    HCheck(fabs(walk.animation.duration-41.0/30)<.001);
+    HCheck(fabs(walk.animation.duration-35.0/30)<.001);
     double walkOffset = walk.animation.timeOffset;
     HCheck(fabs(walk.blendFactor - .5) < .001);
-    HSkinnedPerson *other = [HSkinnedPerson make:@"woman"];
-    HPerson *walker = Person(@"other", (simd_float2){0,0}, 0, @"woman");
+    HSkinnedPerson *other = [HSkinnedPerson make:@"female-island"];
+    HPerson *walker = Person(@"other", (simd_float2){0,0}, 0, @"female-island");
     walker.speed = person.speed;
     [other apply:walker driverTake:nil progress:0 dt:.07];
     HCheck(fabs(Motion(other, @"walk").animation.timeOffset - walkOffset) > .001);
     person.speed = 4;
     [actor apply:person driverTake:nil progress:0 dt:.07];
     SCNAnimationPlayer *run = Motion(actor, @"run");
-    HCheck(fabs(run.animation.duration-77.0/30)<.001);
+    HCheck(fabs(run.animation.duration-18.0/30)<.001);
     HCheck(fabs(idle.blendFactor - .25) < .001 && fabs(walk.blendFactor - .25) < .001);
     HCheck(fabs(run.blendFactor - .5) < .001 && walk.animation.timeOffset != walkOffset);
     [actor setVisible:NO];
@@ -575,7 +575,7 @@ static void CheckCharacterPlayback(void) {
     [other apply:walker driverTake:nil progress:0 dt:.2];
     HCheck(Motion(other, @"punch").blendFactor == 1);
 
-    // At the same initial phase and speed relative to height, each family
+    // At the same initial phase and speed, each family
     // samples its own walk at the same time. Idle and run also vary by family.
     HMotionSet *motions=[HMotionSet load:[HDataDirectory() URLByAppendingPathComponent:@"people"] error:NULL];
     HCheck(motions.female);
@@ -586,15 +586,15 @@ static void CheckCharacterPlayback(void) {
         int family=female?1:0;
         HCheck(fabs(Motion(model,@"idle").animation.duration-(female?300.:133.)/30)<.001);
         HPerson *samePhase = Person(@"shared-walk", (simd_float2){0,0}, 0, look);
-        samePhase.speed = 1.2f * HAppearanceHeight(look) / 1.79f;
+        samePhase.speed = 1.2f;
         [model apply:samePhase driverTake:nil progress:0 dt:.07];
         SCNAnimation *familyWalk = Motion(model,@"walk").animation;
-        HCheck(fabs(familyWalk.duration-(female?41.:37.)/30)<.001);
+        HCheck(fabs(familyWalk.duration-(female?35.:37.)/30)<.001);
         if (isnan(familyOffset[family])) familyOffset[family] = familyWalk.timeOffset;
         HCheck(fabs(familyWalk.timeOffset-familyOffset[family])<.001);
         samePhase.speed = 4;
         [model apply:samePhase driverTake:nil progress:0 dt:.07];
-        HCheck(fabs(Motion(model,@"run").animation.duration-(female?77.:22.)/30)<.001);
+        HCheck(fabs(Motion(model,@"run").animation.duration-(female?18.:22.)/30)<.001);
 
         // The shared seat track cuts to the externally reoriented door pose.
         [model apply:nil driverTake:@"seat-driver" progress:1 dt:.2];
@@ -604,7 +604,7 @@ static void CheckCharacterPlayback(void) {
     }
     HCheck(fabs(familyOffset[0]-familyOffset[1])>.001);
     for(NSString *profile in HVehicleEntryProfiles()) {
-        HSkinnedPerson *fit=[HSkinnedPerson make:@"player"];HCheck(fit);
+        HSkinnedPerson *fit=[HSkinnedPerson make:HPlayerAppearance()];HCheck(fit);
         for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side) {
             NSString *entry=HVehicleTake(HCarEntryTake(side),profile);
             NSString *exitTake=HVehicleTake(HCarExitTake(side),profile);
@@ -617,8 +617,8 @@ static void CheckCharacterPlayback(void) {
             HCheck(![fit.skeleton animationPlayerForKey:[@"Harbor:locomotion:" stringByAppendingString:exitTake]]);
         }
     }
-    actor = [HSkinnedPerson make:@"player"];
-    person = Person(@"test", (simd_float2){0,0}, 0, @"player");
+    actor = [HSkinnedPerson make:HPlayerAppearance()];
+    person = Person(@"test", (simd_float2){0,0}, 0, HPlayerAppearance());
     person.jumpElapsed = @.45f;
     [actor apply:person driverTake:nil progress:0 dt:.2];
     SCNAnimation *jump = Motion(actor, @"jump").animation;
@@ -643,13 +643,13 @@ static void CheckCharacterPlayback(void) {
 }
 
 static void CheckCharacterModels(void) {
-    for (NSString *appearance in @[@"player", @"rico", @"street", @"woman", @"local", @"hoodie", @"cruz", @"drew", @"hank", @"vera"]) {
+    for (NSString *appearance in [@[HPlayerAppearance()] arrayByAddingObjectsFromArray:HCivilianCast()]) {
         HSkinnedPerson *actor = [HSkinnedPerson make:appearance];
         HCheck(actor && !actor.node.hidden);
         simd_float3 scale = actor.node.simdScale;
-        HCheck(scale.x > 0 && fabsf(scale.y-scale.x) < .0001f && fabsf(scale.z-scale.x) < .0001f);
+        HCheck(fabsf(scale.x-1) < .0001f && fabsf(scale.y-scale.x) < .0001f && fabsf(scale.z-scale.x) < .0001f);
         SCNSkinner *skin = [actor.node childNodeWithName:@"Body" recursively:YES].skinner;
-        HCheck(skin.skeleton == actor.skeleton && skin.bones.count == 38);
+        HCheck(skin.skeleton == actor.skeleton && skin.bones.count == 42);
         for (SCNNode *bone in skin.bones)
             HCheck(bone == [actor.skeleton childNodeWithName:bone.name recursively:YES]);
     }
@@ -739,7 +739,7 @@ static HWalkNetwork *DetourNetworkLanes(BOOL alternate,uint8_t firstLanes) {
 static HWalkNetwork *DetourNetwork(BOOL alternate) { return DetourNetworkLanes(alternate,0); }
 
 static HPerson *DetourWalker(HWalkNetwork *network) {
-    HPerson *p=Person(@"detour-fixture",LC2(3,0),M_PI_2,@"local");
+    HPerson *p=Person(@"detour-fixture",LC2(3,0),M_PI_2,HWardAppearance());
     HWalkAgenda *agenda=[HWalkAgenda new];
     // Internal fixture starts in the middle of a verified existing
     // edge; it does not invent a separate path generator.
@@ -762,7 +762,7 @@ static void CheckPersistentPedestrianDetour(void) {
         (void)crossing;*hazard=LC2(4,0);
         return from.y<.2f && next.x>from.x+.001f;
     };
-    HPerson *observer=Person(@"observer",LC2(-10,-10),0,@"local");
+    HPerson *observer=Person(@"observer",LC2(-10,-10),0,HWardAppearance());
     for(int scenario=0;scenario<3;++scenario) {
         HWalkNetwork *network=DetourNetwork(scenario!=1);
         HCheck(network!=nil);
@@ -809,7 +809,7 @@ static void CheckCrowdPassing(void) {
         HWalkNetwork *network=DetourNetworkLanes(NO,scenario==0?3:0);
         HCheck(network);
         HPerson *walker=DetourWalker(network);
-        HPerson *blocker=Person(@"stationary-test",LC2(4,0),scenario==2?-M_PI_2:M_PI_2,@"local");
+        HPerson *blocker=Person(@"stationary-test",LC2(4,0),scenario==2?-M_PI_2:M_PI_2,HWardAppearance());
         NSMutableArray *people=[NSMutableArray arrayWithObjects:walker,blocker,nil];
         [network setValue:people forKey:@"activePeople"];
         HPatrol *original=walker.patrol;
@@ -852,8 +852,8 @@ static void CheckRetreatBlockAge(void) {
     // retreating by a following body. Neither collision nor goal changes;
     // the previously frozen retreat timer now reaches its retry threshold.
     HWalkNetwork *network=DetourNetworkLanes(NO,0);HCheck(network);
-    HPerson *walker=DetourWalker(network),*front=Person(@"retreat-front",LC2(4.7f,0),-M_PI_2,@"local"),
-            *behind=Person(@"retreat-behind",LC2(3.35f,0),M_PI_2,@"local");
+    HPerson *walker=DetourWalker(network),*front=Person(@"retreat-front",LC2(4.7f,0),-M_PI_2,HWardAppearance()),
+            *behind=Person(@"retreat-behind",LC2(3.35f,0),M_PI_2,HWardAppearance());
     walker.position=LC2(4,0);walker.yaw=HBearing(LC2(-1,0));
     [walker.agenda setValue:@0 forKey:@"retreat"];[walker.agenda setValue:front forKey:@"yieldTo"];
     [walker.agenda setValue:@.867f forKey:@"blockedAge"];
@@ -1092,7 +1092,7 @@ static void CheckIndexedPlaceChoice(void) {
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0]}
                                                       city:(id<HCity>)[HChoiceCityFixture new]];
     HCheck(network&&[network choose:HWalkHome from:0 seed:20512 focus:NULL]==2);
-    HPerson *actor=Person(@"choice-owner",LC2(0,0),0,@"local");
+    HPerson *actor=Person(@"choice-owner",LC2(0,0),0,HWardAppearance());
     HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:@2 forKey:@"goal"];actor.agenda=agenda;
     NSMutableArray *people=[NSMutableArray arrayWithObject:actor];
     [network setValue:people forKey:@"activePeople"];
@@ -1100,7 +1100,7 @@ static void CheckIndexedPlaceChoice(void) {
     // New snapshot on every choice, never stale across changed goals.
     [agenda setValue:@1 forKey:@"goal"];
     HCheck([network choose:HWalkHome from:0 seed:20512 focus:NULL]==2);
-    HPerson *another=Person(@"choice-other",LC2(0,0),0,@"local");
+    HPerson *another=Person(@"choice-other",LC2(0,0),0,HWardAppearance());
     HWalkAgenda *other=[HWalkAgenda new];[other setValue:@2 forKey:@"goal"];another.agenda=other;[people addObject:another];
     HCheck([network choose:HWalkHome from:0 seed:20512 focus:NULL]==-1);
     [people removeAllObjects];
@@ -1110,7 +1110,7 @@ static void CheckIndexedPlaceChoice(void) {
     // Keep only the two distant symmetric candidates unoccupied;
     // all intermediate eligible graph vertices have active owners.
     for(NSNumber *node in @[@4,@5,@7,@8]) {
-        HPerson *owner=Person(@"street-owner",LC2(0,0),0,@"local");
+        HPerson *owner=Person(@"street-owner",LC2(0,0),0,HWardAppearance());
         HWalkAgenda *a=[HWalkAgenda new];[a setValue:node forKey:@"goal"];owner.agenda=a;[people addObject:owner];
     }
     HCheck([network chooseStreetFrom:0 position:LC2(0,0) seed:1172 focus:NULL except:nil]==1);
@@ -1156,7 +1156,7 @@ static void CheckIndexedChoiceBounds(void) {
         [people removeAllObjects];
         int candidate=base+i;
         for(int j=0;j<count;++j)if(j!=candidate){
-            HPerson *owner=Person(@"boundary-owner",LC2(0,0),0,@"local");
+            HPerson *owner=Person(@"boundary-owner",LC2(0,0),0,HWardAppearance());
             HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:@(j) forKey:@"goal"];owner.agenda=agenda;[people addObject:owner];
         }
         // Typed min24, max155 without focus and max215 with eligible
@@ -1334,7 +1334,7 @@ static void CheckSearchActual(void) {
         for(int i=0;i<24;i++) {
             uint32_t count=off[a+1]-off[a];if(!count)break;
             int b=edges[off[a]+ChoiceMix(seed+i)%count].to;
-            HPerson *walker=Person(@"oracle",points[a],0,@"local");
+            HPerson *walker=Person(@"oracle",points[a],0,HWardAppearance());
             HWalkAgenda *agenda=[HWalkAgenda new];
             [agenda setValue:@(a) forKey:@"lastNode"];
             [agenda setValue:@{@1:@(b)} forKey:@"nodesAt"];
@@ -1423,7 +1423,7 @@ static void CheckIndexedChoiceActual(void) {
         for(unsigned j=0;j<counts[snapshot%5];++j){
             uint32_t h=ChoiceMix(snapshot*7919+j*31);
             int goal=j%13==0?-1:((j%3==0&&np)?nearPlaces[h%np]:nearNodes[h%nn]);
-            HPerson *person=Person(@"choice-oracle",c,0,@"local");
+            HPerson *person=Person(@"choice-oracle",c,0,HWardAppearance());
             HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:@(goal) forKey:@"goal"];person.agenda=agenda;[people addObject:person];
         }
         for(uint32_t j=0;j<32;++j){
@@ -1528,7 +1528,7 @@ static void CheckActualDwellAnchors(void) {
             if(!route)continue;
         } else route=[network path:from to:node gates:gates nodesAt:nodes];
         if(route.count<2)continue;
-        HPerson *visitor=Person([NSString stringWithFormat:@"actual-dwell-%d",kind],points[from],HBearing(HVec(route[1])-points[from]),@"local");
+        HPerson *visitor=Person([NSString stringWithFormat:@"actual-dwell-%d",kind],points[from],HBearing(HVec(route[1])-points[from]),HWardAppearance());
         HWalkAgenda *agenda=[HWalkAgenda new];
         [agenda setValue:network forKey:@"network"];
         [agenda setValue:@(visitSeed) forKey:@"seed"];[agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
@@ -1638,7 +1638,7 @@ static void CheckActualIndustrialWorkVisits(void) {
         }
         printf("Industrial work %s node %d choice origin %ld seed %u route %.1fm.\n",key.UTF8String,node,(long)from,visitSeed,distance);
         HCheck(route&&from>=0);
-        HPerson *visitor=Person([NSString stringWithFormat:@"yard-work-%@",key],points[from],HBearing(HVec(route[1])-points[from]),@"local");
+        HPerson *visitor=Person([NSString stringWithFormat:@"yard-work-%@",key],points[from],HBearing(HVec(route[1])-points[from]),HWardAppearance());
         HWalkAgenda *agenda=[HWalkAgenda new];
         [agenda setValue:network forKey:@"network"];[agenda setValue:@(visitSeed) forKey:@"seed"];
         [agenda setValue:@(from) forKey:@"current"];[agenda setValue:@(from) forKey:@"lastNode"];
@@ -1709,7 +1709,7 @@ static HWalkNetwork *DayScheduleNetwork(HDayChoiceCityFixture *city,uint8_t mask
     return [[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0]} city:(id<HCity>)city];
 }
 static HPerson *DaySchedulePerson(HWalkNetwork *network,NSInteger seed,NSUInteger trips) {
-    HPerson *person=Person(@"day-schedule",LC2(0,0),0,@"local");
+    HPerson *person=Person(@"day-schedule",LC2(0,0),0,HWardAppearance());
     HWalkAgenda *agenda=[HWalkAgenda new];
     [agenda setValue:network forKey:@"network"];[agenda setValue:@(seed) forKey:@"seed"];
     [agenda setValue:@(trips) forKey:@"completedTrips"];
@@ -1744,14 +1744,14 @@ static void CheckAtomicWorkRenewal(void) {
         HAtomicRenewalCity *city=[HAtomicRenewalCity new];city.blockRoutes=blocked;
         HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:@{@"packed":[encoded base64EncodedStringWithOptions:0],@"dwell":@{@"version":@1,@"anchors":@[]}}
                                                             city:(id<HCity>)city];HCheck(network);
-        HPerson *owner=Person(@"renewal-occupied",LC2(-20,-20),0,@"local");
+        HPerson *owner=Person(@"renewal-occupied",LC2(-20,-20),0,HWardAppearance());
         HWalkAgenda *occupied=[HWalkAgenda new];[occupied setValue:@3 forKey:@"goal"];owner.agenda=occupied;
         NSMutableArray *people=[NSMutableArray arrayWithObject:owner];[network setValue:people forKey:@"activePeople"];
         uint32_t seed=0;
         for(;seed<1024;++seed)
             if([network chooseStreetFrom:0 position:points[0] seed:ChoiceMix(seed+7919) focus:NULL except:nil]==4)break;
         HCheck(seed<1024);
-        HPerson *visitor=Person(@"completed-work-leaf",points[0],M_PI_2,@"local");
+        HPerson *visitor=Person(@"completed-work-leaf",points[0],M_PI_2,HWardAppearance());
         HWalkAgenda *agenda=[HWalkAgenda new];[agenda setValue:network forKey:@"network"];
         [agenda setValue:@(seed) forKey:@"seed"];[agenda setValue:@0 forKey:@"current"];[agenda setValue:@0 forKey:@"lastNode"];
         [agenda setValue:@0 forKey:@"goal"];[agenda setValue:@0 forKey:@"work"];[agenda setValue:@(-1) forKey:@"home"];
@@ -1859,7 +1859,7 @@ static void CheckPedestrianYieldContinuity(void) {
     NSMutableArray<HPerson *> *people=[NSMutableArray array];
     simd_float2 spawn=HTestSurvey().spawn;
     [network populate:people near:spawn initial:YES time:0];
-    HPerson *player=Person(@"observer",spawn,0,@"local");
+    HPerson *player=Person(@"observer",spawn,0,HWardAppearance());
     HPerson *walker=nil;
     float time=0;
     for(int tick=0;tick<600 && !walker;tick++) {
@@ -1901,7 +1901,7 @@ static void CheckPedestrianYieldContinuity(void) {
     }
     HCheck(simd_distance(walker.position,before)>.2f && walker.patrol==route &&
         walker.agenda.seed==seed && walker.agenda.destination==destination && walker.agenda.completedTrips==trips);
-    HPerson *mission=Person(@"mission-protected",spawn,0,@"local");
+    HPerson *mission=Person(@"mission-protected",spawn,0,HWardAppearance());
     HPatrol *missionPath=[HPatrol new];
     missionPath.route=@[HBox(spawn),HBox(spawn+HForward(0)*4)];missionPath.next=1;missionPath.speed=1.5;
     [mission startPatrol:missionPath];
@@ -1922,7 +1922,7 @@ static void CheckPurposefulCrowd(void) {
     NSUInteger initial=people.count,starts=0;
     for(HPerson *p in people)starts+=simd_distance(p.position,spawn)<50;
     HCheck(initial>=60&&initial<=138&&starts>=20);
-    HPerson *focus=Person(@"crowd-review",spawn,0,@"local");
+    HPerson *focus=Person(@"crowd-review",spawn,0,HWardAppearance());
     NSUInteger completed=0,steps=0,closePairs=0,blocked=0,typed=0,newVisible=0,cap=0;
     float minimum=INFINITY,travelled=0;NSUInteger recent=0,samples=0;
     NSMutableSet *known=[NSMutableSet set];
@@ -2121,7 +2121,7 @@ static void CheckCivilianExitAndBoard(void) {
         Tick(world,(HarborInput){0});
         world.cars=@[candidate];world.npcs=@[];
         // Passenger refusal and moving-car refusal are separate from exit.
-        candidate.civilianPassenger=[[HVehicleOccupant alloc]initWithIdentifier:@"fixture-passenger" appearance:@"local"];
+        candidate.civilianPassenger=[[HVehicleOccupant alloc]initWithIdentifier:@"fixture-passenger" appearance:HCivilianCast()[0]];
         Tick(world,(HarborInput){.interact=true});
         HCheck(!world.civilianExitPose && !world.currentCar && candidate.civilianDriver);
         candidate.civilianPassenger=nil;
@@ -2235,7 +2235,7 @@ static HPerson *FindTrafficCrossing(LCCityMap *city,HWalkNetwork *network,NSArra
         if(end<2)continue;
         simd_float2 start=HVec(points.firstObject),delta=HVec(points[1])-start;
         if(!TrafficCrossingApproach(city,start,delta,crossing,approach))continue;
-        HPerson *fixture=Person(@"surveyed-crossing-fixture",start,HBearing(*crossing),@"local");
+        HPerson *fixture=Person(@"surveyed-crossing-fixture",start,HBearing(*crossing),HWardAppearance());
         HWalkAgenda *agenda=[HWalkAgenda new];
         [agenda setValue:network forKey:@"network"];
         [agenda setValue:@(-1) forKey:@"retreat"];
@@ -2322,7 +2322,7 @@ static void CheckRealLaneCrossing(void) {
     simd_float2 pedStart=BackFromIntersection(zebra,zebraSegment,intersection,1.25f,&pedNext);
     simd_float2 carStart=BackFromIntersection(lane,laneSegment,intersection,4.4f,&carNext);
     HCheck(simd_distance(pedStart,intersection)>1.2f && simd_distance(carStart,intersection)>4.3f);
-    HPerson *walker=Person(@"real-lane-crossing",pedStart,HBearing(HVec(zebra[pedNext])-pedStart),@"local");
+    HPerson *walker=Person(@"real-lane-crossing",pedStart,HBearing(HVec(zebra[pedNext])-pedStart),HWardAppearance());
     HWalkNetwork *network=[[HWalkNetwork alloc]initWithData:city.pedestrianNetwork city:city];
     HWalkAgenda *agenda=[HWalkAgenda new];
     [agenda setValue:network forKey:@"network"];[agenda setValue:@(-1) forKey:@"retreat"];
@@ -2509,7 +2509,7 @@ void HCheckPedestrians(void) {
     HCheck(walker.reaction == HReactionNone && walker.gait == HGaitIdle);
 
     HWorld *talk = HTestWorld();
-    HPerson *eightBall = Person(@"eight-ball",(simd_float2){-120,58},0,@"local");
+    HPerson *eightBall = Person(@"eight-ball",(simd_float2){-120,58},0,HWardAppearance());
     talk.npcs = @[eightBall];
     NSData *content = [@"[{\"id\":\"pedestrian-talk\",\"title\":\"Talk\",\"steps\":[{\"kind\":\"talk\",\"target\":\"eight-ball\",\"objective\":\"Talk to 8-Ball.\"}]}]" dataUsingEncoding:NSUTF8StringEncoding];
     HCheck([talk installQuestPack:content error:nil]);
@@ -2519,8 +2519,8 @@ void HCheckPedestrians(void) {
 
     // A real low-speed contact may precede the qualifying running bump;
     // sustained overlap must not replay the same reaction every frame.
-    HPerson *listener=Person(@"listener",0,0,@"local");
-    HPerson *runner=Person(@"runner",LC2(0,-.8f),0,@"player");
+    HPerson *listener=Person(@"listener",0,0,HWardAppearance());
+    HPerson *runner=Person(@"runner",LC2(0,-.8f),0,HPlayerAppearance());
     runner.speed=1.5f;
     [listener update:dt near:runner time:0];
     HCheck(listener.reaction==HReactionNone && !listener.bumpedByPlayerInContact);
@@ -2542,7 +2542,7 @@ void HCheckPedestrians(void) {
     HCheck(listener.reaction==HReactionBumped);
 
     HWorld *bump = HTestWorld();
-    HPerson *contact = Person(@"eight-ball",(simd_float2){-120,58},0,@"local");
+    HPerson *contact = Person(@"eight-ball",(simd_float2){-120,58},0,HWardAppearance());
     bump.npcs = @[contact];
     bump.cars = @[];
     bump.cameraYaw = bump.player.yaw = M_PI;
@@ -2560,7 +2560,7 @@ void HCheckPedestrians(void) {
     HCheck(contact.reactionElapsed > elapsed);
 
     HWorld *close=HTestWorld();
-    HPerson *nearby=Person(@"eight-ball",(simd_float2){-120,58},0,@"local");
+    HPerson *nearby=Person(@"eight-ball",(simd_float2){-120,58},0,HWardAppearance());
     close.npcs=@[nearby];close.cars=@[];
     close.cameraYaw=close.player.yaw=M_PI;
     close.player.position=nearby.position+LC2(0,-.9f);

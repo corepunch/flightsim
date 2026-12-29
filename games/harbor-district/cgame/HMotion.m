@@ -41,12 +41,14 @@ static NSNumber *HMotionNumber(id value) {
 
 @implementation HMotionSet {
     NSDictionary<NSString *,NSDictionary *> *_cast;
+    NSString *_suffix;
 }
 - (instancetype)initFamily:(NSDictionary *)data female:(BOOL)female {
     NSString *suffix=female ? @"-female" : @"";
     NSString *idle=[@"idle" stringByAppendingString:suffix];
     if (![idle isEqualToString:HMotionString(data[@"idle"])]) return nil;
     if ((self=[super init])) {
+        _suffix=suffix;
         _idle=idle;
         _jump=@"jump";
         _walk=[[HMovement alloc] initWithJSON:data[@"walk"] take:[@"walk" stringByAppendingString:suffix]];
@@ -63,20 +65,27 @@ static NSNumber *HMotionNumber(id value) {
     if ((self=[self initFamily:data female:NO])) {
         _female=[[HMotionSet alloc] initFamily:HMotionDictionary(data[@"female"]) female:YES];
         if (!_female || ![data[@"cast"] isKindOfClass:NSArray.class]) return nil;
+        _playerAppearance=HMotionString(data[@"player"]);
+        _wardAppearance=HMotionString(data[@"ward"]);
+        _pikeAppearance=HMotionString(data[@"pike"]);
+        if (!_playerAppearance || !_wardAppearance || !_pikeAppearance) return nil;
         NSMutableDictionary *cast=[NSMutableDictionary dictionary];
+        NSCharacterSet *invalid=[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz-"].invertedSet;
         NSMutableArray *civilians=[NSMutableArray array];
         for (id raw in data[@"cast"]) {
             NSDictionary *row=HMotionDictionary(raw);
             NSString *key=HMotionString(row[@"key"]),*motion=HMotionString(row[@"motion"]);
             NSNumber *height=HMotionNumber(row[@"height"]);
-            if (!key.length || [key rangeOfCharacterFromSet:NSCharacterSet.lowercaseLetterCharacterSet.invertedSet].location!=NSNotFound ||
+            if (!key.length || [key rangeOfCharacterFromSet:invalid].location!=NSNotFound ||
+                !motion || ![key hasPrefix:[motion stringByAppendingString:@"-"]] ||
                 cast[key] || !height || !(height.floatValue>=1.45f && height.floatValue<=2.10f) ||
                 !([motion isEqualToString:@"male"] || [motion isEqualToString:@"female"])) return nil;
             cast[key]=row;
-            if (![key isEqualToString:@"player"]) [civilians addObject:key];
+            if (![key isEqualToString:_playerAppearance]) [civilians addObject:key];
         }
-        if (!cast[@"player"] || ![cast[@"player"][@"motion"] isEqualToString:@"male"] ||
-            !cast[@"street"] || !cast[@"local"] || !civilians.count) return nil;
+        if (![cast[_playerAppearance][@"motion"] isEqualToString:@"male"] ||
+            ![civilians containsObject:_wardAppearance] || ![civilians containsObject:_pikeAppearance] ||
+            [_wardAppearance isEqualToString:_pikeAppearance]) return nil;
         _cast=[cast copy];_civilianCast=[civilians copy];
     }
     return self;
@@ -89,6 +98,10 @@ static NSNumber *HMotionNumber(id value) {
 }
 
 - (float)heightForAppearance:(NSString *)appearance { return [_cast[appearance][@"height"] floatValue]; }
+
+- (NSString *)takeForSlot:(NSString *)slot {
+    return [slot stringByAppendingString:_suffix];
+}
 
 - (HMovement *)movement:(NSString *)slot {
     if ([slot isEqualToString:@"walk"]) return _walk;
@@ -131,5 +144,8 @@ static HMotionSet *HCharacterLibrary(void) {
     });
     return library;
 }
+NSString *HPlayerAppearance(void) { return HCharacterLibrary().playerAppearance; }
+NSString *HWardAppearance(void) { return HCharacterLibrary().wardAppearance; }
+NSString *HPikeAppearance(void) { return HCharacterLibrary().pikeAppearance; }
 NSArray<NSString *> *HCivilianCast(void) { return HCharacterLibrary().civilianCast; }
 float HAppearanceHeight(NSString *appearance) { return [HCharacterLibrary() heightForAppearance:appearance]; }

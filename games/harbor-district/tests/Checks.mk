@@ -85,7 +85,8 @@ navigation:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-cooked-pedestrian-network.py $(if $(map),--map $(map))
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-headland-goals.py $(if $(map),--map $(map))
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-working-courts.py $(if $(map),--map $(map))
-metal: $(build)/checks
+include $(game)/tools/characters/Characters.mk
+metal: $(build)/checks | harbor-character-assets
 	@$< --check-metal
 $(groups): $(build)/checks | metal
 	@$< $@
@@ -150,7 +151,7 @@ endif
 endif
 review_objects := $(call objects,$(review_sources))
 -include $(review_objects:.o=.d) $(support:.o=.d)
-$(review_dir)/review: $(review_objects) $(support) $(libraries)
+$(review_dir)/review: $(review_objects) $(support) $(libraries) | harbor-character-assets
 	@mkdir -p $(@D)
 	@clang $(frameworks) $^ -o $@
 endif

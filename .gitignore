@@ -43,3 +43,6 @@ __pycache__/
 # Local-only unused Harbor waterfront art study (provenance in its README).
 /games/harbor-district/art/waterfront/signs.png
 /games/harbor-district/art/waterfront/signs.jpg
+
+# Local native BaseMesh game exports
+/games/harbor-district/data/people/*.usdz

@@ -132,8 +132,8 @@ int main(int argc, const char *argv[]) {
             return [node.light.type isEqualToString:SCNLightTypeDirectional] && node.light.castsShadow;
         }].count == 1);
         SCNNode *rig = [person childNodeWithName:@"Armature" recursively:YES];
-        SCNNode *hand = [rig childNodeWithName:@"L_Hand" recursively:YES];
-        SCNNode *shoulder = [rig childNodeWithName:@"L_UpperArm" recursively:YES];
+        SCNNode *hand = [rig childNodeWithName:@"LeftHand" recursively:YES];
+        SCNNode *shoulder = [rig childNodeWithName:@"LeftArm" recursively:YES];
         for (SCNNode *root in @[person, vehicle]) {
             NSArray *casters = [root childNodesPassingTest:^BOOL(SCNNode *node, BOOL *stop) {
                 return node.geometry && node.castsShadow;

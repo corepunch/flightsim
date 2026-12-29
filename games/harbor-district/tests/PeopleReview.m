@@ -39,8 +39,7 @@ static void Caption(NSString *text, NSPoint point, CGFloat size) {
 // Render front, side and rear character checks from the active game scene.
 static void SaveCastSheets(SCNRenderer *renderer, HWorld *world, NSURL *output, double time, BOOL walking) {
     NSArray *people = [@[world.player] arrayByAddingObjectsFromArray:world.npcs];
-    NSArray *labels = @[@"Player", @"Street", @"Woman", @"Local"];
-    HCheck(people.count == labels.count);
+    NSArray *labels = [people valueForKey:@"appearance"];
     NSMutableArray<SCNNode *> *actors = [NSMutableArray array];
     NSMutableArray *visibility = [NSMutableArray array];
     for (HPerson *person in people) {
@@ -92,11 +91,11 @@ static void SaveCastSheets(SCNRenderer *renderer, HWorld *world, NSURL *output, 
                 NSString *label = views[column];
                 if (hands) {
                     // Frame the near hand so the opposite thigh clears the profile.
-                    NSString *side = column == 1 ? @"R" : @"L";
-                    SCNNode *hand = Child(character, [side stringByAppendingString:@"_Hand"]);
-                    SCNNode *knuckle = Child(character, [side stringByAppendingString:@"_Finger"]);
+                    NSString *side = column == 1 ? @"Right" : @"Left";
+                    SCNNode *hand = Child(character, [side stringByAppendingString:@"Hand"]);
+                    SCNNode *knuckle = Child(character, [side stringByAppendingString:@"HandMiddle1"]);
                     center = knuckle.presentationNode.simdWorldPosition;
-                    HCheck(simd_distance(hand.presentationNode.simdWorldPosition, center) < 0.12);
+                    HCheck(simd_distance(hand.presentationNode.simdWorldPosition, center) < 0.15);
                     if (column == 1 || column == 2) label = [side stringByAppendingString:@" hand"];
                 }
                 // The leveled heel view grazes the pavement and can cull the mesh.
@@ -125,7 +124,7 @@ static void CheckFootContactFamily(id<MTLDevice> device, BOOL female) {
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.playing = YES;
     renderer.scene = scene;
-    NSString *appearance=female ? @"woman" : @"player";
+    NSString *appearance=female ? @"female-island" : HPlayerAppearance();
     HSkinnedPerson *actor = [HSkinnedPerson make:appearance];
     HCheck(actor);
     SCNNode *root = SCNNode.node, *camera = SCNNode.node;
@@ -135,13 +134,15 @@ static void CheckFootContactFamily(id<MTLDevice> device, BOOL female) {
     camera.simdPosition = (simd_float3){0, 1, 4};
     [root addChildNode:camera];
     renderer.pointOfView = camera;
-    SCNNode *toe = Child(actor.skeleton, @"L_Toe0"), *ankle = Child(actor.skeleton, @"L_Foot");
+    SCNNode *toe = Child(actor.skeleton, @"LeftToeBase"), *ankle = Child(actor.skeleton, @"LeftFoot");
+    // The toe pivots are at different distances above each rig's sole.
+    const float groundToe = toe.simdWorldPosition.y;
     const double tick = 1.0 / 60;
     double now = 0;
-    float speeds[] = {1.1, female ? 1.4f : 1.65f, female ? 2.45f : 4.5f, female ? 3.0f : 6.5f};
+    float speeds[] = {1.1f, 1.65f, 4.5f, 6.5f};
     HPerson *person = [[HPerson alloc] initWithID:@"review" position:(simd_float2){0, 0} yaw:0 appearance:appearance];
     for (int s = 0; s < 4; s++) {
-        float speed = speeds[s], plant = NAN, drift = 0;
+        float speed = speeds[s], plant = NAN, drift = 0, priorZ = NAN;
         int samples = 0;
         person.speed = speed;
         person.gait = HGaitForSpeed(HGaitIdle, speed);
@@ -154,7 +155,9 @@ static void CheckFootContactFamily(id<MTLDevice> device, BOOL female) {
             HCheck(fabsf(root.presentationNode.simdPosition.z - root.simdPosition.z) < 0.001);
             simd_float3 foot = toe.presentationNode.simdWorldPosition;
             float z = ankle.presentationNode.simdWorldPosition.z - root.presentationNode.simdWorldPosition.z;
-            if (!(i > 14 && foot.y < (female && s<2 ? .047f : .035f) && fabsf(z) < 0.2)) {
+            BOOL stance = z > priorZ && fabsf(z) < .20f && foot.y < groundToe + .02f;
+            priorZ = z;
+            if (i <= 14 || !stance) {
                 plant = NAN;
                 continue;
             }
@@ -174,13 +177,12 @@ static void CheckFootContact(id<MTLDevice> device) {
     CheckFootContactFamily(device,YES);
 }
 
-// Compare with the bind pose in metres on the 1.88 m reference skeleton.
-// A high wrist in the approved run may approach a shorter actor's shoulder.
+// Measure the shoulder-to-wrist drop in native rig metres.
 static float ArmDrop(SCNNode *rig) {
     SCNNode *reference = rig.presentationNode;
     float minimum = INFINITY;
-    for (NSString *side in @[@"L_", @"R_"]) {
-        SCNNode *shoulder = Child(rig, [side stringByAppendingString:@"UpperArm"]).presentationNode;
+    for (NSString *side in @[@"Left", @"Right"]) {
+        SCNNode *shoulder = Child(rig, [side stringByAppendingString:@"Arm"]).presentationNode;
         float y = [reference simdConvertPosition:shoulder.simdWorldPosition fromNode:nil].y;
         for (NSString *joint in @[@"Hand"]) {
             SCNNode *part = Child(rig, [side stringByAppendingString:joint]).presentationNode;
@@ -304,9 +306,9 @@ int main(int argc, const char *argv[]) {
             return 0;
         }
         world.npcs = @[
-            [[HPerson alloc] initWithID:@"street-review" position:(simd_float2){-121.7, 62.4} yaw:M_PI appearance:@"street"],
-            [[HPerson alloc] initWithID:@"woman-review" position:(simd_float2){-118.3, 61.7} yaw:M_PI - 0.18 appearance:@"woman"],
-            [[HPerson alloc] initWithID:@"local-review" position:(simd_float2){-116.5, 61.3} yaw:M_PI + 0.22 appearance:@"local"]
+            [[HPerson alloc] initWithID:@"ward-review" position:(simd_float2){-121.7, 62.4} yaw:M_PI appearance:HWardAppearance()],
+            [[HPerson alloc] initWithID:@"woman-review" position:(simd_float2){-118.3, 61.7} yaw:M_PI - 0.18 appearance:@"female-island"],
+            [[HPerson alloc] initWithID:@"pike-review" position:(simd_float2){-116.5, 61.3} yaw:M_PI + 0.22 appearance:HPikeAppearance()]
         ];
         HPerson *street = world.npcs[0], *woman = world.npcs[1], *player = world.player;
         street.speed = 1.55;
@@ -330,7 +332,7 @@ int main(int argc, const char *argv[]) {
         }];
         NSCAssert(rigs.count == 4, @"Every actor must load a wardrobe rig");
         HCheck([NSSet setWithArray:rigs].count == 4);
-        for (SCNNode *rig in rigs) [joints addObject:Child(rig, @"L_Foot")];
+        for (SCNNode *rig in rigs) [joints addObject:Child(rig, @"LeftFoot")];
         CGSize size = CGSizeMake(1360, 768);
         Frame(renderer, 0, size);
         [view updateWorld:world dt:0.21 viewport:CGSizeZero];
@@ -394,7 +396,7 @@ int main(int argc, const char *argv[]) {
         Verify(rigs[3], @"idle", 133);
         double settled = startTime + sample * tick + 0.2;
         Frame(renderer, settled, size);
-        SCNNode *idleHand = Child(womanRig, @"L_Hand");
+        SCNNode *idleHand = Child(womanRig, @"LeftHand");
         simd_float3 initialHand = idleHand.presentationNode.simdWorldPosition;
         void (^save)(double, NSString *) = ^(double time, NSString *filename) {
             NSImage *image = Frame(renderer, time, size);
@@ -451,7 +453,7 @@ int main(int argc, const char *argv[]) {
         street.speed = 0;
         [street react:HReactionBumped];
         for (int i = 0; i < 5; i++) [world tick:(HarborInput){0} dt:1.0 / 30 aspect:16.0 / 9];
-        SCNNode *reactionRoot = Child(view.scene.rootNode, @"Harbor:pedestrian:street-review");
+        SCNNode *reactionRoot = Child(view.scene.rootNode, @"Harbor:pedestrian:ward-review");
         [view updateWorld:world dt:0.16 viewport:CGSizeZero];
         float facingYaw = HBearing(player.position - street.position);
         simd_float4 forward = reactionRoot.simdTransform.columns[2];

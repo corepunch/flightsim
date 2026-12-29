@@ -87,6 +87,11 @@ else
 all: $(ENGINE_PCH) $(GAME_PCHS) $(NATIVE)/KestrelFrontier $(MAC_LAUNCHER)
 endif
 
+include games/harbor-district/tools/characters/Characters.mk
+ifeq ($(GAME_ID),HarborDistrict)
+all ios: | harbor-character-assets
+endif
+
 # Reuse objects only while the selected compiler and SDK match.
 $(TOOLCHAIN): FORCE
 	@mkdir -p "$(@D)"

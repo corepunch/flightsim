@@ -1,66 +1,62 @@
-"""Write the wardrobe rig in its native hierarchy, axes and metres."""
-from pathlib import Path
-import sys
+"""Pack only the native BaseMesh joints used by each family and their ancestors."""
 import numpy as np
 import usd_format as usd
 
 
 class Rig:
-    def __init__(self, basemesh):
-        self.source = Path(basemesh).resolve()
-        sys.path.insert(0,str(self.source/'src'))
-        from garment_rig import bind, transform
-        order, joints, inverse = bind()
-        self.ids = list(order)
-        self.names = [name.replace(' ','_') for _,name,*_ in joints]
-        self.parents = [order[parent] if parent is not None else -1 for _,_,parent,*_ in joints]
+    def __init__(self, source):
+        active = set()
+        for mesh in source['models'].values():
+            active.update(mesh['JOINTS_0'][mesh['WEIGHTS_0'] > 0].tolist())
+        for joint in sorted(range(len(source['names'])), reverse=True):
+            if joint in active and source['parents'][joint] >= 0:
+                active.add(source['parents'][joint])
+        self.ids = sorted(active)
+        self.map = np.zeros(len(source['names']), dtype=int)
+        self.map[self.ids] = np.arange(len(active))
+        self.parents = np.array([source['parents'][i] for i in self.ids])
         self.paths = []
-        for name,parent in zip(self.names,self.parents):
-            self.paths.append(name if parent < 0 else self.paths[parent]+'/'+name)
-        self.rest = np.array([transform(t,q) for _,_,_,t,q in joints]).reshape(-1,4,4).transpose(0,2,1)
-        self.bind = np.linalg.inv(np.array(inverse).reshape(-1,4,4).transpose(0,2,1))
-        self.points = dict(zip(self.names,self.bind[:,:3,3]))
+        for i, parent in zip(self.ids, self.parents):
+            prefix = self.paths[self.map[parent]] + '/' if parent >= 0 else ''
+            self.paths.append(prefix + source['names'][i])
+        self.bind = source['bind'][self.ids]
+        self.rest = self.local(source['bind'])
 
-    def clip(self, rotations, shift):
-        """Encode local rotations about the wardrobe's bind pivots in joint axes."""
-        axes = self.bind[:,:3,:3]
-        parent = axes[self.parents].copy()
-        parent[0] = np.eye(3)
-        local = parent.transpose(0,2,1) @ rotations @ axes
-        t = np.broadcast_to(self.rest[:,:3,3], (*rotations.shape[:2],3)).copy()
-        t[:,0] += shift
-        return t,usd.quaternions(local)
+    def local(self, world):
+        result = world[..., self.ids, :, :].copy()
+        result[..., 1:, :, :] = np.linalg.inv(world[..., self.parents[1:], :, :]) @ result[..., 1:, :, :]
+        return result
 
-    def usd(self, clip=None, mesh=None, double_sided=False):
-        array, matrix = usd.values, usd.matrix
-        lines = usd.skeleton(self.paths,self.bind,self.rest,clip)
-        if mesh is not None:
-            p,n,idx,uv,bones,w = mesh
-            p,n,idx,uv,w = map(np.asarray,(p,n,idx,uv,w))
-            idx = idx.reshape(-1)
-            count = len(p)
-            indices = np.array([[self.names.index(b) if b else 0 for b in row] for row in bones])
-            assert p.shape == n.shape == (count,3) and uv.shape == (count,2)
-            assert indices.shape == w.shape == (count,4) and len(idx)%3 == 0
-            assert np.min(idx) == 0 and np.max(idx) < count
-            for field in (p,n,uv,w):
-                assert np.isfinite(field).all()
-            assert np.min(w) >= 0 and np.min(uv) >= 0 and np.max(uv) <= 1
-            assert np.all(np.count_nonzero(w,axis=1)<=3)
-            np.testing.assert_allclose(w.sum(axis=1),1,atol=1e-5,rtol=0)
-            ints = lambda a: array(a,lambda v:str(int(v)))
-            lines += [f'''    def Mesh "Body" (prepend apiSchemas = ["SkelBindingAPI", "MaterialBindingAPI"]) {{
+    def animation(self, world):
+        local = self.local(world)
+        clip = local[..., :3, 3], usd.quaternions(local[..., :3, :3])
+        return '\n'.join(usd.skeleton(self.paths, self.bind, self.rest, clip) + ['}', ''])
+
+    def body(self, model):
+        lines = usd.skeleton(self.paths, self.bind, self.rest)
+        array = usd.values
+        def ints(data):
+            return array(data, lambda x: str(int(x)))
+        points, normals = model['POSITION'], model['NORMAL']
+        indices = model['indices']
+        joints, weights = self.map[model['JOINTS_0']], model['WEIGHTS_0']
+        uv = model['TEXCOORD_0'].copy()
+        uv[:, 1] = 1 - uv[:, 1]
+        colors = model['COLOR_0'][:, :3]
+        alpha = 'float inputs:opacity.connect = </Actor/Clothing/Atlas.outputs:a>' if model['alpha'] else ''
+        lines += [f'''    def Mesh "Body" (prepend apiSchemas = ["SkelBindingAPI", "MaterialBindingAPI"]) {{
         rel skel:skeleton = </Actor/Armature>
         rel material:binding = </Actor/Clothing>
-        {'uniform bool doubleSided = true' if double_sided else ''}
+        uniform bool doubleSided = true
         uniform token subdivisionScheme = "none"
-        matrix4d primvars:skel:geomBindTransform = {matrix(np.eye(4))}
-        int[] primvars:skel:jointIndices = {ints(indices.ravel())} (interpolation = "vertex"; elementSize = 4)
-        float[] primvars:skel:jointWeights = {array(w.ravel(),usd.number)} (interpolation = "vertex"; elementSize = 4)
-        int[] faceVertexCounts = {ints([3]*(len(idx)//3))}
-        int[] faceVertexIndices = {ints(idx)}
-        point3f[] points = {array(p)}
-        normal3f[] normals = {array(n)} (interpolation = "vertex")
+        matrix4d primvars:skel:geomBindTransform = {usd.matrix(np.eye(4))}
+        int[] primvars:skel:jointIndices = {ints(joints.ravel())} (interpolation = "vertex"; elementSize = 4)
+        float[] primvars:skel:jointWeights = {array(weights.ravel(),usd.number)} (interpolation = "vertex"; elementSize = 4)
+        int[] faceVertexCounts = {ints([3]*(len(indices)//3))}
+        int[] faceVertexIndices = {ints(indices)}
+        point3f[] points = {array(points)}
+        normal3f[] normals = {array(normals)} (interpolation = "vertex")
+        color3f[] primvars:displayColor = {array(colors)} (interpolation = "vertex")
         texCoord2f[] primvars:st = {array(uv)} (interpolation = "vertex")
     }}
     def Material "Clothing" {{
@@ -69,7 +65,8 @@ class Rig:
         def Shader "Surface" {{
             uniform token info:id = "UsdPreviewSurface"
             color3f inputs:diffuseColor.connect = </Actor/Clothing/Atlas.outputs:rgb>
-            float inputs:roughness = 0.88
+            {alpha}
+            float inputs:roughness = 1
             token outputs:surface
         }}
         def Shader "UV" {{
@@ -79,12 +76,13 @@ class Rig:
         }}
         def Shader "Atlas" {{
             uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @Body.jpg@
+            asset inputs:file = @Body.png@
             token inputs:sourceColorSpace = "sRGB"
             float2 inputs:st.connect = </Actor/Clothing/UV.outputs:result>
             token inputs:wrapS = "clamp"
             token inputs:wrapT = "clamp"
             float3 outputs:rgb
+            float outputs:a
         }}
     }}''']
-        return "\n".join(lines + ['}',''])
+        return '\n'.join(lines + ['}', ''])

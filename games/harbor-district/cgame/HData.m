@@ -104,9 +104,8 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
 }
 @end
 
-// The original kinematic cookbook uses the nominal 1.79m actor and
-// actual .48m front cushion. The model's existing physics datum is unchanged.
-const float HVehicleSeatReferenceHeight=1.79f,HVehicleSeatReferenceCushion=.48f;
+// Both native families author vehicle poses relative to the same seat cushion.
+const float HVehicleSeatReferenceCushion=.48f;
 
 NSArray<NSString *> *HVehicleEntryProfiles(void) {
     return @[@"normal",@"low",@"short",@"van",@"raised",@"raised-short"];
@@ -129,8 +128,7 @@ NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger) {
         NSURL *url=[[HDataDirectory() URLByAppendingPathComponent:@"people"] URLByAppendingPathComponent:@"vehicle-motion.json"];
         NSData *bytes=[NSData dataWithContentsOfURL:url];
         id json=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]:nil;
-        if(![json isKindOfClass:NSDictionary.class]||[json[@"version"] integerValue]!=1||
-           fabsf([json[@"referenceHeight"] floatValue]-HVehicleSeatReferenceHeight)>.0001f||
+        if(![json isKindOfClass:NSDictionary.class]||[json[@"version"] integerValue]!=2||
            fabsf([json[@"referenceCushion"] floatValue]-HVehicleSeatReferenceCushion)>.0001f||
            ![json[@"vehicles"] isKindOfClass:NSDictionary.class])return;
         fits=json[@"vehicles"];

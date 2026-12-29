@@ -200,19 +200,24 @@ static void CheckMotions(void) {
     HMotionSet *female=set.female;
     HCheck([female.idle isEqual:@"idle-female"] && [female.walk.take isEqual:@"walk-female"] &&
            female.walk.strides==1 && [female.run.take isEqual:@"run-female"]);
-    HCheck(female.run.strides==3 && set.run.strides==1);
-    HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==13);
-    HCheck([set.civilianCast[11] isEqual:@"otis"] && [set.civilianCast.lastObject isEqual:@"inez"]);
-    for (NSString *key in @[@"woman",@"vera",@"mara",@"ruth",@"inez"]) HCheck([set motionForAppearance:key]==female);
-    for (NSString *key in @[@"player",@"street",@"local",@"hoodie",@"cruz",@"drew",@"hank",@"rico",@"otis"]) HCheck([set motionForAppearance:key]==set);
-    HCheck(![set motionForAppearance:@"unknown"] && fabsf(HAppearanceHeight(@"ruth")-1.6f)<.0001f);
-    HCheck(fabsf(HAppearanceHeight(@"inez")-1.71f)<.0001f);
+    HCheck(female.run.strides==1 && set.run.strides==1);
+    HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==22);
+    HCheck([set motionForAppearance:HWardAppearance()]==set);
+    HCheck([set motionForAppearance:@"female-island"]==female);
+    HCheck([set motionForAppearance:HPlayerAppearance()]==set);
+    HCheck(![set motionForAppearance:@"unknown"] && fabsf(HAppearanceHeight(HPlayerAppearance())-1.78550033f)<.0001f);
+    HCheck(fabsf(HAppearanceHeight(@"female-island")-1.81966841f)<.0001f);
     for (NSString *take in @[set.idle,set.walk.take,set.run.take,female.idle,female.walk.take,female.run.take,
                               set.jump,@"punch",@"seat-driver",@"seat-passenger"]) {
         NSURL *clip=[people URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
         HCheck([clip checkResourceIsReachableAndReturnError:NULL]);
     }
-    HCheck(![[people URLByAppendingPathComponent:@"run-civi.usdz"] checkResourceIsReachableAndReturnError:NULL]);
+    for (HMotionSet *family in @[set,female]) {
+        for (NSString *slot in @[@"punch",@"seat-driver",@"seat-passenger",@"car-entry",@"car-entry-right"]) {
+            NSString *file=[[family takeForSlot:slot] stringByAppendingPathExtension:@"usdz"];
+            HCheck([[people URLByAppendingPathComponent:file] checkResourceIsReachableAndReturnError:NULL]);
+        }
+    }
     for(NSString *profile in HVehicleSeatProfiles())for(NSString *base in @[@"seat-driver",@"seat-passenger"])
         HCheck([[people URLByAppendingPathComponent:[HVehicleTake(base,profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
     for(NSString *profile in HVehicleEntryProfiles())for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side) {
@@ -221,7 +226,7 @@ static void CheckMotions(void) {
     }
     HCheck([[people URLByAppendingPathComponent:@"vehicle-motion.json"] checkResourceIsReachableAndReturnError:NULL]);
     float rate;
-    float speeds[]={.4f,1.5f,2,2.5f,4.5f,6.5f,9},scale=1.79f/1.88f;
+    float speeds[]={.4f,1.5f,2,2.5f,4.5f,6.5f,9},scale=1;
     for (HMotionSet *family in @[set,female]) {
         HCheck([[family slotForGait:HGaitIdle speed:0 scale:1 rate:&rate] isEqual:@"idle"] && rate==1);
         for (int i=0;i<sizeof(speeds)/sizeof(*speeds);i++) {
@@ -246,7 +251,8 @@ static void CheckMotions(void) {
     NSURL *url=[people URLByAppendingPathComponent:@"motions.json"];
     NSData *manifest=[NSData dataWithContentsOfURL:url];HCheck(manifest);
     NSDictionary *json=[NSJSONSerialization JSONObjectWithData:manifest options:0 error:&error];
-    NSArray *invalidValues=@[@[@"idle",@"walk"],@[@"jump",@"idle"],@[@"female",@"idle",@"idle"],
+    NSArray *invalidValues=@[@[@"player",@"missing"],@[@"ward",json[@"player"]],@[@"pike",json[@"ward"]],
+                              @[@"idle",@"walk"],@[@"jump",@"idle"],@[@"female",@"idle",@"idle"],
                               @[@"female",@"walk",json[@"walk"]],
                               @[@"walk",@"take",@"run"],@[@"run",@"metresPerSecond",@0],
                               @[@"walk",@"leftStance",@1],@[@"run",@"strides",@.5],@[@"cast",@[]]];

@@ -84,7 +84,7 @@ static const float StreamExit = 480, StreamCatchment = 84;
     _gradeTraffic=[_city respondsToSelector:@selector(hasGradeTraffic)] && _city.hasGradeTraffic &&
                   [_city respondsToSelector:@selector(trafficGround:)];
     if (![_city contains:survey.spawn margin:.38f]) { HInvalid(error, @"Start outside city bounds"); return nil; }
-    _player = [[HPerson alloc] initWithID:@"player" position:survey.spawn yaw:survey.yaw appearance:@"player"];
+    _player = [[HPerson alloc] initWithID:@"player" position:survey.spawn yaw:survey.yaw appearance:HPlayerAppearance()];
     _cameraYaw = _player.yaw;
     _followCamera = HarborFollowCameraMake();
     _models = [HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:error];
@@ -1182,8 +1182,8 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     if ([step[@"kind"] isEqual:@"exchange"]) {
         HPoint(step[@"zone"], &point);
         simd_float2 offset = {.7f,0};
-        _ward = [[HPerson alloc] initWithID:@"ward" position:point-offset yaw:M_PI_2 appearance:@"local"];
-        _pike = [[HPerson alloc] initWithID:@"pike" position:point+offset yaw:-M_PI_2 appearance:@"street"];
+        _ward = [[HPerson alloc] initWithID:@"ward" position:point-offset yaw:M_PI_2 appearance:HWardAppearance()];
+        _pike = [[HPerson alloc] initWithID:@"pike" position:point+offset yaw:-M_PI_2 appearance:HPikeAppearance()];
         [_people addObjectsFromArray:@[_ward, _pike]];
         _exchangeStart = _wrapAt = 0;
     }

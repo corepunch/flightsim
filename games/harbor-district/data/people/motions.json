@@ -1,4 +1,124 @@
 {
+  "player": "male-clay",
+  "ward": "male-ocean",
+  "pike": "male-blazer",
+  "cast": [
+    {
+      "key": "female-island",
+      "height": 1.8196684091859001,
+      "motion": "female"
+    },
+    {
+      "key": "female-ivory",
+      "height": 1.8196684091859001,
+      "motion": "female"
+    },
+    {
+      "key": "female-patrol",
+      "height": 1.8196684091859001,
+      "motion": "female"
+    },
+    {
+      "key": "female-rose",
+      "height": 1.8196684091859001,
+      "motion": "female"
+    },
+    {
+      "key": "female-sage",
+      "height": 1.8196684091859001,
+      "motion": "female"
+    },
+    {
+      "key": "male-aloha-short",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-aloha-tucked",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-blazer",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-long-tee",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-shirt-dark",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-shirt-tucked",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-suit-blue",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-tank-sport",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-tee-graphic",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-tee-light",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-aloha",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-clay",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-lemon",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-linen",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-ocean",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-patrol",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-pine",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    },
+    {
+      "key": "male-slate",
+      "height": 1.7855003332101547,
+      "motion": "male"
+    }
+  ],
   "idle": "idle",
   "jump": "jump",
   "female": {
@@ -6,98 +126,26 @@
     "walk": {
       "take": "walk-female",
       "strides": 1,
-      "leftStance": 0.474046,
-      "metresPerSecond": 0.999312
+      "leftStance": 0.48982805376200583,
+      "metresPerSecond": 1.2733121916225978
     },
     "run": {
       "take": "run-female",
-      "strides": 3,
-      "leftStance": 0.113472,
-      "metresPerSecond": 1.983761
+      "strides": 1,
+      "leftStance": 0.41110989446405743,
+      "metresPerSecond": 5.105448079109192
     }
   },
-  "cast": [
-    {
-      "key": "player",
-      "height": 1.79,
-      "motion": "male"
-    },
-    {
-      "key": "street",
-      "height": 1.83,
-      "motion": "male"
-    },
-    {
-      "key": "local",
-      "height": 1.74,
-      "motion": "male"
-    },
-    {
-      "key": "woman",
-      "height": 1.67,
-      "motion": "female"
-    },
-    {
-      "key": "hoodie",
-      "height": 1.82,
-      "motion": "male"
-    },
-    {
-      "key": "cruz",
-      "height": 1.82,
-      "motion": "male"
-    },
-    {
-      "key": "drew",
-      "height": 1.82,
-      "motion": "male"
-    },
-    {
-      "key": "hank",
-      "height": 1.84,
-      "motion": "male"
-    },
-    {
-      "key": "vera",
-      "height": 1.74,
-      "motion": "female"
-    },
-    {
-      "key": "rico",
-      "height": 1.79,
-      "motion": "male"
-    },
-    {
-      "key": "mara",
-      "height": 1.7,
-      "motion": "female"
-    },
-    {
-      "key": "ruth",
-      "height": 1.6,
-      "motion": "female"
-    },
-    {
-      "key": "otis",
-      "height": 1.79,
-      "motion": "male"
-    },
-    {
-      "key": "inez",
-      "height": 1.71,
-      "motion": "female"
-    }
-  ],
   "walk": {
     "take": "walk",
     "strides": 1,
-    "leftStance": 0.454293,
-    "metresPerSecond": 1.068155
+    "leftStance": 0.4729689386593554,
+    "metresPerSecond": 1.0432842410899497
   },
   "run": {
     "take": "run",
     "strides": 1,
-    "leftStance": 0.388669,
-    "metresPerSecond": 4.423286
+    "leftStance": 0.38003370248065027,
+    "metresPerSecond": 4.235433622923765
   }
 }

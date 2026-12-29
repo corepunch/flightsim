@@ -297,6 +297,8 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @property(nonatomic, readonly) NSString *jump;
 @property(nonatomic, readonly, nullable) HMotionSet *female;
 @property(nonatomic, readonly) NSArray<NSString *> *civilianCast;
+@property(nonatomic, readonly) NSString *playerAppearance, *wardAppearance, *pikeAppearance;
+- (NSString *)takeForSlot:(NSString *)slot;
 - (nullable HMotionSet *)motionForAppearance:(NSString *)appearance;
 - (float)heightForAppearance:(NSString *)appearance;
 - (nullable HMovement *)movement:(NSString *)slot;
@@ -305,7 +307,10 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 + (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
 @end
 // The authored character manifest is the single source for population,
-// height scaling and locomotion families, including headless world tests.
+// story roles and native locomotion families, including headless world tests.
+NSString *HPlayerAppearance(void);
+NSString *HWardAppearance(void);
+NSString *HPikeAppearance(void);
 NSArray<NSString *> *HCivilianCast(void);
 float HAppearanceHeight(NSString *appearance);
 
@@ -416,10 +421,10 @@ BOOL HWalkTrafficHazard(const HTrafficIndex *index, HTrafficSnapshot traffic, si
 
 typedef NS_ENUM(NSInteger, HCarSide) { HCarSideLeft, HCarSideRight };
 typedef NS_ENUM(NSInteger, HCarDirection) { HCarEntry, HCarExit };
-typedef struct { simd_float2 offset; float opening, lift, seatBlend; } HCarSample;
+typedef struct { simd_float2 offset; float opening, lift; } HCarSample;
 typedef BOOL (^HCarClear)(simd_float2);
 
-extern const float HVehicleSeatReferenceHeight,HVehicleSeatReferenceCushion;
+extern const float HVehicleSeatReferenceCushion;
 NSArray<NSString *> *HVehicleEntryProfiles(void);
 NSArray<NSString *> *HVehicleSeatProfiles(void);
 NSString *HVehicleTake(NSString *base,NSString *profile);
