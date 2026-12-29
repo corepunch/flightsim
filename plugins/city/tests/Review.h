@@ -13,13 +13,21 @@ static inline HWorld *ReviewWorld(NSURL *directory) {
     return world;
 }
 
-static inline HRenderer *ReviewRenderer(HWorld *world, WorldScene **sceneOut) {
+static inline HRenderer *ReviewRendererWithCharacters(HWorld *world, WorldScene **sceneOut,
+                                                       id<HCharacterVisualSource> characters) {
     SCNScene *scene = [SCNScene scene];
     SCNNode *camera = [SCNNode node];
     [scene.rootNode addChildNode:camera];
     WorldScene *worldScene = [[WorldScene alloc] initWithParent:scene.rootNode device:MTLCreateSystemDefaultDevice()];
     if (sceneOut) *sceneOut = worldScene;
+    if (characters)
+        return [[HRenderer alloc] initWithWorld:world scene:scene camera:camera parent:scene.rootNode
+                                    worldScene:worldScene characters:characters];
     return [[HRenderer alloc] initWithWorld:world scene:scene camera:camera parent:scene.rootNode worldScene:worldScene];
+}
+
+static inline HRenderer *ReviewRenderer(HWorld *world, WorldScene **sceneOut) {
+    return ReviewRendererWithCharacters(world,sceneOut,nil);
 }
 
 static inline NSArray<SCNNode *> *ReviewNodes(SCNNode *root, NSString *name) {

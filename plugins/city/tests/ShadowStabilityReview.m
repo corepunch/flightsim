@@ -1,7 +1,58 @@
 #import "Review.h"
+#import "../../../games/harbor-district/cgame/HCharacterVisual.h"
 #import "Common.h"
 #import <QuartzCore/QuartzCore.h>
 #include <string.h>
+
+// The lamp test needs moving occluders at the gameplay anchors. A shared
+// opaque capsule keeps those occluders in both renders without any skin data.
+@interface ShadowActor : NSObject <HCharacterVisual>
+@property(nonatomic,strong) SCNCapsule *shape;
+@property(nonatomic,strong) SCNNode *node;
+@end
+@implementation ShadowActor
+- (float)presentationHeight { return (float)_shape.height; }
+- (BOOL)resumePresentation {
+    if (!_node) {
+        _node = [SCNNode nodeWithGeometry:_shape];
+        _node.simdPosition = (simd_float3){0,self.presentationHeight*.5f,0};
+        _node.castsShadow = YES;
+    }
+    return YES;
+}
+- (BOOL)suspendPresentation { [_node removeFromParentNode]; _node = nil; return YES; }
+- (void)setVisible:(BOOL)visible { _node.hidden = !visible; }
+- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
+    // Rigid actors follow the parent transform for every action.
+    return YES;
+}
+- (int)footContacts { return 0; }
+- (double)verticalMotionDuration:(NSString *)semantic { return 0; }
+- (NSDictionary *)animationReceipt { return @{}; }
+- (NSArray<SCNMaterial *> *)materialInstances { return _shape.materials; }
+@end
+
+@interface ShadowActors : NSObject <HCharacterVisualSource>
+@end
+@implementation ShadowActors {
+    SCNCapsule *_shape;
+}
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue { return YES; }
+- (void)commitSkinning {}
+- (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
+                                clothVariant:(NSUInteger)variant presented:(BOOL)presented {
+    if (!_shape) {
+        _shape = [SCNCapsule capsuleWithCapRadius:.22 height:1.75];
+        _shape.radialSegmentCount = 8;
+        _shape.capSegmentCount = 2;
+        _shape.heightSegmentCount = 1;
+    }
+    ShadowActor *actor = [ShadowActor new];
+    actor.shape = _shape;
+    if (presented) [actor resumePresentation];
+    return actor;
+}
+@end
 
 static double Render(SCNRenderer *r,id<MTLCommandQueue> queue,id<MTLTexture> tex,float time,void *bytes) {
     MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
@@ -71,16 +122,20 @@ static SCNNode *NearestStreetLamp(SCNNode *root,simd_float2 anchor) {
 }
 
 int main(int argc,char **argv){@autoreleasepool{
-    ReviewRequire(argc>=2&&argc<=4,@"Expected cooked Harbor map [--oblique-only] [--baseline-2560]");
-    BOOL obliqueOnly=NO,baseline=NO;
+    ReviewRequire(argc>=2&&argc<=5,@"Expected cooked Harbor map [--oblique-only] [--baseline-2560] [--fixture-actors]");
+    BOOL obliqueOnly=NO,baseline=NO,fixtureActors=NO;
     for(int i=2;i<argc;i++) {
         if(strcmp(argv[i],"--oblique-only")==0)obliqueOnly=YES;
         else if(strcmp(argv[i],"--baseline-2560")==0)baseline=YES;
+        else if(strcmp(argv[i],"--fixture-actors")==0)fixtureActors=YES;
         else ReviewRequire(NO,@"Unsupported shadow review argument");
     }
     [NSApplication sharedApplication];FSSetGame(@"HarborDistrict");
     HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
-    WorldScene *ws;HRenderer *view=ReviewRenderer(world,&ws);
+    WorldScene *ws;
+    HRenderer *view=ReviewRendererWithCharacters(world,&ws,fixtureActors ? [ShadowActors new] : nil);
+    ReviewRequire(view!=nil,@"Cannot initialize the city shadow renderer");
+    if (fixtureActors) puts("Testing lamp shadows with rigid actor occluders.");
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Metal unavailable");
     id<MTLCommandQueue> queue=device.newCommandQueue;

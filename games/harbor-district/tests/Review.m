@@ -1,4 +1,5 @@
 #import "Checks.h"
+#import "../cgame/HCharacterVisual.h"
 #import <Metal/Metal.h>
 #import <mach/mach.h>
 #import <malloc/malloc.h>
