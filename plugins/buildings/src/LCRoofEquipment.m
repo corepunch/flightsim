@@ -63,7 +63,9 @@ NSData *LCRoofEquipmentPlan(LCRegionalBuilding *plan) {
        plan.use==LCBuildingUseSkybridge || plan.use==LCBuildingUseHotel)return NSData.data;
     vector_float2 axis=LC2(1,0);
     float longest=0;
-    for(LCBuildingWall *w in plan.walls)if(w.top==plan.top && w.width>longest){longest=w.width;axis=w.along;}
+    // Catalogue plates supply their own local palette. Only regional walls
+    // can anchor equipment that uses the city's metal, grille and timber slots.
+    for(LCBuildingWall *w in plan.walls)if(!w.plate && w.top==plan.top && w.width>longest){longest=w.width;axis=w.along;}
     if(longest<5)return NSData.data;
     vector_float2 side=LC2(-axis.y,axis.x),min=LC2(INFINITY,INFINITY),max=-min;
     const vector_float2 *points=plan.outline.bytes;
