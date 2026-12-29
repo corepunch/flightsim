@@ -128,6 +128,18 @@ typedef struct {
     float levels[1 + HTrafficLookAhead / HTrafficSampleStep];
 } HTrafficLane;
 
+// Predict each path at most once, only for pairs that can actually meet.
+static void FillLanePoints(HTrafficLane *lane, HCar *car, NSDictionary<NSString *, NSNumber *> *signals) {
+    if (lane->count) return;
+    HPatrol *path = car.patrol;
+    NSInteger cursor = path.next;
+    NSNumber *signal = signals[car.identifier];
+    float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
+    lane->count = 1;
+    for (int i = 1; i <= (int)(reach / HTrafficSampleStep); ++i)
+        lane->points[lane->count++] = [path lookAheadFrom:lane->points[0] metres:i * HTrafficSampleStep cursor:&cursor];
+}
+
 static simd_float2 ConflictHeading(const HTrafficLane *lane,NSUInteger sample,HCar *car){
     NSUInteger a=sample?sample-1:0,b=MIN(sample+1,lane->count-1);
     simd_float2 d=lane->points[b]-lane->points[a];
@@ -277,23 +289,17 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
     for (NSUInteger i = 0; i < cars.count; ++i) {
         HCar *car = cars[i];
         if (!car.patrol.flow || car.patrol.dwellUntil>0) continue;
-        HPatrol *path=car.patrol;
-        NSInteger cursor=path.next;
         if(laneCount==capacity) {
             capacity=MIN(cars.count,MAX((NSUInteger)8,capacity*2));
             storage.length=capacity*sizeof(HTrafficLane);
             lanes=storage.mutableBytes;
         }
-        NSNumber *signal = signals[car.identifier];
-        float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
         HTrafficLane *lane = &lanes[laneCount++];
         lane->levelsReady=NO;
         lane->carIndex = i;
         lane->points[0] = car.position;
         lane->graded=city && (car.patrol.heights || car.travelHeight);
-        lane->count = 1;
-        for (int i = 0; i < (int)(reach / HTrafficSampleStep); ++i)
-            lane->points[lane->count++] = [path lookAheadFrom:car.position metres:(i + 1) * HTrafficSampleStep cursor:&cursor];
+        lane->count = 0;
     }
     NSMutableDictionary<NSString *, NSNumber *> *limits = [signals mutableCopy];
     for (NSUInteger i = 0; i < laneCount; ++i) {
@@ -301,10 +307,12 @@ static float HBusParkedPassingRoom(HCar *bus,HCarObstacle other,simd_float2 nose
         NSString *aID = cars[a->carIndex].identifier;
         for (NSUInteger l = i + 1; l < laneCount; ++l) {
             HTrafficLane *b = &lanes[l];
-            if (simd_distance_squared(a->points[0], b->points[0]) >= 44 * 44) continue;
+            if (simd_distance_squared(a->points[0], b->points[0]) >= 4 * HTrafficLookAhead * HTrafficLookAhead) continue;
             NSString *bID = cars[b->carIndex].identifier;
             NSComparisonResult order = [aID compare:bID options:NSLiteralSearch];
             HCar *firstCar=cars[a->carIndex],*secondCar=cars[b->carIndex];
+            FillLanePoints(a, firstCar, signals);
+            FillLanePoints(b, secondCar, signals);
             float separation=(firstCar.bus || secondCar.bus) ? fmaxf(2.35f,firstCar.model.halfSize.x+secondCar.model.halfSize.x+.25f) : 2.35f;
             LCTrafficConflict conflict;
             if (!LCTrafficFindConflict(a->points,a->count,b->points,b->count,separation,0.4f,order==NSOrderedAscending,&conflict)) continue;

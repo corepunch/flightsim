@@ -403,6 +403,9 @@ void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,f
 
 // MARK: - Physics
 
+// Start the solver before the suspension becomes visible, even at low speed.
+enum { HCarFullContactMetres = 30, HCarLocalMetres = 42 };
+
 typedef struct {
     float steering, drive, brake, clearance;
 } HCarControls;
@@ -733,7 +736,7 @@ FOUNDATION_EXPORT NSInteger HVehiclePanelLevel(HVehiclePanel panel, uint32_t dam
 // MARK: - Renderer
 
 typedef struct { simd_float4x4 pose; simd_float4 travel; } HCarGround;
-HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surface)(simd_float2));
+HCarGround HFitCarGround(HCar *car, float wheelWidth, float contact, float (NS_NOESCAPE ^surface)(simd_float2));
 
 @class WorldScene;
 
