@@ -1,4 +1,4 @@
-import hashlib, io, json, os, re, subprocess, sys, zipfile
+import hashlib, json, os, re, subprocess, sys
 from pathlib import Path
 root=Path.cwd()
 output=Path(sys.argv[1])
@@ -22,31 +22,20 @@ assert len(actors)==3 and {p for p,a in actors}=={'lowering','seated','rising'} 
 appearance=actors[0][1]
 blocked=observe('--block',fixture)
 assert f'BLOCK PASS natural visitor {identity} ' in blocked
-# Reuse this exact real resident. Change one byte of a valid ZIP header
-# in a private runner copy, leaving both model payloads and size exact.
-# The runtime must still refuse its pinned body hash.
-bad=output/'bad-body-root'
+# Alter only the expected bench geometry hash in this private fixture.
+bad=output/'bad-bench-root'
 data=bad/'games/harbor-district/data'
-people=data/'people';people.mkdir(parents=True)
-# Real regional building definitions now require the shared plugin
-# catalogue even on the CPU-only city path. Keep the existing source
-# resource intact in this isolated hash-refusal checkout. The sole
-# changed file remains the one approved body archive below.
+characters=data/'characters'
+characters.mkdir(parents=True)
 plugins=bad/'plugins';plugins.mkdir()
 (plugins/'buildings').symlink_to(root/'plugins/buildings',target_is_directory=True)
-assert (plugins/'buildings/textures/catalog.json').resolve()==(root/'plugins/buildings/textures/catalog.json').resolve()
-assert (plugins/'buildings/textures/catalog.json').is_file()
 for f in original.iterdir():
-    if f.name!='people': (data/f.name).symlink_to(f)
-for f in (original/'people').iterdir():
-    if f.name!=appearance+'.usdz': (people/f.name).symlink_to(f)
-source=(original/'people'/(appearance+'.usdz')).read_bytes()
-pin=json.loads((original/'people/bench-motion.json').read_text())['cast'][appearance]['bodySha256']
-assert hashlib.sha256(source).hexdigest()==pin and source[:4]==b'PK\x03\x04'
-edited=bytearray(source);edited[10]^=1
-assert len(edited)==len(source) and hashlib.sha256(edited).hexdigest()!=pin
-with zipfile.ZipFile(io.BytesIO(source)) as a,zipfile.ZipFile(io.BytesIO(edited)) as b:
-    assert {n:a.read(n) for n in a.namelist()}=={n:b.read(n) for n in b.namelist()}
-(people/(appearance+'.usdz')).write_bytes(edited)
+    if f.name!='characters': (data/f.name).symlink_to(f)
+for f in (original/'characters').iterdir():
+    if f.name!='bench.json': (characters/f.name).symlink_to(f)
+metadata=json.loads((original/'characters/bench.json').read_text())
+assert hashlib.sha256((original/'street-props/bench.hprop').read_bytes()).hexdigest()==metadata['benchMeshSha256']
+metadata['benchMeshSha256']='0'*64
+(characters/'bench.json').write_text(json.dumps(metadata))
 refused=observe('--hash-refusal',fixture,identity,cwd=bad)
 assert f'HASH PASS natural visitor {identity} ({appearance}) ' in refused

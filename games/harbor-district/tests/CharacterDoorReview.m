@@ -1,4 +1,4 @@
-// Native actual external-model action continuity against every cooked vehicle.
+// Native local character action continuity against every cooked vehicle.
 // This is an opt-in studio authoring witness, not a second gameplay renderer.
 #import "Checks.h"
 #import "Common.h"
@@ -71,9 +71,9 @@ int main(int argc,char **argv){@autoreleasepool{
     SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];HCheck(renderer);renderer.scene=scene;renderer.pointOfView=camera;
     NSArray<HCarTracks *> *tracks=[HCarTracks entryTracksWithError:&error];HCheck(tracks.count==2);
     NSArray<HCarModel *> *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:&error];HCheck(models.count==11);
-    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];HCheck(actor&&actor.externalPack);
+    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];HCheck(actor&&actor.node);
     SCNNode *anchor=SCNNode.node;[scene.rootNode addChildNode:anchor];[anchor addChildNode:actor.node];SCNNode *originalNode=actor.node;NSString *model=actor.animationReceipt[@"model"];
-    float height=HAppearanceHeight(appearance),reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
+    float height=actor.presentationHeight,reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
     NSArray *visual=@[@"harbor-panel-sedan",@"sirocco",@"pico",@"muelle",@"cayo",@"sierra"];
     for(HCarModel *car in models)@autoreleasepool{
         HVehicleArt *art=[library required:car];HCheck(art);SCNNode *vehicle=SCNNode.node;[scene.rootNode addChildNode:vehicle];HVehicleMounted *mounted=[art mountOn:vehicle paint:0x527F8C disc:0 livery:-1 wear:0];
@@ -102,6 +102,6 @@ int main(int argc,char **argv){@autoreleasepool{
         }
         [vehicle removeFromParentNode];
     }
-    NSLog(@"Actual native %@ same external model, %lu entry/reverse pose comparisons, max %.6fm, 22 seat anchors max %.6fm",model,(unsigned long)comparisons,reverseError,seatError);
+    NSLog(@"Actual native %@ same local model, %lu entry/reverse pose comparisons, max %.6fm, 22 seat anchors max %.6fm",model,(unsigned long)comparisons,reverseError,seatError);
     HCheck(reverseError<.0005f&&seatError<.0005f);return 0;
 }}

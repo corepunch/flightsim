@@ -1,4 +1,4 @@
-// Actual stock player and original parked-car interactions. The initial
+// Actual patrol officer and original parked-car interactions. The initial
 // observer is a legal public ingress; no vehicle or actor is created by
 // this witness and all subsequent movement uses game input and fixed ticks.
 #import "Checks.h"

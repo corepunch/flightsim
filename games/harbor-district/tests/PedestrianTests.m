@@ -399,20 +399,23 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
     HarborInput space = {.shutter=true,.jump=true};
     HarborInput tap = HarborConsumeInput(&space);
     HCheck(!HarborConsumeInput(&space).jump && !space.shutter);
-    HCheck(!Tick(world,tap).photoTaken && world.player.jumpElapsed && [world.player jumpHeight] == 0);
+    HCheck(!Tick(world,tap).photoTaken && world.player.jumpElapsed);
     for (int i = 1; i < 25; i++) Tick(world,(HarborInput){0});
-    HCheck(simd_equal(world.player.position,start) && fabsf([world.player jumpHeight]-0.4f) < 0.001);
+    HCheck(simd_equal(world.player.position,start));
     Tick(world,tap);
     HCheck(world.player.jumpElapsed.floatValue > 0.4);
-    for (int i = 0; i < 33; i++) Tick(world,(HarborInput){0});
+    for (int i = 0; i < 150 && world.player.jumpElapsed; i++) Tick(world,(HarborInput){0});
     HCheck(!world.player.jumpElapsed && world.player.gait == HGaitIdle);
 
-    HarborInput run = {.move={0,1},.jump=true};
+    HarborInput run = {.move={0,1}};
+    for (int i = 0; i < 12; i++) Tick(world,run);
+    HCheck(world.player.gait == HGaitRun);
+    run.jump=true;
     for (int i = 0; i < 30; i++) Tick(world,HarborConsumeInput(&run));
-    HCheck([world.player jumpHeight] > 0 && simd_distance(start,world.player.position) > 2.4f);
+    HCheck(world.player.jumpRunning && simd_distance(start,world.player.position) > 2.4f);
     Tick(world,(HarborInput){.interact=true,.togglePhoto=true});
     HCheck(!world.occupiedCar && !world.photoMode);
-    for (int i = 0; i < 30; i++) Tick(world,run);
+    for (int i = 0; i < 90 && world.player.jumpElapsed; i++) Tick(world,run);
     HCheck(!world.player.jumpElapsed && simd_distance(world.player.position,car.position) >= 1.6);
     Tick(world,(HarborInput){.togglePhoto=true});
     HCheck(Tick(world,tap).photoTaken && !world.player.jumpElapsed);
@@ -538,118 +541,6 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
     puts("PASS: Passenger-side entry reaches the driver's seat and provides an exit when the left door is blocked.");
     puts("PASS: Driver exits through the hinged door and the unloaded suspension settles.");
     puts("PASS: stationary and moving jumps land once, retain collision and preserve the photo shutter.");
-}
-
-static SCNAnimationPlayer *Motion(HSkinnedPerson *actor, NSString *slot) {
-    NSString *key = [@"Harbor:locomotion:" stringByAppendingString:slot];
-    SCNAnimationPlayer *player = [actor.skeleton animationPlayerForKey:key];
-    HCheck(player);
-    return player;
-}
-
-static void CheckCharacterPlayback(void) {
-    HSkinnedPerson *actor = [HSkinnedPerson make:@"woman"];
-    HPerson *person = Person(@"test", (simd_float2){0,0}, 0, @"woman");
-    SCNAnimationPlayer *idle = Motion(actor, @"idle");
-    HCheck(idle.speed == 0 && idle.blendFactor == 1);
-    // Idle has an explicit simulation-owned sample just like walk and run.
-    [actor apply:person driverTake:nil progress:0 dt:.1];
-    double idleBefore=idle.animation.timeOffset;
-    [actor apply:person driverTake:nil progress:0 dt:.2];
-    HCheck(fabs(remainder(idle.animation.timeOffset-idleBefore,idle.animation.duration)-.2)<1e-6);
-    HCheck(fabs(idle.animation.duration-300.0/30)<.001);
-    person.speed = 1.2;
-    [actor apply:person driverTake:nil progress:0 dt:.07];
-    SCNAnimationPlayer *walk = Motion(actor, @"walk");
-    HCheck(fabs(walk.animation.duration-41.0/30)<.001);
-    double walkOffset = walk.animation.timeOffset;
-    HCheck(fabs(walk.blendFactor - .5) < .001);
-    HSkinnedPerson *other = [HSkinnedPerson make:@"woman"];
-    HPerson *walker = Person(@"other", (simd_float2){0,0}, 0, @"woman");
-    walker.speed = person.speed;
-    [other apply:walker driverTake:nil progress:0 dt:.07];
-    HCheck(fabs(Motion(other, @"walk").animation.timeOffset - walkOffset) > .001);
-    person.speed = 4;
-    [actor apply:person driverTake:nil progress:0 dt:.07];
-    SCNAnimationPlayer *run = Motion(actor, @"run");
-    HCheck(fabs(run.animation.duration-77.0/30)<.001);
-    HCheck(fabs(idle.blendFactor - .25) < .001 && fabs(walk.blendFactor - .25) < .001);
-    HCheck(fabs(run.blendFactor - .5) < .001 && walk.animation.timeOffset != walkOffset);
-    [actor setVisible:NO];
-    double runOffset = run.animation.timeOffset;
-    [actor apply:person driverTake:nil progress:0 dt:.2];
-    HCheck(run.paused && run.animation.timeOffset == runOffset && actor.skeleton.animationKeys.count == 1);
-    [actor setVisible:YES];
-    [actor apply:person driverTake:nil progress:0 dt:dt];
-    HCheck(!run.paused && run.animation.timeOffset != runOffset);
-
-    walker.swingAge = @(HSwingContact);
-    [other apply:walker driverTake:nil progress:0 dt:.2];
-    HCheck(Motion(other, @"punch").blendFactor == 1);
-
-    // Every female and male NPC has its own correct family. The original
-    // seated clip is a shared bind-pose track, with no blend during the
-    // externally reoriented seat-to-door exit frame transition.
-    for (NSString *look in HCivilianCast()) {
-        HSkinnedPerson *model=[HSkinnedPerson make:look];HCheck(model);
-        BOOL female=[@[@"woman",@"vera",@"mara",@"ruth"] containsObject:look];
-        HCheck(fabs(Motion(model,@"idle").animation.duration-(female?300.:133.)/30)<.001);
-        [model apply:nil driverTake:@"seat-driver" progress:1 dt:.2];
-        HCheck(Motion(model,@"seat-driver").blendFactor==1);
-        [model apply:nil driverTake:HCarExitTake(HCarSideLeft) progress:.25 dt:0];
-        HCheck(model.skeleton.animationKeys.count==1 && fabs(Motion(model,HCarEntryTake(HCarSideLeft)).animation.timeOffset-35.0/30*.75)<.001);
-    }
-    for(NSString *profile in HVehicleEntryProfiles()) {
-        HSkinnedPerson *fit=[HSkinnedPerson make:@"player"];HCheck(fit);
-        for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side) {
-            NSString *entry=HVehicleTake(HCarEntryTake(side),profile);
-            NSString *exitTake=HVehicleTake(HCarExitTake(side),profile);
-            [fit apply:nil driverTake:entry progress:1 dt:.2];
-            SCNAnimation *clip=Motion(fit,entry).animation;
-            HCheck(fabs(clip.duration-(side==HCarSideLeft?35.:47.)/30)<.001);
-            HCheck(fabs(clip.timeOffset-clip.duration)<.001);
-            [fit apply:nil driverTake:exitTake progress:.25 dt:0];
-            HCheck(fit.skeleton.animationKeys.count==1 && fabs(clip.timeOffset-clip.duration*.75)<.001);
-            HCheck(![fit.skeleton animationPlayerForKey:[@"Harbor:locomotion:" stringByAppendingString:exitTake]]);
-        }
-    }
-    actor = [HSkinnedPerson make:@"player"];
-    person = Person(@"test", (simd_float2){0,0}, 0, @"player");
-    person.jumpElapsed = @.45f;
-    [actor apply:person driverTake:nil progress:0 dt:.2];
-    SCNAnimation *jump = Motion(actor, @"jump").animation;
-    HCheck(fabs(jump.timeOffset - jump.duration * .5) < .001);
-    [actor apply:nil driverTake:HCarEntryTake(HCarSideLeft) progress:1 dt:.2];
-    SCNAnimation *seat = Motion(actor, HCarEntryTake(HCarSideLeft)).animation;
-    HCheck(fabs(seat.timeOffset - seat.duration) < .001);
-    [actor apply:nil driverTake:HCarExitTake(HCarSideRight) progress:.25 dt:0];
-    SCNAnimation *exit = Motion(actor, HCarEntryTake(HCarSideRight)).animation;
-    HCheck(actor.skeleton.animationKeys.count == 1 && fabs(exit.timeOffset - exit.duration * .75) < .001);
-    person.jumpElapsed = nil;
-    person.swingAge = @(HSwingDuration * .25f);
-    [actor apply:person driverTake:nil progress:0 dt:.2];
-    SCNAnimation *punch = Motion(actor, @"punch").animation;
-    HCheck(fabs(punch.timeOffset - punch.duration * .25) < .001);
-    person.swingAge = @(HSwingDuration * .75f);
-    [actor apply:person driverTake:nil progress:0 dt:dt];
-    HCheck(fabs(punch.timeOffset - punch.duration * .75) < .001);
-    person.swingAge = nil;
-    [actor apply:person driverTake:nil progress:0 dt:.2];
-    HCheck(Motion(actor, @"idle").blendFactor == 1);
-}
-
-static void CheckCharacterModels(void) {
-    for (NSString *appearance in @[@"player", @"rico", @"street", @"woman", @"local", @"hoodie", @"cruz", @"drew", @"hank", @"vera"]) {
-        HSkinnedPerson *actor = [HSkinnedPerson make:appearance];
-        HCheck(actor && !actor.node.hidden);
-        simd_float3 scale = actor.node.simdScale;
-        HCheck(scale.x > 0 && fabsf(scale.y-scale.x) < .0001f && fabsf(scale.z-scale.x) < .0001f);
-        SCNSkinner *skin = [actor.node childNodeWithName:@"Body" recursively:YES].skinner;
-        HCheck(skin.skeleton == actor.skeleton && skin.bones.count == 38);
-        for (SCNNode *bone in skin.bones)
-            HCheck(bone == [actor.skeleton childNodeWithName:bone.name recursively:YES]);
-    }
-    puts("PASS: player and pedestrian models have uniform scale and their own bones.");
 }
 
 @interface HWalkGradeFixture : NSObject
@@ -2247,11 +2138,11 @@ static void CheckCivilianOccupantIdentity(void) {
         HCheck(driver && driver.identifier.length && driver.appearance.length &&
                ![ids containsObject:driver.identifier]);
         [ids addObject:driver.identifier];drivers++;
-        HCheck([HVehicleOccupantCast(car.model,NO) containsObject:driver.appearance]);
+        HCheck([HCivilianCast() containsObject:driver.appearance]);
         if(car.civilianPassenger) {
             HCheck(![ids containsObject:car.civilianPassenger.identifier] &&
                    ![car.civilianPassenger.appearance isEqual:driver.appearance] &&
-                   [HVehicleOccupantCast(car.model,YES) containsObject:car.civilianPassenger.appearance]); // fitted, no cloned pair
+                   [HCivilianCast() containsObject:car.civilianPassenger.appearance]); // no cloned pair
             [ids addObject:car.civilianPassenger.identifier];passengers++;
         }
         HCar *copy=[car copy];
@@ -3020,8 +2911,6 @@ void HCheckPedestrians(void) {
     HCheckPedestrianTrafficWorld();
     CheckPurposefulCrowd();
     CheckNeighborhoodArrivals();
-    CheckCharacterModels();
-    CheckCharacterPlayback();
     CheckVisibility();
     CheckTurns();
     CheckThroughTraffic();

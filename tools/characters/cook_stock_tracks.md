@@ -10,7 +10,7 @@ python3 tools/characters/cook_stock_tracks.py source.usdz output.skl
 The batch form scans a directory of USDZ files, skips archives without an animation, and writes one `<stem>.skl` per motion. Every motion must have exactly one skeleton and one animation. Use an empty output directory for a fresh batch. The cooker replaces each destination atomically after validation and leaves skipped files untouched.
 
 ```sh
-python3 tools/characters/cook_stock_tracks.py games/harbor-district/data/people /tmp/cooked-stock --batch
+python3 tools/characters/cook_stock_tracks.py /path/to/usdz-sources /tmp/cooked-stock --batch
 ```
 
 The cooker accepts self-contained USDZ sources with one ordered joint hierarchy and one frame per timecode starting at zero. It rejects parent gaps, non-unit authored scales, blend shapes, unsupported channel layouts, non-finite values, invalid quaternions, and unsupported rates or dimensions. The SKL1 output embeds the SHA256 of the exact source archive. Its decoder checks the complete layout and the cook compares every decoded float32 sample bit-for-bit with the samples it read from USD.

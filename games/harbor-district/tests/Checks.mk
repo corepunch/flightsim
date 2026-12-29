@@ -11,7 +11,7 @@ native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wil
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
 checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
-people := $(game)/cgame/HPeople.m sources/skeletal/Skeletal.m sources/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
+people := sources/skeletal/Skeletal.m sources/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
 test_objects := $(call objects,$(checks) $(people) $(game)/cgame/HCharacterVisual.m)
 
 .DELETE_ON_ERROR:

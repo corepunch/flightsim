@@ -108,7 +108,7 @@ static HCarSample HReadSample(NSValue *value) {
 }
 
 static NSArray<HCarTracks *> *HLoadTracks(NSError **error) {
-    NSURL *directory = [HDataDirectory() URLByAppendingPathComponent:@"people"];
+    NSURL *directory = [HDataDirectory() URLByAppendingPathComponent:@"characters"];
     NSMutableArray<HCarTracks *> *tracks = [NSMutableArray array];
     for (HCarSide side = HCarSideLeft; side <= HCarSideRight; ++side) {
         NSURL *url = [directory URLByAppendingPathComponent:[HCarEntryTake(side) stringByAppendingPathExtension:@"json"]];

@@ -276,6 +276,8 @@ static double UnitPhase(double x) { return x - floor(x); }
     NSUInteger frameCount=compact?compact.frameCount:frames.count;
     double fps = [record[@"fps"] doubleValue], duration = [record[@"duration"] doubleValue];
     BOOL loop = [record[@"loop"] boolValue];
+    NSNumber *vertical = record[@"verticalRootMotion"];
+    if (vertical && (!Flag(vertical) || (vertical.boolValue && loop))) return nil;
     if (fps < 1 || fps > 240 || duration <= 0 || duration > 180) return nil;
     // A periodic sequence normally wraps from its last sample to its first.
     // An authored end key instead closes the final interval at the clip duration.
@@ -324,6 +326,7 @@ static double UnitPhase(double x) { return x - floor(x); }
         _frameCount = frameCount;
         _sampleIntervals = intervals;
         _looping = loop;
+        _verticalRootMotion = vertical.boolValue;
         _continuousGroundContact = contact.boolValue;
         _groundBlendInEnd = blendIn;
         _groundBlendOutSeconds = blendOut;
@@ -364,6 +367,12 @@ static double IdentityPhase(NSString *identity) {
     const uint8_t *bytes = (const uint8_t *)identity.UTF8String;
     uint64_t value = UINT64_C(14695981039346656037);
     for (; bytes && *bytes; ++bytes) { value ^= *bytes; value *= UINT64_C(1099511628211); }
+    // Numeric ID suffixes leave adjacent residents clustered in the high
+    // bits of FNV-1a. Mix all bits before mapping to the unit interval.
+    // SplitMix64 finalizer, independent of the clip and display clock.
+    value = (value ^ (value >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    value = (value ^ (value >> 27)) * UINT64_C(0x94d049bb133111eb);
+    value ^= value >> 31;
     return (double)(value >> 11) / 9007199254740992.0;
 }
 static BOOL Ordinary(SkeletalMotionClock clock) {
@@ -502,6 +511,10 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     double _blendAge, _blendDuration, _normalizedBlendEnd, _fromContact;
     NSData *_blendFrom, *_worldPose;
     BOOL _posePending;
+}
+- (double)verticalMotionDuration:(NSString *)semantic {
+    SkeletalOffsetClip *clip = _clips[semantic];
+    return clip.verticalRootMotion ? clip.duration : 0;
 }
 - (instancetype)initWithRig:(SkeletalOffsetRig *)rig clips:(NSDictionary<NSString *,SkeletalOffsetClip *> *)clips
                    identity:(NSString *)identity scale:(double)scale {

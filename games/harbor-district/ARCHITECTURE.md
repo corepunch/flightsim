@@ -267,7 +267,7 @@ social reaction with no damage or combat system.
 | --- | --- | --- |
 | What is the goal? | [CPed](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.h#L373-L407) stores an objective, targets, current and previous states, movement state and animation group. | [HMissionLog](cgame/HMission.m) tracks the player's mission. A pedestrian or car can wait or follow a [patrol](cgame/Harbor.h). A patrol carries the route, pace and next waypoint. NPC reactions leave the waypoint intact. |
 | What is happening? | [SetMoveAnim](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.cpp#L485-L566) checks control and movement state before selecting a group animation. | [HPerson](cgame/HPerson.m) owns one activity, on foot, driving a specific car, riding in one or piloting. It derives idle, walk and run from actual travel with separate start and stop thresholds. Boarding clears the gait. |
-| What should play? | [CAnimManager](https://github.com/hottabxp/re3/blob/master/src/animation/AnimManager.cpp#L648-L740) resolves group and animation IDs, synchronizes movement and distinguishes partial and full-body blends. | [HMotionSet](cgame/HMotion.m) reads the shared [motion set](data/people/motions.json). [HPeople](cgame/HPeople.m) caches clips and models. The engine [SkeletalPlayer](../../sources/skeletal/Skeletal.h) samples and blends clips on each cloned rig. The walk and run share a stride clock, with a mid-stance marker and stride count from each clip. |
+| What should play? | [CAnimManager](https://github.com/hottabxp/re3/blob/master/src/animation/AnimManager.cpp#L648-L740) resolves group and animation IDs, synchronizes movement and distinguishes partial and full-body blends. | [HCharacterRoster](cgame/HMotion.m) reads the [cast](data/characters/cast.json). [HCharacterVisualLibrary](cgame/HCharacterVisual.m) validates the pinned pack. [SkeletalCharacterMotion](../../sources/skeletal/SkeletalCharacterMotion.m) advances distance, contact phases and action time for each actor. |
 | How does a reaction end? | [PedFight](https://github.com/hottabxp/re3/blob/master/src/peds/PedFight.cpp#L1536-L1576) handles a reaction and can request a fall with a directional animation. [SetFall](https://github.com/hottabxp/re3/blob/master/src/peds/Ped.cpp#L4754-L4798) sets pedestrian state, starts a blend and schedules recovery. The gameplay and clip calls coexist. | The simulation pauses route following, stops movement and tracks the player for 0.8 s after contact or 1.15 s during conversation. Talking takes priority. Boarding cancels a reaction. The simulation turns the pedestrian back toward the route or original idle heading. The renderer plays the normal idle take. |
 
 Pedestrians turn along the shortest arc at up to five radians per second.
@@ -280,7 +280,7 @@ returns to idle below 0.13 m/s. A pedestrian starts running above 2.4 m/s
 and returns to walking at 2.1 m/s. These thresholds allow a brisk walk
 while keeping all current patrols at walking pace. The player runs at up to
 6.5 m/s. [Character cooking and playback](CHARACTERS.md) describes how
-measured stride length and actor scale determine the animation rate.
+measured stride length and distance travelled determine the animation rate.
 
 [HRenderer](cgame/HRenderer.m) advances character clocks every frame.
 It updates a posed mesh when the body or its directional shadow can enter the
@@ -292,9 +292,8 @@ checks hidden mesh reuse, reentry and shadow coverage with `--visibility-only`.
 interrupted animation blends, culling, jump and door poses, punch recovery,
 blocked movement, gait thresholds,
 reordered pedestrians, reaction priority, sustained contact, patrol resumption,
-boarding, dropping off passengers and photo objectives. The [character
-review](tests/PeopleReview.m) also lets a reaction expire beyond the
-64 m visibility limit and checks the rig when the actor returns.
+boarding, dropping off passengers and photo objectives. The [native pack review](tests/CharacterPackReview.m)
+checks that a hidden actor and its continuously visible twin resume in the same pose.
 
 ## Authoring tools
 
@@ -304,7 +303,7 @@ live with the renderer. Harbor keeps [actor and quest tools](Tools) and
 
 | Content | Entry point | Check |
 | --- | --- | --- |
-| Characters, clothing and motion | [cook-wardrobe.py](tools/characters/cook-wardrobe.py) exports the [native 38-joint rig](tools/characters/wardrobe_rig.py), [approved Mixamo animation clips](tools/characters/mixamo_motion.py), [wardrobe meshes and atlases](tools/characters/bind_wardrobe.py), [actions](tools/characters/wardrobe_actions.py) and [original geometry-fitted vehicle poses](tools/characters/original_doors.py). | [check-wardrobe.py](tests/check-wardrobe.py), [simulation and district](tests/check.sh) |
+| Characters, clothing and motion | [Cast](data/characters/cast.json), [private Drive restore](../../tools/characters/fetch_pack.py) and [BaseMesh workflow](CHARACTERS.md) | [Character pack review](tests/CharacterPackReview.m), [simulation and district](tests/check.sh) |
 | Street furniture, foliage and piers | [Props/pack_street_props.py](../../plugins/city/tools/props/pack_street_props.py) and the other mesh packers read [Scener prefabs](../../plugins/city/tools/scener/prefabs). | [check-prop-bakes.py](../../plugins/city/tests/check-prop-bakes.py) |
 | Facades and ground textures | [Textures](../../plugins/city/tools/textures) contains the [door packer](../../plugins/city/tools/textures/pack-doors.py), [sheet importer](../../plugins/city/tools/textures/import-building-sheets.py) and [street surfaces](../../plugins/city/tools/textures/cook-street-block.py). | `tests/check.sh assets` for façade art, `tests/check.sh survey` for terrain |
 | Building sheets and resolution | [pack](../../plugins/city/tools/textures/pack-building-facades.py) splits [source sheets](../../plugins/buildings/art/building-sheets) and writes [catalog.json](../../plugins/buildings/textures/catalog.json). [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m) fixes the building texture directory. | `tests/check.sh assets` |
@@ -774,7 +773,7 @@ under sky alone, direct sun and a real cast shadow. The light check requires a G
 | Device sampling or a new shared control | [Input](../../sources/input/Input.h) | [Engine checks](../../tools/run-unit-checks.sh) |
 | What a control means in Harbor | [HMode](cgame/HMode.m) and [HSession](cgame/HSession.m) | [Playthrough](tests/Playthrough.m) for the resulting intent |
 | Mission completion or a new pedestrian reaction | [HarborMission](cgame/HMission.m), [HarborPerson](cgame/HPerson.m) and [World](cgame/HWorld.m) | [Playthrough](tests/Playthrough.m) and [PedestrianTests](tests/PedestrianTests.m) |
-| A walk, idle or run take | [Motion set](data/people/motions.json) and [character workflow](CHARACTERS.md) | [Package validator](tests/check-wardrobe.py) and [PeopleReview](tests/PeopleReview.m) |
+| A walk, idle or run take | [Family selection](data/characters/cast.json) and [character workflow](CHARACTERS.md) | [Package validator](../../tools/characters/verify_pack.py) and [native playback](tests/CharacterPackReview.m) |
 | Buildings and storefronts | [Building generation](#building-generation) | `assets` for textures, `geometry` for meshes and UVs, `buildings` for world integration |
 | Street props | [Survey](../../plugins/city/tools/city/survey.py) and [street guide](STREETS.md) | [PlacementTests](tests/PlacementTests.m), [SectorTests](tests/DistrictTests.m) and [StreetPropsReview](../../plugins/city/tests/StreetPropsReview.m) |
 

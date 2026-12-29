@@ -74,12 +74,10 @@
                           checkpointDirectory:(NSURL *)checkpointDirectory {
     if (!(self = [super init])) return nil;
     NSError *error = nil;
-    // Validate an explicit local pack before even considering checkpoint
-    // restore. The normal stock path remains the original release store.
+    // Validate the complete cast before opening any checkpoint.
     _characters=[[HCharacterVisualLibrary alloc]initWithError:&error];
     if (!_characters) { NSLog(@"Harbor District: %@",error.localizedDescription);return nil; }
-    BOOL localPreview=_characters.localPackRequested;
-    if (enabled&&localPreview&&!checkpointDirectory) {
+    if (enabled&&!checkpointDirectory) {
         NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
         checkpointDirectory=LocalPreviewDirectory(support,@"HarborDistrict",NSBundle.mainBundle.bundleIdentifier);
         if (!checkpointDirectory) { NSLog(@"Harbor District: local preview checkpoint directory unavailable");return nil; }
@@ -93,8 +91,8 @@
         // repeated against the actual installed map on every restore.
         NSString *mapID=map?[@"survey:" stringByAppendingString:map.URLByResolvingSymlinksInPath.URLByStandardizingPath.path]:@"smena";
         NSString *identity=HCheckpointIdentity(_game.missions.definitions,mapID);
-        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory strictDirectory:localPreview];
-        if(localPreview&&!_checkpoints) { NSLog(@"Harbor District: refused invalid local preview checkpoint location");return nil; }
+        if(identity)_checkpoints=[[HCheckpointStore alloc]initWithIdentity:identity directory:checkpointDirectory strictDirectory:YES];
+        if(!_checkpoints) { NSLog(@"Harbor District: refused invalid local preview checkpoint location");return nil; }
         _game.checkpointingEnabled=_checkpoints!=nil;
         NSError *readError=nil;NSDictionary *record=[_checkpoints read:&readError];
         if(!readError&&record&&![_game restoreCompletedCheckpoint:record error:&readError]&&!readError)

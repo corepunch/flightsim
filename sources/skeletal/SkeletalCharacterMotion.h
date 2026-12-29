@@ -43,6 +43,7 @@ typedef struct {
 // If the author provided the final key of a cycle, it ends the last interval.
 @property(nonatomic,readonly) NSUInteger sampleIntervals;
 @property(nonatomic,readonly) BOOL looping;
+@property(nonatomic,readonly) BOOL verticalRootMotion;
 // At least one support point stays planted throughout this cycle.
 @property(nonatomic,readonly) BOOL continuousGroundContact;
 // Optional authored finite ground-action transition contract. Entry progress
@@ -116,6 +117,8 @@ typedef struct {
 @property(nonatomic,readonly) double outgoingPhase;
 @property(nonatomic,readonly) NSInteger footContacts;
 @property(nonatomic,readonly) BOOL transitioning;
+// Zero for missing or externally elevated actions.
+- (double)verticalMotionDuration:(NSString *)semantic;
 - (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig
                               clips:(NSDictionary<NSString *, SkeletalOffsetClip *> *)clips
                            identity:(NSString *)identity

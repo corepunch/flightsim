@@ -192,52 +192,12 @@ static void CheckRoadRepair(void) {
 }
 
 static void CheckMotions(void) {
-    NSURL *people = [HDataDirectory() URLByAppendingPathComponent:@"people"];
-    NSError *error = nil;
-    HMotionSet *set = [HMotionSet load:people error:&error];
-    HCheck([set.idle isEqual:@"idle"] && [set.jump isEqual:@"jump"]);
-    HCheck([set.walk.take isEqual:@"walk"] && [set.run.take isEqual:@"run"]);
-    HMotionSet *female=set.female;
-    HCheck([female.idle isEqual:@"idle-female"] && [female.walk.take isEqual:@"walk-female"] && [female.run.take isEqual:@"run-female"]);
-    HCheck(female.run.strides==3 && set.run.strides==1);
-    HCheck([set.civilianCast isEqual:HCivilianCast()] && set.civilianCast.count==11);
-    for (NSString *key in @[@"woman",@"vera",@"mara",@"ruth"]) HCheck([set motionForAppearance:key]==female);
-    for (NSString *key in @[@"player",@"street",@"local",@"hoodie",@"cruz",@"drew",@"hank",@"rico"]) HCheck([set motionForAppearance:key]==set);
-    HCheck(![set motionForAppearance:@"unknown"] && fabsf(HAppearanceHeight(@"ruth")-1.6f)<.0001f);
-    for (NSString *take in @[set.idle,set.walk.take,set.run.take,female.idle,female.walk.take,female.run.take,
-                              set.jump,@"punch",@"seat-driver",@"seat-passenger"]) {
-        NSURL *clip=[people URLByAppendingPathComponent:[take stringByAppendingPathExtension:@"usdz"]];
-        HCheck([clip checkResourceIsReachableAndReturnError:NULL]);
-    }
-    HCheck(![[people URLByAppendingPathComponent:@"run-civi.usdz"] checkResourceIsReachableAndReturnError:NULL]);
-    for(NSString *profile in HVehicleSeatProfiles())for(NSString *base in @[@"seat-driver",@"seat-passenger"])
-        HCheck([[people URLByAppendingPathComponent:[HVehicleTake(base,profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
-    for(NSString *profile in HVehicleEntryProfiles())for(HCarSide side=HCarSideLeft;side<=HCarSideRight;++side) {
-        HCheck([[people URLByAppendingPathComponent:[HVehicleTake(HCarEntryTake(side),profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
-        HCheck(![[people URLByAppendingPathComponent:[HVehicleTake(HCarExitTake(side),profile) stringByAppendingPathExtension:@"usdz"]] checkResourceIsReachableAndReturnError:NULL]);
-    }
-    HCheck([[people URLByAppendingPathComponent:@"vehicle-motion.json"] checkResourceIsReachableAndReturnError:NULL]);
-    for (HMotionSet *family in @[set,female]) {
-        for (HMovement *movement in @[family.walk,family.run])
-            HCheck(movement.strides>0 && movement.metresPerSecond>0 &&
-                   movement.leftStance>=0 && movement.leftStance<1);
-    }
-    // Shared CharacterAnimationTests own the actual distance clock, source
-    // phase, transition continuity and partition invariance.
-    NSURL *url=[people URLByAppendingPathComponent:@"motions.json"];
-    NSData *manifest=[NSData dataWithContentsOfURL:url];HCheck(manifest);
-    NSDictionary *json=[NSJSONSerialization JSONObjectWithData:manifest options:0 error:&error];
-    NSArray *invalidValues=@[@[@"idle",@"walk"],@[@"jump",@"idle"],@[@"female",@"idle",@"idle"],
-                              @[@"walk",@"take",@"run"],@[@"run",@"metresPerSecond",@0],
-                              @[@"walk",@"leftStance",@1],@[@"run",@"strides",@.5],@[@"cast",@[]]];
-    for (NSArray *change in invalidValues) {
-        NSMutableDictionary *invalid=[json mutableCopy];
-        if(change.count==2)invalid[change[0]]=change[1];
-        else {NSMutableDictionary *entry=[invalid[change[0]] mutableCopy];entry[change[1]]=change[2];invalid[change[0]]=entry;}
-        NSData *data=[NSJSONSerialization dataWithJSONObject:invalid options:0 error:&error];
-        HCheck(data && ![HMotionSet decode:data error:&error]);HCheck(error.code==NSFileReadCorruptFileError);
-    }
-
+    NSArray<NSString *> *cast=HCivilianCast();
+    HCheck(cast.count==11);
+    HCheck([cast isEqual:@[@"street",@"local",@"woman",@"hoodie",@"cruz",@"drew",@"hank",@"vera",@"rico",@"mara",@"ruth"]]);
+    HCheck([HAppearanceFamily(@"street") isEqual:@"male"]);
+    HCheck([HAppearanceFamily(@"woman") isEqual:@"female"]);
+    HCheck(!HAppearanceFamily(@"unknown"));
 }
 
 static Point3 Vertex(const float *v, uint32_t i) {

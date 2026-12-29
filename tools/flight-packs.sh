@@ -55,7 +55,7 @@ bundle_game_sources() {
     if [[ $game == HarborDistrict ]]; then
         # Authored plans, guides and the desktop launcher are not runtime.
         # Cooked city map directories are allowlisted by the cooker itself.
-        art_filters+=(--filter 'H /maps/')
+        art_filters+=(--filter 'H /maps/' --filter 'H /data/people/')
         # Deprecated generated panoramas, even if a stale local copy remains.
         # Sender-only excludes also make --delete prune old bundle copies.
         art_filters+=(--filter 'H /data/coast/sky.jpg' --filter 'H /data/coast/sky-overcast.jpg'

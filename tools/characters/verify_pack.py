@@ -89,24 +89,34 @@ def verify(folder, expected=None):
             "appearances": len(appearances), "uniqueEmbeddedTextures": len(textures)}
 
 
+def game_pin_path(game_id):
+    game = ROOT / "games" / name(game_id)
+    config = json.loads((game / "game.json").read_bytes())
+    return game / config.get("characterPack", "art/characters/basemesh-pack.json")
+
+
+def game_pin(game_id):
+    receipt = game_pin_path(game_id)
+    pin = json.loads(receipt.read_bytes())
+    if pin.get("privateLocalOnly") is not True or not re.fullmatch(r"[a-f0-9]{64}", pin["manifestSHA256"]):
+        raise ValueError("Invalid private character pack pin")
+    return pin
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--folder", type=Path, help="check any staged or restored pack folder")
     source.add_argument("--game", help="check the exact BaseMesh pack pinned by this game")
     parser.add_argument("--root", type=Path,
-                        default=Path.home() / "Library/Application Support/Corepunch/LocalCharacterPacks",
                         help="owner-local pack library for --game; may be a restored copy")
     args = parser.parse_args()
     try:
         folder, expected = args.folder, None
         if args.game:
-            receipt = ROOT / "games" / name(args.game) / "art/characters/basemesh-pack.json"
-            pin = json.loads(receipt.read_bytes())
+            pin = game_pin(args.game)
             expected = pin["manifestSHA256"]
-            if pin.get("privateLocalOnly") is not True or not re.fullmatch(r"[a-f0-9]{64}", expected):
-                raise ValueError("Invalid private character pack pin")
-            folder = args.root / name(pin["directory"])
+            folder = (args.root or ROOT / "LocalCharacterPacks") / name(pin["directory"])
         print(json.dumps(verify(folder, expected), sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, plistlib.InvalidFileException) as e:
         parser.exit(1, f"Character pack check failed: {e}\n")

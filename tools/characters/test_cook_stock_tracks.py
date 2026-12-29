@@ -7,13 +7,15 @@ import unittest
 import cook_stock_tracks as cooker
 
 ROOT = Path(__file__).resolve().parents[2]
-PEOPLE = ROOT / "games/harbor-district/data/people"
+PEOPLE = ROOT / "games/signal-breach/data/people"
+STATIC = ROOT / "games/signal-breach/art/marines/Mantis.usdz"
+RUN = PEOPLE / "tactics-soldier-move.usdz"
 
 
 class StockTrackTests(unittest.TestCase):
     def test_strict_topology_scales_and_animation_subset(self):
         sparse = cooker.encode(
-            PEOPLE / "run.usdz", ["world", "world/rig/arm"],
+            RUN, ["world", "world/rig/arm"],
             [cooker.ROOT_PARENT, cooker.ROOT_PARENT], 30,
             [[(0, 0, 0), (0, 0, 0)]] * 2,
             [[(0, 0, 0, 1), (0, 0, 0, 1)]] * 2)
@@ -44,13 +46,13 @@ class StockTrackTests(unittest.TestCase):
             cooker.validate_animation_channels(Animation())
 
     def test_round_trip_and_source_bit_equality(self):
-        source = PEOPLE / "run.usdz"
+        source = RUN
         with tempfile.TemporaryDirectory() as work:
             output = Path(work) / "run.skl"
             result = cooker.cook(source, output)
             decoded = cooker.decode(output.read_bytes())
             archive, joints, parents, fps, ts, qs = cooker.source_tracks(source)
-            self.assertEqual((result["joints"], result["frames"], result["fps"]), (38, 23, 30))
+            self.assertEqual((result["joints"], result["frames"], result["fps"]), (65, 23, 30))
             self.assertEqual(decoded["joints"], joints)
             self.assertEqual(decoded["parents"], parents)
             self.assertEqual(decoded["fps"], fps)
@@ -61,7 +63,7 @@ class StockTrackTests(unittest.TestCase):
             self.assertEqual(decoded["source_sha256"], result["source_sha256"])
 
     def test_rejects_corrupt_payload_and_non_usd_input(self):
-        source = PEOPLE / "run.usdz"
+        source = RUN
         _, joints, parents, fps, ts, qs = cooker.source_tracks(source)
         blob = bytearray(cooker.encode(source, joints, parents, fps, ts, qs))
         blob[4] ^= 0x80
@@ -84,7 +86,7 @@ class StockTrackTests(unittest.TestCase):
                 cooker.cook(invalid, output)
             self.assertEqual(output.read_bytes(), b"previous result")
             with self.assertRaises(cooker.NonMotionModel):
-                cooker.cook(PEOPLE / "ruth.usdz", output)
+                cooker.cook(STATIC, output)
             self.assertEqual(output.read_bytes(), b"previous result")
 
     def test_rejects_external_usd_composition_references(self):

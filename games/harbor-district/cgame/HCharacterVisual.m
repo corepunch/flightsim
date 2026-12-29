@@ -2,18 +2,24 @@
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
-#import <TargetConditionals.h>
 
-NSArray<NSString *> *HPlayableMotionFamilies(NSString *appearance) {
-    NSString *family = HAppearanceFamily(appearance);
-    if (!family) return @[];
-    if (![appearance isEqualToString:@"player"]) return @[family];
-    NSMutableOrderedSet *families = [NSMutableOrderedSet orderedSetWithObject:family];
-    for (NSString *key in HCivilianCast()) {
-        NSString *candidate = HAppearanceFamily(key);
-        if (candidate) [families addObject:candidate];
+NSURL *HCharacterPackURL(void) {
+    NSString *directory = HCharacterRoster.shared.directory;
+    if (!directory) return nil;
+#if TARGET_OS_OSX
+    // Both the app and headless checks run below the checkout's build directory.
+    NSURL *root = NSBundle.mainBundle.executableURL.URLByResolvingSymlinksInPath.URLByDeletingLastPathComponent;
+    while (root.path.length > 1 && ![root.lastPathComponent isEqualToString:@"build"]) {
+        root = root.URLByDeletingLastPathComponent;
     }
-    return families.array;
+    if (root.path.length <= 1) return nil;
+    NSURL *packs = [root.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"LocalCharacterPacks" isDirectory:YES];
+#else
+    NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                         inDomains:NSUserDomainMask].firstObject;
+    NSURL *packs = [support URLByAppendingPathComponent:@"CorePunch/LocalCharacterPacks" isDirectory:YES];
+#endif
+    return [[packs URLByAppendingPathComponent:directory isDirectory:YES] URLByAppendingPathComponent:@"manifest.json"];
 }
 
 void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharacterAction action,
@@ -24,26 +30,10 @@ void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharac
     if (visible && !applied) [visual setVisible:NO];
 }
 
-#if TARGET_OS_OSX
-// Retain the immutable launch intent, not the loaded assets. Re-entering
-// a game validates the same manifest again, without a process-global pack.
-static NSString *RequestedPackPath(BOOL *comparisonAllowed) {
-    static NSString *path;
-    static BOOL allowComparison;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        path=[([NSUserDefaults.standardUserDefaults stringForKey:@"HarborCharacterPack"] ?:
-                NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"]) copy];
-        allowComparison=[NSProcessInfo.processInfo.environment[@"HARBOR_CHARACTER_COMPARISON_ONLY"] isEqual:@"1"];
-    });
-    *comparisonAllowed=allowComparison;
-    return path;
-}
-
 static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     NSMutableArray *actions=[NSMutableArray arrayWithObject:@"punch"];
-    if ([appearance isEqual:@"player"]) [actions addObject:@"jump"];
-    if (HBenchMotionForAppearance(appearance)) [actions addObject:@"bench"];
+    if ([appearance hasPrefix:@"patrol-"]) [actions addObjectsFromArray:@[@"jump", @"jump-running"]];
+    else [actions addObject:@"bench"];
     for (NSString *profile in HVehicleEntryProfiles())
         for (HCarSide side=HCarSideLeft;side<=HCarSideRight;++side)
             [actions addObject:HVehicleTake(HCarEntryTake(side),profile)];
@@ -55,24 +45,32 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 
 // One stable game-facing visual regardless of the character's skin encoding.
 // Harbor owns only the semantic action, anchor, height and facing convention.
-@interface HExternalCharacter : NSObject <HCharacterVisual>
+@interface HCastCharacter : NSObject <HCharacterVisual>
 - (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character;
 @end
-@implementation HExternalCharacter {
+@implementation HCastCharacter {
     SkeletalLocalCharacter *_character;
 }
 - (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character {
     if (!character) return nil;
     if ((self=[super init])) {
         _character=character;
-        _character.node.name=@"Harbor:character:external";
-        _character.node.simdOrientation=SkeletalModelFacing((simd_float2){0,-1});
+        if (character.node) [self configureNode];
     }
     return self;
 }
 - (SCNNode *)node { return _character.node; }
 - (NSArray<SCNMaterial *> *)materialInstances {return _character.materials;}
-- (BOOL)externalPack { return YES; }
+- (BOOL)suspendPresentation { return [_character suspendPresentation]; }
+- (BOOL)resumePresentation {
+    if (![_character resumePresentation]) return NO;
+    [self configureNode];
+    return YES;
+}
+- (void)configureNode {
+    _character.node.name = @"Harbor:character:external";
+    _character.node.simdOrientation = SkeletalModelFacing((simd_float2){0,-1});
+}
 - (int)footContacts { return _character.footContacts; }
 - (float)presentationHeight { return (float)_character.height; }
 - (void)setVisible:(BOOL)visible { [_character setVisible:visible]; }
@@ -81,55 +79,40 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     return [_character applyRequest:HCharacterRequest(action) deltaTime:dt];
 }
 - (NSDictionary *)animationReceipt { return _character.animationReceipt; }
+- (double)verticalMotionDuration:(NSString *)semantic { return [_character verticalMotionDuration:semantic]; }
 @end
-#endif
 
 @implementation HCharacterVisualLibrary {
-    HStockCharacterRecipes *_stockRecipes;
-#if TARGET_OS_OSX
     SkeletalLocalPack *_pack;
-#endif
+    NSString *_patrol;
 }
-#if TARGET_OS_OSX
 - (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue {
     return !_pack || [_pack prepareForCommandQueue:queue];
 }
 - (void)commitSkinning { [_pack commitSkinning]; }
 - (void)waitForSkinning { [_pack waitForSkinning]; }
-#else
-- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue { return YES; }
-- (void)commitSkinning {}
-- (void)waitForSkinning {}
-#endif
 - (instancetype)initWithError:(NSError **)error {
-    if (!(self=[super init])) return nil;
-#if TARGET_OS_OSX
-    BOOL comparisonAllowed=NO;
-    NSString *path=RequestedPackPath(&comparisonAllowed);
-    _localPackRequested=path.length>0;
-    if (_localPackRequested) {
-        _pack=[[SkeletalLocalPack alloc]initWithURL:[NSURL fileURLWithPath:path]];
-        NSArray *cast=[@[@"player"] arrayByAddingObjectsFromArray:HCivilianCast()];
-        BOOL valid=_pack && (!_pack.comparisonOnly || comparisonAllowed) &&
-              [[NSSet setWithArray:_pack.appearanceKeys] isEqualToSet:[NSSet setWithArray:cast]];
-        for (NSString *appearance in cast) {
-            if (!valid) break;
-            NSArray *required = _pack.comparisonOnly ? @[] : RequiredActions(appearance);
-            valid = NO;
-            for (NSString *family in HPlayableMotionFamilies(appearance)) {
-                if ([_pack validateAppearance:appearance family:family requiredClips:required]) {
-                    valid = YES;
-                    break;
-                }
-            }
-        }
-        if (!valid) {
-            HInvalid(error,@"Invalid explicitly selected local character pack. No fallback cast was loaded.");
+    if (!(self = [super init])) return nil;
+    HCharacterRoster *roster = HCharacterRoster.shared;
+    NSURL *url = HCharacterPackURL();
+    if (!roster || !url) {
+        HInvalid(error, @"Invalid Harbor cast or patrol selection.");
+        return nil;
+    }
+    _pack = [[SkeletalLocalPack alloc] initWithURL:url manifestSHA256:roster.manifestSHA256];
+    if (!_pack || _pack.comparisonOnly || _pack.appearanceKeys.count != roster.roles.count) {
+        HInvalid(error, [NSString stringWithFormat:@"Missing or invalid Harbor character pack at %@",url.path]);
+        return nil;
+    }
+    for (NSString *key in roster.roles) {
+        HCharacterRole *role = roster.roles[key];
+        if (![_pack matchesAppearance:key variants:role.variants rig:role.rig] ||
+            ![_pack validateAppearance:key family:role.family requiredClips:RequiredActions(key)]) {
+            HInvalid(error, [NSString stringWithFormat:@"Invalid character or incomplete actions for %@",key]);
             return nil;
         }
     }
-#endif
-    if (!_localPackRequested) _stockRecipes = [HStockCharacterRecipes new];
+    _patrol = [@"patrol-" stringByAppendingString:roster.patrolFamily];
     return self;
 }
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
@@ -138,15 +121,14 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 }
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
-#if TARGET_OS_OSX
-    if (_localPackRequested)
-        return [[HExternalCharacter alloc]initWithCharacter:
-            [_pack characterForAppearance:appearance variant:clothVariant identity:identity]];
-#endif
-    // Each imported character retains its rig, materials and playback.
-    // Release temporary SceneKit and motion objects before the next import.
-    @autoreleasepool {
-        return [_stockRecipes characterWithAppearance:appearance clothVariant:clothVariant presented:presented];
+    NSString *role = [appearance isEqual:@"player"] ? _patrol : appearance;
+    SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:presented];
+    if (!actor) return nil;
+    if ([role isEqual:_patrol]) {
+        HCharacterRoster *roster = HCharacterRoster.shared;
+        if (fabs([actor verticalMotionDuration:@"jump"] - roster.standingJump) > 1e-6 ||
+            fabs([actor verticalMotionDuration:@"jump-running"] - roster.runningJump) > 1e-6) return nil;
     }
+    return [[HCastCharacter alloc] initWithCharacter:actor];
 }
 @end

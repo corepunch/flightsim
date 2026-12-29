@@ -6,6 +6,7 @@
 #import "Common.h"
 #import "../cgame/HAction.h"
 #import "../cgame/HCharacterAnimation.h"
+#import "../cgame/HCharacterVisual.h"
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
 
@@ -27,7 +28,6 @@ static const CGSize Viewport={960,540};
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *seen;
 @property(nonatomic,strong) NSMutableArray<NSDictionary *> *receiptRows,*privatePoseRows;
 @property(nonatomic) NSUInteger frames,ticks;
-@property(nonatomic) BOOL stock;
 @property(nonatomic) double stoppedSeconds;
 @property(nonatomic,copy) NSString *previousSemantic;
 @property(nonatomic,strong) HPerson *rideActor;
@@ -42,8 +42,7 @@ static const CGSize Viewport={960,540};
 
 static PlayerWitness *Start(NSURL *map,NSURL *output,NSData *questPack) {
     PlayerWitness *q=[PlayerWitness new];q.output=output;q.seen=[NSMutableDictionary dictionary];q.receiptRows=[NSMutableArray array];
-    q.stock=[NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_STOCK"]isEqual:@"1"];
-    if(NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_TRACE_PRIVATE"]){HCheck(!q.stock);q.privatePoseRows=[NSMutableArray array];}
+    if(NSProcessInfo.processInfo.environment[@"HARBOR_ACTIONS_TRACE_PRIVATE"])q.privatePoseRows=[NSMutableArray array];
     q.scene=SCNScene.scene;q.camera=SCNNode.node;[q.scene.rootNode addChildNode:q.camera];
     WorldScene *gallery=[[WorldScene alloc]initWithParent:q.scene.rootNode];
     q.session=[[HSession alloc]initWithMapDirectory:map questPack:questPack checkpoints:NO checkpointDirectory:nil scene:q.scene camera:q.camera parent:q.scene.rootNode worldScene:gallery];
@@ -59,18 +58,9 @@ static PlayerWitness *Start(NSURL *map,NSURL *output,NSData *questPack) {
     return q;
 }
 
-static BOOL HasStockSkin(SCNNode *node){
-    if(node.skinner&&node.geometry)return YES;
-    for(SCNNode *child in node.childNodes)if(HasStockSkin(child))return YES;
-    return NO;
-}
-static NSString *ModelReceipt(PlayerWitness *q,NSDictionary *receipt,SCNNode *root,NSString *appearance){
-    HCheck(root&&!root.hidden&&root.childNodes.count==1);
+static NSString *ModelReceipt(NSDictionary *receipt,SCNNode *root){
+    HCheck(receipt&&root&&!root.hidden&&root.childNodes.count==1);
     SCNNode *visual=root.childNodes.firstObject;
-    if(q.stock){
-        HCheck([receipt[@"provider"]isEqual:@"stock"]&&[receipt[@"tracks"]count]&&HasStockSkin(visual));
-        return [@"stock:" stringByAppendingString:appearance];
-    }
     HCheck([receipt[@"provider"]isEqual:@"external"]&&[receipt[@"visible"]boolValue]&&
            [receipt[@"worldPose"]length]&&[receipt[@"model"]length]&&visual.geometry);
     return receipt[@"model"];
@@ -78,7 +68,7 @@ static NSString *ModelReceipt(PlayerWitness *q,NSDictionary *receipt,SCNNode *ro
 static NSDictionary *Receipt(PlayerWitness *q) {
     NSDictionary *r=[q.renderer characterReceiptForIdentity:@"player"];
     SCNNode *root=[q.scene.rootNode childNodeWithName:@"Harbor:pedestrian:player" recursively:YES];
-    NSString *model=ModelReceipt(q,r,root,q.world.player.appearance);
+    NSString *model=ModelReceipt(r,root);
     if(!q.model){q.model=model;q.visual=root.childNodes.firstObject;}
     HCheck([model isEqual:q.model]&&root.childNodes.firstObject==q.visual);
     HCarPose *vehiclePose=q.world.driverPose;
@@ -105,20 +95,20 @@ static NSDictionary *Receipt(PlayerWitness *q) {
     q.previousSemantic=semantic;
     q.seen[semantic]=@([q.seen[semantic]unsignedIntegerValue]+1);
     simd_float4x4 rootMatrix;NSData *transform=r[@"rootTransform"];HCheck(transform.length==sizeof(rootMatrix));[transform getBytes:&rootMatrix length:sizeof(rootMatrix)];
-    if(q.world.player.jumpElapsed)HCheck(fabsf(rootMatrix.columns[3].y-q.world.playerBase-[q.world.player jumpHeight])<.015f);
+    if (q.world.player.jumpElapsed) HCheck(fabsf(rootMatrix.columns[3].y-q.world.playerBase)<.015f);
     if(q.world.driverPose&&!q.world.driverPose.seated){
         float phase=[r[@"phase"]floatValue];HCheck(fabsf(phase-action.progress)<.003f);
     }
     [q.receiptRows addObject:@{@"tick":@(q.ticks),@"worldTime":@(q.world.elapsed),@"model":q.model,@"semantic":semantic,
        @"actionKind":@(action.kind),@"actionAnchor":@(action.anchor),@"sourceProgress":@(action.progress),
        @"phase":r[@"phase"]?:@0,@"blend":r[@"blend"]?:@0,@"travel":r[@"travelMetres"]?:@0,
-       @"x":@(q.world.player.position.x),@"z":@(q.world.player.position.y),@"jump":@([q.world.player jumpHeight]),
+       @"x":@(q.world.player.position.x),@"z":@(q.world.player.position.y),@"jumpProgress":@([q.world.player jumpProgress]),
        @"yaw":@(q.world.player.yaw),@"speed":@(q.world.player.speed),@"anchorY":@(rootMatrix.columns[3].y)}];
     // Explicit owner-local QA only. Never publish per-bone source matrices in
     // a source repository, hosted CI artifact or external report.
     if(q.privatePoseRows)[q.privatePoseRows addObject:@{@"tick":@(q.ticks),@"worldPose":r[@"worldPose"],@"rootTransform":transform,
          @"scale":r[@"scale"],@"semantic":semantic,@"actionKind":@(action.kind),@"phase":r[@"phase"],@"blend":r[@"blend"],
-         @"playerBase":@(q.world.playerBase),@"jump":@([q.world.player jumpHeight])}];
+         @"playerBase":@(q.world.playerBase),@"jumpProgress":@([q.world.player jumpProgress])}];
     return r;
 }
 
@@ -126,10 +116,10 @@ static void RiderReceipt(PlayerWitness *q,NSDictionary *playerReceipt) {
     HPerson *p=q.rideActor;if(!p)return;
     NSDictionary *receipt=[q.renderer characterReceiptForIdentity:p.identifier];
     SCNNode *root=[q.scene.rootNode childNodeWithName:[@"Harbor:pedestrian:" stringByAppendingString:p.identifier] recursively:YES];
-    BOOL visible=receipt&&root&&!root.hidden&&(q.stock||[receipt[@"visible"]boolValue]);
+    BOOL visible=receipt&&root&&!root.hidden&&[receipt[@"visible"]boolValue];
     if(p.activity==HActivityRiding)HCheck(visible);
     if(!visible)return;
-    NSString *model=ModelReceipt(q,receipt,root,p.appearance);
+    NSString *model=ModelReceipt(receipt,root);
     if(!q.rideVisual){q.rideVisual=root.childNodes.firstObject;q.rideModel=model;}
     HCheck(q.rideVisual==root.childNodes.firstObject&&[q.rideModel isEqual:model]);
     if(p.activity==HActivityRiding){
@@ -139,7 +129,8 @@ static void RiderReceipt(PlayerWitness *q,NSDictionary *playerReceipt) {
         simd_float4x4 driver,rider;NSData *a=playerReceipt[@"rootTransform"],*b=receipt[@"rootTransform"];
         HCheck(a.length==sizeof(driver)&&b.length==sizeof(rider));[a getBytes:&driver length:sizeof(driver)];[b getBytes:&rider length:sizeof(rider)];
         simd_float4x4 relative=simd_mul(simd_inverse(driver),rider);
-        float driverHeight=HAppearanceHeight(@"player"),passengerHeight=HAppearanceHeight(p.appearance);
+        float driverHeight=[playerReceipt[@"height"] floatValue],passengerHeight=[receipt[@"height"] floatValue];
+        HCheck(driverHeight>0 && passengerHeight>0);
         simd_float3 expected={-2*car.model.seat.x,HVehicleSeatReferenceCushion*(driverHeight-passengerHeight)/HVehicleSeatReferenceHeight,0};
         float error=simd_distance(relative.columns[3].xyz,expected);q.rideSeatAnchorError=fmaxf(q.rideSeatAnchorError,error);HCheck(error<.005f);
         for(int i=0;i<3;i++)HCheck(simd_distance(relative.columns[i].xyz,matrix_identity_float4x4.columns[i].xyz)<.001f);
@@ -166,7 +157,7 @@ static NSDictionary *Tick(PlayerWitness *q,HarborInput input,BOOL capture) {
 }
 
 static void Finish(PlayerWitness *q) {
-    NSMutableDictionary *result=[@{@"model":q.model,@"provider":q.stock?@"stock":@"external",@"ticks":@(q.ticks),@"frames":@(q.frames),@"semantics":q.seen,@"samples":q.receiptRows} mutableCopy];
+    NSMutableDictionary *result=[@{@"model":q.model,@"provider":@"local-character-pack",@"ticks":@(q.ticks),@"frames":@(q.frames),@"semantics":q.seen,@"samples":q.receiptRows} mutableCopy];
     if(q.rideActor)result[@"rider"]=@{@"identity":q.rideActor.identifier,@"model":q.rideModel?:@"",@"seatedTicks":@(q.rideSeatedTicks),@"groundTicks":@(q.rideGroundTicks),@"maxRelativeSeatAnchorError":@(q.rideSeatAnchorError),@"returnedToGround":@(q.rideReturned)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:nil];
     HCheck(data&&[data writeToURL:[q.output URLByAppendingPathComponent:@"receipt.json"] atomically:YES]);
@@ -200,8 +191,14 @@ static void Locomotion(PlayerWitness *q) {
     for(int i=0;i<30;i++)Tick(q,(HarborInput){.move={0,1}},YES);
     for(int i=0;i<15;i++)Tick(q,(HarborInput){0},YES);
     HCheck(q.seen[@"walk"].intValue>=10&&q.seen[@"run"].intValue>=10&&simd_distance(w.player.position,start)>3);
-    float apex=0;for(int i=0;i<30;i++){Tick(q,(HarborInput){.jump=i==0},YES);apex=fmaxf(apex,[w.player jumpHeight]);}
-    HCheck(apex>.395f&&!w.player.jumpElapsed&&q.seen[@"jump"].intValue>=24);
+    HCheck(fabs(HCharacterRoster.shared.standingJump-70.0/30.0)<1e-6);
+    HCheck(fabs(HCharacterRoster.shared.runningJump-42.0/30.0)<1e-6);
+    float maxProgress=0;
+    for(int i=0;i<90&&(i==0||w.player.jumpElapsed);i++){
+        Tick(q,(HarborInput){.jump=i==0},YES);
+        if(w.player.jumpElapsed)maxProgress=fmaxf(maxProgress,w.player.jumpProgress);
+    }
+    HCheck(!w.player.jumpElapsed&&maxProgress>.98f&&q.seen[@"jump"].intValue>=60);
     for(int i=0;i<15;i++)Tick(q,(HarborInput){.shutter=i==0},YES);
     HCheck(!w.player.swingAge&&q.seen[@"punch"].intValue>=9);
     Finish(q);

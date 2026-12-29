@@ -1,4 +1,6 @@
 #import "Checks.h"
+#import "../cgame/HCharacterVisual.h"
+#import "Shared.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <mach/mach.h>
@@ -167,38 +169,30 @@ static void CheckCharacterVisibility(HWorld *world, HRenderer *view) {
 }
 
 static void CheckIdleVariation(void) {
-    HSkinnedPerson *first = [HSkinnedPerson make:@"street"], *second = [HSkinnedPerson make:@"street"];
-    HCheck(first && second);
-    HPerson *a = [[HPerson alloc] initWithID:@"idle-crowd-17" position:(simd_float2){0,0} yaw:0 appearance:@"street"];
-    HPerson *b = [[HPerson alloc] initWithID:@"idle-crowd-43" position:(simd_float2){0,0} yaw:0 appearance:@"street"];
-    [first apply:a driverTake:nil progress:0 dt:1.f/60];
-    [second apply:b driverTake:nil progress:0 dt:1.f/60];
-    SCNAnimationPlayer *pa = [first.skeleton animationPlayerForKey:@"Harbor:locomotion:idle"];
-    SCNAnimationPlayer *pb = [second.skeleton animationPlayerForKey:@"Harbor:locomotion:idle"];
-    HCheck(pa && pb && pa != pb && pa.speed == 0 && pb.speed == 0);
-    double offset = pa.animation.timeOffset;
-    HCheck(fabs(offset-pb.animation.timeOffset) > .001);
-    [first apply:a driverTake:nil progress:0 dt:1.f/60];
-    HCheck(fabs(remainder(pa.animation.timeOffset-offset,pa.animation.duration)-1.0/60)<1e-6);
-    SCNScene *scene=SCNScene.scene;
-    [scene.rootNode addChildNode:first.node]; [scene.rootNode addChildNode:second.node];
-    SCNNode *camera=[SCNNode node]; camera.camera=[SCNCamera camera];
-    camera.simdPosition=(simd_float3){0,1.3,4};[scene.rootNode addChildNode:camera];
-    SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
-    renderer.scene=scene;renderer.pointOfView=camera;renderer.playing=YES;
-    [renderer snapshotAtTime:0 withSize:CGSizeMake(32,32) antialiasingMode:SCNAntialiasingModeNone];
-    [renderer snapshotAtTime:.15 withSize:CGSizeMake(32,32) antialiasingMode:SCNAntialiasingModeNone];
-    SCNNode *ha=[first.skeleton childNodeWithName:@"L_Hand" recursively:YES];
-    SCNNode *hb=[second.skeleton childNodeWithName:@"L_Hand" recursively:YES];
-    HCheck(ha && hb);
-    float difference=simd_distance(ha.presentationNode.simdWorldPosition,hb.presentationNode.simdWorldPosition);
-    HCheck(difference>.001f);
-    printf("PASS independent looping idle phases %.4f, %.4f s (hand poses differ %.3f m)\n",offset,pb.animation.timeOffset,difference);
+    NSError *error=nil;
+    HCharacterVisualLibrary *library=[[HCharacterVisualLibrary alloc]initWithError:&error];
+    HCheck(library&&!error);
+    id<HCharacterVisual> first=[library characterWithIdentity:@"idle-crowd-17" appearance:@"street" clothVariant:0];
+    id<HCharacterVisual> second=[library characterWithIdentity:@"idle-crowd-43" appearance:@"street" clothVariant:0];
+    HCheck(first&&second&&first.node&&second.node&&first.node!=second.node);
+    HPerson *a=[[HPerson alloc]initWithID:@"idle-crowd-17" position:(simd_float2){0,0} yaw:0 appearance:@"street"];
+    HPerson *b=[[HPerson alloc]initWithID:@"idle-crowd-43" position:(simd_float2){0,0} yaw:0 appearance:@"street"];
+    HCheck([first playAction:HCharacterActionForActor(a) identity:a.identifier player:NO deltaTime:1.f/60]);
+    HCheck([second playAction:HCharacterActionForActor(b) identity:b.identifier player:NO deltaTime:1.f/60]);
+    NSDictionary *r1=first.animationReceipt,*r2=second.animationReceipt;
+    HCheck([r1[@"semantic"]isEqual:@"idle"]&&[r2[@"semantic"]isEqual:@"idle"]);
+    HCheck(fabs([r1[@"phase"]doubleValue]-[r2[@"phase"]doubleValue])>.001);
+    double phase=[r1[@"phase"]doubleValue];
+    HCheck([first playAction:HCharacterActionForActor(a) identity:a.identifier player:NO deltaTime:1.f/60]);
+    HCheck(fabs([first.animationReceipt[@"phase"]doubleValue]-phase)>1e-6);
+    HCheck(![first.animationReceipt[@"worldPose"]isEqual:second.animationReceipt[@"worldPose"]]);
+    printf("PASS independent local idle phases %.4f, %.4f s (authored poses differ)\n",phase,[r2[@"phase"]doubleValue]);
 }
 
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HCheck(argc>=2);
+        FSSetGame(@"HarborDistrict");
         CheckIdleVariation();
         if (argc>2 && [@(argv[2]) isEqualToString:@"--idle-only"]) return 0;
         NSURL *output=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];

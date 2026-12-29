@@ -7,6 +7,19 @@ static void EqualGround(HPerson *person,HCharacterActionKind kind,HCharacterActi
     HCheck([HCharacterActionSemantic(a) isEqualToString:semantic]);
 }
 void HCheckCharacterActions(void) {
+    HPerson *jumper=[[HPerson alloc] initWithID:@"actor" position:0 yaw:0 appearance:@"player"];
+    for (NSNumber *running in @[@YES,@NO]) {
+        jumper.speed = running.boolValue ? 4 : 0;
+        float duration = running.boolValue ? 42.f / 30 : 70.f / 30;
+        [jumper advanceJump:YES dt:duration/4];
+        jumper.speed = running.boolValue ? 0 : 4;
+        [jumper advanceJump:NO dt:duration/4];
+        EqualGround(jumper,running.boolValue ? HCharacterActionJumpRunning : HCharacterActionJump,
+                    HCharacterClockNormalized,running.boolValue ? @"jump-running" : @"jump");
+        HCheck(fabsf(jumper.jumpProgress-.5f)<.0001f);
+        [jumper advanceJump:NO dt:duration/2];
+        HCheck(!jumper.jumpElapsed);
+    }
     // No action or ordinary gait depends on the old visual appearance key.
     for (NSString *appearance in @[@"player",@"street",@"woman"]) {
         HPerson *p=[[HPerson alloc] initWithID:@"actor" position:0 yaw:0 appearance:appearance];
@@ -16,8 +29,8 @@ void HCheckCharacterActions(void) {
         HCheck(HCharacterActionForActor(p).speed==1.5f);
         p.speed=4.0f;
         EqualGround(p,HCharacterActionRun,HCharacterClockDistance,@"run");
-        [p advanceJump:YES dt:.225f];
-        EqualGround(p,HCharacterActionJump,HCharacterClockNormalized,@"jump");
+        [p advanceJump:YES dt:(42.f/30)/4];
+        EqualGround(p,HCharacterActionJumpRunning,HCharacterClockNormalized,@"jump-running");
         HCheck(fabsf(HCharacterActionForActor(p).progress-.25f)<1e-5);
         p.jumpElapsed=nil;p.swingAge=@(HSwingDuration*.5f);
         EqualGround(p,HCharacterActionPunch,HCharacterClockNormalized,@"punch");

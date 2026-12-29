@@ -1,0 +1,39 @@
+{
+  "privateLocalOnly": true,
+  "manifestSHA256": "314bb6f8e814b8911e2073884002f73ce5f2deaf9eba44f16a5285c72389a04e",
+  "directory": "harbor-district",
+  "player": "male",
+  "families": {
+    "male": {
+      "rig": "mixamo-y-bot",
+      "patrol": "male-patrol"
+    },
+    "female": {
+      "rig": "mixamo-x-bot",
+      "patrol": "female-patrol"
+    }
+  },
+  "jumps": {
+    "jump": {
+      "frames": 71,
+      "fps": 30
+    },
+    "jump-running": {
+      "frames": 43,
+      "fps": 30
+    }
+  },
+  "civilians": [
+    {"id": "street", "family": "male", "variants": ["male-lemon", "male-tee-graphic", "male-shirt-tucked", "male-tee-light"]},
+    {"id": "local", "family": "male", "variants": ["male-linen", "male-aloha-short", "male-tank-sport", "male-shirt-dark"]},
+    {"id": "woman", "family": "female", "variants": ["female-rose"]},
+    {"id": "hoodie", "family": "male", "variants": ["male-aloha", "male-tee-light", "male-long-tee", "male-tee-graphic"]},
+    {"id": "cruz", "family": "male", "variants": ["male-clay", "male-aloha-tucked", "male-suit-blue", "male-aloha-short"]},
+    {"id": "drew", "family": "male", "variants": ["male-ocean", "male-shirt-dark", "male-blazer", "male-shirt-tucked"]},
+    {"id": "hank", "family": "male", "variants": ["male-pine", "male-tank-sport", "male-blazer", "male-long-tee"]},
+    {"id": "vera", "family": "female", "variants": ["female-island"]},
+    {"id": "rico", "family": "male", "variants": ["male-slate", "male-suit-blue", "male-aloha-tucked", "male-tee-graphic"]},
+    {"id": "mara", "family": "female", "variants": ["female-sage"]},
+    {"id": "ruth", "family": "female", "variants": ["female-ivory"]}
+  ]
+}

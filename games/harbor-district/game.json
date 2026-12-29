@@ -1,1 +1,23 @@
-{"textureSets": ["ts_people_civilian"],"title":"Harbor District","mode":"local","packages":["buildings","city","mesh","vehicle","vehicle-damage","locomotion","sandbox","character-pack","bsp"],"providers":{"world":"corepunch.bsp"},"locales":["en"],"developmentOnly":true}
+{
+  "characterPack": "data/characters/cast.json",
+  "title": "Harbor District",
+  "mode": "local",
+  "packages": [
+    "buildings",
+    "city",
+    "mesh",
+    "vehicle",
+    "vehicle-damage",
+    "locomotion",
+    "sandbox",
+    "character-pack",
+    "bsp"
+  ],
+  "providers": {
+    "world": "corepunch.bsp"
+  },
+  "locales": [
+    "en"
+  ],
+  "developmentOnly": true
+}

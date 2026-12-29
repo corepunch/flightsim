@@ -26,13 +26,12 @@ static uint32_t HCivilianSeed(NSString *identity) {
 - (void)assignCivilianOccupants {
     if(_civilianDriver)return;
     uint32_t seed=HCivilianSeed(_identifier);
-    NSArray<NSString *> *cast=HVehicleOccupantCast(self.model,NO);
+    NSArray<NSString *> *cast=HCivilianCast();
     if(!cast.count)return;
     _civilianDriver=[[HVehicleOccupant alloc]initWithIdentifier:[@"driver-" stringByAppendingString:_identifier]
         appearance:cast[seed%cast.count]];
-    // Occupants are chosen from the measured fitted skin/roof/grip table,
-    // preserving identity diversity without impossible seating geometry.
-    NSMutableArray *passengers=[HVehicleOccupantCast(self.model,YES) mutableCopy];
+    // Both families provide all vehicle actions. Keep the two identities distinct.
+    NSMutableArray *passengers=[cast mutableCopy];
     [passengers removeObject:_civilianDriver.appearance];
     if(seed%5==1 && passengers.count && ![_model.identifier hasPrefix:@"bus"] &&
        ![@[@"muelle",@"bahia"] containsObject:_model.identifier])

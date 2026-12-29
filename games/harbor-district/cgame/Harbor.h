@@ -146,6 +146,7 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic) HGait gait;
 @property(nonatomic) HReaction reaction;
 @property(nonatomic,nullable) NSNumber *jumpElapsed,*swingAge,*restingYaw;
+@property(nonatomic,readonly) BOOL jumpRunning;
 // An ordinary park visit may own one fitted public bench during a licensed clip.
 @property(nonatomic,nullable) NSNumber *benchProgress,*benchFloor,*benchFixture;
 @property(nonatomic) BOOL benchInterrupted;
@@ -341,33 +342,21 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 
 // MARK: - Motion
 
-@interface HMovement : NSObject
-@property(nonatomic, readonly) NSString *take;
-@property(nonatomic, readonly) float metresPerSecond;
-@property(nonatomic, readonly) NSInteger strides;
-@property(nonatomic, readonly) double leftStance;
+@interface HCharacterRole : NSObject
+@property(nonatomic, readonly, copy) NSString *family, *rig;
+@property(nonatomic, readonly, copy) NSArray<NSString *> *variants;
 @end
 
-@interface HMotionSet : NSObject
-@property(nonatomic, readonly) NSString *idle;
-@property(nonatomic, readonly) HMovement *walk;
-@property(nonatomic, readonly) HMovement *run;
-@property(nonatomic, readonly) NSString *jump;
-@property(nonatomic, readonly, nullable) HMotionSet *female;
+@interface HCharacterRoster : NSObject
++ (nullable instancetype)shared;
+@property(nonatomic, readonly, copy) NSString *directory, *manifestSHA256, *patrolFamily;
 @property(nonatomic, readonly) NSArray<NSString *> *civilianCast;
-- (nullable HMotionSet *)motionForAppearance:(NSString *)appearance;
-- (float)heightForAppearance:(NSString *)appearance;
-- (nullable HMovement *)movement:(NSString *)slot;
-+ (nullable instancetype)load:(NSURL *)directory error:(NSError **)error;
-+ (nullable instancetype)decode:(NSData *)data error:(NSError **)error;
+@property(nonatomic, readonly) NSDictionary<NSString *, HCharacterRole *> *roles;
+@property(nonatomic, readonly) double standingJump, runningJump;
 @end
-// The authored character manifest is the single source for population,
-// height scaling and locomotion families, including headless world tests.
 NSArray<NSString *> *HCivilianCast(void);
-float HAppearanceHeight(NSString *appearance);
 NSString * _Nullable HAppearanceFamily(NSString *appearance);
 @interface HBenchMotion : NSObject
-@property(nonatomic, readonly, copy) NSString *take;
 @property(nonatomic, readonly) float frames,idleStart,idleEnd;
 - (simd_float2)rootAtFrame:(float)frame;
 @end
@@ -391,7 +380,7 @@ void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,f
 - (void)followObjective:(float)dt time:(float)time;
 - (void)update:(float)dt near:(HPerson *)player time:(float)time;
 - (void)update:(float)dt near:(HPerson *)player time:(float)time traffic:(nullable HWalkTrafficCheck)traffic;
-- (float)jumpHeight;
+- (float)jumpDuration;
 - (float)jumpProgress;
 - (BOOL)visibleFrom:(simd_float3)eye height:(float (NS_NOESCAPE ^)(void))height position:(simd_float3 *)position;
 @end
@@ -493,7 +482,6 @@ extern const float HVehicleSeatReferenceHeight,HVehicleSeatReferenceCushion;
 NSArray<NSString *> *HVehicleEntryProfiles(void);
 NSArray<NSString *> *HVehicleSeatProfiles(void);
 NSString *HVehicleTake(NSString *base,NSString *profile);
-NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger);
 NSString *HCarEntryTake(HCarSide side);
 NSString *HCarExitTake(HCarSide side);
 HDamageZone HCarDoorZone(HCarSide side);
@@ -644,23 +632,6 @@ typedef struct { bool flash, photoTaken; } HEffects;
 - (void)aimFrom:(simd_float3)eye target:(simd_float3)target floor:(float)floor fieldOfView:(float)fov;
 - (void)updateMarkers:(float)dt actor:(simd_float3)actor hasActor:(BOOL)hasActor
                  zone:(simd_float3)zone hasZone:(BOOL)hasZone;
-@end
-
-// MARK: - People
-
-// This visual choice is independent of resident casting and motion.
-NSUInteger HResidentClothVariant(NSString * _Nullable identity);
-
-@interface HSkinnedPerson : NSObject
-@property(nonatomic, readonly) SCNNode *node, *skeleton;
-// Number of actual planted-foot boundaries crossed by this animation update.
-@property(nonatomic, readonly) int footContacts;
-@property(nonatomic,readonly) NSUInteger clothVariant;
-+ (nullable instancetype)make:(NSString *)appearance;
-+ (nullable instancetype)make:(NSString *)appearance identity:(NSString * _Nullable)identity;
-+ (nullable instancetype)make:(NSString *)appearance clothVariant:(NSUInteger)variant;
-- (void)setVisible:(BOOL)visible;
-- (void)apply:(nullable HPerson *)person driverTake:(nullable NSString *)take progress:(float)progress dt:(float)dt;
 @end
 
 // MARK: - VehicleArt

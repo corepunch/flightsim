@@ -36,7 +36,8 @@ games/<folder>/
   game/          the game module: GMain (GetGameAPI), entities, AI, weapons, the level
                  runner over the engine's mission runtime. Linked into the app and
                  registered as <ID>Register.
-  data/people/   complete runtime humanoid cast: wardrobe meshes with their textures, and motion files
+  data/characters/  Harbor District cast, jump clocks, door and bench paths
+  data/people/      runtime models, textures and motions for games with bundled characters
   data/ships/    ship definitions: mesh, guns, nozzles, flight params, AI params
   data/capitals/ capital ships and props: hp, class name, style, flags
   data/styles/   hull material sets
@@ -76,7 +77,7 @@ their existing build/install paths.
 | Arcline | procedural track definitions in client code | story portraits in `story/`; `audio/`, `ui/` |
 | Crosswind 1944 | `levels/`, `campaign/`, `terrain/` | aircraft in `models/`, paint in `textures/`; inherits Kestrel's module |
 | Driftline | `maps/` compiled BSP and gameplay descriptors | staged crew in `data/people/`; optional owner-local BaseMesh pack |
-| Harbor District | authored `maps/` → cooked `data/maps/` | stock roster in `data/people/`; optional owner-local BaseMesh pack |
+| Harbor District | authored `maps/` → cooked `data/maps/` | [cast and physical action paths](harbor-district/data/characters/) with one required local character pack |
 | Kestrel Frontier | `levels/`, `campaign/` | `briefing/` portraits, `story/` cast definitions, `models/` ships |
 | Signal Breach | `environment/` tactical battlefield | `data/people/` six soldier bodies/six motion slots (idle contains both); procedural enemies in `models/` |
 
@@ -89,7 +90,7 @@ travels with its mesh; don't make a second copy as a loose texture. Keep
 authoring masters in `art/`, importers in `tools/` and license/provenance
 with the pack.
 
-An owner-local BaseMesh roster can instead be selected by its explicit manifest.
+Harbor District restores its pinned BaseMesh release with [`make characters`](harbor-district/CHARACTERS.md#restore-characters) into the ignored `LocalCharacterPacks/` folder in the checkout. Driftline supports its own optional roster under Application Support.
 Its complete runtime unit is `LocalCharacterPacks/<pack-version>/`: copy or
 back up **the whole directory**, including `manifest.json`, its file receipts,
 every `model-*.plist` (mesh, skin weights, UVs **and texture bytes**) and
@@ -128,30 +129,20 @@ remain identical. `compact-cook-receipt.json` records actual quality metrics;
 no target folder is installed until the complete derived pack passes validation.
 The separately preserved source pack is still the animation authoring master.
 
-The repo keeps only the approved pack name and manifest hash under
-`games/<game>/art/characters/basemesh-pack.json`.
+[Harbor District](harbor-district/CHARACTERS.md) declares its private directory,
+cast and manifest hash in [cast.json](harbor-district/data/characters/cast.json).
+The game requires this exact installation to load characters.
+[Driftline](driftline/art/crew/INTEGRATION.md) keeps its own selection under
+`art/characters/basemesh-pack.json`.
 
 ```sh
 python3 tools/characters/verify_pack.py --game harbor-district
 python3 tools/characters/verify_pack.py --game driftline
-# Check the actual restored payload against the same production pin:
-python3 tools/characters/verify_pack.py --game harbor-district --root "/path/to/LocalCharacterPacks"
 ```
 
-This checks all profiles, rig links, checksum-pinned packets, embedded images
-and clip streams, even for characters not spawned in the current scene. Runtime
-still validates the selected manifest and will not silently substitute stock
-actors after explicit opt-in. See [Harbor character staging](harbor-district/CHARACTERS.md)
-and [Driftline's separate licensed release wardrobe](driftline/art/crew/INTEGRATION.md).
-The independently distributable stock path remains available without the private BaseMesh folders.
-
-The current owner-local roster pins refer to the reviewed `*-roster-v5-texture512`
-variants. Only opaque 1024² authored clothing/exposed-arm textures were reduced
-to 512²; all original head/hair/hand/shoe/alpha rasters, UVs, rig and motion bytes
-are unchanged. Keep Harbor v2 and Driftline v4 as complete rollback packs.
-These pins verify a deliberately chosen whole directory; they do not activate
-a local pack, change an installed preview's explicit manifest selection or
-change stock release art.
+The verifier checks every profile, rig link, file checksum, embedded image
+and animation stream. Use `--root /path/to/LocalCharacterPacks` to check a
+specific library.
 
 Lookups go through `sources/shared/Shared.h`: the game's folder first,
 then the engine's own `resources/`. A game can therefore also replace the

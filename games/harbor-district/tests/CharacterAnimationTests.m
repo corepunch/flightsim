@@ -296,6 +296,10 @@ static void CheckLocalPack(void) {
         NSURL *url=[folder URLByAppendingPathComponent:@"manifest.json"];
         HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
         SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
+        NSArray *order = manifest[@"appearances"][@"fixture"][@"variants"];
+        HCheck([pack matchesAppearance:@"fixture" variants:order rig:@"test"]);
+        HCheck(![pack matchesAppearance:@"fixture" variants:order.reverseObjectEnumerator.allObjects rig:@"test"]);
+        HCheck(![pack matchesAppearance:@"fixture" variants:order rig:@"other"]);
         HCheck(pack.retainedSkinInfluenceBytes==profiles.count*(sizeof(starts)+sizeof(rows)));
         HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
@@ -452,164 +456,46 @@ static void CheckLocalPack(void) {
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
 }
 
-static NSDictionary *StockPlayback(NSDictionary *input) {
-    NSMutableDictionary *receipt=[input mutableCopy];
-    receipt[@"tracks"]=[receipt[@"tracks"] sortedArrayUsingDescriptors:
-        @[[NSSortDescriptor sortDescriptorWithKey:@"key" ascending:YES]]];
-    return receipt;
-}
-
-@interface HMissingVehicleTakeVisual : HSkinnedPerson
-@end
-@implementation HMissingVehicleTakeVisual
-- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
-    if (action.anchor != HCharacterAnchorGround) return NO;
-    return [super playAction:action identity:identity player:player deltaTime:dt];
-}
-@end
-
-static void CheckUnavailableVehiclePose(void) {
-    HMissingVehicleTakeVisual *visual = [HMissingVehicleTakeVisual make:@"street"];
-    SCNNode *root = [SCNNode node];
-    HCheck(visual.node);
-    [root addChildNode:visual.node];
-    HCharacterAction walk = {HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
-    HCharacterAction unavailable[] = {
-        HCharacterActionForTake(HCarEntryTake(HCarSideLeft),.4f),
-        HCharacterActionForSeat(@"normal",NO)
-    };
-    for (NSUInteger i=0;i<sizeof(unavailable)/sizeof(*unavailable);i++) {
-        HCharacterPresentAction(visual,root,walk,@"missing-take",NO,YES,1.f/60);
-        HCheck(!root.hidden && [visual.animationReceipt[@"semantic"] isEqual:@"walk"]);
-        HCheck(HCharacterActionSemantic(unavailable[i]));
-        HCharacterPresentAction(visual,root,unavailable[i],@"missing-take",NO,YES,1.f/60);
-        HCheck(root.hidden && [visual.animationReceipt[@"semantic"] isEqual:@"walk"]);
-    }
-    HCharacterPresentAction(visual,root,walk,@"missing-take",NO,YES,1.f/60);
-    HCheck(!root.hidden);
-}
-
-static void CheckStockRigResidency(void) {
-    HStockCharacterRecipes *referenceRecipes = [HStockCharacterRecipes new];
-    HStockCharacterRecipes *demandRecipes = [HStockCharacterRecipes new];
-    HSkinnedPerson *reference = [referenceRecipes characterWithAppearance:@"street" clothVariant:2 presented:YES];
-    HSkinnedPerson *deferred = [demandRecipes characterWithAppearance:@"street" clothVariant:2 presented:NO];
-    HCheck(reference && deferred && !deferred.node);
-    __block NSUInteger checked = 0;
-    [reference.node enumerateChildNodesUsingBlock:^(SCNNode *part, BOOL *stop) {
-        if (!part.skinner) return;
-        for (SCNMaterial *material in part.geometry.materials) {
-            CheckCharacterLighting(material);
-            checked++;
-        }
-    }];
-    HCheck(checked > 0);
-    NSDictionary *demandTakes = [deferred valueForKeyPath:@"recipe.motionTakes.takes"];
-    HCheck(demandTakes.count == 1 && demandTakes[@"idle"]);
-    HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
-    HCharacterAction run={HCharacterActionRun,HCharacterClockDistance,HCharacterAnchorGround,0,3.8f,NSNotFound};
-    HCharacterAction punch={HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,.35f,0,NSNotFound};
-    HCharacterAction bench={HCharacterActionBench,HCharacterClockNormalized,HCharacterAnchorGround,.52f,0,NSNotFound};
-    HCharacterAction samples[]={walk,run,walk,run,punch,bench,
-        HCharacterActionForSeat(@"normal",YES),HCharacterActionForSeat(@"normal",NO),walk};
-    // Load the complete test sequence before constructing the fixed-table
-    // control. The demand player sees every clip for the first time in order.
-    for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++)
-        HCheck([reference playAction:samples[i] identity:@"warmup" player:NO deltaTime:0]);
-    NSDictionary *fixedTakes = [reference valueForKeyPath:@"recipe.motionTakes.takes"];
-    SkeletalScenePlayback *eager = [[SkeletalScenePlayback alloc] initWithArmature:nil
-        takes:fixedTakes scale:deferred.presentationScale];
-    SCNNode *skeleton = reference.skeleton;
-    HCheck(eager && [eager applyRequest:Action(HCharacterActionIdle,HCharacterClockTime,0,0)
-        identity:@"unassigned" deltaTime:0] && [eager resumePresentationOnArmature:skeleton]);
-    for (NSUInteger i=0;i<sizeof(samples)/sizeof(*samples);i++) {
-        BOOL shown=i==2 || i==5 || i==8;
-        if (shown) HCheck([deferred resumePresentation]);
-        else if (deferred.node) {
-            HCheck([deferred suspendPresentation]);
-            HCheck(!deferred.node);
-        }
-        [eager setVisible:shown];
-        [deferred setVisible:shown];
-        HCharacterAction action=samples[i];
-        for (int step=0;step<4;step++) {
-            HCheck([eager applyRequest:HCharacterRequest(action) identity:@"stock-resident" deltaTime:1.f/60] &&
-                   [deferred playAction:action identity:@"stock-resident" player:YES deltaTime:1.f/60]);
-            if (shown) {
-                NSDictionary *expected=StockPlayback(eager.animationReceipt),*actual=StockPlayback(deferred.animationReceipt);
-                if (![expected isEqual:actual])
-                    NSLog(@"Stock remount sample %lu step %d: expected %@, actual %@",
-                          (unsigned long)i,step,expected,actual);
-                HCheck([expected isEqual:actual]);
-            }
-            else HCheck([eager.animationReceipt[@"phase"] isEqual:deferred.animationReceipt[@"phase"]] &&
-                        eager.footContacts==deferred.footContacts);
-        }
-        if (shown) HCheck(deferred.skeleton);
-    }
-    HCheck(demandTakes.count == fixedTakes.count && !demandTakes[@"jump"]);
-    HCheck(demandTakes[@"bench"] && demandTakes[@"seat-driver"] && demandTakes[@"seat-passenger"]);
-}
-
-static void CheckStockRecipeLifetime(void) {
-    NSArray *families = HPlayableMotionFamilies(@"player");
-    HCheck([families containsObject:@"male"] && [families containsObject:@"female"]);
-    HCheck([HPlayableMotionFamilies(@"street") isEqual:@[@"male"]]);
-    HCheck([HPlayableMotionFamilies(@"woman") isEqual:@[@"female"]]);
-    HCheck(![HPlayableMotionFamilies(@"absent") count]);
-    NSError *error = nil;
-    __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
-    HCheck(library && !error);
-    if (library.localPackRequested) {
-        id<HCharacterVisual> player=[library characterWithIdentity:@"local-player" appearance:@"player" clothVariant:0 presented:YES];
-        id<HCharacterVisual> street=[library characterWithIdentity:@"local-street" appearance:@"street" clothVariant:0 presented:YES];
-        HCheck(player && street && player.externalPack && street.externalPack);
-        HCheck(fabsf(player.node.simdScale.x-1) < .0001f && fabsf(street.node.simdScale.x-1) < .0001f);
-        HCheck([player respondsToSelector:@selector(presentationHeight)] && [street respondsToSelector:@selector(presentationHeight)] &&
-               [player presentationHeight] > 0 && [street presentationHeight] > 0);
-        return;
-    }
-
-    __weak id recipe = nil;
-    __weak id alternateRecipe = nil;
-    HSkinnedPerson *survivor = nil;
-    @autoreleasepool {
-        HSkinnedPerson *first = (HSkinnedPerson *)[library characterWithIdentity:@"first"
-            appearance:@"street" clothVariant:2 presented:NO];
-        HSkinnedPerson *second = (HSkinnedPerson *)[library characterWithIdentity:@"second"
-            appearance:@"street" clothVariant:2 presented:NO];
-        HSkinnedPerson *original = (HSkinnedPerson *)[library characterWithIdentity:@"original"
-            appearance:@"street" clothVariant:0 presented:NO];
-        HCheck(first && second && original && first != second);
-        HCheck(first.clothVariant == 2 && second.clothVariant == 2 && original.clothVariant == 0);
-        recipe = [first valueForKey:@"recipe"];
-        HCheck(recipe && recipe == [second valueForKey:@"recipe"]);
-        HCheck(recipe != [original valueForKey:@"recipe"]);
-        HCheck([first valueForKeyPath:@"recipe.motionTakes"] == [original valueForKeyPath:@"recipe.motionTakes"]);
-
-        HCharacterVisualLibrary *alternate = [[HCharacterVisualLibrary alloc] initWithError:&error];
-        HCheck(alternate && !error);
-        survivor = (HSkinnedPerson *)[alternate characterWithIdentity:@"alternate"
-            appearance:@"street" clothVariant:2 presented:NO];
-        alternateRecipe = [survivor valueForKey:@"recipe"];
-        HCheck(alternateRecipe && alternateRecipe != recipe);
-    }
-    HCheck(recipe && alternateRecipe);
-    library = nil;
-    HCheck(!recipe && alternateRecipe);
-    @autoreleasepool {
-        HCheck([survivor resumePresentation]);
-        HCheck(survivor.clothVariant == 2 && survivor.skeleton);
-        survivor = nil;
-    }
-    HCheck(!alternateRecipe);
-}
-
 void HCheckCharacterAnimation(void) {
     CheckCompactTracks();
-    CheckStockRigResidency();
-    CheckStockRecipeLifetime();
-    CheckUnavailableVehiclePose();
+    // Sequential IDs must span the idle cycle and replay deterministically.
+    NSMutableIndexSet *bins = [NSMutableIndexSet indexSet];
+    for (NSInteger i = 500; i < 600; ++i) {
+        NSString *key = [NSString stringWithFormat:@"resident-%ld", (long)i];
+        SkeletalMotionTimeline *first = [[SkeletalMotionTimeline alloc] initWithIdentity:key scale:1];
+        SkeletalMotionTimeline *second = [[SkeletalMotionTimeline alloc] initWithIdentity:key scale:1];
+        HCheck(first && second && first.sourcePhase == second.sourcePhase);
+        HCheck(first.sourcePhase >= 0 && first.sourcePhase < 1);
+        [bins addIndex:(NSUInteger)(first.sourcePhase * 16)];
+    }
+    HCheck(bins.count >= 14);
+
+    NSError *error = nil;
+    HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
+    HCheck(library && !error);
+    id<HCharacterVisual> player = [library characterWithIdentity:@"animation-player" appearance:@"player" clothVariant:0];
+    HCheck(player && player.node && player.presentationHeight > 0);
+    HCheck([player verticalMotionDuration:@"jump"] > 0);
+    HCheck([player suspendPresentation]);
+    HCheck([player resumePresentation]);
+    NSString *expectedPatrol = HCharacterRoster.shared.roles[[@"patrol-" stringByAppendingString:HAppearanceFamily(@"player")]].variants.firstObject;
+    HCheck([player.animationReceipt[@"model"] isEqual:expectedPatrol]);
+    // A cold walker spends the same elapsed time offscreen as its visible twin.
+    id<HCharacterVisual> near = [library characterWithIdentity:@"walker" appearance:@"street" clothVariant:0];
+    id<HCharacterVisual> far = [library characterWithIdentity:@"walker" appearance:@"street" clothVariant:0 presented:NO];
+    HCheck(near.node && far && !far.node && !far.materialInstances);
+    HCharacterAction step = {HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.3f,NSNotFound};
+    for (int n=0; n<18; ++n) {
+        HCheck([near playAction:step identity:@"walker" player:NO deltaTime:1./30]);
+        HCheck([far playAction:step identity:@"walker" player:NO deltaTime:1./30]);
+    }
+    HCheck(!far.node && [far resumePresentation]);
+    [far setVisible:YES];
+    for (id<HCharacterVisual> walker in @[near,far])
+        HCheck([walker playAction:step identity:@"walker" player:NO deltaTime:1./30]);
+    HCheck([near.animationReceipt[@"worldPose"] isEqual:far.animationReceipt[@"worldPose"]]);
+    HCheck([near.animationReceipt[@"phase"] isEqual:far.animationReceipt[@"phase"]]);
+
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
     SkeletalOffsetRig *rig=[[SkeletalOffsetRig alloc]initWithNames:names parents:parents bindWorld:bind];
