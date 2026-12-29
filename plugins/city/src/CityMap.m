@@ -1821,34 +1821,6 @@ static void DrawBridge(LCMeshBatch *batch, Bridge bridge, LCTerrainPlan *terrain
         }
     }
 }
-void LCCityMember(LCMeshBatch *batch, simd_float3 a, simd_float3 b, float half, int slot, BOOL capped) {
-    simd_float3 up = {0,1,0};
-    if (simd_distance(a,b)<=0.01f) return;
-    simd_float3 axis = simd_normalize(b-a);
-    simd_float3 u = fabsf(axis.y)>0.99f ? (simd_float3){1,0,0} : simd_normalize(simd_cross(axis,up));
-    simd_float3 v = simd_cross(axis,u);
-    simd_float3 normals[] = {u,v,-u,-v};
-    for (int i = 0; i < 4; ++i) {
-        simd_float3 n = normals[i], w = simd_cross(axis,n)*half;
-        simd_float3 points[] = {a-w,a+w,b+w,b-w};
-        for (int j = 0; j < 4; ++j) {
-            simd_float3 p = points[j]+n*half;
-            [batch vertex:p normal:n uv:LCXZ(p)+(simd_float2){0,p.y} light:1];
-        }
-        [batch quad:slot];
-    }
-    if (capped) {
-        for (int i = 0; i < 2; ++i) {
-            simd_float3 p = i ? b : a, n = i ? axis : -axis, w = simd_cross(n,u);
-            simd_float3 d[] = {u+w,w-u,-u-w,u-w};
-            for (int j = 0; j < 4; ++j) {
-                simd_float3 q = p+d[j]*half;
-                [batch vertex:q normal:n uv:LCXZ(q)+(simd_float2){0,q.y} light:1];
-            }
-            [batch quad:slot];
-        }
-    }
-}
 static void DrawRail(LCMeshBatch *batch, Rail rail) {
     simd_float3 up = {0,1,0};
     if (rail.style == RailConcrete) {

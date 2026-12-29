@@ -16,6 +16,9 @@ METRICS = ("first_bytes", "warm_bytes", "finish_bytes", "first_gpu_bytes", "gpu_
            "finish_gpu_bytes", "peak_bytes", "submit_ms", "first_ms", "cpu_ms", "gpu_ms", "frame_ms", "p95_ms", "max_ms")
 ROOT = Path(__file__).resolve().parents[4]
 COMMAND = ["games/harbor-district/data/maps/smena", "build/CityRoute"]
+DIRECT_RUN = "build/CityRoute/DirectRun"
+PACK_FILES = ("world.bin", "geometry.bin", "materials.plist", "textures.bin", "plans.plist")
+INVENTORY_CHECKPOINTS = (-2, 0, -1, 40, 70, 120)
 
 
 def fail(message):
@@ -29,12 +32,15 @@ def env():
     return result
 
 
-def run(backend, capture=False, residency=False):
-    cmd = ["build/CityRoute/" + backend, *COMMAND]
+def run(backend, capture=False, residency=False, inventory=False, output_dir=None):
+    run_output = output_dir or DIRECT_RUN
+    cmd = ["build/CityRoute/" + backend, COMMAND[0], run_output]
     if capture:
         cmd.append("--capture")
     if residency:
         cmd.append("--residency")
+    if inventory:
+        cmd.append("--inventory")
     p = subprocess.run(cmd, cwd=ROOT, env=env(), text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=150)
     if p.returncode:
         fail(f"{backend} exited {p.returncode}: {p.stderr.strip()[-500:]}")
@@ -44,8 +50,82 @@ def run(backend, capture=False, residency=False):
     if [row[0] for row in events] != [0] + [70, 120] * (3 if residency else 1):
         fail(f"{backend} did not reach all streaming checkpoints")
     if capture:
-        (ROOT / COMMAND[1] / f"{backend}-stream.log").write_text(p.stderr)
-    return p.stdout, events
+        (ROOT / run_output / f"{backend}-stream.log").write_text(p.stderr)
+    return p.stdout, events, p.stderr
+
+
+def pack_mtimes():
+    pack = ROOT / "build/CityRoute/Pack"
+    files = {name: pack / name for name in PACK_FILES}
+    files.update({name: ROOT / COMMAND[0] / name for name in ("buildings.plan", "terrain.plan")})
+    for path in files.values():
+        if not path.is_file():
+            fail(f"missing city data {path}")
+    return {name: path.stat().st_mtime_ns for name, path in files.items()}
+
+
+def inventory_rows(stderr, backend):
+    rows = {}
+    for line in stderr.splitlines():
+        match = re.match(r"inventory_frame=(-?\d+)\s+(.*)$", line)
+        if not match:
+            continue
+        frame = int(match.group(1))
+        row = {}
+        for token in match.group(2).split():
+            if "=" not in token:
+                continue
+            key, value = token.split("=", 1)
+            try:
+                number = int(value)
+            except ValueError:
+                try:
+                    number = float(value)
+                except ValueError:
+                    continue
+            row[key] = number
+        if frame in rows:
+            fail(f"{backend} repeated inventory checkpoint {frame}")
+        rows[frame] = row
+    if set(rows) != set(INVENTORY_CHECKPOINTS):
+        fail(f"{backend} inventory checkpoints are incomplete: {sorted(rows)}")
+    return rows
+
+
+def inventory_events(events):
+    return {frame: {"terrain_cells": terrain, "fixture_roots": fixtures,
+                    "entered": entered, "exited": exited}
+            for frame, terrain, fixtures, entered, exited in events}
+
+
+def run_inventory(builds, out):
+    direct_out = out
+    direct_out.mkdir(parents=True, exist_ok=True)
+    raw = {}
+    event_rows = {}
+    for backend in builds:
+        stdout, events, stderr = run(backend, inventory=True, output_dir=str(direct_out.relative_to(ROOT)))
+        raw[backend] = stderr
+        event_rows[backend] = inventory_events(events)
+        (direct_out / f"{backend}-inventory.stderr.log").write_text(stderr)
+        (direct_out / f"{backend}-inventory.stdout.log").write_text(stdout)
+    rows = {backend: inventory_rows(stderr, backend) for backend, stderr in raw.items()}
+    result = {"checkpoints": {str(frame): {backend: rows[backend][frame]
+                for backend in builds} for frame in INVENTORY_CHECKPOINTS},
+              "stream_counts": {backend: event_rows[backend] for backend in builds}}
+    for frame in (0, 70, 120):
+        if event_rows["game"].get(frame) != event_rows["native"].get(frame):
+            fail(f"inventory streaming counts differ at frame {frame}")
+    count_keys = ("terrain", "detail", "terrain_cells", "fixture_roots", "entered", "exited")
+    for frame in INVENTORY_CHECKPOINTS:
+        game, native = rows["game"][frame], rows["native"][frame]
+        for key in count_keys:
+            if key in game and key in native and game[key] != native[key]:
+                fail(f"inventory {key} differs at checkpoint {frame}: {game[key]} vs {native[key]}")
+    result["counts_match"] = True
+    path = direct_out / "inventory.json"
+    path.write_text(json.dumps(result, indent=2) + "\n")
+    print(f"inventory: {path}")
 
 
 def measure_views(out):
@@ -97,6 +177,7 @@ def main():
     mode.add_argument("--views-only", action="store_true")
     mode.add_argument("--timing-only", action="store_true")
     mode.add_argument("--residency", action="store_true")
+    mode.add_argument("--inventory", action="store_true")
     ap.add_argument("--pairs", type=int, default=5)
     args = ap.parse_args()
     if args.pairs < 1:
@@ -104,12 +185,15 @@ def main():
     builds = {b: ROOT / "build/CityRoute/" / b for b in ("game", "native")}
     if any(not p.is_file() or not os.access(p, os.X_OK) for p in builds.values()):
         fail("expected executable build/CityRoute/game and native")
-    out = ROOT / "build/CityRoute"
+    out = ROOT / DIRECT_RUN
     out.mkdir(exist_ok=True)
+    if args.inventory:
+        run_inventory(builds, out)
+        return
     if args.residency:
         results, checkpoints = {}, {}
         for backend in builds:
-            output, checkpoints[backend] = run(backend, residency=True)
+            output, checkpoints[backend], _ = run(backend, residency=True)
             samples = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
             if [r["lap"] for r in samples] != [1, 2, 3]:
                 fail(f"incomplete three-lap measurements for {backend}")
@@ -125,12 +209,13 @@ def main():
         for backend in builds:
             for view in range(6):
                 (out / f"{backend}-{view}.bgra").unlink(missing_ok=True)
-            _, streamed[backend] = run(backend, True)
+            _, streamed[backend], _ = run(backend, True)
         if streamed["game"] != streamed["native"]:
             fail(f"streaming checkpoints differ {streamed}")
         summary = measure_views(out)
         summary["stream"] = streamed["game"]
         summary["binary_mtime"] = {b:p.stat().st_mtime_ns for b,p in builds.items()}
+        summary["pack_mtime"] = pack_mtimes()
         (out/"compare-views.json").write_text(json.dumps(summary,indent=2)+"\n")
     else:
         if not (out / "compare-views.json").is_file():
@@ -140,6 +225,11 @@ def main():
             stamp = summary.get("binary_mtime", {}).get(b)
             if stamp is None or stamp != p.stat().st_mtime_ns:
                 fail(f"prior timing summary is stale for {b}")
+        current_pack = pack_mtimes()
+        prior_pack = summary.get("pack_mtime", {})
+        for name, stamp in current_pack.items():
+            if prior_pack.get(name) != stamp:
+                fail(f"prior timing summary is stale for Pack/{name}")
     if args.views_only:
         print(f"view parity: {summary['parity']}; details: {out/'compare-views.json'}")
         raise SystemExit(0 if summary["parity"] == "passed" else 2)
@@ -147,7 +237,7 @@ def main():
     for pair in range(args.pairs):
         order = ("game", "native") if pair % 2 == 0 else ("native", "game")
         for backend in order:
-            output, events = run(backend)
+            output, events, _ = run(backend)
             if events != summary["stream"]:
                 fail(f"{backend} pair {pair+1} streaming checkpoints changed {events}")
             lines = [x for x in output.splitlines() if x.strip()]
@@ -165,6 +255,7 @@ def main():
     summary["timing_status"] = "diagnostic: renders differ" if summary.get("parity") == "FAILED" else "matched renders"
     summary["pairs"] = args.pairs
     summary["binary_mtime"] = {b: p.stat().st_mtime_ns for b,p in builds.items()}
+    summary["pack_mtime"] = pack_mtimes()
     summary["timings"] = {}
     for backend in builds:
         rows = [x for x in raw if x.get("backend") == backend]

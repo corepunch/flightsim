@@ -38,19 +38,10 @@ id LCReadCityJSON(NSURL *directory, NSString *name, NSError **error) {
                                        options:NSDataReadingMappedIfSafe error:error];
     return data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingFragmentsAllowed error:error] : nil;
 }
-static float JSONFloat(id value) {
-    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()
-        ? [value floatValue] : NAN;
-}
 static NSInteger JSONIndex(id value) {
     double n = [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID()
         ? [value doubleValue] : NAN;
     return n >= -1 && n <= INT32_MAX && trunc(n) == n ? (NSInteger)n : NSNotFound;
-}
-BOOL LCJSONPoint(id value, simd_float2 *point) {
-    if (![value isKindOfClass:NSArray.class] || [value count]!=2) return NO;
-    *point = (simd_float2){JSONFloat(value[0]),JSONFloat(value[1])};
-    return isfinite(point->x) && isfinite(point->y);
 }
 static BOOL RoutePoint(id value, simd_float2 limit, simd_float2 *point) {
     return LCJSONPoint(value,point) && fabsf(point->x)<limit.x && fabsf(point->y)<limit.y;
@@ -126,7 +117,7 @@ static BOOL DeliveryRing(id input,simd_float2 limit,NSUInteger minimum,NSUIntege
 }
 static NSDictionary *DeliveryRecord(id row,NSArray *raw,NSInteger through,simd_float2 limit) {
     if (![row isKindOfClass:NSDictionary.class] || ![row[@"id"] isKindOfClass:NSString.class] || ![row[@"id"] length] || [row[@"id"] length]>32 ||
-        ![row[@"model"] isEqual:@"muelle"] || row[@"spawns"] || row[@"heights"] || row[@"speedZones"] || !(JSONFloat(row[@"speed"])>0 && JSONFloat(row[@"speed"])<=2) || !(JSONFloat(row[@"dwell"])>0 && JSONFloat(row[@"dwell"])<=30))return nil;
+        ![row[@"model"] isEqual:@"muelle"] || row[@"spawns"] || row[@"heights"] || row[@"speedZones"] || !(LCJSONFloat(row[@"speed"])>0 && LCJSONFloat(row[@"speed"])<=2) || !(LCJSONFloat(row[@"dwell"])>0 && LCJSONFloat(row[@"dwell"])<=30))return nil;
     NSInteger source=JSONIndex(row[@"sourceFlow"]),begin=JSONIndex(row[@"sourceBegin"]),end=JSONIndex(row[@"sourceRejoin"]),rejoin=JSONIndex(row[@"rejoin"]);
     if(source<0 || source>=through || begin<1 || end<=begin || begin==NSNotFound || end==NSNotFound || rejoin==NSNotFound)return nil;
     id original=raw[source];if(![original isKindOfClass:NSDictionary.class] || original[@"heights"])return nil;
@@ -135,7 +126,7 @@ static NSDictionary *DeliveryRecord(id row,NSArray *raw,NSInteger through,simd_f
     int last=-1;for(id n in checks){NSInteger i=JSONIndex(n);if(i<=last || i>=rejoin)return nil;last=(int)i;}
     if(JSONIndex(checks[0])<1 || ![row[@"yieldZones"] isEqual:@[@[checks[4],@(rejoin)]]])return nil;
     simd_float2 half,center;if(!LCJSONPoint(row[@"halfSize"],&half)||half.x<.6f||half.x>1.3f||half.y<1.6f||half.y>3.f||!RoutePoint(row[@"clearTurnCenter"],limit,&center))return nil;
-    if(!(JSONFloat(row[@"wheelbase"])>=2&&JSONFloat(row[@"wheelbase"])<=4&&JSONFloat(row[@"rearOffset"])>=.8f&&JSONFloat(row[@"rearOffset"])<=2&&JSONFloat(row[@"clearTurnRadius"])>=8&&JSONFloat(row[@"clearTurnRadius"])<=15))return nil;
+    if(!(LCJSONFloat(row[@"wheelbase"])>=2&&LCJSONFloat(row[@"wheelbase"])<=4&&LCJSONFloat(row[@"rearOffset"])>=.8f&&LCJSONFloat(row[@"rearOffset"])<=2&&LCJSONFloat(row[@"clearTurnRadius"])>=8&&LCJSONFloat(row[@"clearTurnRadius"])<=15))return nil;
     if(!DeliveryRing(row[@"yardRing"],limit,4,4))return nil;
     id crossings=row[@"crossingRings"];if(![crossings isKindOfClass:NSArray.class] || ![crossings count] || [crossings count]>4)return nil;
     for(id ring in crossings)if(!DeliveryRing(ring,limit,3,64))return nil;
@@ -275,7 +266,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
     NSUInteger totalSpawns=0,withSpawns=0;
     for (NSDictionary *flow in flowData) {
         if (![flow isKindOfClass:NSDictionary.class]) { LCCityCorrupt(error); return nil; }
-        float speed = JSONFloat(flow[@"speed"]), spacing = JSONFloat(flow[@"spacing"]);
+        float speed = LCJSONFloat(flow[@"speed"]), spacing = LCJSONFloat(flow[@"spacing"]);
         NSMutableData *station = [NSMutableData data];
         NSArray *path = RoutePath(flow[@"points"],limit,station);
         if (!path || !(speed >= 1 && speed <= 20 && spacing >= 12 && spacing <= 500)) {
@@ -288,7 +279,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
             NSMutableData *levels=[NSMutableData dataWithLength:path.count*sizeof(float)];
             float *values=levels.mutableBytes;
             for (NSUInteger i=0;i<path.count;++i) {
-                float y=JSONFloat(profile[i]);
+                float y=LCJSONFloat(profile[i]);
                 // No vertical steps or impassably steep roadway segments.
                 if (!isfinite(y) || fabsf(y)>1000 || (i && fabsf(y-values[i-1]) > .20f*simd_distance(HRoutePointAt(path,i),HRoutePointAt(path,i-1))+.025f)) {
                     LCCityCorrupt(error);return nil;
@@ -306,7 +297,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
             float *values=profile.mutableBytes,previousSpeed=0;NSInteger previous=-1;
             for (id z in zones) {
                 if (![z isKindOfClass:NSArray.class] || [z count]!=2) { LCCityCorrupt(error);return nil; }
-                NSInteger i=JSONIndex(z[0]);float v=JSONFloat(z[1]);
+                NSInteger i=JSONIndex(z[0]);float v=LCJSONFloat(z[1]);
                 if (i<=previous || i>=path.count || (previous<0 && i!=0) || !(v>=1 && v<=20)) { LCCityCorrupt(error);return nil; }
                 for (NSInteger k=MAX(0,previous);k<i;++k)values[k]=previousSpeed;
                 previous=i;previousSpeed=v;
@@ -328,7 +319,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
                     if(![s isKindOfClass:NSDictionary.class] || [s count]!=4 ||
                        !RoutePoint(s[@"point"],limit,&rule.point) || !LCJSONPoint(s[@"direction"],&rule.direction) ||
                        fabsf(simd_length(rule.direction)-1.f)>.002f) { LCCityCorrupt(error);return nil; }
-                    rule.along=JSONFloat(s[@"along"]);rule.across=JSONFloat(s[@"across"]);
+                    rule.along=LCJSONFloat(s[@"along"]);rule.across=LCJSONFloat(s[@"across"]);
                     if(!(rule.along>0 && rule.along<=25 && rule.across>0 && rule.across<=8)) { LCCityCorrupt(error);return nil; }
                     [scopes appendBytes:&rule length:sizeof(rule)];
                 }
@@ -363,7 +354,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
         for(id row in mappedBays){
             if(![row isKindOfClass:NSDictionary.class]){LCCityCorrupt(error);return nil;}
             NSInteger flow=JSONIndex(row[@"flow"]),a=JSONIndex(row[@"enter"]),b=JSONIndex(row[@"rejoin"]);
-            float yaw=JSONFloat(row[@"yaw"]);simd_float2 stop;
+            float yaw=LCJSONFloat(row[@"yaw"]);simd_float2 stop;
             if(flow<0||flow>=_throughCount||a<2||a>=b||b>=[flows[flow] count]-2||heights[flow]!=NSNull.null||
                !RoutePoint(row[@"stop"],limit,&stop)||!isfinite(yaw)||fabsf(yaw)>3.15f||
                ![row[@"arrive"] isKindOfClass:NSArray.class]||![row[@"depart"] isKindOfClass:NSArray.class]||
@@ -386,11 +377,11 @@ typedef struct { float speed,spacing; } LCFlowSettings;
     for (NSArray *pose in parking) {
         simd_float2 point;
         if (![pose isKindOfClass:NSArray.class] || pose.count!=3 ||
-            !RoutePoint([pose subarrayWithRange:NSMakeRange(0,2)],limit,&point) || !isfinite(JSONFloat(pose[2]))) {
+            !RoutePoint([pose subarrayWithRange:NSMakeRange(0,2)],limit,&point) || !isfinite(LCJSONFloat(pose[2]))) {
             LCCityCorrupt(error);
             return nil;
         }
-        float values[] = {point.x,point.y,JSONFloat(pose[2])};
+        float values[] = {point.x,point.y,LCJSONFloat(pose[2])};
         [parked addObject:[NSValue valueWithBytes:values objCType:@encode(float[3])]];
     }
     for (id model in _parkedModels) if (![model isKindOfClass:NSString.class]) { LCCityCorrupt(error); return nil; }
@@ -408,12 +399,12 @@ typedef struct { float speed,spacing; } LCFlowSettings;
             if(address==NSNotFound||address<0||[addresses containsObject:@(address)]||
                 !([kind isEqual:@"home"]||[kind isEqual:@"curb"])||
                 ![pose isKindOfClass:NSArray.class]||[pose count]!=3||!RoutePoint([pose subarrayWithRange:NSMakeRange(0,2)],limit,&point)||
-                !isfinite(yaw=JSONFloat(pose[2]))||fabsf(yaw)>(float)M_PI+.001f||
+                !isfinite(yaw=LCJSONFloat(pose[2]))||fabsf(yaw)>(float)M_PI+.001f||
                 ![model isKindOfClass:NSString.class]||![model length]||![away isKindOfClass:NSArray.class]||([away count]&&[away count]!=2)){
                 LCCityCorrupt(error);return nil;
             }
             if([away count]){
-                float lo=JSONFloat(away[0]),hi=JSONFloat(away[1]);
+                float lo=LCJSONFloat(away[0]),hi=LCJSONFloat(away[1]);
                 if(!isfinite(lo)||!isfinite(hi)||lo<0||lo>=24||hi<0||hi>24||lo==hi){LCCityCorrupt(error);return nil;}
             }
             [addresses addObject:@(address)];
@@ -477,7 +468,7 @@ typedef struct { float speed,spacing; } LCFlowSettings;
             if (flow < 0 || (NSUInteger)flow >= flows.count || stage < 0 || ![stages containsIndex:stage]) {
                 LCCityCorrupt(error); return nil;
             }
-            float at = JSONFloat(stop[@"at"]);
+            float at = LCJSONFloat(stop[@"at"]);
             const float *metres = stations[flow].bytes;
             if (!(at > 0 && at < metres[[flows[flow] count]-1])) { LCCityCorrupt(error); return nil; }
             LCRouteGate gate = {at,cycle,stage};

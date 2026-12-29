@@ -1,0 +1,126 @@
+#import "Route.h"
+#import "../../src/City.h"
+
+static void Check(BOOL valid,NSString *reason) {
+    if (!valid) [NSException raise:@"CityPlan" format:@"%@",reason];
+}
+
+uint8_t RCPlanLevel(uint8_t previous,float distance) {
+    return LCBuildingDetailLevel(previous,distance);
+}
+
+// Each LCMesh owns its vertices once. Decals share the shell and only opt
+// their own index range out of the depth pass. Never duplicate the shell.
+static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_float3 high,
+                   void *(^allocate)(NSUInteger)) {
+    if (!mesh) return;
+    NSUInteger count=mesh.vertices.length/LCMeshStride;
+    Check(count && count<=UINT32_MAX && mesh.vertices.length==count*LCMeshStride &&
+          mesh.colors.length==count*16 && mesh.groups.count<=UINT16_MAX,@"Invalid generated attributes");
+    const uint8_t *base=mesh.vertices.bytes;
+    RCPackChannel position={base,LCMeshStride,4,3,YES},normal={base+12,LCMeshStride,4,3,YES},
+                  uv={base+24,LCMeshStride,4,2,YES},color={mesh.colors.bytes,16,4,4,YES};
+    RCPMeshHeader h=RCVertexLayout(position,normal,uv,color,(uint32_t)count,low,high);
+    h.partCount=(uint16_t)mesh.groups.count;
+    uint16_t width=count<=UINT16_MAX+1u ? 2 : 4;
+    NSUInteger indexCount=0;
+    for (LCMeshGroup *g in mesh.groups) {
+        Check(g.indices.length%12==0,@"Invalid triangle stream");
+        indexCount+=g.indices.length/4;
+    }
+    Check(indexCount>0 && indexCount<=UINT32_MAX/width,@"Invalid generated index count");
+    h.indexBytes=(uint32_t)(width*indexCount);
+    NSUInteger vertexStart=sizeof(h)+h.partCount*sizeof(RCPPart);
+    NSUInteger indexStart=(vertexStart+count*h.stride+3)&~(NSUInteger)3;
+    uint8_t *out=allocate(indexStart+h.indexBytes);
+    memcpy(out,&h,sizeof(h));
+    RCWriteVertices(out+vertexStart,&h,position,normal,uv,color);
+    RCPPart *parts=(RCPPart *)(out+sizeof(h));
+    uint32_t cursor=0;
+    for (LCMeshGroup *g in mesh.groups) {
+        Check((NSUInteger)g.slot<palette.length/4,@"Generated slot exceeds palette");
+        uint32_t material=((const uint32_t *)palette.bytes)[g.slot];
+        Check(material!=UINT32_MAX,@"Missing generated material");
+        uint32_t n=(uint32_t)(g.indices.length/4);
+        *parts++=(RCPPart){material,cursor*width,n,width,shell && LCMeshIsStreetArt(g.slot)};
+        const uint32_t *source=g.indices.bytes;
+        for (uint32_t i=0;i<n;i++,cursor++) {
+            if (source[i]>=count) Check(NO,@"Generated index exceeds vertex count");
+            if (width==2) ((uint16_t *)(out+indexStart))[cursor]=(uint16_t)source[i];
+            else ((uint32_t *)(out+indexStart))[cursor]=source[i];
+        }
+    }
+}
+
+@implementation RCPlanGeometry {
+    LCTerrainPlan *_terrain;
+    LCRegionalPlans *_plans;
+    NSArray *_garages;
+    NSData *_streets,*_housing,*_balconies;
+    NSCache *_decoded;
+}
+
+- (instancetype)initWithDirectory:(NSString *)directory map:(NSString *)map world:(const RCPWorld *)world {
+    if (!(self=[super init])) return nil;
+    NSDictionary *tables=[NSDictionary dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"plans.plist"]];
+    _streets=tables[@"streets"]; _housing=tables[@"housing"]; _balconies=tables[@"balconies"];
+    Check(_streets.length && _housing.length && _balconies.length,@"Missing plan palettes");
+    NSMutableArray *garages=[NSMutableArray array];
+    for (NSDictionary *entry in tables[@"garages"]) {
+        LCGarage *gate=[[LCGarage alloc] initWithDictionary:entry];
+        Check(gate!=nil,@"Invalid garage plan");
+        [garages addObject:gate];
+    }
+    _garages=garages;
+    NSError *error=nil;
+    NSData *ground=[NSData dataWithContentsOfFile:[map stringByAppendingPathComponent:@"terrain.plan"]
+                                           options:NSDataReadingMappedAlways error:&error];
+    Check(ground!=nil,error.localizedDescription);
+    _terrain=[[LCTerrainPlan alloc] initWithData:ground error:&error];
+    Check(_terrain!=nil,error.localizedDescription);
+    NSData *plans=[NSData dataWithContentsOfFile:[map stringByAppendingPathComponent:@"buildings.plan"]
+                                          options:NSDataReadingMappedAlways error:&error];
+    Check(plans!=nil,error.localizedDescription);
+    _plans=[[LCRegionalPlans alloc] initWithData:plans error:&error];
+    Check(_plans!=nil,error.localizedDescription);
+    Check(_terrain.grid.columns==world->columns && _terrain.grid.rows==world->rows &&
+          simd_equal(_plans.low,world->origin) && simd_equal(_terrain.low,world->origin),@"Mismatched city plans");
+    LCTerrainPlan *terrain=_terrain;
+    _plans.siteGround=^float(simd_float2 point){return [terrain bed:point];};
+    _decoded=[NSCache new];
+    _decoded.countLimit=8;
+    return self;
+}
+
+- (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
+        allocate:(void *(^)(NSUInteger size))allocate {
+    NSError *error=nil;
+    if (item->layer!=RCPBuilding) {
+        LCMesh *mesh=[_terrain mesh:cell detail:item->layer==RCPRoad error:&error];
+        Check(mesh!=nil,error.localizedDescription ?: @"Missing terrain");
+        Upload(mesh,_streets,NO,RCPVector(item->low),RCPVector(item->high),allocate);
+        return;
+    }
+    NSArray *plans=[_decoded objectForKey:@(cell)];
+    if (!plans) {
+        plans=[_plans residentPlansForKey:cell error:&error];
+        Check(plans!=nil,error.localizedDescription ?: @"Missing house plans");
+        [_decoded setObject:plans forKey:@(cell)];
+    }
+    Check(item->building<plans.count,@"Invalid house plan index");
+    LCBuildingOutput *geometry=LCBuildingGenerate(@[plans[item->building]],@[@(level)],nil,_garages);
+    LCMesh *pieces[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
+    // All parts meeting along a facade edge need the same rounding grid.
+    simd_float3 low=(simd_float3)INFINITY,high=-low;
+    for (int i=0;i<4;i++) {
+        const float *row=pieces[i].vertices.bytes;
+        NSUInteger count=pieces[i].vertices.length/LCMeshStride;
+        for (NSUInteger j=0;j<count;j++,row+=8) {
+            simd_float3 point=RCPVector(row);
+            low=simd_min(low,point);
+            high=simd_max(high,point);
+        }
+    }
+    for (int i=0;i<4;i++) Upload(pieces[i],i==3 ? _balconies : _housing,i==0,low,high,allocate);
+}
+@end

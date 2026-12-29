@@ -386,3 +386,116 @@ static LCColor *LCFallbackPhotoColor(void) {
 }
 
 @end
+
+// MARK: - Facade materials
+
+static CGImageRef LCMasonryOwnedCrop(CGImageRef source,CGRect box) {
+    CGImageRef crop=source?CGImageCreateWithImageInRect(source,box):NULL;
+    if(!crop)return NULL;
+    CGColorSpaceRef sourceSpace=CGImageGetColorSpace(crop);
+    CFStringRef spaceName=sourceSpace?CGColorSpaceCopyName(sourceSpace):NULL;
+    CGImageAlphaInfo alpha=CGImageGetAlphaInfo(crop);
+    BOOL opaque=alpha==kCGImageAlphaNone || alpha==kCGImageAlphaNoneSkipFirst || alpha==kCGImageAlphaNoneSkipLast;
+    BOOL exactSRGB=spaceName && CFEqual(spaceName,kCGColorSpaceSRGB) &&
+        CGImageGetBitsPerComponent(crop)==8 &&
+        (CGImageGetBitsPerPixel(crop)==24 || CGImageGetBitsPerPixel(crop)==32) && opaque &&
+        CGRectEqualToRect(box,CGRectIntegral(box));
+    if(spaceName)CFRelease(spaceName);
+    // Keep the legacy Core Graphics subimage for formats whose exact color
+    // path is not established. On opaque 8-bit sRGB inputs, detach only the
+    // already cropped image so the retained raster cannot own its full atlas.
+    if(!exactSRGB)return crop;
+    size_t width=CGImageGetWidth(crop),height=CGImageGetHeight(crop);
+    if(!width || !height || width>SIZE_MAX/4 || height>SIZE_MAX/(width*4))return crop;
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if(!space)return crop;
+    CGContextRef context=CGBitmapContextCreate(NULL,width,height,8,width*4,space,
+        (CGBitmapInfo)kCGImageAlphaNoneSkipLast|kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if(!context)return crop;
+    CGContextSetBlendMode(context,kCGBlendModeCopy);
+    CGContextSetInterpolationQuality(context,kCGInterpolationNone);
+    CGContextDrawImage(context,CGRectMake(0,0,width,height),crop);
+    CGImageRef detached=CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    if(!detached)return crop;
+    CGImageRelease(crop);
+    return detached;
+}
+
+static SCNMaterial *LCMasonryMaterial(CGImageRef CF_CONSUMED crop,NSString *name) {
+    if(!crop)[NSException raise:NSInternalInconsistencyException format:@"Cannot crop masonry for %@",name];
+    SCNMaterial *m=[SCNMaterial new];m.name=[name stringByAppendingString:@".masonry"];
+    m.lightingModelName=SCNLightingModelLambert;m.locksAmbientWithDiffuse=YES;
+    // The same source crop and sampler; avoid a point-sized display image.
+    m.diffuse.contents=(__bridge id)crop;CGImageRelease(crop);
+    m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
+    m.diffuse.minificationFilter=m.diffuse.magnificationFilter=m.diffuse.mipFilter=SCNFilterModeLinear;
+    m.multiply.contents=[LCColor colorWithRed:.94 green:.92 blue:.87 alpha:1];
+    return m;
+}
+
+SCNMaterial *LCMasonrySwatch(NSString *path,NSString *name,CGRect box) {
+    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL);
+    CGImageRef image=src?CGImageSourceCreateImageAtIndex(src,0,NULL):NULL;
+    CGImageRef crop=LCMasonryOwnedCrop(image,box);
+    if(image)CGImageRelease(image);
+    if(src)CFRelease(src);
+    return LCMasonryMaterial(crop,name);
+}
+
+@implementation LCPhotoSource (Materials)
+- (SCNMaterial *)makeElevationMaterial {
+    return [self makeElevationMaterialUsingOriginal:NULL];
+}
+- (SCNMaterial *)makeElevationMaterialUsingOriginal:(BOOL *)usesOriginal {
+    BOOL original=NO;
+    SCNMaterial *wall=[LCTexture materialForRecord:self.record usesOriginal:&original];
+    if (usesOriginal) *usesOriginal=original;
+    // The catalog outlives streamed cells. Never pin the full photo here.
+    @synchronized(self) {
+        _originalRaster=original ? wall.diffuse.contents : nil;
+    }
+    return wall;
+}
+- (SCNMaterial *)masonryMaterial {
+    @synchronized(self) {
+        SCNMaterial *live=_masonryMaterial;
+        if(live) return live;
+        // One cached mipmapped crop of the very same photograph; no new
+        // image in the bundle, repeated scene geometry or night-window mask.
+        NSDictionary *strip=self.record.floorStrips.firstObject;
+        // Metre pitch and whole-bay layout continue using the original
+        // calibrated masonryPx. The image sampler alone uses the exact
+        // derived source-safe interior pixel crop for reduced raster art.
+        NSArray *r=strip[@"masonryRasterPx"] ?: strip[@"masonryPx"];
+        CGRect box=CGRectMake([r[0] doubleValue],[r[1] doubleValue],
+                              [r[2] doubleValue]-[r[0] doubleValue],[r[3] doubleValue]-[r[1] doubleValue]);
+        id image=_originalRaster;
+        SCNMaterial *m=image ? LCMasonryMaterial(LCMasonryOwnedCrop((__bridge CGImageRef)image,box),self.record.name)
+                             : LCMasonrySwatch(self.record.path,self.record.name,box);
+        _masonryMaterial=m;return m;
+    }
+}
+@end
+
+SCNMaterial *LCGroundSectionMaterial(NSInteger slot) {
+    NSDictionary *swatch=LCGroundSwatch(slot);
+    NSDictionary *fit=LCFittedFacades()[[swatch[@"grid"] integerValue]];
+    NSString *name=fit[@"name"];NSArray *r=swatch[@"rect"];
+    CGRect box=CGRectMake([r[0] floatValue],[r[1] floatValue],
+        [r[2] floatValue]-[r[0] floatValue],[r[3] floatValue]-[r[1] floatValue]);
+    SCNMaterial *m=LCMasonrySwatch(LCBuildingTextureFile([name stringByAppendingPathExtension:@"jpg"]).path,name,box);
+    // Metric UVs on band/returns. Retain the photographed ground
+    // course grain at a nominal four-metre storey, not one tile/metre.
+    float pixelsPerMetre=[fit[@"size"][1] floatValue]/(4.f*[fit[@"rows"] floatValue]);
+    m.diffuse.contentsTransform=SCNMatrix4MakeScale(pixelsPerMetre/box.size.width,pixelsPerMetre/box.size.height,1);
+    return m;
+}
+
+NSArray<SCNMaterial *> *LCGroundSectionMaterials(void) {
+    NSMutableArray *rows=[NSMutableArray array];
+    for (NSInteger slot=LCGroundMaterialStart();slot<LCMeshLandmarkAshlar();slot++)
+        [rows addObject:LCGroundSectionMaterial(slot)];
+    return rows.copy;
+}

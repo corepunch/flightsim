@@ -1,25 +1,51 @@
-# Use the optimized Harbor review archive and the same game fixture for both paths.
+# Optimize the game control and the authoring tool with the Harbor review archive.
 override root := build/HarborChecks/Optimized
 startup_release := 1
 review := CityGameReference
 include games/harbor-district/tests/Checks.mk
 rc := plugins/city/tests/route
 rcout := build/CityRoute
-rcobjs := $(call objects,$(wildcard $(rc)/*.m)) $(rcout)/native-main.o
--include $(rcobjs:.o=.d)
-.PHONY: binaries views compare residency
+author := $(call objects,$(addprefix $(rc)/,RCCook.m RCCookWorld.m RCPackGeometry.m RCVertex.m RCWeld.m RCCookMaterials.m RCTextures.m RCPrograms.m RCShader.m))
+author += $(rcout)/cook-city.o
+hybrid := $(call objects,$(addprefix $(rc)/,RCRenderer.m RCStream.m RCTextures.m RCPrograms.m RCShader.m)) $(rcout)/hybrid-main.o
+reviewflags := -fobjc-arc -Wall -O2 -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion -MMD -MP
+direct := $(addprefix $(rcout)/direct/,RCDirectMain.o RCDirect.o RCPlanGeometry.o RCVertex.o RCMetalMaterials.o RCShader.o)
+plans := $(call objects,$(addprefix plugins/city/src/,TerrainPlan.m FootwayEdges.m RoadDetails.m)) $(build)/libLibertyBuildings.a
+shaders := $(addprefix $(rc)/,City.metal Cutout.metal Packed.metal) plugins/sky/shaders/HorizonTileSky.metal
+-include $(author:.o=.d) $(direct:.o=.d) $(hybrid:.o=.d)
+.PHONY: binaries views compare residency inventory pack inspect hybrid
 binaries: $(rcout)/native $(rcout)/game
 $(rcout)/game: $(review_dir)/review
 	@mkdir -p $(@D)
 	@cp $< $@
-$(rcout)/native-main.o: plugins/city/tests/CityGameReference.m $(rc)/Makefile
+$(rcout)/cook-city.o: plugins/city/render/CityMapRenderer.m $(rc)/Makefile
 	@mkdir -p $(@D)
-	@clang -DRC_METAL -fobjc-arc -Wall -O2 -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion -MMD -MP -c $< -o $@
-$(rcout)/native: $(rcobjs) $(support) $(libraries) $(rc)/City.metal $(rc)/Cutout.metal plugins/sky/shaders/HorizonTileSky.metal $(rc)/Makefile
-	@clang $(frameworks) $(review_frameworks) $(rcobjs) $(support) $(libraries) -o $@
-views: binaries
+	@clang -DRC_COOK $(reviewflags) -c $< -o $@
+$(rcout)/hybrid-main.o: plugins/city/tests/CityGameReference.m $(rc)/Makefile
+	@mkdir -p $(@D)
+	@clang -DRC_METAL $(reviewflags) -c $< -o $@
+hybrid: $(rcout)/hybrid
+$(rcout)/hybrid: $(hybrid) $(support) $(libraries) $(shaders)
+	@clang $(frameworks) $(review_frameworks) $(hybrid) $(support) $(libraries) -o $@
+$(rcout)/cook: $(author) $(filter-out %/CityMapRenderer.o,$(support) $(libraries))
+	@mkdir -p $(@D)
+	@clang $(frameworks) $(review_frameworks) $^ -o $@
+$(rcout)/direct/%.o: $(rc)/%.m $(rc)/Makefile
+	@mkdir -p $(@D)
+	@clang -DRC_DIRECT -fobjc-arc -Wall -O2 -MMD -MP -c $< -o $@
+$(rcout)/native: $(direct) $(plans) $(shaders)
+	@clang -framework Foundation -framework Metal $(direct) $(plans) -o $@
+	@if otool -L $@ | grep -q 'SceneKit'; then echo 'Unexpected SceneKit dependency'; exit 1; fi
+pack: $(rcout)/Pack/world.bin
+$(rcout)/Pack/world.bin: $(rcout)/cook $(addprefix games/harbor-district/data/maps/smena/,buildings.plan terrain.plan)
+	@HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525 $< games/harbor-district/data/maps/smena $(@D)
+views: binaries pack
 	@python3 $(rc)/compare.py --views-only
-compare: binaries
+compare: binaries pack
 	@python3 $(rc)/compare.py
-residency: binaries
+residency: binaries pack
 	@python3 $(rc)/compare.py --residency
+inventory: binaries pack
+	@python3 $(rc)/compare.py --inventory
+inspect: pack
+	@python3 $(rc)/inspect_pack.py

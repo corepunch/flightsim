@@ -1,123 +1,152 @@
 # Streamed Smena on Metal and SceneKit
 
-This macOS experiment compares two renderers against the live Harbor District
-city. The [fixture](../CityGameReference.m) loads the same survey, creates
-`HCityPresentation` and drives its camera and streaming updates in both processes.
-The control renders that scene with `SCNRenderer`. The prototype encodes its own
-Metal depth, sky, opaque and transparent draws. It retains the production CPU
-scene graph, including SceneKit nodes, geometry and material descriptions.
-Both include the city, railway and garages. Actors, traffic, interiors, HUD,
-gameplay simulation and presentation to a display are outside the measurement.
+This macOS experiment measures the city exterior for
+[issue #263](https://github.com/corepunch/flightsim/issues/263#issuecomment-8184477616).
+The game still uses SceneKit. Both paths show the daytime city, railway and
+garages. The measurement excludes actors, traffic, interiors, HUD, gameplay,
+changes in simulation time and presentation to a display.
 
-The Metal path mounts the model nodes under a separate root. The presentation
-still sets fog on its scene. Attaching the nodes to an unrendered `SCNScene`
-retained changes as cells left the active set. This showed up as growing
-footprint on repeated laps even when the mesh count returned to its original
-value.
+* The [game control](../CityGameReference.m) loads the survey, creates
+  `HCityPresentation` and renders with `SCNRenderer`.
+* The [native executable](RCDirect.m) links Foundation and Metal. It opens
+  the two game plans and a local material and model library. Its link step
+  checks for a SceneKit dependency. There is no SceneKit scene graph or
+  `HSurvey` in this process. The footprint difference includes both changes.
+* The optional `hybrid` target retains the earlier SceneKit loader and CPU
+  scene graph with Metal draws. It is separate from the measured pair.
 
 ## Run
 
-Use a Metal-capable Mac with the Harbor assets, Xcode and Python 3 with Pillow.
-From the repository root, reuse a current Smena cook or build it with the first
-command. The second runs the comparison.
+Run from the repository root on a Mac with Metal, the Harbor assets, Xcode
+command-line tools, Python 3 and Pillow. Build the map assets if needed.
 
 ```sh
 make terrain-assets GAME=harbor-district
+make -j3 -f plugins/city/tests/route/Makefile inspect
+make -j3 -f plugins/city/tests/route/Makefile inventory
+make -j3 -f plugins/city/tests/route/Makefile residency
 make -j3 -f plugins/city/tests/route/Makefile compare
 ```
 
-All artifacts stay under the ignored `build/CityRoute/` directory. The `views`
-target runs just the image and streaming checks. To repeat only the timings for
-the same binaries and assets, use `python3 plugins/city/tests/route/compare.py
---timing-only`. The script rejects changed binary timestamps. Refresh the views
-after any data change. Check longer-term residency separately with
+The first run builds `build/CityRoute/Pack`. The two plan files and the
+exporter are build dependencies. After changing other source art or the
+lighting profile, rebuild with
+`make -W build/CityRoute/cook -f plugins/city/tests/route/Makefile pack`.
+Keep the generated library, captures and logs local. The on-disk records
+use the host's little-endian layout. They are scoped to this review.
 
-```sh
-make -j3 -f plugins/city/tests/route/Makefile residency
-```
+[inspect_pack.py](inspect_pack.py) checks the grid, model and material
+references, file ranges, indices and procedural records. It writes
+`build/CityRoute/pack-stats.json`. [compare.py](compare.py) writes the
+captures, `contact-sheet.png`, per-view errors, raw run data, summary,
+inventory and residency JSON to `build/CityRoute/DirectRun`. The strict
+comparison returns a failure after saving diagnostic timings if any RGB
+channel in any pixel differs by more than 8/255. Use the `views` target to
+run only the image check.
 
-This runs three consecutive laps in a single process per renderer and saves
-the footprint and Metal allocations at each return in `residency.json`.
+## How geometry reaches Metal
 
-## Renderer
+1. [RCCookWorld](RCCookWorld.m) visits all 400 cells independently of the
+   route. It measures conservative bounds across all three building LODs,
+   collects material slots and checks coverage of the union of each mesh's
+   index groups. The generated houses, ground and road triangles are discarded.
+   The SceneKit authoring pass exports reusable models, placements, daylight
+   parameters, material programs and texture mip levels.
+2. [RCPlanGeometry](RCPlanGeometry.m) opens the original `buildings.plan`
+   and `terrain.plan`. The same [building generator](../../../buildings/src/LCBuildingGenerator.m)
+   and [terrain generator](../../src/TerrainPlan.m) serve both paths. Terrain
+   supplies mural height queries. Garage openings use the surveyed gates.
+   The 525 m profile selects terrain and detail rings. Every 4 m of movement
+   or on a cell change, the renderer updates LOD using the game's distance
+   and hysteresis rule. Camera and sun culling precede generation.
+3. At most three jobs build missing visible items concurrently. Each job
+   packs the generator's transient attributes into the final shared Metal
+   allocation. [RCVertex](RCVertex.m) uses three unsigned 16-bit local
+   coordinates, three signed normal bytes and one scalar byte. Sibling
+   parts use one grid to preserve shared edges. Two 16-bit UVs bring the
+   smallest row to 14 bytes. Wide repeats, colors and encoded shader data
+   can require wider rows. Indices use 16 bits when the range permits.
+   Existing models use a direct read into a heap allocation. Instances
+   reference the same model. Buffers retire when no pass needs them.
+4. [RCMetalMaterials](RCMetalMaterials.m) uploads mip levels on demand.
+   Materials outside the working set retire on cell changes.
+   [RCShader](RCShader.m) composes the city modifiers with [City.metal](City.metal).
+   A 1536 × 1536 directional shadow map tracks the camera and is drawn every
+   frame, including foliage cutouts. Color output uses BGRA8 sRGB.
 
-* [RCStream](RCStream.m) follows mounted nodes, transforms and distance LODs.
-  Geometry shared by instances is uploaded once when first visible to the
-  camera or sun. Small allocations share Metal heaps. Vertex and index data
-  share an allocation, and the vertex shader reads existing packed normal
-  and lighting buffers directly. Removed instances release their mesh references.
-* [RCPrograms](RCPrograms.m) composes the city's authored geometry, surface,
-  lighting and fragment modifiers with [City.metal](City.metal). It caches
-  pipelines by shader and blend mode, and bindings by material. This covers
-  the materials used on this route at fixed daylight. It assumes their uniforms
-  are immutable while mounted. [RCTextures](RCTextures.m) binds supplied
-  Metal textures or uploads image sources with mipmaps and linear premultiplication.
-* [RCRenderer](RCRenderer.m) fits a texel-aligned directional shadow volume
-  to the first 84 m of the camera frustum. It renders a 1536 × 1536 depth
-  map every frame and filters eight comparisons per shaded pixel.
-  [Cutout.metal](Cutout.metal) applies the foliage fragment discard in the
-  shadow pass. The sky uses the production horizon shader and tile.
+### Vertex accounting
 
-## Method
+The original SceneKit adapter shares one vertex source among opaque shell,
+street art and overpaint. Exporting each draw as a separate model copied
+that source. The earlier 624,082 unused rows counted the copies after
+packing. A source audit of 1,510 plans at three LODs found 628,887 unused
+rows when each layer was considered separately. Across all groups only
+87 of 5,466,936 original rows were unused. All 87 came from 29 roof outlines
+with a point skipped by triangulation, at each of the three LODs.
 
-The route uses the Harbor lens at 57° vertical field of view, 0.1–900 m clip
-planes, a 525 m city view distance, clear noon and a fixed simulation time.
-Both render into 1280 × 768 BGRA8 sRGB with Depth32Float, one sample per pixel.
-The camera turns 360° at the central avenue, travels 120 m and returns. Frames
-0, 10, 20, 30, 70 and 100 are saved in separate capture processes. Each run
-checks mounted terrain and fixture counts and changes in terrain node identities
-at frames 0, 70 and 120.
+[LCMeshBatch](../../../buildings/src/LCMesh.m) marks the union of referenced
+indices before merging identical rows. This preserves the surveyed contour
+for the other consumers. The Metal renderer shares the shell across material
+ranges and suppresses decal shadows per range. The full export checks every
+generated mesh for unused rows. The `compact-mesh` target also covers shared
+indices, duplicate rows, missing references and repeat compaction.
 
-`contact-sheet.png` shows SceneKit, Metal and three times the absolute RGB
-difference. `compare-views.json` reports mean error per channel and percentiles
-of the largest channel error per pixel. The strict check fails if any pixel
-differs by more than 8/255 in any RGB channel. The comparison still records
-diagnostic timings before returning a nonzero exit status.
+## Measurements on Apple M1
 
-Five fresh process pairs alternate launch order. OS file and shader caches
-can be warm. Each process runs 12 stationary frames and 120 measured frames
-without readback. `compare-raw.json` holds each run. `compare-summary.json`
-reports medians and ranges. First-frame time starts before Metal device
-creation. Frame time includes the city update, waiting for requested buildings,
-submission and a synchronous GPU wait. CPU time measures elapsed time through
-commit including streaming waits. Submission excludes the city update and
-those waits. GPU timestamps cover the submitted render command buffer.
-These serial measurements exclude display pacing and CPU/GPU overlap.
+The camera uses a 57° vertical field of view, 0.1–900 m clip planes and clear
+noon. The targets are 1280 × 768 with Depth32Float and one sample per pixel.
+The camera turns 360°, travels 120 m and returns. Each side reported 137
+terrain cells and 25 detail cells at frames 0, 70 and 120, exchanging 13
+terrain cells each way. Native counts represent demand before culling.
 
-Process memory is Mach physical footprint sampled after each completed frame
-and autorelease pool drain. Peak is the largest of these samples. Metal's
-`currentAllocatedSize` is reported separately and can overlap the footprint
-on unified memory. Never add the two. The [static benchmark](../static/README.md)
-uses different materials, scene construction and camera movement.
+Five fresh process pairs alternated launch order. Each process warmed up
+for 12 frames and measured 120 frames without readback. The table shows
+medians across runs. Frame time includes updates, waiting for geometry,
+encoding and a synchronous GPU wait. CPU time runs through commit.
+GPU time uses command buffer timestamps. First-frame time starts before
+device creation. File and shader caches were warm. The one-time offline
+export and a cold shader compilation are outside these numbers.
 
-## Apple M1 observation
-
-Five pairs on the Smena cook gave the following medians. MB uses decimal
-units. The time to first frame includes runtime shader setup with potentially
-warm caches. The timings are diagnostic because the strict image test failed.
-
-| Measurement | SceneKit | Metal |
+| Measurement | SceneKit | Direct Metal |
 | --- | ---: | ---: |
-| Time to first frame, s | 2.364 | 2.278 |
-| Footprint after first frame, MB | 318.0 | 323.6 |
-| Footprint after warmup, MB | 325.7 | 333.1 |
-| Footprint on return, MB | 372.2 | 385.6 |
-| Peak sampled footprint, MB | 384.4 | 390.2 |
-| Metal allocations on return, MB | 153.1 | 160.2 |
-| Submission, ms | 6.13 | 2.43 |
-| CPU through commit, ms | 7.76 | 3.05 |
-| GPU, ms | 2.86 | 2.80 |
-| Frame, ms | 11.20 | 6.45 |
-| Frame p95, ms | 35.47 | 29.93 |
+| First frame, ms | 2,280 | 223 |
+| Footprint after first frame, MB | 317.5 | 126.0 |
+| Footprint after warmup, MB | 325.0 | 136.4 |
+| Footprint on return, MB | 370.0 | 148.2 |
+| Peak sampled footprint, MB | 382.6 | 156.1 |
+| Metal allocations after first frame, MB | 120.6 | 93.9 |
+| Metal allocations on return, MB | 153.1 | 96.0 |
+| Submission, ms | 6.17 | 1.97 |
+| CPU through commit, ms | 7.68 | 3.86 |
+| GPU, ms | 2.98 | 3.10 |
+| Frame, ms | 11.36 | 7.64 |
+| Frame p95, ms | 34.75 | 20.92 |
 
-Both paths reported 137 mounted terrain cells and 25 fixture roots at each
-checkpoint. Each leg replaced 13 terrain nodes. In the separate three-lap
-run, return footprints were 371.9, 372.4 and 371.9 MB for SceneKit, and
-384.5, 387.0 and 387.7 MB for Metal.
+The slowest native frame in any run took 91.3 ms. Generation can still stall
+a frame. A separate three-lap run measured 370.7, 371.3 and 371.1 MB on
+return for SceneKit and 148.5, 149.2 and 149.3 MB for Metal.
 
-Across six views the mean absolute RGB error was 0.257/255. The share of
-pixels exceeding 8/255 in any channel was 0.881% overall and 1.74% in the
-worst view. The largest single-channel difference was 104/255. Differences
-are concentrated at shadow edges, foliage and building details. The prototype
-reduced CPU submission time. This test showed no footprint saving and cannot
-isolate the cost of the CPU scene graph shared by the two processes.
+MB is decimal. Mach physical footprint is sampled after completed frames
+and autorelease pool drains. The peak covers those samples. Metal allocations
+can overlap footprint on unified memory. Do not add them. A separate
+first-frame inventory measured 10.26 MB of vertices and 1.93 MB of indices
+inside 12.58 MB of heaps, 62.73 MB of textures and 17.56 MB of color, depth
+and shadow targets. Live malloc allocations were 117.76 MB in the control
+and 11.07 MB in the native process. The native texture working set rose
+to 70.96 MB during the turn and returned to 62.73 MB.
+
+The on-disk review library contains 611 models (10.70 MB with headers),
+a 1.07 MB spatial index, 65.46 MB of texture data and 0.49 MB of material
+and palette tables. The two game plans add 0.32 MB for housing and 2.67 MB
+for terrain. Together these files total 80.70 MB. The intermediate export
+that stored generated geometry for all LODs used 182.62 MB for models alone.
+The remaining placed model payload per 100 m cell has a median of 118 kB
+and a p95 of 271 kB, counting shared models once per referencing cell.
+This excludes generated geometry, global items and textures.
+
+Frames 0, 10, 20, 30, 70 and 100 were captured in separate processes.
+The sheet shows SceneKit, Metal and three times the absolute RGB difference.
+Mean absolute error was 0.323/255. In 0.900% of pixels at least one channel
+differed by more than 8/255. The maximum difference was 181/255.
+Shadow edges and fine facade details differ. Mean 8-bit luma differed by
+at most 0.50 per view. The strict gate failed, so the timings are diagnostic.

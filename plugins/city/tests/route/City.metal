@@ -30,6 +30,19 @@ struct Light { float3 direction; float4 intensity; };
 struct Contribution { float3 diffuse; };
 struct Output { float4 color; };
 
+#ifdef RC_DIRECT
+vertex Raster cityVertex(uint index [[vertex_id]], device const uchar *rows [[buffer(0)]],
+                         constant Frame& scn_frame [[buffer(1)]],
+                         constant Node& scn_node [[buffer(2)]],
+                         constant PackedDecode& d [[buffer(3)]]) {
+    Raster out;
+    device const uchar *p=rows+index*d.stride;
+    Geometry _geometry;
+    _geometry.position=fetchPosition(p,d);
+    _geometry.uv=fetchUV(p,d);
+    _geometry.normal=max(float3(*reinterpret_cast<device const packed_char3 *>(p+6))/127.f,-1.f);
+    _geometry.color=fetchColor(p,d);
+#else
 // Read shared MeshShadingVertex and MeshTerrain[Float]Shading allocations
 // directly. The stride in words is uniform over each draw.
 vertex Raster cityVertex(Vertex v [[stage_in]], uint index [[vertex_id]],
@@ -51,6 +64,7 @@ vertex Raster cityVertex(Vertex v [[stage_in]], uint index [[vertex_id]],
         else if (words==3) _geometry.color=float4(as_type<half4>(uint2(s[1],s[2])));
         else _geometry.color=as_type<float4>(uint4(s[1],s[2],s[3],s[4]));
     }
+#endif
     // @geometry
     float4 view=scn_node.modelViewTransform*float4(_geometry.position,1);
     out.clip=scn_frame.projection*view;

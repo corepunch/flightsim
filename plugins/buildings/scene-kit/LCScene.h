@@ -13,6 +13,7 @@ SCNNode *LCSceneMeshNodeWithIndexPool(LCMesh *mesh, NSArray<SCNMaterial *> *pale
 - (SCNNode *)nodeWithPalette:(NSArray<SCNMaterial *> *)palette;
 @end
 
+NSArray<SCNMaterial *> *LCSceneBalconyMaterials(void);
 void LCSceneInstallBuilding(LCBuildingOutput *output, SCNNode *root, NSArray<SCNMaterial *> *materials);
 
 SCNNode *LCScenePhotoLayout(LCPhotoLayout layout, LCBuildingSpec *spec, LCRegionalBuilding *survey,
