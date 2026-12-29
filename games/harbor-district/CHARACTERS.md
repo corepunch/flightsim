@@ -1,10 +1,10 @@
 # Harbor District characters
 
-The player and twelve civilian appearances use the original section-based
+The player and thirteen civilian appearances use the original section-based
 basemesh, authored garments, fictional ImageGen skin/cloth paintings, and a
 shared 38-joint skinned rig. Pike continues to use `street`, Ward `local`.
 The original ten appearance keys are retained. The ambient cast also includes
-`mara`, `ruth` and `otis`. [cast_design.py](tools/characters/cast_design.py) is the source
+`mara`, `ruth`, `otis` and `inez`. [cast_design.py](tools/characters/cast_design.py) is the source
 of the generated appearance/height/motion catalogue consumed by the world
 and renderer. No GTA mesh, texture, extracted weight, source-game motion or
 training cache is used in this character asset cook.
@@ -24,6 +24,7 @@ training cache is used in this character asset cook.
 | mara | Teal floral shirt, shorts, natural hair knot | 1.70m | female |
 | ruth | Sage patterned knit, shorter older woman | 1.60m | female |
 | otis | Dockworker in a gold jacket, watch cap and cargo trousers | 1.79m | male |
+| inez | Ferry crew in a teal tee, red neckerchief and radio belt | 1.71m | female |
 
 ## Art provenance and mesh method
 
@@ -44,12 +45,19 @@ crown and adds a knit cap, standing collar and cargo pockets. Otis uses
 at most three normalized joint influences per vertex. His cap follows the
 head rigidly and his pockets follow the thigh and pelvis.
 
+Inez uses the `woman` tee and trouser mesh. Its neutral Blender turnaround
+and UV layout guided the ImageGen concept and [painted atlas](tools/characters/inez.jpg).
+Her [fitting recipe](tools/characters/inez.py) shapes the face and fits the
+ponytail, earrings, neckerchief and radio to the head, neck and pelvis.
+The Blender scene and game use the same 38 joints. The 3,660 triangles
+include all accessories in a single mesh and material.
+
 The female silhouettes use a continuous pelvis/waist/chest/neck/jaw
 fit field on the actual original mesh vertices, not a rescaled male texture.
 Hair is actual low-poly mesh: rounded crop, closed bob shell or compact
 closed knot. The male casual cast also varies body girth and muscularity
 using existing authored fit profiles. The three story-critical frames are
-kept unchanged. All thirteen costumes share a bind pose. The exporter
+kept unchanged. All fourteen costumes share a bind pose. The exporter
 keeps up to three normalized influences per vertex across UV seams.
 The fourth USD slot is zero padding. All texture seams are padded in the final
 single atlas; normals smooth over UV-split vertices.
@@ -69,8 +77,8 @@ player is 1024²; civilians are 512². Long trouser cuffs join the shoes, and
 baggy jeans taper at knees. The hands retain a single finger pad and separate
 thumb; silhouettes and skin weight joins are original authored geometry.
 All near meshes are 3,092–3,778 triangles (player 3,428). No extra runtime
-material or extra texture allocation was added for hair. The thirteen models
-and 27 cooked clips total about 5.0 MB, including all animations and
+material or extra texture allocation was added for hair. The fourteen models
+and 27 cooked clips total about 5.2 MB, including all animations and
 vehicle entry/exit tracks. The renderer bounds active character count and
 culls or pauses distant rigs; no separate source or preview mesh is shipped.
 
@@ -148,8 +156,8 @@ prior six vehicle takes this adds 533,468 bytes. The vehicle change preserved th
 twelve original character meshes and eight locomotion and punch clips.
 The actual fitted CPU skin proof found nominal dynamic roof margin
 17–156 mm across eleven cars and maximum driver knuckle/rim discrepancy
-33 mm. The small cast table is a result of these checks (111 safe
-civilian driver/model combinations, including seven for Otis).
+33 mm. The small cast table is a result of these checks (120 safe
+civilian driver/model combinations, including seven for Otis and nine for Inez).
 Minor fixed limb/sill contacts around Marlin/Coral and the Muelle high threshold remain visual review items; the source proof does not claim collision-free cloth/hand physics.
 
 ## Cook and test

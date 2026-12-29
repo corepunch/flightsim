@@ -48,7 +48,7 @@ def check_mesh(key,scene,texture,names,*,joined_shoes=True,merged_hands=True):
     faces = numbers(field(scene,'faceVertexIndices')).astype(int).reshape(len(counts),3)
     triangles={'player':3428,'street':3092,'local':3428,'woman':3092,'hoodie':3380,
                'cruz':3128,'drew':3380,'hank':3380,'vera':3584,'rico':3092,'mara':3188,'ruth':3380,
-               'otis':3778}
+               'otis':3778,'inez':3660}
     expected=triangles[key]
     if not merged_hands: expected+=316
     if not joined_shoes and key not in ('cruz','mara'): expected+=244

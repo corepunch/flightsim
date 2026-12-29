@@ -10,6 +10,7 @@ from wardrobe_actions import punch_clip
 import mixamo_motion
 import cast_design
 import otis
+import inez
 import original_doors
 import fit_vehicle_cast
 import usd_format as usd
@@ -33,12 +34,13 @@ def main():
         for look,number in bind_wardrobe.CAST.items():
             with tempfile.TemporaryDirectory() as work:
                 size = 1024 if look == 'player' else 512
-                mesh = bind_wardrobe.make(model,number,rig,size,Path(work),appearance=look,
+                mesh = bind_wardrobe.make(model,number,rig,size,Path(work),appearance=cast_design.BASE_LOOKS.get(look,look),
                                            joined_shoes=args.joined_shoes,merged_hands=args.merged_hands)
                 texture = Path(work)/'Body.jpg'
-                if look == 'otis':
-                    mesh = otis.tailor(mesh)
-                    texture = otis.ATLAS
+                recipe = {'otis': otis, 'inez': inez}.get(look)
+                if recipe:
+                    mesh = recipe.tailor(mesh)
+                    texture = recipe.ATLAS
                 usd.cook(rig.usd(mesh=mesh,double_sided=True),look+'.usdz',out,texture)
     manifest = dict(idle='idle',jump='jump',female={'idle':'idle-female'},cast=cast_design.manifest())
     source = fit_vehicle_cast.wardrobe_directory(out)

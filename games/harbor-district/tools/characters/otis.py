@@ -6,6 +6,7 @@ The illustrated atlas is registered to the crew-neck and long-trouser charts.
 from math import cos, sin, pi
 from pathlib import Path
 import numpy as np
+from tailoring import Outfit
 
 ATLAS = Path(__file__).with_name('otis.jpg')
 
@@ -38,26 +39,8 @@ def tailor(mesh):
     hidden = y > 1.800 + .021*(z-.02)/.115
     tri = np.asarray(triangles)
     tri = tri[~hidden[tri].all(1)]
-    keep, remap = np.unique(tri.ravel(), return_inverse=True)
-    faces = remap.reshape(-1, 3).tolist()
-    pts, tex = p[keep].tolist(), uv[keep].tolist()
-    joints, blends = [], []
-    for i in keep:
-        strongest = np.argsort(-np.asarray(weights[i]), kind='stable')[:3]
-        w = np.asarray(weights[i])[strongest]
-        joints.append([bones[i][j] for j in strongest] + [None])
-        blends.append([*(w/w.sum()), 0.])
-
-    def vertex(pos, st, joint):
-        pts.append(pos)
-        tex.append(st)
-        joints.append([joint, None, None, None])
-        blends.append([1., 0., 0., 0.])
-        return len(pts)-1
-
-    def strip(a, b):
-        for i in range(len(a)-1):
-            faces.extend(((a[i], a[i+1], b[i+1]), (a[i], b[i+1], b[i])))
+    outfit = Outfit(p, uv, tri, bones, weights)
+    vertex, strip = outfit.vertex, outfit.strip
 
     # Wool cap with a tipped, double-thickness cuff and a tucked crown.
     # Run the ribs vertically, repeating the knit swatch once per half.
@@ -78,7 +61,7 @@ def tailor(mesh):
             if prev:
                 strip(prev, ring)
             prev = ring
-        faces.extend((a, b, pole) for a, b in zip(prev, prev[1:]))
+        outfit.faces.extend((a, b, pole) for a, b in zip(prev, prev[1:]))
     # Small ochre maker's tab over the folded brim.
     tab = [[vertex(wool(t, .111, .133, h), (72+5*i, tv), 'Head')
             for i,t in enumerate((.42, .69))] for h,tv in ((1.777, 82), (1.809, 72))]
@@ -116,19 +99,11 @@ def tailor(mesh):
                 pos = (sign*(radius+offset), height, -.077*t*sign+.006)
                 k = vertex(pos, (80+24*t, tv), thigh)
                 if pelvis:
-                    joints[k][1] = 'Pelvis'
-                    blends[k][:2] = [1-pelvis, pelvis]
+                    outfit.joints[k][1] = 'Pelvis'
+                    outfit.blends[k][:2] = [1-pelvis, pelvis]
                 ring.append(k)
             if prev:
                 strip(prev, ring)
             prev = ring
 
-    # Smooth coincident corners across UV islands without welding the charts.
-    p, tri = np.asarray(pts), np.asarray(faces)
-    unique, group = np.unique(p, return_inverse=True, axis=0)
-    group = group.ravel()
-    normal = np.zeros_like(unique)
-    a, b, c = p[tri].transpose(1, 0, 2)
-    np.add.at(normal, group[tri], np.cross(b-a, c-a)[:, None, :])
-    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    return p, normal[group], tri, np.asarray(tex)/[512, -512]+[0, 1], joints, blends
+    return outfit.mesh()

@@ -75,6 +75,11 @@
       "key": "otis",
       "height": 1.79,
       "motion": "male"
+    },
+    {
+      "key": "inez",
+      "height": 1.71,
+      "motion": "female"
     }
   ],
   "walk": {
