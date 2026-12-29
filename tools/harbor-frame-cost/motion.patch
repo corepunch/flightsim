@@ -1,0 +1,546 @@
+diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
+index 0343faa..c63074c 100644
+--- a/games/harbor-district/cgame/HPeople.m
++++ b/games/harbor-district/cgame/HPeople.m
+@@ -1,4 +1,6 @@
+ #import "Harbor.h"
++#import <ImageIO/ImageIO.h>
++#import <Metal/Metal.h>
+ #import "SkeletalSceneMotion.h"
+ #import "HCharacterVisual.h"
+ #import "HCharacterAnimation.h"
+@@ -269,16 +271,58 @@ static BOOL HClothNumbers(id values, NSUInteger count, float lo, float hi) {
+             [value doubleValue]<lo || [value doubleValue]>hi) return NO;
+     return YES;
+ }
+-static NSValue *HClothVector(NSArray *a) {
+-    return [NSValue valueWithSCNVector3:SCNVector3Make([a[0] floatValue],[a[1] floatValue],[a[2] floatValue])];
++static NSValue *HClothParameters(NSArray *top,NSArray *pants,NSArray *levels) {
++    // SCNMatrix4's first two columns become the shader's float4 vectors.
++    // Each holds one linear RGB target and its authored base luma.
++    simd_float4x4 palette={.columns={
++        {[top[0] floatValue],[top[1] floatValue],[top[2] floatValue],[levels[0] floatValue]},
++        {[pants[0] floatValue],[pants[1] floatValue],[pants[2] floatValue],[levels[1] floatValue]},
++        {0,0,0,0},{0,0,0,0}
++    }};
++    return [NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(palette)];
+ }
++// The cloth shader samples only alpha. Keep the original URL as a
++// fallback if the image or a filterable Metal texture is unavailable.
++static id HClothMaskTexture(NSURL *url) {
++    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
++    if (!device) return url;
++    CGImageSourceRef source=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
++    if (!source) return url;
++    CGImageRef image=CGImageSourceCreateImageAtIndex(source,0,NULL);
++    CFRelease(source);
++    if (!image) return url;
++    size_t width=CGImageGetWidth(image),height=CGImageGetHeight(image);
++    if (width!=256 || height!=256) { CGImageRelease(image); return url; }
++    NSMutableData *alpha=[NSMutableData dataWithLength:width*height];
++    CGContextRef context=CGBitmapContextCreate(alpha.mutableBytes,width,height,8,width,NULL,kCGImageAlphaOnly);
++    if (!context) { CGImageRelease(image); return url; }
++    CGContextDrawImage(context,CGRectMake(0,0,width,height),image);
++    CGContextRelease(context);
++    CGImageRelease(image);
++    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatA8Unorm
++        width:width height:height mipmapped:YES];
++    desc.usage=MTLTextureUsageShaderRead;
++    id<MTLTexture> texture=[device newTextureWithDescriptor:desc];
++    if (!texture) return url;
++    [texture replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:alpha.bytes bytesPerRow:width];
++    // Generate the same mip chain as SceneKit. This is a one-time upload
++    // per appearance, shared by all variants and actors. Publish the
++    // texture only after its mip levels are ready for SceneKit's queue.
++    id<MTLCommandQueue> queue=[device newCommandQueue];
++    id<MTLCommandBuffer> commands=[queue commandBuffer];
++    id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
++    if (!blit) return url;
++    [blit generateMipmapsForTexture:texture];
++    [blit endEncoding];
++    [commands commit];
++    [commands waitUntilCompleted];
++    return commands.status==MTLCommandBufferStatusCompleted ? texture : url;
++}
++
+ static NSString *const HClothShader =
+     @"#pragma arguments\n"
+     @"texture2d<float> dyeMask;\n"
+-    @"float3 dyeTop;\n"
+-    @"float3 dyePants;\n"
+-    @"float dyeTopBase;\n"
+-    @"float dyePantsBase;\n"
++    @"float4x4 dyePalette;\n"
+     @"#pragma body\n"
+     @"float2 uv=_surface.diffuseTexcoord;\n"
+     // Native USD import already converts to top-origin diffuseTexcoord
+@@ -291,8 +335,9 @@ static NSString *const HClothShader =
+     @"    bool upper=uv.y<(168.0/512.0);\n"
+     @"    float3 c=_surface.diffuse.rgb;\n"
+     @"    float luma=dot(c,float3(0.2126,0.7152,0.0722));\n"
+-    @"    float base=upper?dyeTopBase:dyePantsBase;\n"
+-    @"    float3 target=upper?dyeTop:dyePants;\n"
++    @"    float4 palette=upper?dyePalette[0]:dyePalette[1];\n"
++    @"    float base=palette.w;\n"
++    @"    float3 target=palette.xyz;\n"
+     @"    float shade=pow(clamp(luma/max(base,0.005),0.0,2.8),0.85);\n"
+     @"    _surface.diffuse.rgb=mix(c,saturate(target*shade),weight);\n"
+     @"}\n";
+@@ -314,8 +359,11 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+     if (!base.clothMask) {
+         NSURL *mask=[directory URLByAppendingPathComponent:maskName];
+         if (![NSFileManager.defaultManager fileExistsAtPath:mask.path]) return nil;
+-        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:mask];
+-        if (HReviewExperiment("HARBOR_WHITE_CLOTH")) dyeMask.contents=HReviewWhitePixel();
++        id contents;
++        @autoreleasepool {
++            contents=HReviewExperiment("HARBOR_WHITE_CLOTH") ? HReviewWhitePixel() : HClothMaskTexture(mask);
++        }
++        SCNMaterialProperty *dyeMask=[SCNMaterialProperty materialPropertyWithContents:contents];
+         dyeMask.minificationFilter=SCNFilterModeLinear;
+         dyeMask.magnificationFilter=SCNFilterModeLinear;
+         dyeMask.mipFilter=SCNFilterModeLinear;
+@@ -337,10 +385,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+     if (!material || material.shaderModifiers.count) return nil;
+     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
+     [material setValue:base.clothMask forKey:@"dyeMask"];
+-    [material setValue:HClothVector(top) forKey:@"dyeTop"];
+-    [material setValue:HClothVector(pants) forKey:@"dyePants"];
+-    [material setValue:levels[0] forKey:@"dyeTopBase"];
+-    [material setValue:levels[1] forKey:@"dyePantsBase"];
++    [material setValue:HClothParameters(top,pants,levels) forKey:@"dyePalette"];
+     mesh.materials=@[material];
+     HPersonRecipe *recipe=[HPersonRecipe new];
+     recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;
+diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
+index c84ad55..ec45dea 100644
+--- a/games/harbor-district/cgame/HRenderer.m
++++ b/games/harbor-district/cgame/HRenderer.m
+@@ -222,9 +222,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
+     if ((self = [super init])) {
+         _root = [SCNNode node];
+         _art = art;_model=car.model;
+-        BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
+-                    !car.flow && !car.bus && car.civilianDriver == nil;
+-        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
++        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:YES];
+     }
+     return self;
+ }
+@@ -236,8 +234,10 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
+ - (void)selectLOD:(simd_float3)eye {
+     if (!_mounted) return;
+     float squared = simd_distance_squared(eye, _root.simdPosition);
++    // Cook near parts before the existing 30/26 m LOD boundary. This also
++    // covers cars that are already distant when their renderer is created.
++    if (squared <= 36 * 36) [_art ensureNear:_mounted];
+     BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
+-    if (!next) [_art ensureNear:_mounted];
+     if (next == _distant) return;
+     _distant = next;
+     _mounted.near.hidden = next;
+diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
+index 9ef2e5a..d48a7c7 100644
+--- a/games/harbor-district/cgame/HVehicleArt.m
++++ b/games/harbor-district/cgame/HVehicleArt.m
+@@ -63,10 +63,10 @@ static NSString *const CoatShader =
+ 
+ static NSString *const SignUniformsShader =
+ @"    texture2d<float> companySign;\n"
+-@"    float3 signRect;\n"
+ ;
+ 
+ static NSString *const SignShader =
++@"float3 signRect = panelData[0].xyz;\n"
+ @"if (signRect.z > 0.0) {\n"
+ @"    float2 signUV = (panelPoint.zy-signRect.xy)*float2(-sign(panelPoint.x),-2.0)/signRect.z + 0.5;\n"
+ @"    constexpr sampler signSampler(filter::linear,mip_filter::linear,address::clamp_to_zero);\n"
+@@ -96,11 +96,10 @@ static NSString *const PaintShader =
+ ;
+ 
+ static NSString *const LampUniformsShader =
+-@"float vehicleNight;\n"
+-@"float4 lampRows;\n"
+-@"float4 frontBeams;\n";
++@"float vehicleNight;\n";
+ 
+ static NSString *const LampShader =
++@"float4 lampRows = panelData[1], frontBeams = panelData[2];\n"
+ @"if (vehicleNight > 0.001 && paintUV.y > 0.625) {\n"
+ @"    float u=abs(paintUV.x-0.25)*(256.0/62.0);\n"
+ @"    float front=step(lampRows.x,paintUV.y)*step(paintUV.y,lampRows.y)*step(paintUV.x,0.5);\n"
+@@ -113,11 +112,11 @@ static NSString *const LampShader =
+ 
+ static NSString *const WearUniformsShader =
+ @"    texture2d<float> roadGrain;\n"
+-@"    float4 roadProfile;\n"
+-@"    float sillHeight;\n"
+ ;
+ 
+ static NSString *const WearShader =
++@"    float4 roadProfile = panelData[3];\n"
++@"    float sillHeight = panelData[0].w;\n"
+ @"    constexpr sampler roadSampler(filter::linear,mip_filter::linear,address::repeat);\n"
+ @"    float age = roadProfile.w;\n"
+ @"    float r = roadProfile.z;\n"
+@@ -1143,15 +1142,15 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+ 
+ - (void)applyFinish:(HVehicleFinish)finish material:(SCNMaterial *)material trimOnly:(BOOL)trimOnly {
+     NSMutableString *uniforms = [NSMutableString string], *graphics = [NSMutableString string];
++    simd_float3 rect = {0,0,0};
+     if (_hasSide) {
+         // Keep one paint program for plain and signed panels. Zero width
+         // skips the projection and texture sample, including two-tone trim.
+         // Reuse an already bound map for the inactive texture slot.
+         BOOL signedPanel = !trimOnly && finish.livery >= 0;
+-        simd_float3 rect = signedPanel ? _side : (simd_float3){0,0,0};
++        if (signedPanel) rect = _side;
+         if (finish.livery == 4) rect.z = fminf(rect.z,.42);
+         [material setValue:(signedPanel ? _signs[finish.livery] : _detail) forKey:@"companySign"];
+-        [material setValue:[NSValue valueWithSCNVector3:S(rect)] forKey:@"signRect"];
+         [uniforms appendString:SignUniformsShader];
+         [graphics appendString:SignShader];
+     }
+@@ -1167,16 +1166,24 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+     // albedo and specular work; no baked shadow can multiply direct sun.
+     [graphics appendFormat:PaintShader,_shade ? @"vehicleShade = panelShade.sample(paintSampler,paintUV).r*1.35;" : @""];
+     if (_lampRows.y>_lampRows.x) {
+-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_lampRows.x,_lampRows.y,_lampRows.z,_lampRows.w)] forKey:@"lampRows"];
+-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_frontBeams.x,_frontBeams.y,_frontBeams.z,_frontBeams.w)] forKey:@"frontBeams"];
+         [uniforms appendString:LampUniformsShader];
+         [graphics appendString:LampShader];
+     }
++    // SceneKit binds each numeric modifier argument in its own Metal
++    // buffer. Pack the immutable finish in columns, leaving the live
++    // electrical state independent for parked and occupied copies.
++    float age = trimOnly ? 0.f : finish.wear/3.f;
++    if (_hasSide || _lampRows.y>_lampRows.x || age) {
++        [uniforms appendString:@"float4x4 panelData;\n"];
++        simd_float4x4 data = { .columns = {
++            {rect.x,rect.y,rect.z,_sill}, _lampRows, _frontBeams,
++            {_axles.x,_axles.y,_radius,age}
++        }};
++        [material setValue:[NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(data)] forKey:@"panelData"];
++    }
+     NSString *layers = graphics;
+-    if (!trimOnly && finish.wear) {
++    if (age) {
+         if (!_road) [NSException raise:NSInternalInconsistencyException format:@"Missing vehicle weathering texture concrete_wall_006.jpg"];
+-        [material setValue:@(_sill) forKey:@"sillHeight"];
+-        [material setValue:[NSValue valueWithSCNVector4:SCNVector4Make(_axles.x,_axles.y,_radius,finish.wear/3.f)] forKey:@"roadProfile"];
+         [material setValue:_road forKey:@"roadGrain"];
+         [uniforms appendString:WearUniformsShader];
+         layers = [NSString stringWithFormat:WearShader,graphics];
+diff --git a/games/harbor-district/tests/ActorSharingReview.m b/games/harbor-district/tests/ActorSharingReview.m
+index 7cf4adf..9db1d7d 100644
+--- a/games/harbor-district/tests/ActorSharingReview.m
++++ b/games/harbor-district/tests/ActorSharingReview.m
+@@ -1,4 +1,5 @@
+ #import "Checks.h"
++#import <Metal/Metal.h>
+ 
+ // A mounted vehicle owns mutable transforms and damage. An immutable factory
+ // finish must survive cache churn while any car still uses it.
+@@ -7,6 +8,67 @@ static SCNGeometry *BodyOf(SCNNode *root) {
+         if ([n.geometry.name isEqual:@"Vehicle:body"]) return n.geometry;
+     return nil;
+ }
++static BOOL VehicleTreeMatches(SCNNode *a, SCNNode *b) {
++    if(![(a.name?:@"") isEqual:(b.name?:@"")] || a.hidden!=b.hidden || a.childNodes.count!=b.childNodes.count) return NO;
++    simd_float4x4 x=a.simdTransform,y=b.simdTransform;
++    if(memcmp(&x,&y,sizeof(x))) return NO;
++    SCNGeometry *ga=a.geometry,*gb=b.geometry;
++    if((ga==nil)!=(gb==nil))return NO;
++    if(ga){
++        if(![(ga.name?:@"") isEqual:(gb.name?:@"")] || ga.geometrySources.count!=gb.geometrySources.count ||
++           ga.geometryElements.count!=gb.geometryElements.count || ga.materials.count!=gb.materials.count)return NO;
++        for(NSUInteger i=0;i<ga.geometrySources.count;i++)
++            if(![ga.geometrySources[i].data isEqual:gb.geometrySources[i].data])return NO;
++        for(NSUInteger i=0;i<ga.geometryElements.count;i++)
++            if(![ga.geometryElements[i].data isEqual:gb.geometryElements[i].data])return NO;
++        for(NSUInteger i=0;i<ga.materials.count;i++)
++            if(![(ga.materials[i].name?:@"") isEqual:(gb.materials[i].name?:@"")])return NO;
++    }
++    for(NSUInteger i=0;i<a.childNodes.count;i++)if(!VehicleTreeMatches(a.childNodes[i],b.childNodes[i]))return NO;
++    return YES;
++}
++static BOOL LampStateMatches(SCNNode *root,float expected) {
++    __block BOOL found=NO,matched=YES;
++    [root enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
++        for(SCNMaterial *material in node.geometry.materials)
++            if([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]){
++                found=YES;
++                NSNumber *value=[material valueForKey:@"vehicleNight"];
++                matched &= value && fabsf(value.floatValue-expected)<.001f;
++            }
++    }];
++    return found&&matched;
++}
++static void CheckDeferredVehicleStates(void) {
++    HVehicleArtLibrary *library=[HVehicleArtLibrary new];
++    HVehicleArt *art=[library required:HCarModel.sedan];
++    HCarModel *model=HCarModel.sedan;HVehicleFinish finish={0x407786,0,-1,0};
++    [library applyNightLighting:1.f];
++    HVehicleMounted *lampEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *lampLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!lampLazy.near.childNodes.count&&LampStateMatches(lampEager.near,1));
++    [art setLampPower:NO on:lampEager];[art setLampPower:NO on:lampLazy];
++    HCheck(!lampLazy.near.childNodes.count);
++    [art ensureNear:lampLazy];
++    HCheck(VehicleTreeMatches(lampEager.near,lampLazy.near));
++    HCheck(LampStateMatches(lampEager.near,0)&&LampStateMatches(lampLazy.near,0));
++
++    uint32_t damage=HDamageStrike(0,(simd_float2){0,-2.4f},(simd_float2){0,1},8,model);
++    HCheck(damage);
++    HVehicleMounted *damageEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *damageLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!damageLazy.near.childNodes.count);
++    [art setDamage:damage model:model on:damageEager departing:nil];
++    [art setDamage:damage model:model on:damageLazy departing:nil];
++    HCheck(VehicleTreeMatches(damageEager.near,damageLazy.near));
++
++    HVehicleMounted *openEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *openLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!openLazy.near.childNodes.count);
++    [art setOpening:.65f forPanel:HVehiclePanelFrontRight on:openEager];
++    [art setOpening:.65f forPanel:HVehiclePanelFrontRight on:openLazy];
++    HCheck(VehicleTreeMatches(openEager.near,openLazy.near));
++}
+ static SCNGeometry *WheelOf(HVehicleMounted *car) {
+     return car.wheels.firstObject.childNodes.firstObject.geometry;
+ }
+@@ -56,6 +118,25 @@ static SCNSkinner *SkinOf(HSkinnedPerson *person) {
+     }];
+     HCheck(skin); return skin;
+ }
++static void CheckDyePalette(SCNGeometry *geometry,NSString *look,NSUInteger variant) {
++    NSDictionary *doc=nil;
++    for(NSURL *root in HDataDirectories()){
++        NSURL *url=[root URLByAppendingPathComponent:@"people/wardrobe-colors/wardrobe-colors.json"];
++        NSData *data=[NSData dataWithContentsOfURL:url];
++        if(data){doc=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];break;}
++    }
++    NSDictionary *record=doc[@"looks"][look];
++    NSDictionary *row=record[@"variants"][variant];
++    NSArray *top=row[@"top"],*pants=row[@"pants"],*levels=record[@"baseLuma"];
++    NSValue *value=[geometry.firstMaterial valueForKey:@"dyePalette"];
++    HCheck([value isKindOfClass:NSValue.class] && top.count==3 && pants.count==3 && levels.count==2);
++    simd_float4x4 m=SCNMatrix4ToMat4(value.SCNMatrix4Value);
++    for (NSUInteger i=0;i<3;i++) {
++        HCheck(m.columns[0][i]==[top[i] floatValue]);
++        HCheck(m.columns[1][i]==[pants[i] floatValue]);
++    }
++    HCheck(m.columns[0].w==[levels[0] floatValue]&&m.columns[1].w==[levels[1] floatValue]);
++}
+ static void CheckPeople(void) {
+     NSUInteger count=0;
+     for (NSString *look in HCivilianCast()) @autoreleasepool {
+@@ -65,11 +146,22 @@ static void CheckPeople(void) {
+         HCheck(a && b && c && a.clothVariant==1 && c.clothVariant==2);
+         SCNSkinner *x=SkinOf(a), *y=SkinOf(b), *z=SkinOf(c);
+         HCheck(x!=y && x.baseGeometry==y.baseGeometry && x.baseGeometry!=z.baseGeometry);
++        CheckDyePalette(x.baseGeometry,look,1);
++        CheckDyePalette(z.baseGeometry,look,2);
+         HCheck(x.bones.count && x.bones.count==y.bones.count);
+         for (NSUInteger i=0;i<x.bones.count;++i) HCheck(x.bones[i]!=y.bones[i]);
+         HCheck([x.boneWeights.data isEqual:y.boneWeights.data] && [x.boneIndices.data isEqual:z.boneIndices.data]);
+         id mask=[x.baseGeometry.firstMaterial valueForKey:@"dyeMask"];
+         HCheck(mask && mask==[z.baseGeometry.firstMaterial valueForKey:@"dyeMask"]);
++        SCNMaterialProperty *property=mask;
++        if (MTLCreateSystemDefaultDevice()) {
++            id<MTLTexture> tex=property.contents;
++            HCheck([tex conformsToProtocol:@protocol(MTLTexture)]);
++            HCheck(tex.pixelFormat==MTLPixelFormatA8Unorm && tex.width==256 && tex.height==256);
++            HCheck(tex.mipmapLevelCount==9);
++        }
++        HCheck(property.mipFilter==SCNFilterModeLinear && property.minificationFilter==SCNFilterModeLinear &&
++               property.magnificationFilter==SCNFilterModeLinear && property.wrapS==SCNWrapModeClamp && property.wrapT==SCNWrapModeClamp);
+         SCNNode *bone=x.bones.firstObject, *other=y.bones.firstObject;
+         simd_float3 before=other.simdPosition;
+         bone.simdPosition+= (simd_float3){1,0,0};
+@@ -80,6 +172,6 @@ static void CheckPeople(void) {
+     printf("PASS %lu civilian appearances share meshes and dye masks with independent poses\n",(unsigned long)count);
+ }
+ int main(void) {
+-    @autoreleasepool { CheckCars(); CheckPeople(); }
++    @autoreleasepool { CheckCars(); CheckDeferredVehicleStates(); CheckPeople(); }
+     return 0;
+ }
+diff --git a/games/harbor-district/tests/VehicleFinishReview.m b/games/harbor-district/tests/VehicleFinishReview.m
+index eadb254..3020518 100644
+--- a/games/harbor-district/tests/VehicleFinishReview.m
++++ b/games/harbor-district/tests/VehicleFinishReview.m
+@@ -116,12 +116,12 @@ static void CheckPanelSigns(HVehicleArt *art) {
+             SCNMaterial *marked=body.materials.lastObject;
+             SCNMaterial *clean=Surface(far?plain.far:plain.near,@"Vehicle:body").firstMaterial;
+             HCheck([marked.shaderModifiers isEqual:clean.shaderModifiers]);
+-            HCheck([[marked valueForKey:@"signRect"] SCNVector3Value].z>0);
+-            HCheck([[clean valueForKey:@"signRect"] SCNVector3Value].z==0);
++            HCheck([[marked valueForKey:@"panelData"] SCNMatrix4Value].m13>0);
++            HCheck([[clean valueForKey:@"panelData"] SCNMatrix4Value].m13==0);
+             HCheck([marked valueForKey:@"companySign"]!=[clean valueForKey:@"companySign"]);
+             if (livery==4) {
+                 HCheck(body.materials.count==2);
+-                HCheck([[body.firstMaterial valueForKey:@"signRect"] SCNVector3Value].z==0);
++                HCheck([[body.firstMaterial valueForKey:@"panelData"] SCNMatrix4Value].m13==0);
+             }
+         }
+     }
+@@ -157,6 +157,13 @@ static void CheckMaterialSets(HVehicleArtLibrary *library,HCarModel *model,NSArr
+             ExactMaterialSharing(near,far);ExactTrim(near,Surface(b.near,@"Vehicle:molding"),colors[wear]);
+             ExactTrim(far,Surface(b.far,@"Vehicle:molding"),colors[wear]);
+             HCheck((near==trimNear)==(wear==2));
++            SCNMaterial *paint=Surface(a.near,@"Vehicle:body").firstMaterial;
++            SCNMatrix4 data=[[paint valueForKey:@"panelData"] SCNMatrix4Value];
++            HCheck(fabs(data.m44-wear/3.f)<1e-6);
++            if([paint.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]){
++                HCheck(data.m21<data.m22&&data.m23<data.m24);
++                HCheck(data.m31<data.m32&&data.m33<data.m34);
++            }
+         }
+         [art setLampPower:NO on:first];
+         ExactTrim(trimNear,Surface(first.near,@"Vehicle:molding"),0x545557);
+diff --git a/plugins/city/render/BuildingLight.m b/plugins/city/render/BuildingLight.m
+index a99c34d..3cb64aa 100644
+--- a/plugins/city/render/BuildingLight.m
++++ b/plugins/city/render/BuildingLight.m
+@@ -75,9 +75,24 @@ static SCNMaterialProperty *CanopyVolume(LCCityMap *city) {
+     return [SCNMaterialProperty materialPropertyWithContents:texture];
+ }
+ 
++// The canopy transform is identical for the entire palette. A numeric
++// modifier argument costs a separate Metal buffer per material, whereas
++// all of these materials can bind the same immutable texture.
++static SCNMaterialProperty *CanopyRegion(id<MTLDevice> device,simd_float2 low,simd_float2 span) {
++    MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
++        width:1 height:1 mipmapped:NO];
++    descriptor.usage=MTLTextureUsageShaderRead;
++    id<MTLTexture> texture=[device newTextureWithDescriptor:descriptor];
++    if (!texture) return nil;
++    simd_float4 bounds=simd_make_float4(low,span);
++    [texture replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:&bounds bytesPerRow:sizeof(bounds)];
++    return [SCNMaterialProperty materialPropertyWithContents:texture];
++}
++
+ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials,LCCityMap *city) {
+     simd_float2 low=city.low, span=city.high-low;
+-    __block SCNMaterialProperty *volume=nil;
++    __block SCNMaterialProperty *volume=nil,*region=nil;
++    __block NSString *lighting=TreeLighting;
+     __block BOOL attempted=NO;
+     NSValue *bounds = [NSValue valueWithSCNVector4:SCNVector4Make(low.x,low.y,span.x,span.y)];
+     // Preserve identity sharing from the source palette. Never merge distinct
+@@ -89,7 +104,11 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
+         if ([source.lightingModelName isEqual:SCNLightingModelConstant]) return source;
+         if (!attempted) {
+             attempted=YES;
+-            @autoreleasepool { volume=CanopyVolume(city); }
++            @autoreleasepool {
++                volume=CanopyVolume(city);
++                if (volume) region=CanopyRegion([(id<MTLTexture>)volume.contents device],low,span);
++                if (region) lighting=[@"\nfloat4 treeShadeBounds = canopyRegion.read(uint2(0));\n" stringByAppendingString:TreeLighting];
++            }
+         }
+         if (!volume) return source;
+         SCNMaterial *material=[litBySource objectForKey:source];
+@@ -97,10 +116,12 @@ NSArray<SCNMaterial *> *LCBuildingLightPalette(NSArray<SCNMaterial *> *materials
+         material = [source copy];
+         NSMutableDictionary *modifiers = [material.shaderModifiers mutableCopy] ?: [NSMutableDictionary dictionary];
+         modifiers[SCNShaderModifierEntryPointSurface] = LCShaderExtension(modifiers[SCNShaderModifierEntryPointSurface],
+-            @"#pragma arguments",@"texture3d<float> treeShade;\nfloat4 treeShadeBounds;",TreeLighting);
++            @"#pragma arguments",region ? @"texture3d<float> treeShade;\ntexture2d<float> canopyRegion;" :
++                @"texture3d<float> treeShade;\nfloat4 treeShadeBounds;",lighting);
+         material.shaderModifiers = modifiers;
+         [material setValue:volume forKey:@"treeShade"];
+-        [material setValue:bounds forKey:@"treeShadeBounds"];
++        if (region) [material setValue:region forKey:@"canopyRegion"];
++        else [material setValue:bounds forKey:@"treeShadeBounds"];
+         [litBySource setObject:material forKey:source];
+         return material;
+     }];
+diff --git a/plugins/city/render/CityMapRenderer.m b/plugins/city/render/CityMapRenderer.m
+index 9c4dd51..a9a8ab5 100644
+--- a/plugins/city/render/CityMapRenderer.m
++++ b/plugins/city/render/CityMapRenderer.m
+@@ -249,6 +249,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     SCNNode *_fragments,*_node;
+     NSMutableArray<SCNNode *> *_tunnelLights;
+     NSHashTable<SCNMaterial *> *_nightWindows,*_nightMarquees,*_skyReflection;
++    NSHashTable<SCNMaterial *> *_photoWindows[2];
+     float _windowStrength,_reflectionStrength;
+     float _foliageNight;
+     simd_float3 _lastEye;
+@@ -320,6 +321,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+         return [receivers containsIndex:index] ? [occlusion receiverForSurface:surface] : surface;
+     }];
+     _nightWindows=[NSHashTable weakObjectsHashTable];
++    for(int repeat=0;repeat<2;repeat++) _photoWindows[repeat]=[NSHashTable weakObjectsHashTable];
+     _nightMarquees=[NSHashTable weakObjectsHashTable];
+     _skyReflection=[NSHashTable weakObjectsHashTable];
+     _reflectionStrength=1;
+@@ -345,7 +347,12 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+ // receiver immediately, without retaining material graphs from retired cells.
+ - (void)registerLighting:(SCNMaterial *)material {
+     NSString *surface=material.shaderModifiers[SCNShaderModifierEntryPointSurface];
+-    if ([surface containsString:@"nightWindows"]) {
++    if ([surface containsString:@"photoLighting"]) {
++        // Keep the authored UV mode when a cell arrives between clock ticks.
++        BOOL repeat=[[material valueForKey:@"photoLighting"] SCNVector3Value].y!=0;
++        [_photoWindows[repeat] addObject:material];
++        [material setValue:[NSValue valueWithSCNVector3:SCNVector3Make(_windowStrength,repeat,0)] forKey:@"photoLighting"];
++    } else if ([surface containsString:@"nightWindows"]) {
+         [_nightWindows addObject:material];
+         [material setValue:@(_windowStrength) forKey:@"nightWindows"];
+     }
+@@ -499,6 +506,10 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
+     _windowStrength=windows;
+     _reflectionStrength=reflection;
+     [_plants setNight:street];
++    for(int repeat=0;repeat<2;repeat++){
++        NSValue *lighting=[NSValue valueWithSCNVector3:SCNVector3Make(windows,repeat,0)];
++        for(SCNMaterial *material in _photoWindows[repeat]) [material setValue:lighting forKey:@"photoLighting"];
++    }
+     for (SCNMaterial *material in _nightWindows) [material setValue:@(windows) forKey:@"nightWindows"];
+     for (SCNMaterial *material in _nightMarquees) [material setValue:@(street) forKey:@"nightMarquee"];
+     for (SCNMaterial *material in _skyReflection) [material setValue:@(reflection) forKey:@"skyReflection"];
+diff --git a/plugins/city/render/CityMaterials.m b/plugins/city/render/CityMaterials.m
+index 3c3508b..2150217 100644
+--- a/plugins/city/render/CityMaterials.m
++++ b/plugins/city/render/CityMaterials.m
+@@ -291,9 +291,9 @@ static void SetSurface(SCNMaterial *material,NSString *surface) {
+ static NSString *const PhotoNightShader =
+     @"#pragma arguments\n"
+     @"texture2d<float> windowMask;\n"
+-    @"float windowMaskRepeat;\n"
+-    @"float nightWindows;\n"
++    @"float3 photoLighting;\n"
+     @"#pragma body\n"
++    @"float nightWindows=photoLighting.x, windowMaskRepeat=photoLighting.y;\n"
+     @"if (nightWindows > 0.001) {\n"
+     @"    constexpr sampler nearestWindow(filter::nearest,address::clamp_to_edge);\n"
+     @"    float2 uv = _surface.diffuseTexcoord;\n"
+@@ -317,8 +317,7 @@ static void ApplyPhotoNight(LCNightWindowMasks *masks,SCNMaterial *material,LCPh
+     SCNMaterialProperty *mask=[masks propertyForRecord:record fittedGrid:fit];
+     if (!mask) return;
+     [material setValue:mask forKey:@"windowMask"];
+-    [material setValue:@(fit!=nil ? 1.f : 0.f) forKey:@"windowMaskRepeat"];
+-    [material setValue:@0.f forKey:@"nightWindows"];
++    [material setValue:[NSValue valueWithSCNVector3:SCNVector3Make(0,fit!=nil,0)] forKey:@"photoLighting"];
+     SetSurface(material,PhotoNightShader);
+ }
+ 
+diff --git a/plugins/city/tests/DaylightReview.m b/plugins/city/tests/DaylightReview.m
+index ba521e8..c069ded 100644
+--- a/plugins/city/tests/DaylightReview.m
++++ b/plugins/city/tests/DaylightReview.m
+@@ -52,7 +52,9 @@ static void CheckLightFixtures(HWorld *world,HRenderer *view,LCDayState state,BO
+                 id<MTLTexture> tex=mask.contents;
+                 ReviewRequire([tex conformsToProtocol:@protocol(MTLTexture)] && tex.width==128 && tex.height==128,
+                     @"Measured photo mask lost at scene material copy");
+-                ReviewRequire(fabs([[m valueForKey:@"nightWindows"] floatValue]-state.windows)<.01f,@"Photo window lights disagree with clock");
++                SCNVector3 lighting=[[m valueForKey:@"photoLighting"] SCNVector3Value];
++                ReviewRequire(lighting.y==0||lighting.y==1,@"Invalid window mask wrap mode");
++                ReviewRequire(fabs(lighting.x-state.windows)<.01f,@"Photo window lights disagree with clock");
+             }
+             if (![m.name isEqual:@"lampLens"]) continue;
+             ReviewRequire(!shared || shared==m,@"Street lens not shared inside review scene");
