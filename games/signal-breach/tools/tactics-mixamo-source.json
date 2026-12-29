@@ -1,0 +1,23 @@
+{
+  "sourceProjectRevision": "6f8c6a0fc730ad67c0a6f2c45b56875485bfb390",
+  "sourceTable": "Harbor Mixamo source table; owner-authorized recovery only",
+  "license": "Adobe Mixamo project motion; not CC0",
+  "takes": {
+    "idle-male": {
+      "file": "mixamo-idle-male.usdz",
+      "catalogue": "Catwalk Idle 01 (Male Standing Idle 01)",
+      "sha256": "4ffe5f337d05448ab62ca415594d5bcba75d47b08a472cbea72a559a5f30ca04"
+    },
+    "run-male": {
+      "file": "mixamo-run-male.usdz",
+      "catalogue": "Standard Run (Standard Running)",
+      "sha256": "5253a6608e5d51e9164dbcba2c657984461c3a29cf703d0b79b3f5a6f9eaedc5"
+    }
+  },
+  "run": {
+    "take": "run-male",
+    "strides": 1,
+    "leftStance": 0.39692,
+    "metresPerSecond": 4.416632
+  }
+}

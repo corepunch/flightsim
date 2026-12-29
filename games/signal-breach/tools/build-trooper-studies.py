@@ -195,6 +195,7 @@ def atlas(model, layout, paint, sentry, index):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--paint",type=Path,required=True,help="2×3 source sheet arranged in study order")
+    parser.add_argument("--mixamo-cache",type=Path,required=True,help="authorized local cache with the SHA-256-pinned idle source package")
     parser.add_argument("--out",type=Path,required=True,help="separate review assets; never overwrites live models")
     parser.add_argument("--only",choices=STUDIES)
     args=parser.parse_args()
@@ -205,7 +206,7 @@ def main():
     sentry=Image.open(ART/"SentryPaint.png").convert("RGB")
     with tempfile.TemporaryDirectory(prefix="trooper-studies-") as directory:
         tmp=Path(directory)
-        idle=soldier.from_package(soldier.HARBOR/"mixamo-idle-male.usdz",tmp)
+        idle=soldier.from_package(soldier.source_package(args.mixamo_cache.expanduser().resolve(),"idle-male"),tmp)
         paths=soldier.attribute(idle,"joints")
         matrices=soldier.attribute(idle,"bindTransforms")
         doc=soldier.renamed(idle).rsplit("}",1)[0].replace('def SkelRoot "Actor"\n{\n',

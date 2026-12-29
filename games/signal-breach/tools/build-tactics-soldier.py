@@ -2,6 +2,7 @@
 """Fit the approved marine shells to the shared Mixamo tactics bind."""
 import argparse
 import ast
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -14,7 +15,7 @@ from cold_return_tactics import COMMON_ARMOR, CORPORAL_ARMOR, ARMOR_LIBRARY
 from enemy_mesh import ATLAS_SIZE, EnemyMesh, Island, Layout, add, cross, dot, rigid, scale, smooth_shell_sides, stage, sub, unit
 
 GAME = Path(__file__).resolve().parents[1]
-HARBOR = GAME.parent / "harbor-district/tools/characters/mixamo"
+SOURCE_CONTRACT = Path(__file__).with_name("tactics-mixamo-source.json")
 
 
 def attribute(text, key):
@@ -146,7 +147,19 @@ def qapply(q,p):
     return add(p,scale(cross(q[1:],add(cross(q[1:],p),scale(p,q[0]))),2))
 
 
-def run_contract(source, paths):
+def source_package(cache, name):
+    contract = json.loads(SOURCE_CONTRACT.read_text())
+    entry = contract["takes"][name]
+    path = cache / entry["file"]
+    if path.parent != cache or not path.is_file():
+        raise FileNotFoundError(f"Missing authorized Mixamo cache file: {entry['file']}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != entry["sha256"]:
+        raise ValueError(f"Mixamo cache hash changed for {entry['file']}")
+    return path
+
+
+def run_contract(source, paths, stride):
     """Check that the original gait repeats in place and preserves stance phase."""
     def samples(key):
         body=re.search(rf'{key}\.timeSamples\s*=\s*\{{([^}}]*)\}}',source)[1]
@@ -157,7 +170,6 @@ def run_contract(source, paths):
         return (a[0]*b[0]-dot(u,v),*add(add(scale(v,a[0]),scale(u,b[0])),cross(u,v)))
 
     rotations,translations=map(samples,("rotations","translations"))
-    stride=json.loads((HARBOR/"motions.json").read_text())["male"]["run"]
     parents=[paths.index(p.rsplit("/",1)[0]) if "/" in p else -1 for p in paths]
     ids={p.rsplit("/",1)[-1]:i for i,p in enumerate(paths)}
     if len(rotations)!=23 or len(translations)!=len(rotations) or any(
@@ -217,18 +229,22 @@ def attack(idle, paths):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out",type=Path,default=GAME/"data/people")
+    parser.add_argument("--mixamo-cache",type=Path,required=True,help="authorized local cache containing the two SHA-256-pinned source packages")
     parser.add_argument("--body-only",action="store_true",help="emit only the squad bodies")
     opts=parser.parse_args()
     opts.out.mkdir(exist_ok=True,parents=True)
+    cache = opts.mixamo_cache.expanduser().resolve()
+    contract = json.loads(SOURCE_CONTRACT.read_text())
+    stride = contract["run"]
     with tempfile.TemporaryDirectory(prefix="tactics-soldier-") as directory:
         tmp=Path(directory)
-        idle, move=(from_package(HARBOR/f"mixamo-{n}.usdz",tmp) for n in ("idle-male","run-male"))
+        idle, move=(from_package(source_package(cache, name),tmp) for name in ("idle-male","run-male"))
         paths=attribute(idle,"joints")
         matrices=attribute(idle,"bindTransforms")
         for field in ("joints","bindTransforms","restTransforms"):
             if attribute(idle,field)!=attribute(move,field):
                 raise ValueError(f"Cannot share a bind: {field} differs")
-        run_contract(move,paths)
+        run_contract(move,paths,stride)
         facing='    double xformOp:rotateY = 180\n    uniform token[] xformOpOrder = ["xformOp:rotateY"]\n'
 
         def write(slot,doc,files=()):
