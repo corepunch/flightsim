@@ -819,6 +819,10 @@ streaming counts, frame timings and memory over repeated trips. The
 [`textures` target](../../plugins/city/tests/route/texture_report.py) audits
 per-frame Metal residency, mip levels, uploads and duplicate texture data.
 A saved native run can verify all 121 frame hashes independently of timings.
+The [memory probe](../../plugins/city/tests/route/memory.py) records macOS
+footprint, live heap and Metal resource ownership through startup, motion
+and teardown. The native library uses offline Metal shaders and a typed
+material table. The `vertex-tests` target checks lossless local color tables.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
 by world simulation seconds. The game's `data/environment/time-of-day.json`

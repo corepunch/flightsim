@@ -13,7 +13,7 @@ direct := $(addprefix $(rcout)/direct/,RCDirectMain.o RCDirect.o RCPlanGeometry.
 plans := $(call objects,$(addprefix plugins/city/src/,TerrainPlan.m FootwayEdges.m RoadDetails.m)) $(build)/libLibertyBuildings.a
 shaders := $(addprefix $(rc)/,City.metal Cutout.metal Packed.metal) plugins/sky/shaders/HorizonTileSky.metal
 -include $(author:.o=.d) $(direct:.o=.d) $(hybrid:.o=.d)
-.PHONY: binaries views compare residency inventory pack inspect hybrid textures
+.PHONY: binaries views compare residency inventory pack inspect hybrid textures memory vertex-tests
 binaries: $(rcout)/native $(rcout)/game
 $(rcout)/game: $(review_dir)/review
 	@mkdir -p $(@D)
@@ -36,8 +36,10 @@ $(rcout)/direct/%.o: $(rc)/%.m $(rc)/Makefile
 $(rcout)/native: $(direct) $(plans) $(shaders)
 	@clang -framework Foundation -framework Metal $(direct) $(plans) -o $@
 	@if otool -L $@ | grep -q 'SceneKit'; then echo 'Unexpected SceneKit dependency'; exit 1; fi
-pack: $(rcout)/Pack/world.bin
-$(rcout)/Pack/world.bin: $(rcout)/cook $(addprefix games/harbor-district/data/maps/smena/,buildings.plan terrain.plan)
+pack: $(rcout)/Pack/City.metallib
+$(rcout)/Pack/City.metallib: $(rcout)/Pack/world.bin $(rc)/build-library.sh
+	@zsh $(rc)/build-library.sh $(@D)/CityLibrary.metal $@
+$(rcout)/Pack/world.bin: $(rcout)/cook $(shaders) $(addprefix games/harbor-district/data/maps/smena/,buildings.plan terrain.plan)
 	@HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525 $< games/harbor-district/data/maps/smena $(@D)
 views: binaries pack
 	@python3 $(rc)/compare.py --views-only
@@ -50,7 +52,16 @@ inventory: binaries pack
 inspect: pack
 	@python3 $(rc)/inspect_pack.py
 
-texture_run ?= $(rcout)/TextureRun
+memory: $(rcout)/native pack
+	@python3 $(rc)/memory.py
+
+vertex-tests: $(rcout)/vertex-tests
+	@$<
+
+$(rcout)/vertex-tests: $(rc)/RCVertexTests.m $(rcout)/direct/RCVertex.o $(rc)/Route.h
+	@clang -DRC_DIRECT -fobjc-arc -Wall -O2 -framework Foundation -framework Metal $< $(rcout)/direct/RCVertex.o -o $@
+
+texture_run ?= $(rcout)/MemoryRun
 textures: $(rcout)/native pack
 	@if [ -n "$(baseline)" ] && [ "$(baseline)" -ef "$(texture_run)" ]; then echo "Use a separate baseline directory"; exit 1; fi
 	@HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525 $(rcout)/native games/harbor-district/data/maps/smena "$(texture_run)" --textures

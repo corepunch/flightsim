@@ -136,11 +136,12 @@ static SCNMaterial *PaintedMetal(SCNMaterial *sheet, float base, float contrast)
     m.multiply.contentsTransform = sheet.diffuse.contentsTransform;
     m.multiply.mipFilter = SCNFilterModeLinear;
     m.multiply.maxAnisotropy = 8;
-    NSString *surface = [NSString stringWithFormat:
-        @"#pragma body\n"
+    NSString *surface =
+        @"#pragma arguments\nfloat3 paintGrain;\n#pragma body\n"
         @"float grain = dot(_surface.multiply.rgb, float3(0.2126,0.7152,0.0722));\n"
-        @"_surface.multiply.rgb = float3(clamp(%f + %f * grain, 0.25, 1.45));\n", base, contrast];
+        @"_surface.multiply.rgb = float3(clamp(paintGrain.x + paintGrain.y * grain, 0.25, 1.45));\n";
     m.shaderModifiers = @{SCNShaderModifierEntryPointSurface:surface};
+    [m setValue:[NSValue valueWithSCNVector3:SCNVector3Make(base,contrast,0)] forKey:@"paintGrain"];
     LCUseVertexVisibility(m,YES);
     return m;
 }

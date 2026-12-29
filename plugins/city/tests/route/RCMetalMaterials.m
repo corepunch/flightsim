@@ -1,22 +1,12 @@
 #import "Route.h"
 
 #ifdef RC_DIRECT
-@interface RCMetalMaterials ()
-@property(nonatomic, strong) id<MTLDevice> device;
-@property(nonatomic, strong) NSString *directory, *base;
-@property(nonatomic, strong) NSData *blob;
-@property(nonatomic, strong) NSArray<NSDictionary *> *materials, *textureRecords;
-@property(nonatomic, strong) NSMapTable<NSNumber *, id<MTLTexture>> *resident;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, id<MTLSamplerState>> *samplers;
-@property(nonatomic, strong) NSMutableDictionary<NSArray *, RCProgram *> *programs;
-@end
-
-static simd_float4 RCReadVector(NSArray *values) {
-    return (simd_float4){[values[0] floatValue], [values[1] floatValue],
-                         [values[2] floatValue], [values[3] floatValue]};
+// MARK: - Fixed-width bindings
+static void MaterialCheck(BOOL valid,NSString *reason) {
+    if (!valid) [NSException raise:@"CityMaterial" format:@"%@",reason];
 }
 
-static MTLSamplerAddressMode RCAddress(NSUInteger wrap) {
+static MTLSamplerAddressMode RCAddress(uint8_t wrap) {
     switch (wrap) {
         case 2: return MTLSamplerAddressModeRepeat;
         case 4: return MTLSamplerAddressModeMirrorRepeat;
@@ -25,180 +15,192 @@ static MTLSamplerAddressMode RCAddress(NSUInteger wrap) {
     }
 }
 
-// Only independent, implicitly sampled diffuse maps may drop fine mips.
-// Keep other maps, alpha-tested casters and shared recipes at full size.
 typedef struct {
     simd_float2 step;
     float pixels;
-    uint8_t limit,base,coarserFrames,life;
+    uint8_t base,coarserFrames,bound,history;
 } RCMipDemand;
 
 @implementation RCMetalMaterials {
+    id<MTLDevice> _device;
+    NSData *_table,*_blob;
+    RCPMaterialHeader _count;
+    const RCPTexture *_records;
+    const RCPPipeline *_programs;
+    const RCPSampler *_sampling;
+    const RCPMaterial *_materials;
+    const uint16_t *_maps;
     RCMipDemand *_demand;
-    RCSurface *__strong *_surfaces;
-    RCDrawState *_states;
+    RCProgram *__strong *_pipelines;
+    id<MTLSamplerState> __strong *_samplers;
+    id<MTLTexture> __strong *_textures;
+    uint8_t *_life;
     uint64_t _uploadedBytes,_uploadCount;
 }
 
 - (void)dealloc {
-    if (_surfaces)
-        for (NSUInteger i=0;i<_materials.count;i++) _surfaces[i]=nil;
-    free(_surfaces);
-    free(_states);
-    free(_demand);
+    if (_textures) for (unsigned i=0;i<_count.textures;i++) _textures[i]=nil;
+    if (_pipelines) for (unsigned i=0;i<_count.programs;i++) _pipelines[i]=nil;
+    if (_samplers) for (unsigned i=0;i<_count.samplers;i++) _samplers[i]=nil;
+    free(_textures); free(_pipelines); free(_samplers);
+    free(_demand); free(_life);
 }
 
-- (instancetype)initWithDevice:(id<MTLDevice>)device
-                         queue:(id<MTLCommandQueue> __unused)queue
-                     directory:(NSString *)directory {
-    if (!(self = [super init])) return nil;
-    _device = device;
-    _directory = [directory copy];
-    _resident = [NSMapTable strongToWeakObjectsMapTable];
-    _samplers = [NSMutableDictionary dictionary];
-    _programs = [NSMutableDictionary dictionary];
-
-    NSError *error = nil;
-    NSString *manifestPath = [directory stringByAppendingPathComponent:@"materials.plist"];
-    NSData *plist = [NSData dataWithContentsOfFile:manifestPath];
-    NSDictionary *manifest = plist ?
-        [NSPropertyListSerialization propertyListWithData:plist
-                                                  options:NSPropertyListImmutable
-                                                   format:NULL
-                                                    error:&error] : nil;
-    if (![manifest isKindOfClass:NSDictionary.class] ||
-        [manifest[@"version"] unsignedIntValue] != 1) {
-        [NSException raise:@"CityMaterial" format:@"Invalid material pack: %@", error.localizedDescription];
+- (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory {
+    if (!(self=[super init])) return nil;
+    _device=device;
+    NSError *error=nil;
+    NSURL *url=[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"City.metallib"]];
+    _library=[device newLibraryWithURL:url error:&error];
+    MaterialCheck(_library!=nil,error.localizedDescription ?: @"Missing city shader library");
+    _blob=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"textures.bin"]
+                                options:NSDataReadingMappedAlways error:&error];
+    MaterialCheck(_blob!=nil,error.localizedDescription ?: @"Missing city textures");
+    @autoreleasepool {
+        NSData *data=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"materials.bin"]
+                                           options:NSDataReadingMappedAlways error:&error];
+        MaterialCheck(data.length>=sizeof(_count),@"Missing city material table");
+        memcpy(&_count,data.bytes,sizeof(_count));
+        MaterialCheck(_count.magic==RCPMaterialMagic && _count.materials && _count.textures &&
+                      _count.samplers && _count.programs && _count.uniforms,@"Invalid material header");
+        NSUInteger bytes=_count.textures*sizeof(RCPTexture)+_count.programs*sizeof(RCPPipeline)+
+            _count.samplers*sizeof(RCPSampler)+_count.materials*sizeof(RCPMaterial)+_count.maps*sizeof(uint16_t);
+        NSUInteger offset=(sizeof(_count)+bytes+15)&~(NSUInteger)15;
+        MaterialCheck(data.length==offset+_count.uniforms*sizeof(RCUniforms),@"Invalid material file size");
+        _table=[NSData dataWithBytes:(const uint8_t *)data.bytes+sizeof(_count) length:bytes];
+        _records=_table.bytes;
+        _programs=(const RCPPipeline *)(_records+_count.textures);
+        _sampling=(const RCPSampler *)(_programs+_count.programs);
+        _materials=(const RCPMaterial *)(_sampling+_count.samplers);
+        _maps=(const uint16_t *)(_materials+_count.materials);
+        const RCUniforms *values=(const RCUniforms *)((const uint8_t *)data.bytes+offset);
+        // All bindings are immutable before the first command. Discrete Mac
+        // GPUs require 256-byte constant offsets, Apple GPUs use 16 here.
+        NSUInteger align=[device supportsFamily:MTLGPUFamilyApple1] ? 16 : 256;
+        _uniformStride=(sizeof(RCUniforms)+align-1)&~(align-1);
+        _uniforms=[device newBufferWithLength:_uniformStride*_count.uniforms options:MTLResourceStorageModeShared];
+        MaterialCheck(_uniforms!=nil,@"Cannot allocate city constants");
+        for (unsigned i=0;i<_count.uniforms;i++)
+            memcpy((uint8_t *)_uniforms.contents+i*_uniformStride,values+i,sizeof(*values));
+        _textures=(id<MTLTexture> __strong *)calloc(_count.textures,sizeof(*_textures));
+        _life=calloc(_count.textures,1);
+        _demand=calloc(_count.materials,sizeof(*_demand));
+        _pipelines=(RCProgram *__strong *)calloc(_count.programs,sizeof(*_pipelines));
+        _samplers=(id<MTLSamplerState> __strong *)calloc(_count.samplers,sizeof(*_samplers));
+        MaterialCheck(_textures && _life && _demand && _pipelines && _samplers,@"Cannot allocate material bindings");
+        for (unsigned i=0;i<_count.maps;i++) MaterialCheck(_maps[i]<_count.textures,@"Invalid texture index");
+        for (unsigned i=0;i<_count.materials;i++) {
+            RCPMaterial m=_materials[i];
+            MaterialCheck(m.mapCount && m.firstMap+m.mapCount<=_count.maps && m.sampler<_count.samplers &&
+                          m.pipeline<_count.programs && m.uniforms<_count.uniforms,@"Invalid material reference");
+            if (!m.mipLimit) continue;
+            RCPTexture t=_records[_maps[m.firstMap]];
+            MaterialCheck(t.width && t.height && t.type==MTLTextureType2D && m.mipLimit<t.mips &&
+                          m.mipLimit<=__builtin_ctz(t.width|t.height),@"Invalid mip range");
+            const RCUniforms *u=values+m.uniforms;
+            _demand[i].step=(simd_float2){1.f/(t.width*fabsf(u->uv0.x)),1.f/(t.height*fabsf(u->uv1.y))};
+        }
     }
-    _materials = manifest[@"materials"];
-    _states=calloc(_materials.count,sizeof(*_states));
-    _surfaces=(RCSurface *__strong *)calloc(_materials.count,sizeof(*_surfaces));
-    _demand=calloc(_materials.count,sizeof(*_demand));
-    if (!_states || !_surfaces || !_demand)
-        [NSException raise:@"CityMaterial" format:@"Cannot allocate material table"];
-    _textureRecords = manifest[@"textures"];
-    NSCountedSet *refs=[NSCountedSet set];
-    for (NSDictionary *r in _materials) [refs addObjectsFromArray:r[@"maps"]];
-    for (NSUInteger i=0;i<_materials.count;i++) {
-        NSDictionary *r=_materials[i];
-        MTLCullMode cull=[r[@"doubleSided"] boolValue] ? MTLCullModeNone :
-            [r[@"cullFront"] boolValue] ? MTLCullModeFront : MTLCullModeBack;
-        _states[i]=(RCDrawState){(uint8_t)cull,[r[@"blend"] boolValue],[r[@"alphaTest"] boolValue]};
-        NSNumber *map=r[@"maps"][0];
-        if ([refs countForObject:map]!=1 || ![r[@"mip"] boolValue] || _states[i].alphaTest) continue;
-        // The coverage bound assumes unmodified positions and UVs, and
-        // only the implicit albedo sample in City.metal. Unknown uses opt out.
-        NSDictionary *stages=r[@"stages"];
-        NSString *geometry=[stages[@"geometry"] stringByReplacingOccurrencesOfString:@"_geometry.color" withString:@""];
-        if ([geometry containsString:@"_geometry"] || [stages[@"surface"] containsString:@"albedo"] ||
-            [stages[@"fragment"] containsString:@"albedo"] || [stages[@"lighting"] containsString:@"albedo"]) continue;
-        NSDictionary *t=_textureRecords[map.unsignedIntegerValue];
-        if ([t[@"type"] intValue]!=MTLTextureType2D || [t[@"mips"] intValue]<2) continue;
-        uint32_t w=[t[@"width"] unsignedIntValue],h=[t[@"height"] unsignedIntValue];
-        simd_float4 u=RCReadVector(r[@"uv0"]),v=RCReadVector(r[@"uv1"]);
-        if (!w || !h || !u.x || !v.y || u.y || v.x) continue;
-        // Exact halving keeps normalized texture coordinates and derivatives
-        // aligned even for non-square or non-power-of-two photographs.
-        _demand[i].limit=MIN(__builtin_ctz(w|h),[t[@"mips"] intValue]-1);
-        if (_demand[i].limit)
-            _demand[i].step=(simd_float2){1.f/(w*fabsf(u.x)),1.f/(h*fabsf(v.y))};
-    }
-    NSString *blobPath = [directory stringByAppendingPathComponent:@"textures.bin"];
-    _blob = [NSData dataWithContentsOfFile:blobPath options:NSDataReadingMappedAlways error:&error];
-    if (!_blob) [NSException raise:@"CityMaterial" format:@"Missing texture payload: %@", error.localizedDescription];
-
-    _base = [NSString stringWithContentsOfFile:@"plugins/city/tests/route/City.metal"
-                                      encoding:NSUTF8StringEncoding error:&error];
-    if (!_base.length) [NSException raise:@"CityMaterial" format:@"Missing direct city shader: %@", error.localizedDescription];
-    NSString *packed = [NSString stringWithContentsOfFile:@"plugins/city/tests/route/Packed.metal"
-                                                  encoding:NSUTF8StringEncoding error:&error];
-    if (!packed.length) [NSException raise:@"CityMaterial" format:@"Missing packed geometry shader: %@", error.localizedDescription];
-    _base = [packed stringByAppendingString:_base];
     return self;
 }
 
-- (id<MTLTexture>)texture:(uint32_t)textureID {
-    return [self texture:textureID baseMip:0];
-}
-
-- (id<MTLTexture>)texture:(uint32_t)textureID baseMip:(NSUInteger)base {
-    if (textureID == UINT32_MAX || textureID >= _textureRecords.count) return nil;
-    NSNumber *key = @(textureID);
-    id<MTLTexture> resident = [_resident objectForKey:key];
-    NSDictionary *record = _textureRecords[textureID];
-    if (resident && resident.mipmapLevelCount+base==[record[@"mips"] unsignedIntegerValue]) return resident;
-    MTLTextureType type = [record[@"type"] unsignedIntegerValue];
-    MTLPixelFormat format = [record[@"format"] unsignedIntegerValue];
-    NSUInteger width = [record[@"width"] unsignedIntegerValue];
-    NSUInteger height = [record[@"height"] unsignedIntegerValue];
-    NSUInteger depth = [record[@"depth"] unsignedIntegerValue];
-    NSUInteger arrayLength = [record[@"arrayLength"] unsignedIntegerValue];
-    NSUInteger mipCount = [record[@"mips"] unsignedIntegerValue];
-    if (base>=mipCount || (base && (type!=MTLTextureType2D || !(width>>base) || !(height>>base))))
-        [NSException raise:@"CityMaterial" format:@"Invalid first mip for texture %u",textureID];
-    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor new];
-    descriptor.textureType = type;
-    descriptor.pixelFormat = format;
-    descriptor.width = width >> base;
-    descriptor.height = height >> base;
-    descriptor.depth = depth;
-    descriptor.arrayLength = arrayLength;
-    descriptor.mipmapLevelCount = mipCount-base;
-    descriptor.usage = MTLTextureUsageShaderRead;
-    descriptor.storageMode = MTLStorageModeShared;
-    id<MTLTexture> texture = [_device newTextureWithDescriptor:descriptor];
-    if (!texture) [NSException raise:@"CityMaterial" format:@"Could not allocate texture %u", textureID];
-
-    uint64_t fileOffset = [record[@"offset"] unsignedLongLongValue];
-    uint64_t fileLength = [record[@"length"] unsignedLongLongValue];
-    if (fileOffset > _blob.length || fileLength > _blob.length - fileOffset) {
-        [NSException raise:@"CityMaterial" format:@"Texture %u is outside the payload", textureID];
-    }
-    const uint8_t *source = (const uint8_t *)_blob.bytes + fileOffset;
-    NSUInteger sourceOffset = 0, skipped = 0;
-    NSUInteger block = MAX((NSUInteger)1, [record[@"block"] unsignedIntegerValue]);
-    NSUInteger bytesPerBlock = MAX((NSUInteger)1, [record[@"bytes"] unsignedIntegerValue]);
-    NSUInteger sliceCount = type == MTLTextureType3D ? 1 :
-        (type == MTLTextureTypeCube ? 6 : (type == MTLTextureTypeCubeArray ? arrayLength * 6 : arrayLength));
-
-    for (NSUInteger mip = 0; mip < mipCount; mip++) {
-        NSUInteger mipWidth = MAX((NSUInteger)1, width >> mip);
-        NSUInteger mipHeight = MAX((NSUInteger)1, height >> mip);
-        NSUInteger mipDepth = MAX((NSUInteger)1, depth >> mip);
-        NSUInteger rowBytes = ((mipWidth + block - 1) / block) * bytesPerBlock;
-        NSUInteger imageBytes = rowBytes * ((mipHeight + block - 1) / block);
-        NSUInteger images = type == MTLTextureType3D ? mipDepth : 1;
-        MTLRegion region = MTLRegionMake3D(0, 0, 0, mipWidth, mipHeight, images);
-        NSUInteger payloadBytes = imageBytes * images;
-        for (NSUInteger slice=0;slice<sliceCount;slice++) {
-            if (sourceOffset>fileLength || payloadBytes>fileLength-sourceOffset)
-                [NSException raise:@"CityMaterial" format:@"Texture %u has a truncated mip or slice",textureID];
-            if (mip<base) skipped+=payloadBytes;
-            else [texture replaceRegion:region mipmapLevel:mip-base slice:slice withBytes:source+sourceOffset
-                            bytesPerRow:rowBytes bytesPerImage:imageBytes];
-            sourceOffset+=payloadBytes;
+// MARK: - Immutable resources
+- (id<MTLTexture>)upload:(uint16_t)index base:(NSUInteger)base {
+    RCPTexture r=_records[index];
+    MaterialCheck(r.width && r.height && r.depth && r.block && r.bytes && base<r.mips && r.mips<=16 &&
+                  (uint64_t)r.offset+r.length<=_blob.length,@"Invalid texture range");
+    MTLTextureDescriptor *d=[MTLTextureDescriptor new];
+    d.textureType=r.type;
+    d.pixelFormat=r.format;
+    d.width=r.width>>base;
+    d.height=r.height>>base;
+    d.depth=r.depth;
+    d.arrayLength=r.arrayLength;
+    d.mipmapLevelCount=r.mips-base;
+    d.usage=MTLTextureUsageShaderRead;
+    d.storageMode=MTLStorageModeShared;
+    id<MTLTexture> texture=[_device newTextureWithDescriptor:d];
+    MaterialCheck(texture!=nil,@"Cannot allocate city texture");
+    const uint8_t *source=(const uint8_t *)_blob.bytes+r.offset;
+    NSUInteger slices=r.type==MTLTextureTypeCube ? 6 : r.arrayLength;
+    NSUInteger offset=0;
+    for (unsigned level=0;level<r.mips;level++) {
+        NSUInteger w=MAX(1,r.width>>level),h=MAX(1,r.height>>level),z=MAX(1,r.depth>>level);
+        NSUInteger row=((w+r.block-1)/r.block)*r.bytes;
+        NSUInteger image=row*((h+r.block-1)/r.block);
+        for (NSUInteger slice=0;slice<slices;slice++) {
+            MaterialCheck(offset+image*z<=r.length,@"Truncated texture payload");
+            if (level>=base) {
+                [texture replaceRegion:MTLRegionMake3D(0,0,0,w,h,z) mipmapLevel:level-base slice:slice
+                             withBytes:source+offset bytesPerRow:row bytesPerImage:image];
+                _uploadedBytes+=image*z;
+            }
+            offset+=image*z;
         }
     }
-    if (sourceOffset != fileLength) {
-        [NSException raise:@"CityMaterial" format:@"Texture %u payload length mismatch", textureID];
-    }
-    _uploadedBytes+=fileLength-skipped;
+    MaterialCheck(offset==r.length,@"Incorrect texture payload length");
     _uploadCount++;
-    [_resident setObject:texture forKey:key];
     return texture;
 }
 
-// The depth-only path needs winding and cutout state, never the wall
-// photographs or their other maps. Resolve GPU bindings on the first read.
-- (RCDrawState)state:(uint32_t)materialID {
-    if (materialID>=_materials.count)
-        [NSException raise:@"CityMaterial" format:@"Invalid material ID %u",materialID];
-    return _states[materialID];
+- (id<MTLTexture>)texture:(uint32_t)textureID {
+    MaterialCheck(textureID<_count.textures,@"Invalid world texture");
+    if (!_textures[textureID]) _textures[textureID]=[self upload:(uint16_t)textureID base:0];
+    _life[textureID]=UINT8_MAX; // The sky owns this texture for the lifetime of the world.
+    return _textures[textureID];
+}
+
+- (id<MTLSamplerState>)newSampler:(RCPSampler)s {
+    MTLSamplerDescriptor *d=[MTLSamplerDescriptor new];
+    d.sAddressMode=RCAddress(s.wrapS);
+    d.tAddressMode=RCAddress(s.wrapT);
+    d.minFilter=d.magFilter=MTLSamplerMinMagFilterLinear;
+    if (s.mip) d.mipFilter=MTLSamplerMipFilterLinear;
+    d.maxAnisotropy=s.anisotropy;
+    id<MTLSamplerState> sampler=[_device newSamplerStateWithDescriptor:d];
+    MaterialCheck(sampler!=nil,@"Invalid city sampler");
+    return sampler;
+}
+
+- (RCProgram *)newProgram:(RCPPipeline)p {
+    RCPFunctions f=p.functions;
+    MTLRenderPipelineDescriptor *d=[MTLRenderPipelineDescriptor new];
+    d.vertexFunction=[_library newFunctionWithName:[NSString stringWithFormat:@"cityVertex%u",f.vertex]];
+    d.fragmentFunction=[_library newFunctionWithName:[NSString stringWithFormat:@"cityPixel%u",f.fragment]];
+    d.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
+    MTLRenderPipelineColorAttachmentDescriptor *color=d.colorAttachments[0];
+    color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
+    if (p.blend) {
+        color.blendingEnabled=YES;
+        color.sourceRGBBlendFactor=color.sourceAlphaBlendFactor=MTLBlendFactorOne;
+        color.destinationRGBBlendFactor=color.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
+    }
+    NSError *error=nil;
+    RCProgram *program=[RCProgram new];
+    program->pipeline=[_device newRenderPipelineStateWithDescriptor:d error:&error];
+    MaterialCheck(program->pipeline!=nil,error.localizedDescription ?: @"Missing color pipeline");
+    if (f.cutout!=UINT16_MAX) {
+        for (unsigned i=0;i<_count.programs;i++) if (_pipelines[i] && _programs[i].functions.cutout==f.cutout) {
+            program->cutout=_pipelines[i]->cutout;
+            return program;
+        }
+        MTLRenderPipelineDescriptor *shadow=[MTLRenderPipelineDescriptor new];
+        shadow.vertexFunction=[_library newFunctionWithName:@"cutoutVertex"];
+        shadow.fragmentFunction=[_library newFunctionWithName:[NSString stringWithFormat:@"cutoutPixel%u",f.cutout]];
+        shadow.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
+        program->cutout=[_device newRenderPipelineStateWithDescriptor:shadow error:&error];
+        MaterialCheck(program->cutout!=nil,error.localizedDescription ?: @"Missing cutout pipeline");
+    }
+    return program;
+}
+
+// MARK: - Per-frame demand
+- (RCPMaterial)material:(uint32_t)materialID {
+    return _materials[materialID]; // All part IDs are checked by BindLayout before submission.
 }
 
 - (simd_float2)uvPerTexel:(uint32_t)materialID {
-    if (materialID>=_materials.count)
-        [NSException raise:@"CityMaterial" format:@"Invalid material ID %u",materialID];
+    MaterialCheck(materialID<_count.materials,@"Invalid material ID");
     return _demand[materialID].step;
 }
 
@@ -206,125 +208,95 @@ typedef struct {
     _demand[materialID].pixels=fmaxf(pixels,_demand[materialID].pixels);
 }
 
-// Do not re-upload a page when the camera briefly crosses a visibility
-// or mip threshold. Finer requests always take effect on this frame.
-// End-of-frame aging includes the binding frame. Zero means evicted.
-enum { KeepFrames=3, BoundThisFrame=KeepFrames+2 };
+enum { KeepFrames=3 };
 
-- (RCSurface *)surface:(uint32_t)materialID {
+// The projected footprint still changes behind a building. Advance the
+// hysteresis without uploading an invisible page. On re-entry this yields
+// exactly the level that the same unoccluded camera route would request.
+static uint8_t RequestedMip(RCMipDemand *mip,uint8_t limit) {
+    float pixels=mip->pixels;
+    unsigned base=0;
+    while (pixels>0 && pixels<=.25f && base<limit) { pixels*=2; base++; }
+    if (mip->history && base>mip->base && ++mip->coarserFrames<=KeepFrames)
+        base=mip->base;
+    else mip->coarserFrames=0;
+    mip->history=KeepFrames+2;
+    return mip->base=(uint8_t)base;
+}
+
+- (RCBindings)bindings:(uint32_t)materialID shadow:(BOOL)shadow {
+    RCPMaterial m=_materials[materialID];
     RCMipDemand *mip=_demand+materialID;
-    if (mip->life==BoundThisFrame) return _surfaces[materialID];
-    mip->life=BoundThisFrame;
-    RCSurface *surface=_surfaces[materialID];
-    if (mip->limit) {
-        // Leave at least one full mip of slack for filtering at a transition.
-        unsigned base=0;
-        float pixels=mip->pixels;
-        while (pixels>0 && pixels<=.25f && base<mip->limit) { pixels*=2; base++; }
-        if (surface && surface->maps && base>mip->base && ++mip->coarserFrames<=KeepFrames)
-            return surface;
-        mip->coarserFrames=0;
-        if (base!=mip->base) {
-            if (surface) surface->maps=nil;
-            mip->base=base;
+    const uint16_t *maps=_maps+m.firstMap;
+    unsigned required=shadow ? 1 : m.mapCount;
+    if (mip->bound<required) {
+        if (!_pipelines[m.pipeline]) _pipelines[m.pipeline]=[self newProgram:_programs[m.pipeline]];
+        if (!_samplers[m.sampler]) _samplers[m.sampler]=[self newSampler:_sampling[m.sampler]];
+        if (m.mipLimit) {
+            uint8_t level=RequestedMip(mip,m.mipLimit);
+            uint16_t map=maps[0];
+            if (_textures[map] && _textures[map].mipmapLevelCount!=_records[map].mips-level)
+                _textures[map]=nil; // Only exclusive diffuse maps can stream.
         }
+        for (unsigned j=mip->bound;j<required;j++) {
+            uint16_t map=maps[j];
+            if (!_textures[map]) _textures[map]=[self upload:map base:j ? 0 : mip->base];
+            if (_life[map]!=UINT8_MAX) _life[map]=KeepFrames+2;
+        }
+        mip->bound=(uint8_t)required;
     }
-    if (surface && surface->maps) return surface;
-    NSDictionary *recipe=_materials[materialID];
-    if (!surface) {
-        surface=[self prepare:recipe material:materialID];
-        _surfaces[materialID]=surface;
-    }
-    NSMutableArray *maps = [NSMutableArray arrayWithCapacity:[recipe[@"maps"] count]];
-    for (NSNumber *textureID in recipe[@"maps"]) {
-        id<MTLTexture> map = [self texture:textureID.unsignedIntValue baseMip:maps.count ? 0 : mip->base];
-        if (!map) [NSException raise:@"CityMaterial" format:@"Missing texture %@", textureID];
-        [maps addObject:map];
-    }
-    surface->maps = maps;
-    return surface;
+    RCProgram *program=_pipelines[m.pipeline];
+    return (RCBindings){program->pipeline,program->cutout,_samplers[m.sampler],maps,_textures};
 }
 
-- (RCSurface *)prepare:(NSDictionary *)recipe material:(uint32_t)materialID {
-    NSDictionary *stages = recipe[@"stages"];
-    NSNumber *blend = recipe[@"blend"];
-    NSArray *programKey = @[stages, blend];
-    RCProgram *program = _programs[programKey];
-    if (!program) {
-        program = [RCShader compileDevice:_device base:_base modifiers:stages blend:blend.boolValue
-                                    label:[NSString stringWithFormat:@"City material %u", materialID]
-                                   direct:YES];
-        _programs[programKey] = program;
-    }
-
-    RCSurface *surface = [RCSurface new];
-    surface->pipeline = program->pipeline;
-    surface->cutout = program->cutout;
-    surface->blend = blend.boolValue;
-    surface->uniforms.tint = RCReadVector(recipe[@"tint"]);
-    surface->uniforms.ambient = RCReadVector(recipe[@"ambient"]);
-    surface->uniforms.multiply = RCReadVector(recipe[@"multiply"]);
-    surface->uniforms.emission = RCReadVector(recipe[@"emission"]);
-    surface->uniforms.uv0 = RCReadVector(recipe[@"uv0"]);
-    surface->uniforms.uv1 = RCReadVector(recipe[@"uv1"]);
-    surface->uniforms.params = RCReadVector(recipe[@"params"]);
-    NSArray *args = recipe[@"args"];
-    for (NSUInteger i = 0; i < MIN(args.count, 12); i++) {
-        surface->uniforms.args[i] = RCReadVector(args[i]);
-    }
-
-    NSString *samplerKey = [NSString stringWithFormat:@"%@|%@|%@|%@", recipe[@"wrapS"], recipe[@"wrapT"],
-                            recipe[@"mip"], recipe[@"anisotropy"]];
-    id<MTLSamplerState> sampler = _samplers[samplerKey];
-    if (!sampler) {
-        MTLSamplerDescriptor *descriptor = [MTLSamplerDescriptor new];
-        descriptor.sAddressMode = RCAddress([recipe[@"wrapS"] unsignedIntegerValue]);
-        descriptor.tAddressMode = RCAddress([recipe[@"wrapT"] unsignedIntegerValue]);
-        descriptor.minFilter = descriptor.magFilter = MTLSamplerMinMagFilterLinear;
-        if ([recipe[@"mip"] unsignedIntegerValue]) descriptor.mipFilter = MTLSamplerMipFilterLinear;
-        descriptor.maxAnisotropy = MIN(16, MAX(1, [recipe[@"anisotropy"] unsignedIntegerValue]));
-        sampler = [_device newSamplerStateWithDescriptor:descriptor];
-        _samplers[samplerKey] = sampler;
-    }
-    surface->sampler = sampler;
-    surface->writesDepth = [recipe[@"writesDepth"] boolValue];
-    return surface;
-}
-
-// Retain small immutable uniforms and pipeline state across evictions.
 - (void)endFrame {
-    for (NSUInteger i=0;i<_materials.count;i++) {
+    for (unsigned i=0;i<_count.materials;i++) {
         RCMipDemand *mip=_demand+i;
-        if (mip->life && !--mip->life) _surfaces[i]->maps=nil;
+        if (!mip->bound && mip->pixels>0 && _materials[i].mipLimit)
+            RequestedMip(mip,_materials[i].mipLimit);
+        if (mip->history) mip->history--;
+        mip->bound=0;
         mip->pixels=0;
     }
+    // Count the binding frame and the grace interval for each shared map.
+    for (unsigned i=0;i<_count.textures;i++)
+        if (_life[i] && _life[i]!=UINT8_MAX && !--_life[i]) _textures[i]=nil;
 }
 
+// MARK: - Read-only diagnostics
 - (NSDictionary *)textureAudit:(NSIndexSet *)color shadows:(NSIndexSet *)shadows sky:(uint32_t)sky {
     NSMutableDictionary *resident=[NSMutableDictionary dictionary],*bases=[NSMutableDictionary dictionary];
     NSMutableSet *bound=[NSMutableSet setWithObject:@(sky)],*casters=[NSMutableSet set];
     [color enumerateIndexesUsingBlock:^(NSUInteger i,BOOL *stop) {
-        [bound addObjectsFromArray:self->_materials[i][@"maps"]];
+        RCPMaterial m=self->_materials[i];
+        for (unsigned j=0;j<m.mapCount;j++) [bound addObject:@(self->_maps[m.firstMap+j])];
     }];
     [shadows enumerateIndexesUsingBlock:^(NSUInteger i,BOOL *stop) {
-        NSDictionary *recipe=self->_materials[i];
-        if ([recipe[@"alphaTest"] boolValue]) [casters addObject:recipe[@"maps"][0]];
+        RCPMaterial m=self->_materials[i];
+        if (m.flags&RCPCutout) [casters addObject:@(self->_maps[m.firstMap])];
     }];
-    for (NSNumber *key in _resident.keyEnumerator) {
-        id<MTLTexture> texture=[_resident objectForKey:key];
+    for (unsigned i=0;i<_count.textures;i++) {
+        id<MTLTexture> texture=_textures[i];
         if (!texture) continue;
-        resident[key.stringValue]=@(texture.allocatedSize);
-        NSUInteger base=[_textureRecords[key.unsignedIntegerValue][@"mips"] unsignedIntegerValue]-texture.mipmapLevelCount;
-        if (base) bases[key.stringValue]=@(base);
+        NSString *key=@(i).stringValue;
+        resident[key]=@(texture.allocatedSize);
+        NSUInteger base=_records[i].mips-texture.mipmapLevelCount;
+        if (base) bases[key]=@(base);
     }
     return @{@"resident":resident,@"baseMips":bases,@"uploadedTotalBytes":@(_uploadedBytes),
              @"textureUploadCount":@(_uploadCount),@"color":[bound.allObjects sortedArrayUsingSelector:@selector(compare:)],
              @"cutout":[casters.allObjects sortedArrayUsingSelector:@selector(compare:)]};
 }
 
+- (void)collectMemory:(RCPStats *)stats {
+    stats->uniforms=_uniforms.allocatedSize;
+    for (unsigned i=0;i<_count.programs;i++) stats->programs+=_pipelines[i]!=nil;
+    for (unsigned i=0;i<_count.textures;i++) stats->textureCount+=_textures[i]!=nil;
+}
+
 - (uint64_t)textureBytes {
-    uint64_t bytes = 0;
-    for (id<MTLTexture> texture in _resident.objectEnumerator) bytes += texture.allocatedSize;
+    uint64_t bytes=0;
+    for (unsigned i=0;i<_count.textures;i++) bytes+=_textures[i].allocatedSize;
     return bytes;
 }
 @end

@@ -31,10 +31,18 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
     Check(indexCount>0 && indexCount<=UINT32_MAX/width,@"Invalid generated index count");
     h.indexBytes=(uint32_t)(width*indexCount);
     NSUInteger vertexStart=sizeof(h)+h.partCount*sizeof(RCPPart);
-    NSUInteger indexStart=(vertexStart+count*h.stride+3)&~(NSUInteger)3;
-    uint8_t *out=allocate(indexStart+h.indexBytes);
-    memcpy(out,&h,sizeof(h));
-    RCWriteVertices(out+vertexStart,&h,position,normal,uv,color);
+    RCVertexPalette table=RCIndexColors(&h,color);
+    NSUInteger colorStart=(vertexStart+count*h.stride+3)&~(NSUInteger)3;
+    NSUInteger indexStart=colorStart+table.bytes;
+    uint8_t *out;
+    @try {
+        out=allocate(indexStart+h.indexBytes);
+        memcpy(out,&h,sizeof(h));
+        RCWriteVertices(out+vertexStart,&h,position,normal,uv,color,table.codes);
+        if (table.bytes) memcpy(out+colorStart,table.colors,table.bytes);
+    } @finally {
+        free(table.codes);
+    }
     RCPPart *parts=(RCPPart *)(out+sizeof(h));
     uint32_t cursor=0;
     for (LCMeshGroup *g in mesh.groups) {

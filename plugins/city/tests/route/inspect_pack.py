@@ -33,6 +33,13 @@ GROUPS = {"global": 0, "base": 1, "detail": 2, "procedural_buildings": 3,
 WIDE_UV, WHITE, HALF_COLOR, FLOAT_COLOR, BYTE_COLOR, GRAY = 1, 2, 4, 8, 16, 32
 MAGIC = 0x52435032
 U32_MAX = 0xFFFFFFFF
+MATERIAL_MAGIC = 0x314D4352
+MATERIAL_HEADER = struct.Struct("<I6H")
+NATIVE_TEXTURE = struct.Struct("<II5H4BH")
+NATIVE_PIPELINE = struct.Struct("<HHHBB")
+NATIVE_SAMPLER = struct.Struct("<4B")
+NATIVE_MATERIAL = struct.Struct("<HHH4B")
+NATIVE_UNIFORM = struct.Struct("<76f")
 
 
 class PackError(Exception):
@@ -57,10 +64,12 @@ def main() -> int:
     pack = args.pack.resolve()
     world_path, geometry_path = pack / "world.bin", pack / "geometry.bin"
     materials_path, textures_path = pack / "materials.plist", pack / "textures.bin"
+    native_materials_path, metallib_path = pack / "materials.bin", pack / "City.metallib"
     plans_path = pack / "plans.plist"
     input_root = root / "games/harbor-district/data/maps/smena"
     buildings_plan, terrain_plan = input_root / "buildings.plan", input_root / "terrain.plan"
-    for path in (world_path, geometry_path, materials_path, textures_path, plans_path, buildings_plan, terrain_plan):
+    for path in (world_path, geometry_path, materials_path, native_materials_path, metallib_path,
+                 textures_path, plans_path, buildings_plan, terrain_plan):
         require(path.is_file(), f"missing pack file: {path}")
 
     with materials_path.open("rb") as handle:
@@ -70,6 +79,7 @@ def main() -> int:
     materials = materials_doc.get("materials", [])
     textures = materials_doc.get("textures", [])
     require(isinstance(materials, list) and isinstance(textures, list), "invalid materials.plist tables")
+    material_binary_stats = validate_native_materials(materials_doc, native_materials_path, metallib_path)
     slots = {}
     for key in ("streets", "housing", "balconies"):
         blob = plans_doc.get(key)
@@ -341,6 +351,8 @@ def main() -> int:
                           "terrain_plan_input": terrain_plan.stat().st_size,
                           "input_plan_bytes": buildings_plan.stat().st_size + terrain_plan.stat().st_size,
                           "materials_plist": materials_path.stat().st_size,
+                          "materials_bin": native_materials_path.stat().st_size,
+                          "metallib": metallib_path.stat().st_size,
                           "pack_files_total": sum(p.stat().st_size for p in
                           (world_path, geometry_path, materials_path, textures_path, plans_path)),
                           "pack_and_input_configs_total": sum(p.stat().st_size for p in
@@ -369,6 +381,7 @@ def main() -> int:
                 "vertex_stride_histogram_meshes": dict(sorted(stride_hist.items(), key=lambda kv: int(kv[0]))),
                 "index_width_histogram_meshes": dict(sorted(index_width_hist.items(), key=lambda kv: int(kv[0]))),
                 "sampled_vertex_duplicates": top_samples,
+                "native_materials": material_binary_stats,
             }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(stats, indent=2, sort_keys=True) + "\n")
@@ -391,6 +404,181 @@ def decode_header(raw: bytes):
 
 def finite(value: float) -> bool:
     return value == value and abs(value) != float("inf")
+
+
+def native_uniform(recipe):
+    values = []
+    for key in ("tint", "ambient", "multiply", "emission", "uv0", "uv1", "params"):
+        vector = recipe.get(key)
+        require(isinstance(vector, list) and len(vector) == 4,
+                f"material recipe {key}: expected four uniform values")
+        values.extend(float(value) for value in vector)
+    args = recipe.get("args", [])
+    require(isinstance(args, list) and len(args) <= 12, "material recipe: invalid argument vectors")
+    for vector in args:
+        require(isinstance(vector, list) and len(vector) == 4,
+                "material recipe: argument must contain four values")
+        values.extend(float(value) for value in vector)
+    values.extend([0.0] * (4 * (12 - len(args))))
+    require(all(finite(value) for value in values), "material recipe: non-finite uniform")
+    try:
+        return NATIVE_UNIFORM.pack(*values)
+    except (OverflowError, struct.error) as error:
+        raise PackError(f"material recipe: uniform is outside float32 range: {error}") from error
+
+
+def validate_native_materials(manifest, table_path, library_path):
+    recipes, texture_recipes = manifest.get("materials"), manifest.get("textures")
+    require(manifest.get("version") == 1 and isinstance(recipes, list) and isinstance(texture_recipes, list),
+            "materials.plist: invalid native material manifest")
+    require(recipes and texture_recipes and len(recipes) < 0xFFFF and len(texture_recipes) < 0xFFFF,
+            "materials.plist: invalid native table counts")
+    raw = table_path.read_bytes()
+    require(len(raw) >= MATERIAL_HEADER.size, "materials.bin: truncated header")
+    magic, texture_count, program_count, sampler_count, material_count, map_count, uniform_count = \
+        MATERIAL_HEADER.unpack_from(raw)
+    require(magic == MATERIAL_MAGIC, f"materials.bin: bad magic {magic:#x}")
+    require((texture_count, material_count) == (len(texture_recipes), len(recipes)),
+            "materials.bin: texture/material counts differ from materials.plist")
+    require(program_count and sampler_count and uniform_count, "materials.bin: empty program/sampler/uniform table")
+    records_size = (texture_count * NATIVE_TEXTURE.size + program_count * NATIVE_PIPELINE.size +
+                    sampler_count * NATIVE_SAMPLER.size + material_count * NATIVE_MATERIAL.size + map_count * 2)
+    uniform_offset = (MATERIAL_HEADER.size + records_size + 15) & ~15
+    require(len(raw) == uniform_offset + uniform_count * NATIVE_UNIFORM.size,
+            f"materials.bin: size mismatch, expected {uniform_offset + uniform_count * NATIVE_UNIFORM.size}, found {len(raw)}")
+
+    cursor = MATERIAL_HEADER.size
+    texture_records = [NATIVE_TEXTURE.unpack_from(raw, cursor + i * NATIVE_TEXTURE.size)
+                       for i in range(texture_count)]
+    cursor += texture_count * NATIVE_TEXTURE.size
+    pipeline_records = [NATIVE_PIPELINE.unpack_from(raw, cursor + i * NATIVE_PIPELINE.size)
+                        for i in range(program_count)]
+    cursor += program_count * NATIVE_PIPELINE.size
+    sampler_records = [NATIVE_SAMPLER.unpack_from(raw, cursor + i * NATIVE_SAMPLER.size)
+                       for i in range(sampler_count)]
+    cursor += sampler_count * NATIVE_SAMPLER.size
+    material_records = [NATIVE_MATERIAL.unpack_from(raw, cursor + i * NATIVE_MATERIAL.size)
+                        for i in range(material_count)]
+    cursor += material_count * NATIVE_MATERIAL.size
+    maps = struct.unpack_from(f"<{map_count}H", raw, cursor) if map_count else ()
+    uniform_records = [raw[uniform_offset + i * NATIVE_UNIFORM.size:
+                          uniform_offset + (i + 1) * NATIVE_UNIFORM.size] for i in range(uniform_count)]
+
+    texture_blob_path = table_path.with_name("textures.bin")
+    require(texture_blob_path.is_file(), f"missing pack file: {texture_blob_path}")
+    texture_blob_size = texture_blob_path.stat().st_size
+    for index, (binary, source) in enumerate(zip(texture_records, texture_recipes)):
+        off, length, width, height, depth, array_len, fmt, typ, mips, block, byte_count, reserved = binary
+        expected = (int(source.get("offset", -1)), int(source.get("length", -1)),
+                    int(source.get("width", 0)), int(source.get("height", 0)),
+                    int(source.get("depth", 0)), int(source.get("arrayLength", 0)),
+                    int(source.get("format", 0)), int(source.get("type", 0)), int(source.get("mips", 0)),
+                    int(source.get("block", 0)), int(source.get("bytes", 0)), 0)
+        require(binary == expected, f"materials.bin texture {index}: differs from materials.plist")
+        require(width and height and depth and array_len and fmt and block and byte_count and 1 <= mips <= 16,
+                f"texture {index}: invalid dimensions/format/mip metadata")
+        require(typ in (2, 3, 5, 6, 7), f"texture {index}: unsupported Metal texture type {typ}")
+        require(off + length <= texture_blob_size, f"texture {index}: payload range exceeds textures.bin")
+        slices = 6 if typ == 5 else array_len
+        expected_length = 0
+        for level in range(mips):
+            w, h, z = max(1, width >> level), max(1, height >> level), max(1, depth >> level)
+            row = ((w + block - 1) // block) * byte_count
+            image = row * ((h + block - 1) // block)
+            expected_length += image * z * slices
+        require(length == expected_length,
+                f"texture {index}: payload length {length}, expected {expected_length} from mip layout")
+
+    library = library_path.read_bytes()
+    require(library.startswith(b"MTLB") and len(library) > 16, "City.metallib: invalid or truncated Metal library")
+    def has_function(name):
+        return name.encode("ascii") + b"\0" in library
+
+    require(all(blend in (0, 1) and reserved == 0 for _v, _f, _c, blend, reserved in pipeline_records),
+            "materials.bin: invalid pipeline blend/reserved field")
+    require(len(set(pipeline_records)) == program_count, "materials.bin: duplicate interned pipeline records")
+    used_pipelines = set()
+    for index, (vertex, fragment, cutout, _blend, _reserved) in enumerate(pipeline_records):
+        require(has_function(f"cityVertex{vertex}") and has_function(f"cityPixel{fragment}"),
+                f"City.metallib: pipeline {index} shader function is missing")
+        if cutout != 0xFFFF:
+            require(has_function("cutoutVertex") and has_function(f"cutoutPixel{cutout}"),
+                    f"City.metallib: pipeline {index} cutout function is missing")
+
+    require(len(set(sampler_records)) == sampler_count, "materials.bin: duplicate interned sampler records")
+    for index, (wrap_s, wrap_t, mip, anisotropy) in enumerate(sampler_records):
+        require(wrap_s <= 4 and wrap_t <= 4 and mip in (0, 1) and 1 <= anisotropy <= 16,
+                f"sampler {index}: invalid wrap/mip/anisotropy values")
+    require(len(set(uniform_records)) == uniform_count, "materials.bin: duplicate interned uniform records")
+
+    expected_maps = []
+    sampler_ids, uniform_ids = {}, {}
+    map_references = Counter()
+    for recipe in recipes:
+        ids = recipe.get("maps")
+        require(isinstance(ids, list) and ids and len(ids) <= 255,
+                "material recipe: invalid or empty maps")
+        for texture_id in ids:
+            require(type(texture_id) is int and 0 <= texture_id < texture_count,
+                    f"material recipe: texture ID {texture_id} is out of range")
+            expected_maps.append(texture_id)
+            map_references[texture_id] += 1
+    require(len(expected_maps) == map_count and tuple(expected_maps) == tuple(maps),
+            "materials.bin: map table differs from materials.plist")
+
+    for index, (recipe, record) in enumerate(zip(recipes, material_records)):
+        pipeline_id, uniform_id, first_map, map_len, sampler_id, flags, mip_limit = record
+        require(pipeline_id < program_count and sampler_id < sampler_count and uniform_id < uniform_count,
+                f"material {index}: pipeline/sampler/uniform reference out of range")
+        require(first_map + map_len <= map_count, f"material {index}: map range out of bounds")
+        ids = recipe["maps"]
+        require(map_len == len(ids) and tuple(maps[first_map:first_map + map_len]) == tuple(ids),
+                f"material {index}: map range differs from materials.plist")
+        stages = recipe.get("stages", {})
+        require(isinstance(stages, dict) and all(isinstance(value, str) for value in stages.values()),
+                f"material {index}: invalid shader stages")
+        pipeline = pipeline_records[pipeline_id]
+        expected_blend = int(bool(recipe.get("blend", False)))
+        require(pipeline[3] == expected_blend, f"material {index}: blend state differs from materials.plist")
+        sampler = (int(recipe.get("wrapS", 0)) & 0xFF, int(recipe.get("wrapT", 0)) & 0xFF,
+                   int(bool(recipe.get("mip", False))), min(16, max(1, int(recipe.get("anisotropy", 0)))))
+        if sampler not in sampler_ids:
+            sampler_ids[sampler] = len(sampler_ids)
+        require(sampler_records[sampler_id] == sampler and sampler_id == sampler_ids[sampler],
+                f"material {index}: sampler differs from source or intern order")
+
+        uniform = native_uniform(recipe)
+        if uniform not in uniform_ids:
+            uniform_ids[uniform] = len(uniform_ids)
+        require(uniform_records[uniform_id] == uniform and uniform_id == uniform_ids[uniform],
+                f"material {index}: uniforms differ from source or intern order")
+
+        cull = 0 if recipe.get("doubleSided", False) else (1 if recipe.get("cullFront", False) else 2)
+        expected_flags = (cull | (4 if expected_blend else 0) |
+                           (8 if recipe.get("alphaTest", False) else 0) |
+                          (16 if recipe.get("writesDepth", False) else 0))
+        require(flags == expected_flags, f"material {index}: material flags differ from source semantics")
+        shader_cutout = pipeline[2] != 0xFFFF
+        require(shader_cutout == ("discard_fragment" in stages.get("fragment", "")),
+                f"material {index}: cutout shader differs from source fragment stage")
+
+        tex = texture_records[ids[0]]
+        uv0, uv1 = recipe["uv0"], recipe["uv1"]
+        can_limit = (map_references[ids[0]] == 1 and bool(recipe.get("mip", False)) and
+                     not bool(recipe.get("alphaTest", False)) and tex[7] == 2 and tex[8] >= 2 and
+                     float(uv0[0]) != 0 and float(uv1[1]) != 0 and float(uv0[1]) == 0 and float(uv1[0]) == 0)
+        geometry = stages.get("geometry", "").replace("_geometry.color", "")
+        if ("_geometry" in geometry or any("albedo" in stages.get(name, "")
+                                           for name in ("surface", "fragment", "lighting"))):
+            can_limit = False
+        expected_mip_limit = min(((tex[2] | tex[3]) & -(tex[2] | tex[3])).bit_length() - 1, tex[8] - 1) if can_limit else 0
+        require(mip_limit == expected_mip_limit, f"material {index}: mip limit differs from source coverage rule")
+        used_pipelines.add(pipeline_id)
+    require(len(sampler_ids) == sampler_count and len(uniform_ids) == uniform_count,
+            "materials.bin: unused sampler or uniform record")
+    require(used_pipelines == set(range(program_count)), "materials.bin: unused pipeline record")
+    return {"textures": texture_count, "programs": program_count, "samplers": sampler_count,
+            "materials": material_count, "maps": map_count, "uniforms": uniform_count}
 
 
 def percentile(values, proportion: float) -> int:

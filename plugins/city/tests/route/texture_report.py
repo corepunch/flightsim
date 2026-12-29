@@ -108,7 +108,7 @@ def load_frames(path: Path, textures: list[dict] | None = None) -> dict[int, dic
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pack", type=Path, default=Path("build/CityRoute/Pack"))
-    parser.add_argument("--run", type=Path, default=Path("build/CityRoute/TextureRun"))
+    parser.add_argument("--run", type=Path, default=Path("build/CityRoute/MemoryRun"))
     parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
     pack, run = args.pack.resolve(), args.run.resolve()

@@ -54,9 +54,13 @@ typedef struct { uint32_t material,offset,count; uint16_t width,noShadow; } RCPP
 typedef struct { const uint8_t *base; NSUInteger stride,width,count; BOOL floating; } RCPackChannel;
 RCPMeshHeader RCVertexLayout(RCPackChannel position,RCPackChannel normal,RCPackChannel uv,RCPackChannel color,
                              uint32_t count,simd_float3 low,simd_float3 high);
+// Generated meshes can store an exact color table between their rows and
+// triangle indices. Free palette.codes after copying its bytes to the mesh.
+typedef struct { uint16_t *codes; uint8_t *colors; uint32_t bytes; } RCVertexPalette;
+RCVertexPalette RCIndexColors(RCPMeshHeader *header,RCPackChannel color);
 void RCWriteVertices(uint8_t *rows,const RCPMeshHeader *header,RCPackChannel position,RCPackChannel normal,
-                     RCPackChannel uv,RCPackChannel color);
-enum { RCPWideUV=1, RCPWhite=2, RCPHalfColor=4, RCPFloatColor=8, RCPByteColor=16, RCPGray=32 };
+                     RCPackChannel uv,RCPackChannel color,const uint16_t *codes);
+enum { RCPWideUV=1, RCPWhite=2, RCPHalfColor=4, RCPFloatColor=8, RCPByteColor=16, RCPGray=32, RCPIndexedColor=64 };
 enum { RCPGlobal=0,RCPBase=1,RCPDetail=2,RCPBuilding=3,RCPGround=4,RCPRoad=5 };
 
 // MARK: - Local city pack, native little-endian layout
@@ -87,10 +91,7 @@ typedef struct {
 } RCPItem;
 static inline simd_float3 RCPVector(const float *p) {return (simd_float3){p[0],p[1],p[2]};}
 
-typedef struct {
-    simd_float4 low,extent,uv;
-    uint32_t stride,flags;
-} RCPDecode;
+_Static_assert(sizeof(RCPMeshHeader)==52 && offsetof(RCPMeshHeader,stride)==50,"Packed vertex decoder ABI");
 
 #ifdef RC_DIRECT
 // MARK: - Independent Metal runtime
@@ -102,7 +103,9 @@ typedef struct {
 uint8_t RCPlanLevel(uint8_t previous,float distance);
 typedef struct {
     uint64_t vertices,indices,heaps,textures,targets,activeMeshes,indexFile;
-    uint32_t terrain,detail,entered,exited;
+    uint64_t geometry,heapUsed,skyIndices,shadow,uniforms,drawList,modelBytes;
+    uint64_t vertexCount,indexCount,colorTables;
+    uint32_t terrain,detail,entered,exited,programs,textureCount,drawCalls,shadowCalls;
 } RCPStats;
 @interface RCDirect : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory
@@ -110,6 +113,7 @@ typedef struct {
 - (void)update:(SCPose)pose;
 - (void)render:(id<MTLCommandBuffer>)command pass:(MTLRenderPassDescriptor *)pass;
 - (RCPStats)stats;
+- (RCPStats)memoryStats;
 - (NSDictionary *)textureAudit;
 @end
 #endif
@@ -121,23 +125,65 @@ typedef struct {
     NSArray<NSString *> *maps,*values;
 }
 @end
+typedef struct { uint16_t vertex,fragment,cutout; } RCPFunctions;
+_Static_assert(sizeof(RCPFunctions)==6,"Unexpected shader index layout");
+
+#ifndef RC_DIRECT
 @interface RCShader : NSObject
++ (NSData *)writeLibrarySource:(NSString *)path materials:(NSArray<NSDictionary *> *)materials;
 + (RCProgram *)layoutForModifiers:(NSDictionary *)modifiers;
 + (RCProgram *)compileDevice:(id<MTLDevice>)device base:(NSString *)base
-                   modifiers:(NSDictionary *)modifiers blend:(BOOL)blend label:(NSString *)label direct:(BOOL)direct;
+                   modifiers:(NSDictionary *)modifiers blend:(BOOL)blend label:(NSString *)label;
 @end
-typedef struct { uint8_t cull; bool blend,alphaTest; } RCDrawState;
+#endif
+// The Metal material table is little endian. Records follow the header in
+// count order, then packed map indices and a 16-byte aligned uniform pool.
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error City pack requires a little-endian host
+#endif
+enum { RCPMaterialMagic=0x314d4352, RCPCullMask=3, RCPBlend=4, RCPCutout=8, RCPWritesDepth=16 };
+typedef struct {
+    uint32_t magic;
+    uint16_t textures,programs,samplers,materials,maps,uniforms;
+} RCPMaterialHeader;
+typedef struct {
+    uint32_t offset,length;
+    uint16_t width,height,depth,arrayLength,format;
+    uint8_t type,mips,block,bytes;
+    uint16_t reserved;
+} RCPTexture;
+typedef struct { RCPFunctions functions; uint8_t blend,reserved; } RCPPipeline;
+typedef struct { uint8_t wrapS,wrapT,mip,anisotropy; } RCPSampler;
+typedef struct {
+    uint16_t pipeline,uniforms,firstMap;
+    uint8_t mapCount,sampler,flags,mipLimit;
+} RCPMaterial;
+_Static_assert(sizeof(RCPMaterialHeader)==16 && sizeof(RCPTexture)==24 && sizeof(RCPPipeline)==8 &&
+               sizeof(RCPSampler)==4 && sizeof(RCPMaterial)==10 && sizeof(RCUniforms)==304,"Metal table ABI");
+
+#ifdef RC_DIRECT
+typedef struct {
+    __unsafe_unretained id<MTLRenderPipelineState> pipeline,cutout;
+    __unsafe_unretained id<MTLSamplerState> sampler;
+    const uint16_t *maps;
+    id<MTLTexture> __strong const *textures;
+} RCBindings;
 @interface RCMetalMaterials : NSObject
-- (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory;
-- (RCDrawState)state:(uint32_t)materialID;
+@property(nonatomic,readonly) id<MTLLibrary> library;
+@property(nonatomic,readonly) id<MTLBuffer> uniforms;
+@property(nonatomic,readonly) NSUInteger uniformStride;
+- (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory;
+- (RCPMaterial)material:(uint32_t)materialID;
 - (simd_float2)uvPerTexel:(uint32_t)materialID;
 - (void)request:(uint32_t)materialID texelPixels:(float)pixels;
-- (RCSurface *)surface:(uint32_t)materialID;
+- (RCBindings)bindings:(uint32_t)materialID shadow:(BOOL)shadow;
 - (id<MTLTexture>)texture:(uint32_t)textureID;
 - (void)endFrame;
 - (uint64_t)textureBytes;
+- (void)collectMemory:(RCPStats *)stats;
 - (NSDictionary *)textureAudit:(NSIndexSet *)color shadows:(NSIndexSet *)shadows sky:(uint32_t)sky;
 @end
+#endif
 
 #ifndef RC_DIRECT
 // MARK: - Offline authoring

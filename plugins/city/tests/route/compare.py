@@ -16,8 +16,8 @@ METRICS = ("first_bytes", "warm_bytes", "finish_bytes", "first_gpu_bytes", "gpu_
            "finish_gpu_bytes", "peak_bytes", "submit_ms", "first_ms", "cpu_ms", "gpu_ms", "frame_ms", "p95_ms", "max_ms")
 ROOT = Path(__file__).resolve().parents[4]
 COMMAND = ["games/harbor-district/data/maps/smena", "build/CityRoute"]
-DIRECT_RUN = "build/CityRoute/TextureRun"
-PACK_FILES = ("world.bin", "geometry.bin", "materials.plist", "textures.bin", "plans.plist")
+DIRECT_RUN = "build/CityRoute/MemoryRun"
+PACK_FILES = ("world.bin", "geometry.bin", "materials.bin", "City.metallib", "textures.bin", "plans.plist")
 INVENTORY_CHECKPOINTS = (-2, 0, -1, 40, 70, 120)
 
 

@@ -41,7 +41,7 @@ vertex Raster cityVertex(uint index [[vertex_id]], device const uchar *rows [[bu
     _geometry.position=fetchPosition(p,d);
     _geometry.uv=fetchUV(p,d);
     _geometry.normal=max(float3(*reinterpret_cast<device const packed_char3 *>(p+6))/127.f,-1.f);
-    _geometry.color=fetchColor(p,d);
+    _geometry.color=fetchColor(rows,p,d);
 #else
 // Read shared MeshShadingVertex and MeshTerrain[Float]Shading allocations
 // directly. The stride in words is uniform over each draw.
