@@ -28,6 +28,7 @@ void HCheckPedestrianTraffic(void);
 void HCheckPedestrianTrafficWorld(void);
 void HCheckPlayer(void);
 void HCheckCharacterActions(void);
+void HCheckCharacterAnimationCore(void);
 void HCheckCharacterAnimation(void);
 void HCheckPlayerGrade(void);
 void HCheckCivilianVehicles(void);

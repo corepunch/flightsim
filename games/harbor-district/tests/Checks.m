@@ -22,6 +22,10 @@ int main(int argc, const char *argv[]) {
             HCheckCheckpoints();
             return 0;
         }
+        if (!strcmp(group,"character-animation-core")) {
+            HCheckCharacterAnimationCore();
+            return 0;
+        }
         if (!strcmp(group,"character-animation")) {
             HCheckCharacterAnimation();
             return 0;

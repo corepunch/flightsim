@@ -118,11 +118,9 @@ delivery-world: | metal
 	@python3 $(tests)/delivery-fixture.py "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json
 	@$(root)/Reviews/DeliveryWorldReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json $(root)/DeliveryWorld/poses.csv $(root)/DeliveryWorld/parser
 
-.PHONY: character-actions character-animation
-character-actions: $(build)/checks
-	@$< character-actions
-character-animation: $(build)/checks
-	@$< character-animation
+.PHONY: character-actions character-animation-core character-animation
+character-actions character-animation-core character-animation: $(build)/checks
+	@$< $@
 
 .PHONY: character-pack-check
 character-pack-check:
