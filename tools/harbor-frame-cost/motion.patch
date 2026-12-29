@@ -1,0 +1,162 @@
+diff --git a/games/harbor-district/cgame/HVehicleArt.m b/games/harbor-district/cgame/HVehicleArt.m
+index 9ef2e5a..d8f2b04 100644
+--- a/games/harbor-district/cgame/HVehicleArt.m
++++ b/games/harbor-district/cgame/HVehicleArt.m
+@@ -511,11 +511,15 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
+ @property NSHashTable<NSData *> *indices16;
+ @property NSMutableDictionary<NSURL *,NSArray<SCNMaterial *> *> *wheelMaterials;
+ @property NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *wheelSets;
++@property NSMutableDictionary<NSArray *,SCNMaterial *> *sharedSurfaceMaterials;
++@property NSMutableDictionary<NSNumber *,SCNMaterial *> *wornMolding;
+ @property VehicleImpactStamps *stamps;
+ @property NSArray<SCNMaterialProperty *> *signs;
+ @property SCNMaterialProperty *road;
+ @property float currentNight;
+ - (id)image:(NSURL *)url width:(size_t)width height:(size_t)height;
++- (SCNMaterial *)materialForSurface:(HSurface)surface textures:(NSDictionary *)textures
++                         environment:(NSArray *)environment tint:(id)tint smoked:(BOOL)smoked;
+ @end
+ 
+ @interface HVehicleArt ()
+@@ -533,6 +537,8 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
+         _indices16 = MeshCreateIndexPool16();
+         _wheelMaterials = [NSMutableDictionary dictionary];
+         _wheelSets = [NSMutableDictionary dictionary];
++        _sharedSurfaceMaterials = [NSMutableDictionary dictionary];
++        _wornMolding = [NSMutableDictionary dictionary];
+     }
+     return self;
+ }
+@@ -549,6 +555,26 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
+     }
+     return image;
+ }
++- (SCNMaterial *)materialForSurface:(HSurface)surface textures:(NSDictionary *)textures
++                         environment:(NSArray *)environment tint:(id)tint smoked:(BOOL)smoked {
++    // Only immutable factory finishes belong in this cache. Key textured
++    // surfaces by the exact decoded image object, so separate custom packs
++    // cannot inherit another pack's material.
++    id image = nil;
++    switch (surface) {
++        case Underbody: case Engine: case Rubber: case Interior: case Spare:
++            image = textures[SurfaceNames()[surface]];
++            break;
++        case MoldingSurface: break;
++        case Chrome: image = environment; break;
++        default: return SurfaceMaterial(surface,textures,environment,tint,smoked);
++    }
++    // The library owns the images and each complete reflection array.
++    NSArray *key = @[@(surface), [NSValue valueWithPointer:(__bridge const void *)image]];
++    SCNMaterial *material = _sharedSurfaceMaterials[key];
++    if (!material) _sharedSurfaceMaterials[key] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
++    return material;
++}
+ // SceneKit keys a cube map by the face objects. Re-cropping the same strip
+ // for each vehicle creates distinct textures even when the pixels match.
+ - (NSArray *)reflectionFaces:(NSURL *)url {
+@@ -625,7 +651,7 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger
+ 
+ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, NSSet *hinges,
+                            NSDictionary *textures, NSArray *environment, id tint, BOOL smoked,
+-                           NSMutableDictionary *palette, NSHashTable<NSData *> *pool) {
++                           NSMutableDictionary *palette, HVehicleArtLibrary *library, NSHashTable<NSData *> *pool) {
+     if (![part isKindOfClass:NSDictionary.class]) return nil;
+     NSString *name = part[@"material"];
+     NSUInteger surface = [SurfaceNames() indexOfObject:name ?: @""];
+@@ -728,7 +754,8 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
+     }
+     result.geometry = [SCNGeometry geometryWithSources:MeshInterleaveFloatSources(sources) elements:@[MeshPooledTriangleElement16(pool,indexData)]];
+     SCNMaterial *material = palette[name];
+-    if (!material) palette[name] = material = SurfaceMaterial(surface,textures,environment,tint,smoked);
++    if (!material) palette[name] = material = [library materialForSurface:(HSurface)surface
++        textures:textures environment:environment tint:tint smoked:smoked];
+     result.geometry.firstMaterial = material;
+     result.geometry.name = [@"Vehicle:" stringByAppendingString:name];
+     return result;
+@@ -782,7 +809,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+     // Bounded by three wear levels and this model's actual factory parts:
+     // keep the same immutable geometry/material owners across finish eviction.
+     NSMapTable<SCNGeometry *,SCNGeometry *> *_wornTrimGeometry[3];
+-    NSMapTable<SCNMaterial *,SCNMaterial *> *_wornTrimMaterial[3];
++    NSMutableDictionary<NSNumber *,SCNMaterial *> *_wornMolding;
+     SCNNode *_beacon;
+     simd_float4 _lampRows,_frontBeams;
+     float _night;
+@@ -798,6 +825,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+ }
+ - (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library error:(NSError **)error {
+     if (!(self = [super init])) return nil;
++    _wornMolding = library.wornMolding;
+     _lampMaterials=[NSHashTable weakObjectsHashTable];
+     _darkLampMaterials=[NSHashTable weakObjectsHashTable];
+     _lampOnVariants=[NSMapTable weakToWeakObjectsMapTable];
+@@ -1004,7 +1032,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+         NSMutableSet *materials = [NSMutableSet set];
+         NSInteger trims = 0;
+         for (NSDictionary *part in parts) {
+-            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library.indices16);
++            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library,library.indices16);
+             if (!built) { ArtError(error,MalformedMesh,url); return nil; }
+             [geometries addObject:built];
+             [materials addObject:part[@"material"]];
+@@ -1192,15 +1220,16 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
+     NSUInteger slot=(NSUInteger)(wear-1);
+     if(!_wornTrimGeometry[slot]){
+         _wornTrimGeometry[slot]=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+-        _wornTrimMaterial[slot]=[NSMapTable mapTableWithKeyOptions:NSPointerFunctionsObjectPointerPersonality valueOptions:NSPointerFunctionsStrongMemory];
+     }
+     SCNGeometry *geometry=[_wornTrimGeometry[slot] objectForKey:source];
+     if(geometry)return geometry;
+-    SCNMaterial *factory=source.firstMaterial;
+-    SCNMaterial *material=[_wornTrimMaterial[slot] objectForKey:factory];
++    // All models start with the same untextured factory molding. Retain
++    // just the shared palette so the art never owns its parent library.
++    SCNMaterial *material=_wornMolding[@(wear)];
+     if(!material){
+-        material=[factory copy];material.diffuse.contents=Paint(Molding[wear]);
+-        [_wornTrimMaterial[slot] setObject:material forKey:factory];
++        material=[source.firstMaterial copy];
++        material.diffuse.contents=Paint(Molding[wear]);
++        _wornMolding[@(wear)]=material;
+     }
+     // Same exact source and index elements as the old per-finish wrapper.
+     // Dents build another geometry. Opened/departing panels copy materials
+diff --git a/games/harbor-district/tests/VehicleFinishReview.m b/games/harbor-district/tests/VehicleFinishReview.m
+index eadb254..f4c7da8 100644
+--- a/games/harbor-district/tests/VehicleFinishReview.m
++++ b/games/harbor-district/tests/VehicleFinishReview.m
+@@ -90,6 +90,26 @@ static SCNGeometry *Surface(SCNNode *root,NSString *name) {
+     for(SCNNode *node in root.childNodes)if([node.geometry.name isEqual:name])return node.geometry;
+     return nil;
+ }
++static void CheckCrossModelMaterialSharing(HVehicleArtLibrary *library,NSArray<HCarModel *> *models) {
++    NSMutableDictionary<NSString *,SCNMaterial *> *seen=[NSMutableDictionary dictionary];
++    NSUInteger sharedTrim=0,sharedTextured=0;
++    for(HCarModel *model in models)@autoreleasepool{
++        HVehicleArt *art=[library required:model];
++        HVehicleMounted *car=[art mountOn:SCNNode.node finish:(HVehicleFinish){0x407786,3,-1,2}];
++        for(NSString *name in @[@"Vehicle:molding",@"Vehicle:underbody",@"Vehicle:interior",
++                                @"Vehicle:engine",@"Vehicle:chrome",@"Vehicle:rubber"]){
++            SCNMaterial *material=Surface(car.near,name).firstMaterial;
++            if(!material)continue;
++            SCNMaterial *first=seen[name];
++            if(!first){seen[name]=material;continue;}
++            if([name isEqual:@"Vehicle:rubber"]&&material.diffuse.contents!=first.diffuse.contents)continue;
++            HCheck(material==first);
++            if([name isEqual:@"Vehicle:molding"])sharedTrim++;
++            if([name isEqual:@"Vehicle:underbody"]||[name isEqual:@"Vehicle:interior"])sharedTextured++;
++        }
++    }
++    HCheck(sharedTrim&&sharedTextured);
++}
+ static void ExactMaterialSharing(SCNGeometry *near,SCNGeometry *far) {
+     // These are still two different meshes, but their complete paint set is
+     // immutable apart from the shared model-wide night uniform.
+@@ -209,6 +229,7 @@ int main(void) {@autoreleasepool {
+     HCheck(paints.count>=16&&discs.count==10&&liveries.count>=10&&wear.count==4);
+     HVehicleArtLibrary *library=[HVehicleArtLibrary new];NSUInteger vectors=0;
+     NSArray *all=[models arrayByAddingObjectsFromArray:[HCarModel busesIn:directory error:&error]];HCheck(all.count==13&&!error);
++    CheckCrossModelMaterialSharing(library,models);
+     NSArray *sharedFaces=nil;
+     for(HCarModel *model in all)@autoreleasepool{
+         vectors+=CheckDent(library,model,directory);
