@@ -147,7 +147,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 - (BOOL)enterPublicDoor:(HInteriorPortal *)portal viewport:(CGSize)viewport {
     if (!portal || !_hostParent) return NO;
     NSError *error=nil;
-    HInterior *next=[[HInterior alloc]initWithPortal:portal player:_game.player characters:_characters error:&error];
+    HInterior *next=[[HInterior alloc]initWithPortal:portal player:_game.player characters:_characters
+                                              device:_worldScene.device ?: MTLCreateSystemDefaultDevice() error:&error];
     if (!next) {NSLog(@"Harbor: local interior load failed: %@",error.localizedDescription);_transitionNotice=L10n(@"harbor.interior.unavailable");return NO;}
     // Commit only after the small BSP, all materials and its starting hull
     // have been validated. Release the real city renderer and its whole
@@ -375,7 +376,7 @@ static const CGSize PhotoSize = {960, 540};
 }
 
 - (BOOL)savePhoto:(BOOL)evidence {
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    id<MTLDevice> device = _worldScene.device ?: MTLCreateSystemDefaultDevice();
     if (!device) return NO;
     SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
     renderer.scene = _scene;

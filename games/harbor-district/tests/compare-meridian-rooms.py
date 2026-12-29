@@ -14,8 +14,8 @@ def main(base,candidate,out):
             '05-grand-hall':'Hall and portals','08b-hearth-turn':'Reading-room hearth'}
     a,b=(plistlib.loads((d/'receipt.plist').read_bytes()) for d in (base,candidate))
     if (len(a['route'])!=6 or len(b['route'])!=6 or a['frozenStateBytes']!=b['frozenStateBytes']
-        or a['frozenStateBytes']<1 or a['directFixtureAdmitted']!=b['directFixtureAdmitted']
-        or a['directFixtureActive']!=b['directFixtureActive']):
+        or a['frozenStateBytes']<1 or any(r['bsp']['encodedFrames']<1 or r['bsp']['lastDraws']<1
+                                         for r in (a,b))):
         raise ValueError('Two actual native movement/exit/restore passes required')
     poses=max(abs(x-y)for aa,bb in zip(a['route'],b['route'])for x,y in zip(aa[:3],bb[:3]))
     v1,v2=a['registeredViews'],b['registeredViews']

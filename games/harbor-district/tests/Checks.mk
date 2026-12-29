@@ -312,6 +312,11 @@ review_mesh_library := $(review_dir)/shaders/MeshSurface.metallib
 $(review_mesh_library): plugins/mesh/shaders/MeshSurface.metal tools/build-mesh-shader.sh
 	@tools/build-mesh-shader.sh macosx "$@"
 endif
+ifeq ($(review),GrandMeridianReview)
+review_bsp_library := $(review_dir)/shaders/BSP.metallib
+$(review_bsp_library): plugins/bsp/shaders/BSP.metal tools/build-bsp-shader.sh
+	@tools/build-bsp-shader.sh macosx "$@"
+endif
 ifeq ($(review),MarketRailAccessReview)
 review_rail_library := $(review_dir)/shaders/RailInstances.metallib
 $(review_rail_library): plugins/city/render/RailInstances.metal plugins/city/render/RailCover.h plugins/city/render/RailInstances.h tools/build-rail-instances-shader.sh
@@ -320,7 +325,7 @@ endif
 review_frameworks += -framework MetalKit
 render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
 ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview LandmarkStreetReview,$(review)),)
-render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m sources/world/WorldDirectShadow.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
+render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)
@@ -343,7 +348,7 @@ endif
 endif
 review_objects := $(call objects,$(review_sources))
 -include $(review_objects:.o=.d) $(support:.o=.d)
-$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library) $(review_rail_library)
+$(review_dir)/review: $(review_objects) $(support) $(libraries) | $(review_mesh_library) $(review_bsp_library) $(review_rail_library)
 	@mkdir -p $(@D)
 	@clang $(frameworks) $(review_frameworks) $^ -o $@
 endif

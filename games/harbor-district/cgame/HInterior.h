@@ -15,14 +15,14 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface HInterior : NSObject
-@property(nonatomic,readonly) id<WorldRenderer> renderer;
+@property(nonatomic,readonly) id<WorldMetalSurfaceRenderer> renderer;
 @property(nonatomic,readonly) SCNNode *actors;
 @property(nonatomic,readonly) simd_float3 position;
 @property(nonatomic,readonly) float yaw;
 @property(nonatomic,readonly) BOOL nearExit;
 @property(nonatomic,readonly) NSDictionary *animationReceipt;
 - (nullable instancetype)initWithPortal:(HInteriorPortal *)portal player:(HPerson *)player
-                             characters:(HCharacterVisualLibrary *)characters error:(NSError **)error;
+                             characters:(HCharacterVisualLibrary *)characters device:(id<MTLDevice>)device error:(NSError **)error;
 // Test/inspection uses the same fixed-tick controller as the live session.
 - (BOOL)tick:(HarborInput)input dt:(float)dt; // YES: interact at the actual exit
 - (void)publishToCamera:(nullable SCNNode *)camera dt:(float)dt;

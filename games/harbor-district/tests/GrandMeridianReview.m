@@ -172,8 +172,22 @@ static void ShotAtPose(HSession *session,WorldScene *worldScene,SCNRenderer *ren
             if(ResidentMode)ResidentStages[[name stringByAppendingString:@"-readiness"]]=@{@"ready":@YES,@"polls":@(polls)};
         }
         [SCNTransaction flush];
-        if (ResidentMode) {ResidentDraw(session,renderer,name);return;}
+        id<WorldMetalSurfaceRenderer> world = [worldScene.renderer conformsToProtocol:@protocol(WorldMetalSurfaceRenderer)]
+            ? (id)worldScene.renderer : nil;
+        NSUInteger frames=[world.metalGeometryStats[@"encodedFrames"] unsignedIntegerValue];
+        if (ResidentMode) {
+            ResidentDraw(session,renderer,name);
+            if (world) {
+                NSDictionary *stats=world.metalGeometryStats;
+                HCheck([stats[@"encodedFrames"] unsignedIntegerValue]>=frames+12);
+                HCheck([stats[@"lastDraws"] unsignedIntegerValue]>0 && !world.node.childNodes.count && !world.node.geometry);
+                ResidentStages[[name stringByAppendingString:@"-metal"]]=stats;
+            }
+            return;
+        }
         NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
+        if (world) HCheck([world.metalGeometryStats[@"encodedFrames"] unsignedIntegerValue]>frames &&
+                          [world.metalGeometryStats[@"lastDraws"] unsignedIntegerValue]);
         NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
@@ -309,27 +323,16 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
              @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
 }
 static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
+    HCheck([renderer conformsToProtocol:@protocol(WorldMetalSurfaceRenderer)]);
+    HCheck(!renderer.node.geometry && !renderer.node.childNodes.count);
     NSString *path=NSProcessInfo.processInfo.environment[@"HARBOR_PATCH_GRID_RECEIPT"];
     if (!path.length) return;
-    __block uint64_t triangles=0,vertices=0,indices=0,vertexBytes=0,drawNodes=0;
-    @autoreleasepool {
-        void (^visit)(SCNNode *)=^(SCNNode *n) {
-            SCNGeometry *g=n.geometry;if(!g)return;drawNodes++;
-            // BSPDrawBatch binds all semantics into the same interleaved buffer.
-            // Count its position view once; don't depend on NSData wrapper identity.
-            NSArray<SCNGeometrySource *> *positions=[g geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex];
-            HCheck(positions.count==1);SCNGeometrySource *pos=positions.firstObject;
-            HCheck(pos.data.length==pos.dataStride*pos.vectorCount);
-            vertices+=pos.vectorCount;vertexBytes+=pos.data.length;
-            for(SCNGeometryElement *e in g.geometryElements){
-                HCheck(e.primitiveType==SCNGeometryPrimitiveTypeTriangles);triangles+=e.primitiveCount;indices+=e.data.length;
-            }
-        };
-        visit(renderer.node);[renderer.node enumerateChildNodesUsingBlock:^(SCNNode *n,BOOL *stop){visit(n);}];
-    }
-    HCheck(triangles&&vertices&&vertexBytes&&indices&&drawNodes);
-    NSDictionary *receipt=@{@"triangles":@(triangles),@"vertices":@(vertices),@"vertexStreamBytes":@(vertexBytes),
-                            @"indexBytes":@(indices),@"drawNodes":@(drawNodes)};
+    NSDictionary *stats=[(id<WorldMetalSurfaceRenderer>)renderer metalGeometryStats];
+    HCheck([stats[@"triangles"] unsignedLongLongValue] && [stats[@"vertices"] unsignedLongLongValue] &&
+           [stats[@"vertexBytes"] unsignedLongLongValue] && [stats[@"indexBytes"] unsignedLongLongValue] &&
+           [stats[@"draws"] unsignedLongLongValue]);
+    NSDictionary *receipt=@{@"triangles":stats[@"triangles"],@"vertices":stats[@"vertices"],
+        @"vertexStreamBytes":stats[@"vertexBytes"],@"indexBytes":stats[@"indexBytes"],@"drawNodes":stats[@"draws"]};
     NSData *d=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:NULL];
     HCheck([d writeToFile:path atomically:YES]);
 }
@@ -503,7 +506,7 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         for(int col=0;col<4;col++)for(int row=0;row<4;row++)[v addObject:@(M.columns[col][row])];
         [v addObject:@(cam.camera.fieldOfView)];registeredViews[name]=v;
     };
-    NSMutableArray *route=[NSMutableArray array];BOOL sawFixtureShadow=NO,admittedFixture=NO;
+    NSMutableArray *route=[NSMutableArray array];
     const simd_float2 hotelGoals[]={{0,-5.7f},{-2.7f,-7.8f},{-4.8f,-12.8f},{-5.3f,-15.8f},{-5.8f,-19.0f},{-5.7f,-22.3f}};
     // A real unobstructed cross aisle at y=30.25 reaches both genuine
     // transept wings, then the sanctuary. All targets are ordinary play input.
@@ -518,8 +521,7 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         MoveTo(session,goals[i],YES);HCheck([Trace(w) isEqual:before]);
         NSLog(@"Public room %@: reached %@ at (%.2f,%.2f,%.2f)",portal.identifier,names[i],inside.position.x,inside.position.y,inside.position.z);
         CheckIndoorCamera(presentation,cam,earlier);
-        NSDictionary *anim=inside.animationReceipt;sawFixtureShadow|=[anim[@"localDirectShadowActive"] boolValue];
-        admittedFixture|=[anim[@"localDirectShadowAvailable"] boolValue];
+        NSDictionary *anim=inside.animationReceipt;
         [route addObject:@[@(inside.position.x),@(inside.position.y),@(inside.position.z),anim?:@{}]];
         // Registered views are produced through player look input only.
         // Look across the real arcade from the side aisle or toward the chapel altar.
@@ -543,9 +545,8 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
             HCheck([Trace(w) isEqual:before]);
         }
     }
-    // The strict optional channel must actually cast during its route.
-    // Ordinary BSP maps explicitly report its absence; no shadow claim.
-    HCheck(admittedFixture==sawFixtureShadow);
+    NSDictionary *bspStats=inside.renderer.metalGeometryStats;
+    HCheck([bspStats[@"encodedFrames"] unsignedIntegerValue]>0 && [bspStats[@"lastDraws"] unsignedIntegerValue]>0);
     // Return through the identical linked spaces with the same input path.
     for(NSInteger i=(NSInteger)names.count-2;i>=0;i--)MoveTo(session,goals[i],YES);
     MoveTo(session,(simd_float2){0,-1.15f},YES);
@@ -574,7 +575,7 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         @autoreleasepool {renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;[SCNTransaction flush];}
         HCheck(!finishedRenderer);RecordStage(@"10-active-exterior-after-renderer-release",scene);
     }
-    NSDictionary *receipt=@{@"entryCameraDistance":@(entryCameraDistance),@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"directFixtureAdmitted":@(admittedFixture),@"directFixtureActive":@(sawFixtureShadow)};
+    NSDictionary *receipt=@{@"entryCameraDistance":@(entryCameraDistance),@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"bsp":bspStats};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
     printf("PASS %s public entry, native BSP rooms, return and exact %luB frozen exterior-state trace\n",portal.name.UTF8String,(unsigned long)before.length);
