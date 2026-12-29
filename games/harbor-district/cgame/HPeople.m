@@ -226,6 +226,11 @@ static HPersonRecipe *HLoadCharacter(NSString *appearance, NSError **error) {
         *error = HCharacterError(NSFileReadCorruptFileError);
         return nil;
     }
+    [templateNode enumerateChildNodesUsingBlock:^(SCNNode *part, BOOL *stop) {
+        if (!part.skinner) return;
+        SCNGeometry *mesh = part.skinner.baseGeometry ?: part.geometry;
+        for (SCNMaterial *material in mesh.materials) SkeletalConfigureCharacterMaterial(material);
+    }];
     if (typed && !SkeletalStockClipsFitArmature(clips.allValues,rig)) typed=NO;
     HPersonRecipe *recipe = [HPersonRecipe new];
     recipe.templateNode = templateNode;

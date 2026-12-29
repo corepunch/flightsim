@@ -221,6 +221,8 @@ static inline HShadow HShadowValue(NSValue *value) {
 float HCityConfigureView(NSDictionary * _Nullable presentation);
 @protocol HCityPresentation <NSObject>
 @property(nonatomic,readonly) float nightLighting,viewDistance;
+// World-space direction of the current sun rays, or zero when shadows are off.
+@property(nonatomic,readonly) simd_float3 shadowDirection;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end

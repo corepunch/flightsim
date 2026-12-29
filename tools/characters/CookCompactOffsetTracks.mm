@@ -737,9 +737,10 @@ static std::vector<int> AdaptiveBits(NSArray<NSData *> *world, NSArray<NSData *>
             bits[b] = 16;
     return bits;
 }
-static NSData *SamplePacked(const PackedClip &clip, SkeletalOffsetRig *rig, bool loop, double phase) {
+static NSData *SamplePacked(const PackedClip &clip, SkeletalOffsetRig *rig, SkeletalOffsetClip *timing, double phase) {
+    bool loop = timing.looping;
     double key =
-        (loop ? (phase - std::floor(phase)) * clip.frames : std::clamp(phase, 0., 1.) * (clip.frames - 1));
+        (loop ? (phase - std::floor(phase)) * timing.sampleIntervals : std::clamp(phase, 0., 1.) * (clip.frames - 1));
     size_t i = std::min<size_t>((size_t)std::floor(key), clip.frames - 1);
     double frac = key - i;
     size_t next = (i + 1) % clip.frames;
@@ -808,14 +809,15 @@ static NSDictionary *CookClip(SkeletalOffsetRig *rig, NSString *semantic, NSDict
         errors[j].dynamic16 = packed[j].dynamic16;
         errors[j].dynamicRange8 = packed[j].dynamicRange8;
     }
-    size_t intervals = reference.looping ? world.count : std::max<size_t>(1, world.count - 1);
+    const size_t intervals = reference.sampleIntervals;
+    const bool wrapsToFirst = reference.looping && intervals == world.count;
     // Dense every authored key and quarter/mid/three-quarter intervals,
     // including loop seam and explicit contact phases. Each candidate bound
     // is calculated over all weighted profile offsets; no per-role exception.
     for (size_t i = 0; i < world.count; i++)
         @autoreleasepool {
             size_t next = (i + 1) % world.count;
-            if (!reference.looping && i + 1 == world.count)
+            if (!wrapsToFirst && i + 1 == world.count)
                 next = i;
             NSMutableArray<NSData *> *a = [NSMutableArray array], *b = [NSMutableArray array];
             for (const PackedClip &p : packed) {
@@ -823,10 +825,10 @@ static NSDictionary *CookClip(SkeletalOffsetRig *rig, NSString *semantic, NSDict
                 [b addObject:DecodeFrame(p, next)];
             }
             for (int k = 0; k < 4; k++) {
-                if (k && !reference.looping && i + 1 == world.count)
+                if (k && !wrapsToFirst && i + 1 == world.count)
                     continue;
                 double fraction = k * .25, phase = (i + fraction) / intervals;
-                NSData *origin = [reference samplePhase:phase];
+                NSData *origin = i == intervals ? world[i] : [reference samplePhase:phase];
                 REQUIRE(origin, "Missing original sampled pose");
                 for (size_t j = 0; j < packed.size(); j++)
                     WorldErrors(errors[j], [rig interpolateLocals:a[j] toward:b[j] fraction:fraction], origin,
@@ -838,7 +840,7 @@ static NSDictionary *CookClip(SkeletalOffsetRig *rig, NSString *semantic, NSDict
             double phase = contact.doubleValue;
             NSData *origin = [reference samplePhase:phase];
             for (size_t j = 0; j < packed.size(); j++)
-                WorldErrors(errors[j], SamplePacked(packed[j], rig, reference.looping, phase), origin, rig,
+                WorldErrors(errors[j], SamplePacked(packed[j], rig, reference, phase), origin, rig,
                             radius, scale, basisTranslation, false, true);
         }
     const double budget = .0005;
@@ -861,7 +863,7 @@ static NSDictionary *CookClip(SkeletalOffsetRig *rig, NSString *semantic, NSDict
     SkeletalOffsetClip *selected = [runtime clipWithSemantic:semantic record:compactRecord];
     REQUIRE(selected && selected.duration == reference.duration &&
                 selected.framesPerSecond == reference.framesPerSecond &&
-                selected.looping == reference.looping &&
+                selected.looping == reference.looping && selected.sampleIntervals == intervals &&
                 selected.distanceMetresPerCycle == reference.distanceMetresPerCycle &&
                 selected.stancePhase == reference.stancePhase &&
                 selected.stridesPerClip == reference.stridesPerClip &&
@@ -874,11 +876,11 @@ static NSDictionary *CookClip(SkeletalOffsetRig *rig, NSString *semantic, NSDict
     for (size_t i = 0; i < world.count; ++i)
         @autoreleasepool {
             for (int k = 0; k < 4; ++k) {
-                if (k && !reference.looping && i + 1 == world.count)
+                if (k && !wrapsToFirst && i + 1 == world.count)
                     continue;
                 double phase = (i + k * .25) / intervals;
                 REQUIRE([[selected samplePhase:phase]
-                            isEqualToData:SamplePacked(packed[choice], rig, reference.looping, phase)],
+                            isEqualToData:SamplePacked(packed[choice], rig, reference, phase)],
                         "Production compact sample differs from independently decoded selected bytes");
                 ++runtimeSamples;
             }
@@ -893,7 +895,7 @@ static NSDictionary *CookClip(SkeletalOffsetRig *rig, NSString *semantic, NSDict
     for (double phase : phases)
         @autoreleasepool {
             NSData *origin = [reference samplePhase:phase], *actual = [selected samplePhase:phase];
-            REQUIRE([actual isEqualToData:SamplePacked(packed[choice], rig, reference.looping, phase)],
+            REQUIRE([actual isEqualToData:SamplePacked(packed[choice], rig, reference, phase)],
                     "Production compact contact sample differs from selected bytes");
             ++runtimeSamples;
             for (const SkinProbe &skin : skins) {

@@ -40,7 +40,11 @@ typedef struct {
 @property(nonatomic,readonly) double duration;
 @property(nonatomic,readonly) double framesPerSecond;
 @property(nonatomic,readonly) NSUInteger frameCount;
+// If the author provided the final key of a cycle, it ends the last interval.
+@property(nonatomic,readonly) NSUInteger sampleIntervals;
 @property(nonatomic,readonly) BOOL looping;
+// At least one support point stays planted throughout this cycle.
+@property(nonatomic,readonly) BOOL continuousGroundContact;
 // Optional authored finite ground-action transition contract. Entry progress
 // must end before the actual contact event; exit duration is in seconds.
 // Door/seat anchors never blend across coordinate frames.
@@ -106,6 +110,8 @@ typedef struct {
 @property(nonatomic,readonly,nullable) NSString *semantic;
 @property(nonatomic,readonly) double sourcePhase;
 @property(nonatomic,readonly) double blendFraction;
+// Presentation metadata only. Never applied to the authored world poses.
+@property(nonatomic,readonly) double groundContactWeight;
 @property(nonatomic,readonly,nullable) NSString *outgoingSemantic;
 @property(nonatomic,readonly) double outgoingPhase;
 @property(nonatomic,readonly) NSInteger footContacts;
@@ -123,6 +129,11 @@ typedef struct {
 // Exact per-influence local position *and normal* offset encoding. A point
 // with several different source offsets cannot be reduced to one bind point.
 @interface SkeletalOffsetSkin : NSObject
+// Validated immutable streams for transfer to Metal. The presence of ranges
+// selects FSSkinInfluence16, otherwise records contain FSSkinInfluence32.
+@property(nonatomic,readonly) NSData *starts, *records;
+@property(nonatomic,readonly,nullable) NSData *ranges;
+@property(nonatomic,readonly) simd_double4x4 basis;
 @property(nonatomic,readonly) NSUInteger vertexCount;
 - (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig
                               starts:(NSData *)starts

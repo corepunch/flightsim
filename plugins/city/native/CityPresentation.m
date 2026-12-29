@@ -277,6 +277,10 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 - (float)nightLighting { return _day.street; }
 - (float)viewDistance { return _scenery.viewDistance; }
 
+- (simd_float3)shadowDirection {
+    return _sun.light.castsShadow ? _sun.simdWorldFront : (simd_float3){0};
+}
+
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom {
     return _rail ? [_rail.cameraClearance fit:focus boom:boom] : boom;
 }

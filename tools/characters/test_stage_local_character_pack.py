@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from stage_local_character_pack import digest, stage
+from stage_local_character_pack import checked_clips, digest, stage
 
 
 class StageTests(unittest.TestCase):
@@ -32,6 +32,47 @@ class StageTests(unittest.TestCase):
         filename = root/"plan.json"
         filename.write_text(json.dumps(plan))
         return filename, model, plan
+
+    def test_support_metadata(self):
+        clip = dict(frames=[bytes(128)]*2, fps=30, duration=2/30, loop=True, continuousGroundContact=True)
+        checked_clips({"walk": dict(clip, distanceMetresPerCycle=1., stancePhase=0., contactPhases=[0.,.5])}, 1)
+        for override in (dict(loop=False,duration=1/30), dict(continuousGroundContact=1)):
+            with self.assertRaises(ValueError):
+                checked_clips({"idle": dict(clip, **override)}, 1)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            plan, model, recipe = self.make_inputs(root)
+            model["elements"][0]["groundSupport"] = "yes"
+            data = plistlib.dumps(model, fmt=plistlib.FMT_BINARY)
+            (root/"model.plist").write_bytes(data)
+            recipe["profiles"]["one"]["sha256"] = digest(data)
+            plan.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "support"):
+                stage(plan, root/"bad-support")
+
+    def test_explicit_loop_endpoint(self):
+        clip = dict(frames=[bytes(128)]*3, fps=30, duration=2/30, loop=True, includesLoopEnd=True)
+        checked_clips({"idle": clip}, 1)
+        for override in (dict(loop=False), dict(includesLoopEnd=1), dict(duration=3/30)):
+            with self.assertRaises(ValueError):
+                checked_clips({"idle": {**clip, **override}}, 1)
+
+    def test_shared_rig_across_families(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            plan, _, recipe = self.make_inputs(root)
+            recipe["rigs"]["one"].pop("family")
+            recipe["profiles"]["one"]["family"] = "demo"
+            recipe["profiles"]["other"] = dict(recipe["profiles"]["one"], family="other")
+            recipe["appearances"]["other"] = dict(family="other", variants=["other"])
+            plan.write_text(json.dumps(recipe))
+            result = stage(plan, root/"out")
+            self.assertEqual(len(result["rigs"]), 1)
+            self.assertEqual(result["profiles"]["other"]["family"], "other")
+            recipe["rigs"]["one"]["family"] = "demo"
+            plan.write_text(json.dumps(recipe))
+            with self.assertRaises(ValueError):
+                stage(plan, root/"mismatch")
 
     def test_exact_mesh_and_shared_clip(self):
         with tempfile.TemporaryDirectory() as d:

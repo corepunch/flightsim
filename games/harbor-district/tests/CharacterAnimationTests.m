@@ -151,10 +151,18 @@ static void CheckIndexPicking(SCNGeometry *posed, NSData *source) {
     }
 }
 
+static void CheckCharacterLighting(SCNMaterial *m) {
+    HCheck([m.lightingModelName isEqual:SCNLightingModelLambert] && m.locksAmbientWithDiffuse);
+    HCheck(m.specular.intensity==0 && m.reflective.intensity==0 &&
+           m.emission.intensity==0 && m.selfIllumination.intensity==0);
+}
+
 static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     const uint8_t group[]={0,0,1,2,3,4,5,5,6,7,8,0};
     SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteA" targetHeight:1.8];
-    SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteB" targetHeight:1.8];
+    SkeletalLocalCharacter *b=[pack characterForAppearance:@"fixture" variant:3 identity:@"paletteB"];
+    HCheck(b && simd_all(b.node.simdScale == (simd_float3){1,1,1}));
+    HCheck(fabs(a.height-1.8)<.00001 && b.height>0);
     HCheck(a && b && parts.count==sizeof(group) && a.materials.count==parts.count && b.materials.count==parts.count);
     HCheck(a.node.geometry.geometryElementCount==(NSInteger)parts.count && [a.node.geometry.materials isEqualToArray:a.materials]);
     for (NSUInteger i=0;i<parts.count;++i) {
@@ -169,7 +177,8 @@ static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
             memcpy(&actual,(const uint8_t *)element.data.bytes+j*sizeof(actual),sizeof(actual));
             HCheck(actual==expected);
         }
-        HCheck([m.lightingModelName isEqual:SCNLightingModelLambert] && m.diffuse.wrapS==SCNWrapModeClamp &&
+        CheckCharacterLighting(m);
+        HCheck(m.diffuse.wrapS==SCNWrapModeClamp &&
                m.diffuse.wrapT==SCNWrapModeClamp && m.diffuse.minificationFilter==SCNFilterModeLinear &&
                m.diffuse.mipFilter==SCNFilterModeLinear && m.diffuse.magnificationFilter==SCNFilterModeLinear);
         HCheck(m.doubleSided==(i==2||i==4) && m.writesToDepthBuffer!=(i==3||i==4));
@@ -188,6 +197,48 @@ static void CheckMaterialSlots(SkeletalLocalPack *pack,NSArray *parts) {
     HCheck([a applyRequest:gait deltaTime:.04] && slots==a.materials && [a.node.geometry.materials isEqualToArray:slots]);
     HCheck([a suspendPresentation] && !a.materials && [a resumePresentation] && a.materials!=slots);
     HCheck(a.materials[0]!=slots[0] && a.materials[0]==a.materials[1] && a.materials[0].diffuse.wrapT==SCNWrapModeClamp);
+}
+
+static void CheckFootPlacement(NSURL *folder, NSDictionary *mesh, NSData *bind) {
+    // All keys deliberately float. A visual marked as supported should stand
+    // on the actor plane without rewriting the root or pinning airborne poses.
+    simd_double4x4 high=matrix_identity_double4x4;
+    high.columns[3].y=.02;
+    NSData *lift=[NSData dataWithBytes:&high length:sizeof(high)];
+    NSArray *keys=@[lift,lift];
+    NSMutableDictionary *idle=Loop(keys,0,0,@[]).mutableCopy;
+    NSMutableDictionary *walk=Loop(keys,1,0,@[@0,@.5]).mutableCopy;
+    idle[@"continuousGroundContact"]=walk[@"continuousGroundContact"]=@YES;
+    NSDictionary *clips=@{@"idle":idle,@"walk":walk,@"run":Loop(keys,2,0,@[@0,@.5]),
+                           @"jump":@{@"frames":keys,@"fps":@20,@"duration":@.05,@"loop":@NO}};
+    NSMutableDictionary *rig=WritePacket(folder,@"feet-rig.plist",@{@"privateLocalOnly":@YES,
+        @"names":mesh[@"names"],@"parents":mesh[@"parents"],@"bindWorld":bind,@"clips":clips}).mutableCopy;
+    rig[@"family"]=@"test";
+    NSMutableDictionary *shoe=[mesh mutableCopy], *element=[mesh[@"elements"][0] mutableCopy];
+    element[@"groundSupport"]=@YES;
+    shoe[@"elements"]=@[element];
+    NSMutableDictionary *model=WritePacket(folder,@"feet.plist",shoe).mutableCopy;
+    model[@"rig"]=@"test";model[@"height"]=@2.;
+    NSDictionary *manifest=@{@"schema":@2,@"privateLocalOnly":@YES,@"comparisonOnly":@NO,
+        @"rigs":@{@"test":rig},@"profiles":@{@"shoe":model},
+        @"appearances":@{@"fixture":@{@"family":@"test",@"variants":@[@"shoe"]}}};
+    NSURL *url=[folder URLByAppendingPathComponent:@"ground.json"];
+    HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
+    SkeletalLocalPack *pack=[[SkeletalLocalPack alloc]initWithURL:url];
+    SkeletalLocalCharacter *actor=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.6];
+    HCheck(actor && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    HCheck([actor.animationReceipt[@"worldPose"] isEqual:lift]);
+    SkeletalMotionRequest gait={@"walk",SkeletalMotionClockDistance,0,YES,NO,0,1};
+    HCheck([actor applyRequest:gait deltaTime:.2] && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    gait.semantic=@"run";
+    HCheck([actor applyRequest:gait deltaTime:SkeletalMotionTransitionSeconds/2]);
+    HCheck(fabs(actor.node.simdPosition.y+.008)<1e-6);
+    HCheck([actor applyRequest:gait deltaTime:.2] && fabs(actor.node.simdPosition.y)<1e-6);
+    gait.semantic=@"walk";
+    HCheck([actor applyRequest:gait deltaTime:.2] && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    HCheck([actor suspendPresentation] && [actor resumePresentation] && fabs(actor.node.simdPosition.y+.016)<1e-6);
+    SkeletalMotionRequest jump={@"jump",SkeletalMotionClockNormalized,0,YES,NO,.5,0};
+    HCheck([actor applyRequest:jump deltaTime:0] && fabs(actor.node.simdPosition.y)<1e-6);
 }
 
 static void CheckLocalPack(void) {
@@ -214,6 +265,7 @@ static void CheckLocalPack(void) {
         @"records":[NSData dataWithBytes:rows length:sizeof(rows)],@"rawToScene":bind,
         @"uv":[NSData dataWithBytes:uv length:sizeof(uv)],
         @"elements":@[@{@"triangles":[NSData dataWithBytes:triangles length:sizeof(triangles)],@"imageBytes":green}]};
+    CheckFootPlacement(folder,mesh,bind);
     NSMutableDictionary *model=WritePacket(folder,@"model.plist",mesh).mutableCopy;
     model[@"rig"]=@"test";model[@"height"]=@1.8;
     NSMutableDictionary *profiles=[@{@"test":model} mutableCopy];
@@ -248,6 +300,28 @@ static void CheckLocalPack(void) {
         HCheck(pack && [pack validateAppearance:@"fixture" family:@"test" requiredClips:@[]]);
         HCheck([pack validateAppearance:@"fixture" family:@"test" requiredClips:@[@"action"]]==!loop.boolValue);
         HCheck(![pack validateAppearance:@"fixture" family:@"wrong" requiredClips:@[]]);
+        if (loop.boolValue) {
+            NSMutableDictionary *shared=manifest.mutableCopy,*neutral=rig.mutableCopy;
+            [neutral removeObjectForKey:@"family"];
+            shared[@"rigs"]=@{@"test":neutral};
+            NSMutableDictionary *two=profiles.mutableCopy;
+            for (NSString *key in profiles) {
+                NSMutableDictionary *profile=[profiles[key] mutableCopy];
+                profile[@"family"]=[key isEqual:@"different"]?@"other":@"test";
+                two[key]=profile;
+            }
+            shared[@"profiles"]=two;
+            shared[@"appearances"]=@{@"first":@{@"family":@"test",@"variants":@[@"test"]},
+                                     @"second":@{@"family":@"other",@"variants":@[@"different"]}};
+            HCheck([[NSJSONSerialization dataWithJSONObject:shared options:0 error:NULL] writeToURL:url atomically:YES]);
+            SkeletalLocalPack *both=[[SkeletalLocalPack alloc]initWithURL:url];
+            HCheck([both validateAppearance:@"first" family:@"test" requiredClips:@[]]);
+            HCheck([both validateAppearance:@"second" family:@"other" requiredClips:@[]]);
+            shared[@"rigs"]=manifest[@"rigs"];
+            HCheck([[NSJSONSerialization dataWithJSONObject:shared options:0 error:NULL] writeToURL:url atomically:YES]);
+            HCheck(![[SkeletalLocalPack alloc]initWithURL:url]);
+            HCheck([[NSJSONSerialization dataWithJSONObject:manifest options:0 error:NULL] writeToURL:url atomically:YES]);
+        }
         if (!loop.boolValue) {
             CheckMaterialSlots(pack,paletteRows);
             SkeletalLocalCharacter *a=[pack characterForAppearance:@"fixture" variant:0 identity:@"a" targetHeight:1.8];
@@ -421,6 +495,15 @@ static void CheckStockRigResidency(void) {
     HSkinnedPerson *reference = [referenceRecipes characterWithAppearance:@"street" clothVariant:2 presented:YES];
     HSkinnedPerson *deferred = [demandRecipes characterWithAppearance:@"street" clothVariant:2 presented:NO];
     HCheck(reference && deferred && !deferred.node);
+    __block NSUInteger checked = 0;
+    [reference.node enumerateChildNodesUsingBlock:^(SCNNode *part, BOOL *stop) {
+        if (!part.skinner) return;
+        for (SCNMaterial *material in part.geometry.materials) {
+            CheckCharacterLighting(material);
+            checked++;
+        }
+    }];
+    HCheck(checked > 0);
     NSDictionary *demandTakes = [deferred valueForKeyPath:@"recipe.motionTakes.takes"];
     HCheck(demandTakes.count == 1 && demandTakes[@"idle"]);
     HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.4f,NSNotFound};
@@ -469,10 +552,23 @@ static void CheckStockRigResidency(void) {
 }
 
 static void CheckStockRecipeLifetime(void) {
+    NSArray *families = HPlayableMotionFamilies(@"player");
+    HCheck([families containsObject:@"male"] && [families containsObject:@"female"]);
+    HCheck([HPlayableMotionFamilies(@"street") isEqual:@[@"male"]]);
+    HCheck([HPlayableMotionFamilies(@"woman") isEqual:@[@"female"]]);
+    HCheck(![HPlayableMotionFamilies(@"absent") count]);
     NSError *error = nil;
     __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
     HCheck(library && !error);
-    if (library.localPackRequested) return;
+    if (library.localPackRequested) {
+        id<HCharacterVisual> player=[library characterWithIdentity:@"local-player" appearance:@"player" clothVariant:0 presented:YES];
+        id<HCharacterVisual> street=[library characterWithIdentity:@"local-street" appearance:@"street" clothVariant:0 presented:YES];
+        HCheck(player && street && player.externalPack && street.externalPack);
+        HCheck(fabsf(player.node.simdScale.x-1) < .0001f && fabsf(street.node.simdScale.x-1) < .0001f);
+        HCheck([player respondsToSelector:@selector(presentationHeight)] && [street respondsToSelector:@selector(presentationHeight)] &&
+               [player presentationHeight] > 0 && [street presentationHeight] > 0);
+        return;
+    }
 
     __weak id recipe = nil;
     __weak id alternateRecipe = nil;
@@ -536,6 +632,17 @@ void HCheckCharacterAnimation(void) {
     HCheck(idle&&walk&&run&&jump);
     HCheck([[walk samplePhase:.5] isEqual:end] && [[walk samplePhase:1] isEqual:bind]);
     HCheck([[jump samplePhase:1] isEqual:end]);
+    // The final sample may differ from the first. Keep its outgoing interval
+    // intact, then wrap to exactly the first key at phase one.
+    NSMutableDictionary *cycle = [Loop(@[bind,mid,end],0,0,@[]) mutableCopy];
+    cycle[@"includesLoopEnd"]=@YES;
+    cycle[@"duration"]=@.1;
+    SkeletalOffsetClip *authored=[[SkeletalOffsetClip alloc]initWithSemantic:@"idle" rig:rig record:cycle];
+    HCheck(authored && authored.sampleIntervals==2 && walk.sampleIntervals==2);
+    HCheck([[authored samplePhase:.5] isEqual:mid] && [[authored samplePhase:1] isEqual:bind]);
+    HCheck(fabs(Bone([authored samplePhase:.75],0).columns[3].x-.225)<1e-10);
+    cycle[@"loop"]=@NO;
+    HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:cycle]);
     HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:Loop(@[bind,end],1,0,@[@-.1,@.5])]);
     NSMutableDictionary *wrong=[Loop(@[bind,end],0,0,@[]) mutableCopy];wrong[@"duration"]=@99;
     HCheck(![[SkeletalOffsetClip alloc]initWithSemantic:@"invalid" rig:rig record:wrong]);

@@ -114,6 +114,58 @@ static void ValidateOldTownObserver(HWorld *world, HRenderer *view, simd_float2 
     printf("PASS old-town public observer (%.3f,%.3f), both full follow booms clear\n",position.x,position.y);
 }
 
+// Exercise the real playback and city sun with a stationary actor. Rotate
+// the camera without moving the actor or advancing the simulation clock.
+static void CheckCharacterVisibility(HWorld *world, HRenderer *view) {
+    SCNNode *root = [view.scene.rootNode childNodeWithName:@"Harbor:pedestrian:player" recursively:YES];
+    SCNNode *mesh = root.childNodes.firstObject;
+    SCNNode *sun = [view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
+    HCheck(mesh && sun.light.castsShadow);
+    simd_float3 center = root.simdWorldPosition + (simd_float3){0,.9f,0};
+    simd_float3 ray = sun.simdWorldFront;
+    simd_float3 forward = simd_normalize((simd_float3){ray.x,0,ray.z});
+    simd_float3 across = {forward.z,0,-forward.x};
+    SCNNode *camera = view.camera;
+    camera.camera.fieldOfView = 50;
+    void (^look)(simd_float3,simd_float3,CGSize,float) = ^(simd_float3 eye,simd_float3 target,CGSize size,float dt) {
+        camera.simdPosition = eye;
+        [camera simdLookAt:target up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
+        simd_float4x4 pose = camera.simdTransform;
+        [view publishWorld:world dt:dt viewport:size cameraPose:&pose];
+    };
+    CGSize narrow = CGSizeMake(400,1000), wide = CGSizeMake(1000,400);
+    simd_float3 eye = center - 8*forward;
+    look(eye,center,narrow,1.f/60);
+    HCheck(!root.hidden);
+    SCNGeometry *retained = mesh.geometry;
+    NSDictionary *first = [view characterReceiptForIdentity:@"player"];
+    for (int i=0;i<8;i++) {
+        look(eye,eye-forward,narrow,1.f/60);
+        HCheck(root.hidden && mesh.geometry == retained);
+    }
+    NSDictionary *hidden = [view characterReceiptForIdentity:@"player"];
+    HCheck(![hidden[@"phase"] isEqual:first[@"phase"]]);
+    look(eye,center,narrow,0);
+    NSDictionary *revealed = [view characterReceiptForIdentity:@"player"];
+    HCheck(!root.hidden && [hidden[@"phase"] isEqual:revealed[@"phase"]]);
+    if ([hidden[@"provider"] isEqual:@"external"]) {
+        HCheck([hidden[@"worldPose"] isEqual:revealed[@"worldPose"]]);
+        HCheck(retained && mesh.geometry != retained);
+    }
+
+    // From the side, the body misses the narrow frame but rays from it
+    // enter the view. Turning away from the shadow must reject the same body.
+    simd_float3 target = center + 8*ray;
+    look(target - 8*across,target,narrow,1.f/60);
+    HCheck(!root.hidden);
+    target = center - 5*forward;
+    look(target - 8*across,target,narrow,1.f/60);
+    HCheck(root.hidden);
+    look(target - 8*across,target,wide,1.f/60);
+    HCheck(!root.hidden);
+    puts("PASS offscreen mesh reuse, animation reentry, shadow casters and viewport changes");
+}
+
 static void CheckIdleVariation(void) {
     HSkinnedPerson *first = [HSkinnedPerson make:@"street"], *second = [HSkinnedPerson make:@"street"];
     HCheck(first && second);
@@ -152,6 +204,10 @@ int main(int argc,const char *argv[]) {
         NSURL *output=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
         HWorld *world=HTestWorld();
         HRenderer *view=HTestRenderer(world);
+        if (argc>2 && [@(argv[2]) isEqualToString:@"--visibility-only"]) {
+            CheckCharacterVisibility(world,view);
+            return 0;
+        }
         SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
         HCheck(renderer.device);
         renderer.scene=view.scene; renderer.pointOfView=view.camera; renderer.playing=YES;

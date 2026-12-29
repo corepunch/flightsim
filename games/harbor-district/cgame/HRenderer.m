@@ -1,6 +1,7 @@
 #import "Harbor.h"
 #import "../../../sources/render/ReviewModels.h"
 #import "HCharacterVisual.h"
+#import "World.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 
@@ -19,6 +20,56 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     return (HCarGround){fit.pose, fit.travel};
 }
 
+// MARK: - Character visibility
+
+typedef struct {
+    float dt;
+    simd_float4 planes[6];
+    float sunSlope[6];
+} HCharacterFrame;
+
+static HCharacterFrame CharacterFrame(SCNNode *camera, CGSize viewport, simd_float3 sun, float dt) {
+    HCharacterFrame frame = {.dt=dt};
+    SCNCamera *lens = camera.camera;
+    // Startup and non-display queries have no viewport. Zero planes keep all candidates.
+    if (viewport.width <= 0 || viewport.height <= 0 || !lens || lens.usesOrthographicProjection) return frame;
+    float tangent = tanf(lens.fieldOfView * (float)M_PI / 360);
+    float aspect = viewport.width / viewport.height;
+    float y = lens.projectionDirection == SCNCameraProjectionDirectionVertical ? tangent : tangent / aspect;
+    float x = y * aspect;
+    simd_float4 local[] = {{1,0,-x,0},{-1,0,-x,0},{0,1,-y,0},{0,-1,-y,0},
+                           {0,0,-1,-lens.zNear},{0,0,1,lens.zFar}};
+    simd_float4x4 toWorld = simd_transpose(simd_inverse(camera.simdWorldTransform));
+    for (int i=0; i<6; i++) {
+        simd_float4 plane = simd_mul(toWorld,local[i]);
+        frame.planes[i] = plane / simd_length(plane.xyz);
+        frame.sunSlope[i] = simd_dot(frame.planes[i].xyz,sun);
+    }
+    return frame;
+}
+
+static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 anchor, float height) {
+    // A height-radius sphere includes extended limbs, seated poses and the
+    // space above the head during a jump. Never depend on the last posed mesh.
+    simd_float3 center = anchor + (simd_float3){0,height*.5f,0};
+    // Clip the swept sphere along the sunlight against all six planes.
+    // t=0 is the body, t>0 a possible shadow on any receiver, including stairs.
+    float enter = 0, leave = INFINITY;
+    for (int i=0; i<6; i++) {
+        simd_float4 plane = frame->planes[i];
+        float inside = simd_dot(plane.xyz,center) + plane.w + height;
+        float slope = frame->sunSlope[i];
+        if (inside < 0) {
+            if (slope <= 0) return NO;
+            enter = fmaxf(enter,-inside/slope);
+        } else if (slope < 0) leave = fminf(leave,-inside/slope);
+        if (enter > leave) return NO;
+    }
+    return YES;
+}
+
+// MARK: - Character presentation
+
 @interface HPersonView : NSObject
 @property(nonatomic, readonly) SCNNode *root;
 @property(nonatomic, readonly) int footContacts;
@@ -27,9 +78,9 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
 - (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters;
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters;
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(HCharacterVisualLibrary *)characters;
-- (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt;
-- (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt;
-- (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt;
+- (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame;
+- (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model frame:(const HCharacterFrame *)frame;
+- (void)apply:(HPerson *)actor at:(const simd_float3 *)point frame:(const HCharacterFrame *)frame;
 - (void)prepareRig:(BOOL)prepare;
 @end
 
@@ -57,7 +108,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
         _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented];
         if(!_visual) return nil;
-        _height=HAppearanceHeight(appearance);if(_height<=0)_height=HVehicleSeatReferenceHeight;
+        _height=[_visual respondsToSelector:@selector(presentationHeight)] ? [_visual presentationHeight] : HAppearanceHeight(appearance);
+        if(_height<=0)_height=HVehicleSeatReferenceHeight;
         if (_visual.node) [_root addChildNode:_visual.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
@@ -77,22 +129,28 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     }
 }
 
-- (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take dt:(float)dt {
+- (void)present:(HCharacterAction)action eligible:(BOOL)eligible frame:(const HCharacterFrame *)frame {
+    BOOL draw = eligible && CharacterContributes(frame,_root.simdWorldPosition,_height);
+    if (draw) [self prepareRig:YES];
+    _requestedSemantic=HCharacterActionSemantic(action);
+    // Hidden actors still consume this exact action, distance and time once.
+    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,draw,frame->dt);
+}
+
+- (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame {
     simd_float4x4 anchor=matrix_identity_float4x4;
     anchor.columns[3]=(simd_float4){seat.x,seat.y+HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight),seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
-    [self prepareRig:YES];
     _lastOnFoot=NO;
-    _requestedSemantic=take;
-    HCharacterPresentAction(_visual,_root,HCharacterActionForTake(take,1),_identity,_isPlayer,YES,dt);
+    [self present:HCharacterActionForTake(take,1) eligible:YES frame:frame];
 }
 
-- (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model dt:(float)dt {
+- (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model frame:(const HCharacterFrame *)frame {
     HCharacterAction action=HCharacterActionForVehiclePose(driver,model);
     if(action.anchor==HCharacterAnchorSeat) {
         HCarSample sample=driver.sample;
         [self seatIn:body seat:(simd_float3){sample.offset.x,sample.lift,sample.offset.y}
-                 take:HCharacterActionSemantic(action) dt:dt];
+                 take:HCharacterActionSemantic(action) frame:frame];
         return;
     }
     float facing = driver.side == HCarSideLeft ? M_PI_2 : -M_PI_2;
@@ -101,10 +159,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     float shift=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight)*sample.seatBlend;
     anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
-    [self prepareRig:YES];
     _lastOnFoot=NO;
-    _requestedSemantic=HCharacterActionSemantic(action);
-    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,YES,dt);
+    [self present:action eligible:YES frame:frame];
 }
 
 - (int)footContacts {return _visual.footContacts;}
@@ -120,8 +176,8 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
                          ? [_visual presentationScale] : _visual.node.simdScale.x);
     return receipt;
 }
-- (void)apply:(HPerson *)actor at:(const simd_float3 *)point dt:(float)dt {
-    if (point) [self prepareRig:YES];
+- (void)apply:(HPerson *)actor at:(const simd_float3 *)point frame:(const HCharacterFrame *)frame {
+    float dt=frame->dt;
     if (point) {
         simd_float3 grounded=*point;if(actor.benchProgress&&actor.benchFloor)grounded.y=actor.benchFloor.floatValue;
         _root.simdPosition = grounded;
@@ -138,8 +194,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
         action.speed=(float)(_lastDistance/dt);
     _lastActor=actor;_lastPosition=actor.position;_lastOnFoot=onFoot;
     _lastAnimationSpeed=action.speed;
-    _requestedSemantic=HCharacterActionSemantic(action);
-    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,point!=NULL,dt);
+    [self present:action eligible:point!=NULL frame:frame];
 }
 @end
 
@@ -256,6 +311,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
     if (!characters) return nil;
     if ((self = [super init])) {
         _characters=characters;
+        if (worldScene.commandQueue && ![_characters prepareForCommandQueue:worldScene.commandQueue]) return nil;
         _scene = scene;
         _camera = camera;
         _cameraBoomScale = 1;
@@ -383,7 +439,7 @@ static int HSeatCompare(const void *a,const void *b) {
 }
 
 - (void)updateCivilianOccupants:(NSArray<HCar *> *)cars walkingIDs:(NSSet<NSString *> *)walkingIDs
-                     exitPose:(HCarPose *)exitPose eye:(simd_float3)eye dt:(float)dt {
+                     exitPose:(HCarPose *)exitPose eye:(simd_float3)eye frame:(const HCharacterFrame *)frame {
     // At most this many extra skeletal rigs, regardless of the hundreds
     // of active/latent cars. A small retention advantage avoids churning a
     // mount as two nearby cars exchange order at the clipping boundary.
@@ -422,7 +478,7 @@ static int HSeatCompare(const void *a,const void *b) {
             [_moving addChildNode:view.root];
         }
         if(!c.passenger && [exitPose.identifier isEqual:c.car.identifier]) {
-            [view driveIn:vehicle.bodyPose pose:exitPose model:c.car.model dt:dt];
+            [view driveIn:vehicle.bodyPose pose:exitPose model:c.car.model frame:frame];
             continue;
         }
         simd_float3 seat=c.car.model.seat;
@@ -430,7 +486,7 @@ static int HSeatCompare(const void *a,const void *b) {
         // origin as the canonical sedan; the actual model supplies lift
         // and longitudinal/lateral position.
         [view seatIn:vehicle.bodyPose seat:(simd_float3){c.passenger?-seat.x:seat.x,c.car.model.seatLift,seat.z}
-                take:HVehicleTake(c.passenger?@"seat-passenger":@"seat-driver",c.car.model.seatProfile) dt:dt];
+                take:HVehicleTake(c.passenger?@"seat-passenger":@"seat-driver",c.car.model.seatProfile) frame:frame];
     }
     for(NSString *identifier in _occupants.allKeys) {
         if([selected containsObject:identifier])continue;
@@ -478,13 +534,6 @@ static int HSeatCompare(const void *a,const void *b) {
         if(active[identifier]) _offscreenPeople[identifier]=view;
         [_people removeObjectForKey:identifier];
     }
-    for (NSString *identifier in _offscreenPeople.allKeys) {
-        HPerson *actor=active[identifier];
-        if(!actor) {[_offscreenPeople removeObjectForKey:identifier];continue;}
-        // Visible reentry is advanced once in the normal people loop.
-        if(![actorIDs containsObject:identifier])
-            [_offscreenPeople[identifier] apply:actor at:NULL dt:dt];
-    }
     NSMutableArray<HCar *> *cars = [NSMutableArray array];
     NSMutableSet<NSString *> *carIDs = [NSMutableSet set];
     // Keep a margin for the footprint of coaches and for motion before
@@ -513,8 +562,23 @@ static int HSeatCompare(const void *a,const void *b) {
             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
         }];
     }
+    NSMutableArray<NSValue *> *shadows = [NSMutableArray arrayWithCapacity:_vehicles.count];
+    for (HVehicleView *vehicle in _vehicles.allValues) {
+        if (!vehicle.art) continue;
+        HVehicleFloorPan floor = vehicle.art.floorPan;
+        [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
+    }
+    [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
+    HCharacterFrame frame = CharacterFrame(_camera,viewport,_district.shadowDirection,dt);
+    for (NSString *identifier in _offscreenPeople.allKeys) {
+        HPerson *actor=active[identifier];
+        if(!actor) {[_offscreenPeople removeObjectForKey:identifier];continue;}
+        // Visible reentry is advanced once in the normal people loop.
+        if(![actorIDs containsObject:identifier])
+            [_offscreenPeople[identifier] apply:actor at:NULL frame:&frame];
+    }
     HCarPose *civilianExit=world.civilianExitPose;
-    [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye dt:dt];
+    [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye frame:&frame];
     // The existing vehicle catalogue fits one actual front passenger seat.
     // Mission riders are real HPerson instances, rather than the lightweight
     // ambient occupancy records. Keep their existing model across boarding,
@@ -532,13 +596,13 @@ static int HSeatCompare(const void *a,const void *b) {
                 [passengerSeats addObject:actor.vehicleIdentifier];
                 simd_float3 seat=vehicle.model.seat;
                 [personView seatIn:vehicle.bodyPose seat:(simd_float3){-seat.x,vehicle.model.seatLift,seat.z}
-                          take:HVehicleTake(@"seat-passenger",vehicle.model.seatProfile) dt:dt];
+                          take:HVehicleTake(@"seat-passenger",vehicle.model.seatProfile) frame:&frame];
                 continue;
             }
             // No fitted seat or the vehicle is culled. Preserve the logical
             // rider without drawing a false, overlapping seated character.
             [personView prepareRig:NO];
-            [personView apply:actor at:NULL dt:dt];
+            [personView apply:actor at:NULL frame:&frame];
             continue;
         }
         simd_float3 point;
@@ -561,7 +625,7 @@ static int HSeatCompare(const void *a,const void *b) {
         BOOL approaching = !visible && actor.activity == HActivityOnFoot &&
             simd_distance_squared(eye.xz,actor.position) < warmRange * warmRange;
         if (!visible) [personView prepareRig:approaching];
-        [personView apply:actor at:visible ? &point : NULL dt:dt];
+        [personView apply:actor at:visible ? &point : NULL frame:&frame];
     }
     float exchange = world.exchangePhase;
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
@@ -593,13 +657,13 @@ static int HSeatCompare(const void *a,const void *b) {
 
     HVehicleView *driverVehicle = driver ? _vehicles[driver.identifier] : nil;
     if (driverVehicle) {
-        [_player driveIn:driverVehicle.bodyPose pose:driver model:driverVehicle.model dt:dt];
+        [_player driveIn:driverVehicle.bodyPose pose:driver model:driverVehicle.model frame:&frame];
     } else {
         simd_float3 point;
         BOOL visible = !world.photoMode && [world.player visibleFrom:eye height:^float{
             return world.playerBase + world.player.jumpHeight;
         } position:&point];
-        [_player apply:world.player at:visible ? &point : NULL dt:dt];
+        [_player apply:world.player at:visible ? &point : NULL frame:&frame];
     }
     simd_float3 actorPoint = {0}, zonePoint = {0};
     BOOL hasActor = NO;
@@ -619,18 +683,12 @@ static int HSeatCompare(const void *a,const void *b) {
         else zone=nil;
     }
     [_guidance updateMarkers:dt actor:actorPoint hasActor:hasActor zone:zonePoint hasZone:zone != nil];
-    NSMutableArray<NSValue *> *shadows = [NSMutableArray arrayWithCapacity:_vehicles.count];
-    for (HVehicleView *vehicle in _vehicles.allValues) {
-        if (!vehicle.art) continue;
-        HVehicleFloorPan floor = vehicle.art.floorPan;
-        [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
-    }
-    [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
     float night=_district.nightLighting;
     [_vehicleArt applyNightLighting:night];
     HCar *current=world.currentCar;
     [self updateHeadlights:current ? _vehicles[current.identifier] : nil night:night];
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
+    [_characters commitSkinning];
 }
 @end
 

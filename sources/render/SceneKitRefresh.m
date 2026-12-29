@@ -286,6 +286,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _world.name = @"Local World";
     [_scene.rootNode addChildNode:_world];
     _worldScene=[[WorldScene alloc] initWithParent:_world device:_device];
+    _worldScene.commandQueue = _renderer.commandQueue;
     _fx = [[Effects alloc] initWithScene:_scene];
 }
 

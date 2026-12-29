@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)suspendPresentation;
 - (BOOL)resumePresentation;
 - (float)presentationScale;
+- (float)presentationHeight;
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materialInstances;
 @end
 
@@ -34,11 +35,17 @@ void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharac
                                        clothVariant:(NSUInteger)variant presented:(BOOL)presented;
 @end
 
+// The player is a role. A civilian slot has a fixed motion family.
+NSArray<NSString *> *HPlayableMotionFamilies(NSString *appearance);
+
 // Own the selected and validated character library for the lifetime of a
 // session/presentation. The immutable launch choice does not keep a pack
 // resident after the last owner closes. Invalid explicit input never falls
 // back to the stock cast.
 @interface HCharacterVisualLibrary : NSObject
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue;
+- (void)commitSkinning;
+- (void)waitForSkinning;
 @property(nonatomic,readonly) BOOL localPackRequested;
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
