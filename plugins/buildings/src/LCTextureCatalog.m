@@ -9,6 +9,13 @@
     LCColor *_averageColor;
     BOOL _loaded;
     float _imageAspect;
+    NSUInteger _maxPixelSize;
+}
+
+- (instancetype)initWithRecord:(LCPhotoRecord *)record maxPixelSize:(NSUInteger)maxPixelSize {
+    self = [super initWithRecord:record];
+    if (self) _maxPixelSize = MAX(1, maxPixelSize);
+    return self;
 }
 
 - (SCNMaterial *)flatColor:(LCColor *)color {
@@ -149,7 +156,7 @@ static CGImageRef LCFillBlackBackdrop(CGImageRef source) {
         return;
     }
     NSDictionary *opts = @{
-        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @1024,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @(_maxPixelSize ?: 1024),
         (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
         (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
     };

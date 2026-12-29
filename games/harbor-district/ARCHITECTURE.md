@@ -515,7 +515,9 @@ supply all façade and storefront mappings. [LCFittedFacades](../../plugins/buil
 selects the repeating grids for paired wall and glazing materials.
 [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m) matches an upper,
 office or tower front to a surveyed span. [CityMaterials.palette](../../plugins/city/render/CityMaterials.m)
-binds the [viewer material](../../plugins/buildings/src/LCTextureCatalog.m) with clamped UVs.
+binds the [photo material](../../plugins/buildings/src/LCTextureCatalog.m) with clamped UVs.
+The city decodes these elevation photos at up to 512 pixels on the long
+edge. The catalogue viewer keeps its 1,024-pixel limit.
 [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) maps the whole photo
 and its measured openings to wall coordinates. Each cut and surviving pane
 keeps the original UV transform. The skyline uses one quad per exposure.

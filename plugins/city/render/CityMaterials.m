@@ -655,7 +655,7 @@ NSMutableArray<SCNMaterial *> *LCCityPalette(LCCityMap *city,id landCover) {
     [domestic setValue:stucco.diffuse forKey:@"weathering"];SetSurface(domestic,domesticShader);
     [slots addObject:domestic];[slots addObject:domesticTrim];
     for (LCPhotoSource *source in LCPhotoElevationCatalog()) {
-        SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record].material;
+        SCNMaterial *material=[[LCTexture alloc] initWithRecord:source.record maxPixelSize:512].material;
         ApplyPhotoNight(material,source.record,nil);
         [slots addObject:material];
     }

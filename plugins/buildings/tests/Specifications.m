@@ -2,6 +2,14 @@
 #import "../scene-kit/LCScene.h"
 #include <assert.h>
 
+static size_t ImageHeight(SCNMaterial *material) {
+    NSImage *image = material.diffuse.contents;
+    NSRect rect = NSZeroRect;
+    CGImageRef cg = [image CGImageForProposedRect:&rect context:nil hints:nil];
+    assert(cg);
+    return CGImageGetHeight(cg);
+}
+
 /// Inspect the actual triangles, including any printed door remaining in the photo.
 static BOOL Covers(SCNGeometry *mesh, SCNMaterial *material, float x, float y) {
     SCNGeometrySource *positions = [mesh geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
@@ -120,6 +128,10 @@ int main(int argc, const char **argv) {
         LCSetBuildingTextureDirectory([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
         LCTextureCatalog *catalog = [LCTextureCatalog catalogFromDirectory:@(argv[1])];
         assert([catalog.summary containsString:@"service 1"]);
+        LCTexture *upper = [catalog textureNamed:@"facade_edges_d"];
+        assert(upper && ImageHeight(upper.material) == 1024);
+        LCTexture *cityUpper = [[LCTexture alloc] initWithRecord:upper maxPixelSize:512];
+        assert(ImageHeight(cityUpper.material) == 512);
         for (NSDictionary *bay in LCArchitectureCatalog()[@"bays"]) assert([catalog textureNamed:bay[@"name"]]);
         LCPalette *palette = [LCPalette new];
         [palette loadSurfacesFromDirectory:@(argv[1])];

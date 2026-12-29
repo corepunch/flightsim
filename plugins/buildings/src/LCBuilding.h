@@ -262,6 +262,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) float aspect;
 @property (nonatomic, readonly, copy) LCColor *averageColor;
 @property (nonatomic, readonly) SCNMaterial *material;
+- (instancetype)initWithRecord:(LCPhotoRecord *)record maxPixelSize:(NSUInteger)maxPixelSize;
 @end
 
 @interface LCTextureCatalog : NSObject
