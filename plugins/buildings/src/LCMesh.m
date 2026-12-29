@@ -215,22 +215,25 @@ NSData *LCContourTriangles(const vector_float2 *points, NSUInteger count) {
 // offsets into the compacted prefix, never a second copy of the attributes.
 - (void)mergeMatchingVertices {
     NSUInteger count = _vertices.length / LCMeshStride;
-    if (count < 2 || count > UINT32_MAX || count > SIZE_MAX / 32) return;
-    for (NSData *group in _indices.objectEnumerator) {
-        const uint32_t *ids = group.bytes;
-        for (NSUInteger i=0; i<group.length/sizeof(*ids); ++i)
-            if (ids[i] >= count) return;
-    }
+    if (!count || count > UINT32_MAX || count > SIZE_MAX / 32) return;
 
     NSUInteger capacity = 4;
     while (capacity < 2*count) capacity *= 2;
     uint32_t *slots = calloc(capacity + count, sizeof(uint32_t));
     if (!slots) return;
     uint32_t *remap = slots + capacity;
+    for (NSData *group in _indices.objectEnumerator) {
+        const uint32_t *ids = group.bytes;
+        for (NSUInteger i=0; i<group.length/sizeof(*ids); ++i) {
+            if (ids[i] >= count) { free(slots); return; }
+            remap[ids[i]] = 1;
+        }
+    }
     uint8_t *vertices = _vertices.mutableBytes, *colors = _colors.mutableBytes;
     const size_t paint = sizeof(vector_float4);
     uint32_t used = 0;
     for (NSUInteger i=0; i<count; ++i) {
+        if (!remap[i]) continue;
         uint8_t *v = vertices + i*LCMeshStride, *c = colors + i*paint;
         uint32_t words[(LCMeshStride+sizeof(vector_float4))/sizeof(uint32_t)];
         memcpy(words,v,LCMeshStride);

@@ -226,6 +226,35 @@ static void CheckBuildingCorners(void) {
     CHECK(batch.vertexCount==6);
 }
 
+static void CheckReferencedVertexCompaction(void) {
+    LCMeshBatch *batch=[LCMeshBatch new];
+    vector_float3 positions[]={{90,0,0},{1,0,0},{2,0,0},{1,0,0},{3,0,0},{80,0,0}};
+    for (NSUInteger i=0;i<6;++i)
+        [batch vertex:positions[i] normal:(vector_float3){0,1,0} uv:(vector_float2){positions[i].x,0}
+                color:(vector_float4){.25f,1,.5f,1}];
+    [batch triangle:0 a:1 b:2 c:3];
+    [batch triangle:1 a:2 b:4 c:1];
+    LCMesh *before=batch.mesh;
+    [batch mergeMatchingVertices];
+    LCMesh *after=batch.mesh;
+    CHECK(batch.vertexCount==3 && after.groups.count==2);
+    CHECK(GroupDigest(before,before.groups[0])==GroupDigest(after,after.groups[0]));
+    CHECK(GroupDigest(before,before.groups[1])==GroupDigest(after,after.groups[1]));
+    const uint32_t *a=after.groups[0].indices.bytes,*b=after.groups[1].indices.bytes;
+    CHECK(a[0]==0 && a[1]==1 && a[2]==0);
+    CHECK(b[0]==1 && b[1]==2 && b[2]==0);
+    [batch mergeMatchingVertices];
+    LCMesh *again=batch.mesh;
+    CHECK(batch.vertexCount==3 && [again.groups[0].indices isEqual:after.groups[0].indices] &&
+          [again.groups[1].indices isEqual:after.groups[1].indices]);
+
+    LCMeshBatch *single=[LCMeshBatch new];
+    [single vertex:(vector_float3){4,0,0} normal:(vector_float3){0,1,0}
+                uv:(vector_float2){0,0} color:(vector_float4){1,1,1,1}];
+    [single mergeMatchingVertices];
+    CHECK(single.vertexCount==0 && single.mesh==nil);
+}
+
 static void CheckColorSnapshot(void) {
     LCMeshBatch *batch=[LCMeshBatch new];
     for (int i=0;i<3;i++)
@@ -266,5 +295,5 @@ static void WideBoundary(void){@autoreleasepool{
     CHECK(rejected);printf("PASS uint32 boundary and out-of-range index rejection.\n");
 }}
 int main(int argc,const char *argv[]){@autoreleasepool{
-    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckBuildingCorners();CheckColorSnapshot();WideBoundary();}return 0;
+    CHECK(argc==4||argc==5);setvbuf(stdout,NULL,_IONBF,0);NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES],*data=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];NSInteger key=atoi(argv[3]);LCCityMap *city=Open(map,data);CHECK(key>=0&&key<LCSurveyGridCount(city.grid));BOOL compact=argc==4||strcmp(argv[4],"legacy");AuditCity(city,key,compact);if(compact){CheckBuildingCorners();CheckReferencedVertexCompaction();CheckColorSnapshot();WideBoundary();}return 0;
 }}
