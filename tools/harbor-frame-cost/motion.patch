@@ -1,0 +1,207 @@
+diff --git a/games/harbor-district/cgame/HPeople.m b/games/harbor-district/cgame/HPeople.m
+index 5d021a9..aad9155 100644
+--- a/games/harbor-district/cgame/HPeople.m
++++ b/games/harbor-district/cgame/HPeople.m
+@@ -264,16 +264,20 @@ static BOOL HClothNumbers(id values, NSUInteger count, float lo, float hi) {
+             [value doubleValue]<lo || [value doubleValue]>hi) return NO;
+     return YES;
+ }
+-static NSValue *HClothVector(NSArray *a) {
+-    return [NSValue valueWithSCNVector3:SCNVector3Make([a[0] floatValue],[a[1] floatValue],[a[2] floatValue])];
++static NSValue *HClothParameters(NSArray *top,NSArray *pants,NSArray *levels) {
++    // SCNMatrix4's first two columns become the shader's float4 vectors.
++    // Each holds one linear RGB target and its authored base luma.
++    simd_float4x4 palette={.columns={
++        {[top[0] floatValue],[top[1] floatValue],[top[2] floatValue],[levels[0] floatValue]},
++        {[pants[0] floatValue],[pants[1] floatValue],[pants[2] floatValue],[levels[1] floatValue]},
++        {0,0,0,0},{0,0,0,0}
++    }};
++    return [NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(palette)];
+ }
+ static NSString *const HClothShader =
+     @"#pragma arguments\n"
+     @"texture2d<float> dyeMask;\n"
+-    @"float3 dyeTop;\n"
+-    @"float3 dyePants;\n"
+-    @"float dyeTopBase;\n"
+-    @"float dyePantsBase;\n"
++    @"float4x4 dyePalette;\n"
+     @"#pragma body\n"
+     @"float2 uv=_surface.diffuseTexcoord;\n"
+     // Native USD import already converts to top-origin diffuseTexcoord
+@@ -286,8 +290,9 @@ static NSString *const HClothShader =
+     @"    bool upper=uv.y<(168.0/512.0);\n"
+     @"    float3 c=_surface.diffuse.rgb;\n"
+     @"    float luma=dot(c,float3(0.2126,0.7152,0.0722));\n"
+-    @"    float base=upper?dyeTopBase:dyePantsBase;\n"
+-    @"    float3 target=upper?dyeTop:dyePants;\n"
++    @"    float4 palette=upper?dyePalette[0]:dyePalette[1];\n"
++    @"    float base=palette.w;\n"
++    @"    float3 target=palette.xyz;\n"
+     @"    float shade=pow(clamp(luma/max(base,0.005),0.0,2.8),0.85);\n"
+     @"    _surface.diffuse.rgb=mix(c,saturate(target*shade),weight);\n"
+     @"}\n";
+@@ -332,10 +337,7 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+     if (!material || material.shaderModifiers.count) return nil;
+     material.shaderModifiers=@{SCNShaderModifierEntryPointSurface:HClothShader};
+     [material setValue:base.clothMask forKey:@"dyeMask"];
+-    [material setValue:HClothVector(top) forKey:@"dyeTop"];
+-    [material setValue:HClothVector(pants) forKey:@"dyePants"];
+-    [material setValue:levels[0] forKey:@"dyeTopBase"];
+-    [material setValue:levels[1] forKey:@"dyePantsBase"];
++    [material setValue:HClothParameters(top,pants,levels) forKey:@"dyePalette"];
+     mesh.materials=@[material];
+     HPersonRecipe *recipe=[HPersonRecipe new];
+     recipe.templateNode=base.templateNode;recipe.motionTakes=base.motionTakes;recipe.motionSkipped=base.motionSkipped;
+@@ -517,4 +519,3 @@ static HPersonRecipe *HClothRecipe(HPersonRecipe *base,NSString *appearance,NSUI
+     [_motion setVisible:visible];
+ }
+ @end
+-
+diff --git a/games/harbor-district/cgame/HRenderer.m b/games/harbor-district/cgame/HRenderer.m
+index cb13e52..17493a6 100644
+--- a/games/harbor-district/cgame/HRenderer.m
++++ b/games/harbor-district/cgame/HRenderer.m
+@@ -167,9 +167,7 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+     if ((self = [super init])) {
+         _root = [SCNNode node];
+         _art = art;_model=car.model;
+-        BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
+-                    !car.flow && !car.bus && car.civilianDriver == nil;
+-        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
++        if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:YES];
+     }
+     return self;
+ }
+@@ -181,8 +179,10 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float (NS_NOESCAPE ^surfac
+ - (void)selectLOD:(simd_float3)eye {
+     if (!_mounted) return;
+     float squared = simd_distance_squared(eye, _root.simdPosition);
++    // Cook near parts before the existing 30/26 m LOD boundary. This also
++    // covers cars that are already distant when their renderer is created.
++    if (squared <= 36 * 36) [_art ensureNear:_mounted];
+     BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
+-    if (!next) [_art ensureNear:_mounted];
+     if (next == _distant) return;
+     _distant = next;
+     _mounted.near.hidden = next;
+@@ -633,4 +633,3 @@ static int HSeatCompare(const void *a,const void *b) {
+     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
+ }
+ @end
+-
+diff --git a/games/harbor-district/tests/ActorSharingReview.m b/games/harbor-district/tests/ActorSharingReview.m
+index 7cf4adf..455354b 100644
+--- a/games/harbor-district/tests/ActorSharingReview.m
++++ b/games/harbor-district/tests/ActorSharingReview.m
+@@ -7,6 +7,67 @@ static SCNGeometry *BodyOf(SCNNode *root) {
+         if ([n.geometry.name isEqual:@"Vehicle:body"]) return n.geometry;
+     return nil;
+ }
++static BOOL VehicleTreeMatches(SCNNode *a, SCNNode *b) {
++    if(![(a.name?:@"") isEqual:(b.name?:@"")] || a.hidden!=b.hidden || a.childNodes.count!=b.childNodes.count) return NO;
++    simd_float4x4 x=a.simdTransform,y=b.simdTransform;
++    if(memcmp(&x,&y,sizeof(x))) return NO;
++    SCNGeometry *ga=a.geometry,*gb=b.geometry;
++    if((ga==nil)!=(gb==nil))return NO;
++    if(ga){
++        if(![(ga.name?:@"") isEqual:(gb.name?:@"")] || ga.geometrySources.count!=gb.geometrySources.count ||
++           ga.geometryElements.count!=gb.geometryElements.count || ga.materials.count!=gb.materials.count)return NO;
++        for(NSUInteger i=0;i<ga.geometrySources.count;i++)
++            if(![ga.geometrySources[i].data isEqual:gb.geometrySources[i].data])return NO;
++        for(NSUInteger i=0;i<ga.geometryElements.count;i++)
++            if(![ga.geometryElements[i].data isEqual:gb.geometryElements[i].data])return NO;
++        for(NSUInteger i=0;i<ga.materials.count;i++)
++            if(![(ga.materials[i].name?:@"") isEqual:(gb.materials[i].name?:@"")])return NO;
++    }
++    for(NSUInteger i=0;i<a.childNodes.count;i++)if(!VehicleTreeMatches(a.childNodes[i],b.childNodes[i]))return NO;
++    return YES;
++}
++static BOOL LampStateMatches(SCNNode *root,float expected) {
++    __block BOOL found=NO,matched=YES;
++    [root enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop){
++        for(SCNMaterial *material in node.geometry.materials)
++            if([material.shaderModifiers[SCNShaderModifierEntryPointSurface] containsString:@"vehicleNight"]){
++                found=YES;
++                NSNumber *value=[material valueForKey:@"vehicleNight"];
++                matched &= value && fabsf(value.floatValue-expected)<.001f;
++            }
++    }];
++    return found&&matched;
++}
++static void CheckDeferredVehicleStates(void) {
++    HVehicleArtLibrary *library=[HVehicleArtLibrary new];
++    HVehicleArt *art=[library required:HCarModel.sedan];
++    HCarModel *model=HCarModel.sedan;HVehicleFinish finish={0x407786,0,-1,0};
++    [library applyNightLighting:1.f];
++    HVehicleMounted *lampEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *lampLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!lampLazy.near.childNodes.count&&LampStateMatches(lampEager.near,1));
++    [art setLampPower:NO on:lampEager];[art setLampPower:NO on:lampLazy];
++    HCheck(!lampLazy.near.childNodes.count);
++    [art ensureNear:lampLazy];
++    HCheck(VehicleTreeMatches(lampEager.near,lampLazy.near));
++    HCheck(LampStateMatches(lampEager.near,0)&&LampStateMatches(lampLazy.near,0));
++
++    uint32_t damage=HDamageStrike(0,(simd_float2){0,-2.4f},(simd_float2){0,1},8,model);
++    HCheck(damage);
++    HVehicleMounted *damageEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *damageLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!damageLazy.near.childNodes.count);
++    [art setDamage:damage model:model on:damageEager departing:nil];
++    [art setDamage:damage model:model on:damageLazy departing:nil];
++    HCheck(VehicleTreeMatches(damageEager.near,damageLazy.near));
++
++    HVehicleMounted *openEager=[art mountOn:SCNNode.node finish:finish];
++    HVehicleMounted *openLazy=[art mountOn:SCNNode.node finish:finish lazyNear:YES];
++    HCheck(!openLazy.near.childNodes.count);
++    [art setOpening:.65f forPanel:HVehiclePanelFrontRight on:openEager];
++    [art setOpening:.65f forPanel:HVehiclePanelFrontRight on:openLazy];
++    HCheck(VehicleTreeMatches(openEager.near,openLazy.near));
++}
+ static SCNGeometry *WheelOf(HVehicleMounted *car) {
+     return car.wheels.firstObject.childNodes.firstObject.geometry;
+ }
+@@ -56,6 +117,25 @@ static SCNSkinner *SkinOf(HSkinnedPerson *person) {
+     }];
+     HCheck(skin); return skin;
+ }
++static void CheckDyePalette(SCNGeometry *geometry,NSString *look,NSUInteger variant) {
++    NSDictionary *doc=nil;
++    for(NSURL *root in HDataDirectories()){
++        NSURL *url=[root URLByAppendingPathComponent:@"people/wardrobe-colors/wardrobe-colors.json"];
++        NSData *data=[NSData dataWithContentsOfURL:url];
++        if(data){doc=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];break;}
++    }
++    NSDictionary *record=doc[@"looks"][look];
++    NSDictionary *row=record[@"variants"][variant];
++    NSArray *top=row[@"top"],*pants=row[@"pants"],*levels=record[@"baseLuma"];
++    NSValue *value=[geometry.firstMaterial valueForKey:@"dyePalette"];
++    HCheck([value isKindOfClass:NSValue.class] && top.count==3 && pants.count==3 && levels.count==2);
++    simd_float4x4 m=SCNMatrix4ToMat4(value.SCNMatrix4Value);
++    for (NSUInteger i=0;i<3;i++) {
++        HCheck(m.columns[0][i]==[top[i] floatValue]);
++        HCheck(m.columns[1][i]==[pants[i] floatValue]);
++    }
++    HCheck(m.columns[0].w==[levels[0] floatValue]&&m.columns[1].w==[levels[1] floatValue]);
++}
+ static void CheckPeople(void) {
+     NSUInteger count=0;
+     for (NSString *look in HCivilianCast()) @autoreleasepool {
+@@ -65,6 +145,8 @@ static void CheckPeople(void) {
+         HCheck(a && b && c && a.clothVariant==1 && c.clothVariant==2);
+         SCNSkinner *x=SkinOf(a), *y=SkinOf(b), *z=SkinOf(c);
+         HCheck(x!=y && x.baseGeometry==y.baseGeometry && x.baseGeometry!=z.baseGeometry);
++        CheckDyePalette(x.baseGeometry,look,1);
++        CheckDyePalette(z.baseGeometry,look,2);
+         HCheck(x.bones.count && x.bones.count==y.bones.count);
+         for (NSUInteger i=0;i<x.bones.count;++i) HCheck(x.bones[i]!=y.bones[i]);
+         HCheck([x.boneWeights.data isEqual:y.boneWeights.data] && [x.boneIndices.data isEqual:z.boneIndices.data]);
+@@ -80,6 +162,6 @@ static void CheckPeople(void) {
+     printf("PASS %lu civilian appearances share meshes and dye masks with independent poses\n",(unsigned long)count);
+ }
+ int main(void) {
+-    @autoreleasepool { CheckCars(); CheckPeople(); }
++    @autoreleasepool { CheckCars(); CheckDeferredVehicleStates(); CheckPeople(); }
+     return 0;
+ }
