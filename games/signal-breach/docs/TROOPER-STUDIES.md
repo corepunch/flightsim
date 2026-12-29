@@ -36,12 +36,13 @@ or lighting; use irregular chipped enamel, exposed metal and scratches
 with broad painted stripes or ticks. In row order: brick red/cream, olive,
 rust red/ochre, wine/cream, oxide/graphite, burnt red/yellow.
 
-From the repo root, with Pillow and Apple's USD tools:
+From the repo root, with Pillow, Apple's USD tools, and an authorized local Mixamo cache containing the pinned idle package:
 
 ```sh
 python3 games/signal-breach/tools/build-trooper-studies.py \
   --paint games/signal-breach/art/TrooperStudiesPaint.jpg \
-  --out /tmp/ColdReturnTrooperStudies
+  --out /tmp/ColdReturnTrooperStudies \
+  --mixamo-cache /path/to/authorized-mixamo-cache
 ```
 
 Pass `--only bulwark` (or any study name) to build one review asset.

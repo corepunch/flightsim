@@ -1,4 +1,4 @@
-// Native shared vehicle material/light-state test and actual stock player entry.
+// Native shared vehicle material/light-state test and actual patrol officer entry.
 #import "Checks.h"
 #import "Common.h"
 #import <Metal/Metal.h>
@@ -84,6 +84,6 @@ int main(int argc,char **argv){@autoreleasepool {
         [w tick:(HarborInput){0} dt:1.f/60 aspect:16.f/9];
     HCheck(!w.occupiedCar&&w.player.activity==HActivityOnFoot);
     LampSnapshot(r,v,w,camera,out,@"03-real-unattended-after-exit.jpg");HCheck(Mounted(v,car.identifier)==same);CheckLamps(same,0);
-    puts("PASS actual stock player entered and exited the same native parked car; its independent lamp material followed real driver state; no topology or other car changed.");
+    puts("PASS actual patrol officer entered and exited the same native parked car; its independent lamp material followed real driver state; no topology or other car changed.");
     return 0;
 }}

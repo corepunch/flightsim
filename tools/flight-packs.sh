@@ -56,7 +56,7 @@ bundle_game_sources() {
     if [[ $game == HarborDistrict ]]; then
         # Authored plans, guides and the desktop launcher are not runtime.
         # Cooked city map directories are allowlisted by the cooker itself.
-        art_filters+=(--filter 'H /maps/' --filter 'H /data/people/stock-tracks/')
+        art_filters+=(--filter 'H /maps/' --filter 'H /data/people/')
         # Deprecated generated panoramas, even if a stale local copy remains.
         # Sender-only excludes also make --delete prune old bundle copies.
         art_filters+=(--filter 'H /data/coast/sky.jpg' --filter 'H /data/coast/sky-overcast.jpg'
@@ -92,17 +92,6 @@ bundle_game_sources() {
     rsync -a --safe-links --delete --filter 'P /models/**.scn' --filter 'P /terrain/**.scn' \
         --filter 'P /models/capital/**.meshpack' \
         "${art_filters[@]}" "${layout_filters[@]}" "$source_dir/" "$output_dir/"
-}
-
-# Stage only validated clips beside the exact stock USDZ inputs. The game
-# can still play the authored takes when OpenUSD is unavailable on the host.
-bundle_harbor_tracks() {
-    local people=$1
-    [[ ${HARBOR_COOK_STOCK_TRACKS:-1} == 1 ]] || return 0
-    local -a cook=(uv run --no-project --python 3.12 --cache-dir build/TerrainCache/python --with usd-core==26.11)
-    if ! "${cook[@]}" python3 tools/characters/cook_stock_tracks.py "$people" "$people/stock-tracks" --batch; then
-        print -u2 "Harbor stock track cook incomplete. Unavailable or incompatible sets will use the source animations."
-    fi
 }
 
 if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then

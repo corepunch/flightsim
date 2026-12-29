@@ -20,7 +20,8 @@ HCharacterAction HCharacterActionForActor(HPerson *actor) {
     if (actor.swingAge)
         return Action(HCharacterActionPunch,HCharacterClockNormalized,HCharacterAnchorGround,actor.swingAge.floatValue/HSwingDuration,0,NSNotFound);
     if (actor.jumpElapsed)
-        return Action(HCharacterActionJump,HCharacterClockNormalized,HCharacterAnchorGround,actor.jumpProgress,0,NSNotFound);
+        return Action(actor.jumpRunning ? HCharacterActionJumpRunning : HCharacterActionJump,
+                      HCharacterClockNormalized,HCharacterAnchorGround,actor.jumpProgress,0,NSNotFound);
     if (actor.gait==HGaitWalk || actor.gait==HGaitRun)
         return Action(actor.gait==HGaitRun?HCharacterActionRun:HCharacterActionWalk,
                       HCharacterClockDistance,HCharacterAnchorGround,0,actor.speed,NSNotFound);
@@ -74,6 +75,7 @@ NSString *HCharacterActionSemantic(HCharacterAction a) {
         case HCharacterActionWalk: return @"walk";
         case HCharacterActionRun: return @"run";
         case HCharacterActionJump: return @"jump";
+        case HCharacterActionJumpRunning: return @"jump-running";
         case HCharacterActionPunch: return @"punch";
         case HCharacterActionBench: return @"bench";
         case HCharacterActionEnter: case HCharacterActionExit: {

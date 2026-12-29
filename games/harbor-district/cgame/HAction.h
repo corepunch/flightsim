@@ -8,7 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Time/date, physical input and simulation are never changed by the decoder.
 typedef NS_ENUM(NSInteger,HCharacterActionKind) {
     HCharacterActionInvalid, HCharacterActionIdle, HCharacterActionWalk,
-    HCharacterActionRun, HCharacterActionJump, HCharacterActionPunch,
+    HCharacterActionRun, HCharacterActionJump, HCharacterActionJumpRunning, HCharacterActionPunch,
     HCharacterActionBench, HCharacterActionEnter, HCharacterActionExit,
     HCharacterActionSeatDriver, HCharacterActionSeatPassenger
 };

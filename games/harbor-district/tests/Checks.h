@@ -29,7 +29,6 @@ void HCheckPedestrianTrafficWorld(void);
 void HCheckPlayer(void);
 void HCheckCharacterActions(void);
 void HCheckCharacterAnimation(void);
-void HCheckAuthoredPlayback(void);
 void HCheckPlayerGrade(void);
 void HCheckCivilianVehicles(void);
 void HCheckTraffic(int shard, int count);

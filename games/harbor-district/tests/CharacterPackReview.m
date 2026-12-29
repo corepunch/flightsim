@@ -4,10 +4,7 @@
 #import "Shared.h"
 #import "SkeletalLocalCharacterPack.h"
 
-// A streaming native oracle for independently computed expectations. The
-// executable contains no retail source record, bone name or rig-specific
-// count. A caller supplies an explicit validated owner-local manifest. It
-// emits only the sampled runtime buffers, never changes any source packet.
+// Read the same pinned manifest as the game and compare sampled runtime buffers.
 static NSDictionary *ReadPlist(NSString *root, NSDictionary *row) {
     NSDictionary *doc = [NSDictionary dictionaryWithContentsOfFile:[root stringByAppendingPathComponent:row[@"file"]]];
     HCheck(doc);
@@ -27,55 +24,68 @@ static void CheckCharacterLibraryLifetime(void) {
         @autoreleasepool {
             NSError *error=nil;
             __attribute__((objc_precise_lifetime)) HCharacterVisualLibrary *library=[[HCharacterVisualLibrary alloc]initWithError:&error];
-            HCheck(library&&library.localPackRequested&&!error);
-            priorLibrary=library;priorPack=[library valueForKey:@"pack"];HCheck(priorPack);
-            __attribute__((objc_precise_lifetime)) id<HCharacterVisual> actor=[library characterWithIdentity:@"player" appearance:HPlayerAppearance() clothVariant:0];
-            id<HCharacterVisual> second=[library characterWithIdentity:@"player" appearance:HPlayerAppearance() clothVariant:0];
-            HCheck(actor.externalPack&&second.externalPack&&actor.node!=second.node);
-            id<HCharacterVisual> dormant=[library characterWithIdentity:@"player" appearance:HPlayerAppearance()
-                                                            clothVariant:0 presented:NO];
-            HCheck(dormant && !dormant.node && !dormant.materialInstances);
-            priorVisual=actor;priorNode=actor.node;
+            HCheck(library&&!error);
+            priorLibrary=library;priorPack=[library valueForKey:@"pack"];
+            __attribute__((objc_precise_lifetime)) id<HCharacterVisual> actor=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
+            id<HCharacterVisual> second=[library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
+            HCheck(actor.node&&second.node&&actor.node!=second.node);
+            NSString *expected=HCharacterRoster.shared.roles[[@"patrol-" stringByAppendingString:HAppearanceFamily(@"player")]].variants.firstObject;
+            HCheck([actor.animationReceipt[@"model"] isEqual:expected]);
+            fprintf(stderr,"PASS patrol %s\n",expected.UTF8String);
+            priorVisual=actor;
             priorProfile=[[(id)actor valueForKey:@"character"] valueForKey:@"profile"];
-            HCheck(priorProfile&&priorProfile==[[(id)second valueForKey:@"character"] valueForKey:@"profile"]);
+            HCheck(priorProfile && priorProfile==[[(id)second valueForKey:@"character"] valueForKey:@"profile"]);
+            HCheck(actor.presentationHeight>0 && [actor suspendPresentation] && [actor resumePresentation]);
+            priorNode=actor.node;
             [actor setVisible:YES];
             HCharacterAction idle={HCharacterActionIdle,HCharacterClockTime,HCharacterAnchorGround,0,0,NSNotFound};
             HCharacterAction walk={HCharacterActionWalk,HCharacterClockDistance,HCharacterAnchorGround,0,1.5f,NSNotFound};
             HCheck([actor playAction:idle identity:@"player" player:YES deltaTime:.125f]);
             HCheck([actor playAction:walk identity:@"player" player:YES deltaTime:.25f]);
-            [dormant setVisible:NO];
-            HCheck([dormant playAction:idle identity:@"player" player:YES deltaTime:.125f]);
-            HCheck([dormant playAction:walk identity:@"player" player:YES deltaTime:.25f]);
-            HCheck(!dormant.node && !dormant.materialInstances && [dormant resumePresentation]);
-            [dormant setVisible:YES];
-            HCheck([dormant playAction:walk identity:@"player" player:YES deltaTime:.125f]);
-            HCheck([actor playAction:walk identity:@"player" player:YES deltaTime:.125f]);
-            HCheck([dormant.animationReceipt[@"worldPose"] isEqual:actor.animationReceipt[@"worldPose"]]);
-            HCheck([dormant.node.name isEqual:actor.node.name] &&
-                   simd_equal(dormant.node.simdOrientation.vector,actor.node.simdOrientation.vector));
-            HCheck([dormant suspendPresentation] && !dormant.node && !dormant.materialInstances);
-            HCheck([dormant resumePresentation] && [dormant.node.name isEqual:actor.node.name]);
             NSDictionary *receipt=actor.animationReceipt;
             HCheck([receipt[@"provider"] isEqual:@"external"]&&[receipt[@"worldPose"] length]);
             if(pass)HCheck([firstReceipt isEqual:receipt]);else firstReceipt=receipt;
+            // Sample both jumps on a separate playback. Preserve the streaming
+            // oracle's established idle/walk/run record order and byte count.
+            for (NSString *key in @[@"jump", @"jump-running"]) {
+                double seconds=[second verticalMotionDuration:key];
+                HCheck(seconds>0);
+                HCheck(isfinite(seconds));
+                HPerson *person=[[HPerson alloc] initWithID:@"player" position:0 yaw:0 appearance:@"player"];
+                person.speed=[key isEqual:@"jump-running"] ? 4 : 0;
+                [person advanceJump:YES dt:0];
+                HCheck(fabs(person.jumpDuration-seconds)<1.e-6);
+                [person advanceJump:YES dt:(float)(seconds/2)];
+                HCharacterAction jump=HCharacterActionForActor(person);
+                HCheck([HCharacterActionSemantic(jump) isEqual:key] && fabs(jump.progress-.5)<1.e-5);
+                [second setVisible:YES];
+                HCheck([second playAction:jump identity:@"player" player:YES deltaTime:seconds/2]);
+                HCheck([second.animationReceipt[@"semantic"] isEqual:key]);
+                HCheck([second.animationReceipt[@"worldPose"] length]);
+                [person advanceJump:NO dt:(float)seconds];
+                HCheck(!person.jumpElapsed);
+                fprintf(stderr,"PASS %s, native %.3fs, single vertical trajectory\n",key.UTF8String,seconds);
+            }
             HCheck(priorLibrary&&priorPack&&priorProfile&&priorVisual&&priorNode);
         }
         @autoreleasepool { [SCNTransaction flush]; }
         HCheck(!priorLibrary&&!priorPack&&!priorProfile&&!priorVisual&&!priorNode);
     }
-    fprintf(stderr,"PASS owner-local Harbor pack, profile, actor and node release and exact reopening pose\n");
+    fprintf(stderr,"PASS owner-local Harbor character library, actor and node release and exact reopening pose\n");
 }
 int main(int argc,const char **argv) { @autoreleasepool {
-    BOOL lifetimeOnly=argc==3&&strcmp(argv[2],"--lifetime-only")==0;
-    HCheck(argc==2||lifetimeOnly);FSSetGame(@"HarborDistrict");
-    NSString *path=@(argv[1]), *root=path.stringByDeletingLastPathComponent;
-    HCheck([NSProcessInfo.processInfo.environment[@"HARBOR_LOCAL_CHARACTER_PACK"] isEqual:path]);
-    NSString *stale=[@"0" stringByPaddingToLength:64 withString:@"0" startingAtIndex:0];
-    HCheck(![[SkeletalLocalPack alloc] initWithURL:HLocalCharacterPackURL() expectedManifestSHA256:stale]);
+    BOOL lifetimeOnly=argc==2&&strcmp(argv[1],"--lifetime-only")==0;
+    BOOL patrolArg=argc==3&&strcmp(argv[1],"-HarborPatrol")==0&&
+        (!strcmp(argv[2],"male")||!strcmp(argv[2],"female"));
+    HCheck(argc==1||lifetimeOnly||patrolArg);FSSetGame(@"HarborDistrict");
+    NSString *path=HCharacterPackURL().path, *root=path.stringByDeletingLastPathComponent;
+    HCheck(path.length);
+    NSString *stale=[@"" stringByPaddingToLength:64 withString:@"0" startingAtIndex:0];
+    HCheck(![[SkeletalLocalPack alloc] initWithURL:HCharacterPackURL() manifestSHA256:stale]);
     // Test the same strict loader as the normal game before reading any
     // profile, including ordered bind signatures and SHA256-pinned streams.
     CheckCharacterLibraryLifetime();
-    if(lifetimeOnly)return 0; // Default still compares the complete native key/half-key oracle.
+    if(lifetimeOnly || patrolArg)return 0; // Only the no-argument sampler writes binary pose data.
     NSError *error=nil;
     NSDictionary *manifest=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:&error];
     HCheck(manifest && !error);
@@ -89,17 +99,8 @@ int main(int argc,const char **argv) { @autoreleasepool {
             SkeletalOffsetClip *clip=[[SkeletalOffsetClip alloc]initWithSemantic:semantic rig:rig record:doc[@"clips"][semantic]];
             HCheck(clip);ordinary[semantic]=clip;
         }
-        NSMutableDictionary *families=[@{@"default":ordinary.copy}mutableCopy];
-        for (NSString *motion in doc[@"motionSets"]) {
-            NSMutableDictionary *selected=ordinary.mutableCopy;
-            NSDictionary *rows=doc[@"motionSets"][motion];
-            for (NSString *semantic in rows) {
-                SkeletalOffsetClip *clip=[[SkeletalOffsetClip alloc]initWithSemantic:semantic rig:rig record:rows[semantic]];
-                HCheck(clip&&ordinary[semantic]);selected[semantic]=clip;
-            }
-            families[motion]=selected.copy;
-        }
-        clips[key]=families.copy;
+        HCheck(!doc[@"motionSets"]);
+        clips[key]=ordinary.copy;
     }}
     NSDictionary *profiles=manifest[@"profiles"];
     NSArray *keys=[profiles.allKeys sortedArrayUsingSelector:@selector(compare:)];
@@ -110,7 +111,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
         SkeletalOffsetSkin *skin=[[SkeletalOffsetSkin alloc]initWithRig:rig starts:doc[@"starts"] records:doc[@"records"] basis:doc[@"rawToScene"] vertexCount:count];
         HCheck(skin);unsigned samples=0;double sum=0,worst=0;
         for(NSString *semantic in @[@"idle",@"walk",@"run"]) {
-            SkeletalOffsetClip *clip=clips[rigKey][row[@"motionSet"]?:@"default"][semantic];HCheck(clip.looping);
+            SkeletalOffsetClip *clip=clips[rigKey][semantic];HCheck(clip.looping);
             for(NSUInteger i=0;i<clip.frameCount*2;i++) { @autoreleasepool {
                 // Every genuine key and every adjacent half-frame, including
                 // the last-to-first wrap, sampled by the production runtime.

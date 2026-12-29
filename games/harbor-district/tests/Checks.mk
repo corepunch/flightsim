@@ -11,7 +11,7 @@ native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wil
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
 checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
-people := $(game)/cgame/HPeople.m sources/skeletal/Skeletal.m sources/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
+people := sources/skeletal/Skeletal.m sources/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
 test_objects := $(call objects,$(checks) $(people) $(game)/cgame/HCharacterVisual.m)
 
 .DELETE_ON_ERROR:
@@ -39,8 +39,7 @@ first-frame-memory:
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
 
-# Use the shipped HUD library and stock animation set. Keep the historical
-# scene-overlay measurement independently reproducible for regression diagnosis.
+# Keep the historical scene-overlay measurement independently reproducible.
 display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
 .PHONY: first-display-memory first-compact-display-memory display-cycle-memory
 first-compact-display-memory:
@@ -49,10 +48,8 @@ first-display-memory: display_run = $(root)/DisplayStartup --startup-display
 display-cycle-memory: display_run = $(root)/DisplayCycle --display-cycle
 first-display-memory display-cycle-memory:
 	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
-	@test -s "$(display_resources)/games/harbor-district/data/people/stock-tracks/walk.skl"
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_resources)/shaders/TriangleHUD.metallib" \
-	    HARBOR_STOCK_TRACKS_DIR="$(display_resources)/games/harbor-district/data/people/stock-tracks" \
 	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(display_run)
 
 grand-meridian-review: prepare-public-interior-review
@@ -127,24 +124,12 @@ character-actions: $(build)/checks
 character-animation: $(build)/checks
 	@$< character-animation
 
-# These opt-in commands use the owner's authoring environment and never stage
-# private characters in a game package or in the normal test build.
-BASEMESH_ROOT ?= $(HOME)/Desktop/basemesh
-basepack := $(game)/tools/characters/basepack
-basepack_python = uv run --no-project --python 3.14 --with-requirements "$(BASEMESH_ROOT)/requirements.txt" -- python -B
-.PHONY: basemesh-pack basemesh-tests character-pack-check
-basemesh-pack:
-	@test -n "$(HARBOR_PACK_OUTPUT)" || { echo "Set HARBOR_PACK_OUTPUT to a new directory outside Git"; exit 1; }
-	@VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(basepack_python) $(basepack)/cook.py \
-	    --basemesh "$(BASEMESH_ROOT)" $(if $(BASEMESH_BUILD),--build "$(BASEMESH_BUILD)") --output "$(HARBOR_PACK_OUTPUT)"
-basemesh-tests:
-	@$(basepack_python) -m unittest discover -s $(basepack) -p 'test_*.py'
+.PHONY: character-pack-check
 character-pack-check:
-	@test -s "$(HARBOR_LOCAL_CHARACTER_PACK)" || { echo "Set HARBOR_LOCAL_CHARACTER_PACK to a local manifest.json"; exit 1; }
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=CharacterPackReview $(root)/Reviews/CharacterPackReview/review
 	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=CharacterSkinningGPUReview $(root)/Reviews/CharacterSkinningGPUReview/review
-	@HARBOR_LOCAL_CHARACTER_PACK="$(HARBOR_LOCAL_CHARACTER_PACK)" $(root)/Reviews/CharacterPackReview/review "$(HARBOR_LOCAL_CHARACTER_PACK)" --lifetime-only
-	@$(root)/Reviews/CharacterSkinningGPUReview/review "$(HARBOR_LOCAL_CHARACTER_PACK)"
+	@$(root)/Reviews/CharacterPackReview/review --lifetime-only
+	@$(root)/Reviews/CharacterSkinningGPUReview/review
 
 .PHONY: player player-grade pedestrian-traffic pedestrian-traffic-world civilian-vehicles
 civilian-vehicles: $(build)/checks | metal
@@ -211,15 +196,9 @@ navigation:
 	@uv run --offline --no-project --python 3.12 --cache-dir build/TerrainCache/python --with-requirements $(city)/tools/city/requirements.txt -- python -B $(city)/tests/check-working-courts.py $(if $(map),--map $(map))
 metal: $(build)/checks
 	@$< --check-metal
-# This witness inspects individual SCNAnimationPlayers in the USDZ control.
-# Keep the normal simulation and character-animation runs on the selected
-# stock tracks, even when both clip formats are present in the checkout.
-.PHONY: authored-playback
-authored-playback: $(build)/checks | metal
-	@HARBOR_STOCK_TRACKS_DIR= $< authored-playback
 $(groups): $(build)/checks | metal
 	@$(build)/checks $@
-simulation: authored-playback walk-access
+simulation: walk-access
 
 .PHONY: walk-access
 walk-access: $(build)/walk-access

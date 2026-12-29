@@ -15,8 +15,12 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 GAME = HERE.parent
-HARBOR = GAME.parent / "harbor-district"
 import mixamo_format as usd
+import importlib.util
+
+_builder_spec = importlib.util.spec_from_file_location("tactics_soldier_builder", HERE / "build-tactics-soldier.py")
+soldier = importlib.util.module_from_spec(_builder_spec)
+_builder_spec.loader.exec_module(soldier)
 
 AXES = np.array([[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]])
 SLOTS = {"ready", "attack", "hit", "death"}
@@ -64,6 +68,7 @@ def runtime_aliases(paths):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=GAME / "data/people")
+    parser.add_argument("--mixamo-cache", type=Path, required=True, help="authorized local cache with the SHA-256-pinned idle source package")
     parser.add_argument("--clip", metavar=("SLOT", "MIXAMO_FBX"), nargs=2, action="append", required=True)
     args = parser.parse_args()
     clips = {slot: Path(path).resolve() for slot, path in args.clip}
@@ -72,7 +77,7 @@ def main():
     for path in clips.values():
         if path.suffix.lower() != ".fbx" or not path.is_file():
             parser.error(f"Missing FBX: {path.name}")
-    reference = subprocess.check_output(["usdcat", HARBOR / "tools/characters/mixamo/mixamo-idle-male.usdz"], text=True)
+    reference = subprocess.check_output(["usdcat", soldier.source_package(args.mixamo_cache.expanduser().resolve(), "idle-male")], text=True)
     paths = field(reference, "joints")
     bind = np.array(field(reference, "bindTransforms")).transpose(0, 2, 1)
     rest = np.array(field(reference, "restTransforms")).transpose(0, 2, 1)

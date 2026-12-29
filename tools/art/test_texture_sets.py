@@ -18,13 +18,13 @@ class TextureSets(unittest.TestCase):
 
     def test_isolation_and_union_of_real_game_manifests(self):
         for g, expected in {
-            'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky','ts_people_civilian'},
+            'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky'},
             'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
             'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': set()
         }.items():
             self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
         self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
-                         ['ts_people_civilian','ts_people_crew','ts_urban_facades','ts_urban_graffiti','ts_urban_sky'])
+                         ['ts_people_crew','ts_urban_facades','ts_urban_graffiti','ts_urban_sky'])
 
     def test_any_game_can_select_facades_without_city_code(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,4 +1,4 @@
-// Native actual external-model action continuity against every cooked vehicle.
+// Native local character action continuity against every cooked vehicle.
 // This is an opt-in studio authoring witness, not a second gameplay renderer.
 #import "Checks.h"
 #import "Common.h"
@@ -12,13 +12,12 @@ static HCarSample Sample(HCarTracks *track,float frame) {
     NSUInteger lo=MIN((NSUInteger)floorf(frame),track.frameCount-1),hi=MIN(lo+1,track.frameCount-1);
     float t=frame-lo;HCarSample a=[track frame:lo],b=[track frame:hi];
     return (HCarSample){.offset=a.offset+(b.offset-a.offset)*t,.opening=a.opening+(b.opening-a.opening)*t,
-        .lift=a.lift+(b.lift-a.lift)*t,.seatBlend=a.seatBlend+(b.seatBlend-a.seatBlend)*t};
+        .lift=a.lift+(b.lift-a.lift)*t};
 }
-static void Anchor(SCNNode *node,HCarSample s,HCarSide side,BOOL seated,float height) {
+static void Anchor(SCNNode *node,HCarSample s,HCarSide side,BOOL seated) {
     float facing=side==HCarSideLeft?M_PI_2:-M_PI_2;
     simd_float4x4 M=seated?matrix_identity_float4x4:simd_matrix4x4(simd_quaternion(-facing,(simd_float3){0,1,0}));
-    float shift=HVehicleSeatReferenceCushion*(1-height/HVehicleSeatReferenceHeight)*s.seatBlend;
-    M.columns[3]=(simd_float4){s.offset.x,s.lift+shift,s.offset.y,1};node.simdTransform=M;
+    M.columns[3]=(simd_float4){s.offset.x,s.lift,s.offset.y,1};node.simdTransform=M;
 }
 static NSData *Positions(SCNNode *node) {
     SCNGeometrySource *source=[node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
@@ -71,9 +70,9 @@ int main(int argc,char **argv){@autoreleasepool{
     SCNRenderer *renderer=[SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];HCheck(renderer);renderer.scene=scene;renderer.pointOfView=camera;
     NSArray<HCarTracks *> *tracks=[HCarTracks entryTracksWithError:&error];HCheck(tracks.count==2);
     NSArray<HCarModel *> *models=[HCarModel lineupIn:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] error:&error];HCheck(models.count==11);
-    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];HCheck(actor&&actor.externalPack);
+    HVehicleArtLibrary *library=[HVehicleArtLibrary new];id<HCharacterVisual> actor=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant];HCheck(actor&&actor.node);
     SCNNode *anchor=SCNNode.node;[scene.rootNode addChildNode:anchor];[anchor addChildNode:actor.node];SCNNode *originalNode=actor.node;NSString *model=actor.animationReceipt[@"model"];
-    float height=HAppearanceHeight(appearance),reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
+    float reverseError=0,seatError=0;NSUInteger comparisons=0;double time=0;
     NSArray *visual=@[@"harbor-panel-sedan",@"sirocco",@"pico",@"muelle",@"cayo",@"sierra"];
     for(HCarModel *car in models)@autoreleasepool{
         HVehicleArt *art=[library required:car];HCheck(art);SCNNode *vehicle=SCNNode.node;[scene.rootNode addChildNode:vehicle];HVehicleMounted *mounted=[art mountOn:vehicle paint:0x527F8C disc:0 livery:-1 wear:0];
@@ -85,7 +84,7 @@ int main(int argc,char **argv){@autoreleasepool{
             // offsets also exercise the actual native rigid interpolation
             // between adjacent adapted samples (not keys alone).
             for(NSUInteger j=0;j<=4*(track.frameCount-1);j++)@autoreleasepool{
-                float frame=.25f*j,progress=frame/(track.frameCount-1);HCarSample s=Sample(track,frame);Anchor(anchor,s,track.side,NO,height);
+                float frame=.25f*j,progress=frame/(track.frameCount-1);HCarSample s=Sample(track,frame);Anchor(anchor,s,track.side,NO);
                 HCheck([actor playAction:HCharacterActionForTake(enter,progress) identity:identity player:player deltaTime:1.f/60]);NSData *a=Positions(actor.node);
                 HCheck([actor playAction:HCharacterActionForTake(exit,1-progress) identity:identity player:player deltaTime:1.f/60]);NSData *b=Positions(actor.node);
                 reverseError=fmaxf(reverseError,Difference(a,b));comparisons++;
@@ -95,13 +94,13 @@ int main(int argc,char **argv){@autoreleasepool{
                     Save(renderer,out,[NSString stringWithFormat:@"%@-%@-%03lu.png",car.identifier,left?@"left":@"right",(unsigned long)j],time+=.02);
                 }
             }
-            HCarSample seat=track.seat;Anchor(anchor,seat,track.side,NO,height);HCheck([actor playAction:HCharacterActionForTake(enter,1) identity:identity player:player deltaTime:0]);NSData *a=Positions(actor.node);
-            Anchor(anchor,seat,track.side,YES,height);NSString *seated=HVehicleTake(@"seat-driver",car.seatProfile);HCheck([actor playAction:HCharacterActionForTake(seated,1) identity:identity player:player deltaTime:0]);NSData *b=Positions(actor.node);seatError=fmaxf(seatError,Difference(a,b));
+            HCarSample seat=track.seat;Anchor(anchor,seat,track.side,NO);HCheck([actor playAction:HCharacterActionForTake(enter,1) identity:identity player:player deltaTime:0]);NSData *a=Positions(actor.node);
+            Anchor(anchor,seat,track.side,YES);NSString *seated=HVehicleTake(@"seat-driver",car.seatProfile);HCheck([actor playAction:HCharacterActionForTake(seated,1) identity:identity player:player deltaTime:0]);NSData *b=Positions(actor.node);seatError=fmaxf(seatError,Difference(a,b));
             [art setOpening:0 forPanel:HVehiclePanelFrontLeft on:mounted];[art setOpening:0 forPanel:HVehiclePanelFrontRight on:mounted];
             if(capture&&(!captureProfile||[car.entryProfile isEqual:captureProfile])&&[visual containsObject:car.identifier])Save(renderer,out,[NSString stringWithFormat:@"%@-%@-seated.png",car.identifier,left?@"left":@"right"],time+=.02);
         }
         [vehicle removeFromParentNode];
     }
-    NSLog(@"Actual native %@ same external model, %lu entry/reverse pose comparisons, max %.6fm, 22 seat anchors max %.6fm",model,(unsigned long)comparisons,reverseError,seatError);
+    NSLog(@"Actual native %@ same local model, %lu entry/reverse pose comparisons, max %.6fm, 22 seat anchors max %.6fm",model,(unsigned long)comparisons,reverseError,seatError);
     HCheck(reverseError<.0005f&&seatError<.0005f);return 0;
 }}

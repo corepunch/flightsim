@@ -47,24 +47,27 @@ void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,f
     self.reaction = HReactionNone;
     self.restingYaw = nil;
     self.jumpElapsed = nil;
+    _jumpRunning = NO;
     self.swingAge = nil;
     self.bumpedByPlayerInContact = NO;
     self.benchProgress=nil;self.benchFloor=nil;self.benchFixture=nil;self.benchInterrupted=NO;
 }
 
-- (void)advanceJump:(BOOL)pressed dt:(float)dt {
-    if (self.activity != HActivityOnFoot || (!pressed && !self.jumpElapsed)) return;
-    float elapsed = self.jumpElapsed.floatValue + dt;
-    self.jumpElapsed = elapsed >= 0.9f ? nil : @(elapsed);
+- (float)jumpDuration {
+    HCharacterRoster *roster = HCharacterRoster.shared;
+    return (float)(_jumpRunning ? roster.runningJump : roster.standingJump);
 }
 
-- (float)jumpHeight {
-    float flight = HClamp((self.jumpElapsed.floatValue - 1.f / 6) / 0.5f, 0, 1);
-    return 4 * 0.4f * flight * (1 - flight);
+- (void)advanceJump:(BOOL)pressed dt:(float)dt {
+    if (self.activity != HActivityOnFoot || (!pressed && !self.jumpElapsed)) return;
+    if (!self.jumpElapsed) _jumpRunning = self.gait == HGaitRun;
+    float elapsed = self.jumpElapsed.floatValue + dt;
+    self.jumpElapsed = elapsed >= self.jumpDuration ? nil : @(elapsed);
+    if (!self.jumpElapsed) _jumpRunning = NO;
 }
 
 - (float)jumpProgress {
-    return self.jumpElapsed.floatValue / 0.9f;
+    return self.jumpElapsed.floatValue / self.jumpDuration;
 }
 
 - (void)startPatrol:(HPatrol *)path {

@@ -419,11 +419,10 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
             }
         }
         ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
-        HCheck(session.characterLibrary.localPackRequested==(HLocalCharacterPackURL()!=nil));
-        if (session.characterLibrary.localPackRequested)
-            HCheck([scene.rootNode childNodeWithName:@"Harbor:character:external" recursively:YES]);
-        ResidentStages[@"roster"]=@{@"local":@(session.characterLibrary.localPackRequested),
-                                    @"appearances":@(HCivilianCast().count+1)};
+        HCheck(session.characterLibrary && HCharacterRoster.shared);
+        HCheck([scene.rootNode childNodeWithName:@"Harbor:character:external" recursively:YES]);
+        ResidentStages[@"roster"]=@{@"local":@YES, @"manifestSHA256":HCharacterRoster.shared.manifestSHA256,
+                                    @"appearances":@(HCharacterRoster.shared.roles.count)};
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
         if (owners) {

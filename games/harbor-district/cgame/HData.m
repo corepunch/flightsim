@@ -106,7 +106,7 @@ NSDictionary *HDecodeLayout(NSData *data, NSError **error) {
 
 // The original kinematic cookbook uses the nominal 1.79m actor and
 // actual .48m front cushion. The model's existing physics datum is unchanged.
-const float HVehicleSeatReferenceHeight=1.79f,HVehicleSeatReferenceCushion=.48f;
+const float HVehicleSeatReferenceCushion=.48f;
 
 NSArray<NSString *> *HVehicleEntryProfiles(void) {
     return @[@"normal",@"low",@"short",@"van",@"raised",@"raised-short"];
@@ -117,32 +117,6 @@ NSArray<NSString *> *HVehicleSeatProfiles(void) {
 NSString *HVehicleTake(NSString *base,NSString *profile) {
     return !profile.length||[profile isEqualToString:@"normal"] ? base :
            [NSString stringWithFormat:@"%@-%@",base,profile];
-}
-
-NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger) {
-    // Public buses have no authored player door tracks; retain their
-    // normal existing cast. Passenger cars use actual skin/roof/grip fits.
-    if([model.identifier hasPrefix:@"bus"])return HCivilianCast();
-    NSDictionary *native=HActiveMotions().vehicleFits;
-    if (native) return native[model.identifier][passenger ? @"passenger" : @"driver"] ?: @[];
-    static NSDictionary *fits;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        NSURL *url=[[HDataDirectory() URLByAppendingPathComponent:@"people"] URLByAppendingPathComponent:@"vehicle-motion.json"];
-        NSData *bytes=[NSData dataWithContentsOfURL:url];
-        id json=bytes?[NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]:nil;
-        if(![json isKindOfClass:NSDictionary.class]||[json[@"version"] integerValue]!=1||
-           fabsf([json[@"referenceHeight"] floatValue]-HVehicleSeatReferenceHeight)>.0001f||
-           fabsf([json[@"referenceCushion"] floatValue]-HVehicleSeatReferenceCushion)>.0001f||
-           ![json[@"vehicles"] isKindOfClass:NSDictionary.class])return;
-        fits=json[@"vehicles"];
-    });
-    id row=fits[model.identifier];
-    if(![row isKindOfClass:NSDictionary.class])return @[];
-    id cast=row[passenger?@"passenger":@"driver"];
-    if(![cast isKindOfClass:NSArray.class]||[NSSet setWithArray:cast].count!=[cast count])return @[];
-    for(id key in cast)if(![key isKindOfClass:NSString.class]||![HCivilianCast() containsObject:key])return @[];
-    return cast;
 }
 
 @implementation HCarModel {
@@ -231,13 +205,7 @@ NSArray<NSString *> *HVehicleOccupantCast(HCarModel *model,BOOL passenger) {
     if (!models.count || (bus && ![[models valueForKey:@"identifier"] isEqual:@[@"bus1",@"bus2"]])) {
         HInvalid(error, @"Invalid vehicle lineup"); return nil;
     }
-    if (!bus) {
-        [models addObject:self.sedan];
-        for(HCarModel *model in models)
-            if(!HVehicleOccupantCast(model,NO).count||!HVehicleOccupantCast(model,YES).count) {
-                HInvalid(error,@"Missing measured vehicle occupant fit");return nil;
-            }
-    }
+    if (!bus) [models addObject:self.sedan];
     return models;
 }
 + (NSArray *)lineupIn:(NSURL *)directory error:(NSError **)error { return [self modelsIn:directory bus:NO error:error]; }

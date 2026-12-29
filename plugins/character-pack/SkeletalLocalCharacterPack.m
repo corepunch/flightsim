@@ -4,9 +4,14 @@
 #import <Metal/Metal.h>
 #import <TargetConditionals.h>
 
-#if TARGET_OS_OSX
 #import "Skeletal.h"
+#if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
+typedef NSColor PackColor;
+#else
+#import <UIKit/UIKit.h>
+typedef UIColor PackColor;
+#endif
 #import <ImageIO/ImageIO.h>
 #import <CommonCrypto/CommonDigest.h>
 
@@ -191,10 +196,14 @@ static id EmbeddedAtlas(NSData *bytes) {
             }
         }
     }
-    // Old packs may use other image formats, multiple representations or
-    // orientation metadata. Preserve their established AppKit interpretation.
+#if TARGET_OS_OSX
+    // AppKit supports additional image formats, multiple representations and
+    // orientation metadata used by other consumers of the plugin.
     NSImage *compat=[[NSImage alloc] initWithData:bytes];
     return compat.size.width>0 && compat.size.height>0 ? compat : nil;
+#else
+    return nil;
+#endif
 }
 static id DiffuseKey(NSDictionary *element, NSMutableDictionary<NSData *,id> *images) {
     NSArray *c = Array(element[@"color"]);
@@ -220,9 +229,9 @@ static BOOL SameDiffuseKey(id left, id right) {
     return left == right || ([left isKindOfClass:NSArray.class] && [left isEqual:right]);
 }
 static id DiffuseContents(id key) {
-    if (key == NSNull.null) return NSColor.whiteColor;
+    if (key == NSNull.null) return [PackColor whiteColor];
     NSArray *c = Array(key);
-    return c ? [NSColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255
+    return c ? [PackColor colorWithRed:[c[0] doubleValue]/255 green:[c[1] doubleValue]/255
                                blue:[c[2] doubleValue]/255 alpha:1] : key;
 }
 static uint8_t MaterialFlags(NSDictionary *element) {
@@ -585,6 +594,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 }
 
 @interface SkeletalLocalPack ()
+@property(nonatomic,readonly) NSDictionary<NSString *, SkeletalLocalRig *> *rigs;
 @property(nonatomic,readonly) NSDictionary<NSString *, SkeletalLocalProfile *> *profiles;
 @property(nonatomic,readonly) NSDictionary *appearances;
 @end
@@ -605,14 +615,14 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 - (void)commitSkinning { [_batch commit]; }
 - (void)waitForSkinning { [_batch wait]; }
 - (instancetype)initWithURL:(NSURL *)url {
-    return [self initWithURL:url expectedManifestSHA256:nil];
+    return [self initWithURL:url manifestSHA256:nil];
 }
-- (instancetype)initWithURL:(NSURL *)url expectedManifestSHA256:(NSString *)expected {
+- (instancetype)initWithURL:(NSURL *)url manifestSHA256:(NSString *)checksum {
     NSURL *file = url.URLByResolvingSymlinksInPath;
     NSNumber *size = nil;
     if (![file getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > 256*1024) return nil;
     NSData *bytes = [NSData dataWithContentsOfURL:file];
-    if (expected && ![Digest(bytes) isEqual:expected]) return nil;
+    if (checksum && (!bytes || !Sha(checksum) || ![Digest(bytes) isEqual:checksum])) return nil;
     NSDictionary *m = bytes ? Dictionary([NSJSONSerialization JSONObjectWithData:bytes options:0 error:NULL]) : nil;
     BOOL compact=[m[@"schema"] isEqual:@3];
     if ((!compact&&![m[@"schema"] isEqual:@2]) || ![m[@"privateLocalOnly"] isEqual:@YES]) return nil;
@@ -670,6 +680,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         }
     }
     if ((self = [super init])) {
+        _rigs = rigs.copy;
         _profiles = profiles.copy;
         _appearances = appearances.copy;
         _comparisonOnly = comparison;
@@ -684,6 +695,14 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return n;
 }
 - (NSArray<NSString *> *)appearanceKeys { return [_appearances.allKeys sortedArrayUsingSelector:@selector(compare:)]; }
+- (BOOL)matchesAppearance:(NSString *)appearance variants:(NSArray<NSString *> *)variants rig:(NSString *)rig {
+    SkeletalLocalRig *expected = _rigs[rig];
+    if (!expected || ![_appearances[appearance][@"variants"] isEqual:variants]) return NO;
+    for (NSString *model in variants) {
+        if (_profiles[model].rig != expected) return NO;
+    }
+    return YES;
+}
 - (BOOL)validateAppearance:(NSString *)appearance family:(NSString *)family requiredClips:(NSArray<NSString *> *)required {
     NSDictionary *row=_appearances[appearance];
     if (!row || (family && ![row[@"family"] isEqual:family])) return NO;
@@ -841,5 +860,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         @"groundContactWeight":@(_animation.groundContactWeight),
         @"worldPose":_animation.worldPose,@"visible":@(_node && _visible && !_node.hidden)};
 }
+- (double)verticalMotionDuration:(NSString *)semantic {
+    return [_animation verticalMotionDuration:semantic];
+}
 @end
-#endif

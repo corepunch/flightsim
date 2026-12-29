@@ -1,4 +1,6 @@
 #import "Checks.h"
+#import "Shared.h"
+#import "../cgame/HCharacterVisual.h"
 #import "SkeletalLocalCharacterPack.h"
 #import <Metal/Metal.h>
 
@@ -24,10 +26,13 @@ static float Compare(SkeletalLocalCharacter *cpu, SkeletalLocalCharacter *gpu) {
 }
 
 int main(int argc, const char **argv) { @autoreleasepool {
-    HCheck(argc == 2);
-    NSURL *url = [NSURL fileURLWithPath:@(argv[1])];
-    SkeletalLocalPack *cpuPack = [[SkeletalLocalPack alloc] initWithURL:url];
-    SkeletalLocalPack *gpuPack = [[SkeletalLocalPack alloc] initWithURL:url];
+    HCheck(argc == 1);
+    FSSetGame(@"HarborDistrict");
+    NSURL *url = HCharacterPackURL();
+    HCheck(url);
+    NSString *pin = HCharacterRoster.shared.manifestSHA256;
+    SkeletalLocalPack *cpuPack = [[SkeletalLocalPack alloc] initWithURL:url manifestSHA256:pin];
+    SkeletalLocalPack *gpuPack = [[SkeletalLocalPack alloc] initWithURL:url manifestSHA256:pin];
     id<MTLCommandQueue> queue = [MTLCreateSystemDefaultDevice() newCommandQueue];
     HCheck(cpuPack && [gpuPack prepareForCommandQueue:queue]);
     NSDictionary *manifest = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url] options:0 error:NULL];
@@ -51,18 +56,20 @@ int main(int argc, const char **argv) { @autoreleasepool {
                 maximum = fmaxf(maximum,Compare(cpu,gpu));
                 HCheck(buffer == [gpu valueForKey:@"vertexBuffer"] && geometry == gpu.node.geometry);
             }
-            // Keep the CPU reference walking throughout the GPU actor's absence.
+            [cpu setVisible:NO];
             [gpu setVisible:NO];
-            HCheck([gpu suspendPresentation] && ![gpu valueForKey:@"vertexBuffer"]);
+            HCheck([cpu suspendPresentation] && [gpu suspendPresentation]);
+            HCheck(![gpu valueForKey:@"vertexBuffer"]);
             HCheck([cpu applyRequest:gait deltaTime:.39] && [gpu applyRequest:gait deltaTime:.39]);
-            HCheck(!gpu.node && ![gpu valueForKey:@"vertexBuffer"]);
+            [cpu setVisible:YES];
             [gpu setVisible:YES];
-            HCheck([gpu resumePresentation]);
+            HCheck([cpu resumePresentation] && [gpu resumePresentation]);
             [gpuPack waitForSkinning];
             maximum = fmaxf(maximum,Compare(cpu,gpu));
         }
     }
-    HCheck(tested.count && cpuPack.retainedSkinInfluenceBytes == gpuPack.retainedSkinInfluenceBytes);
+    HCheck(tested.count && [tested isEqualToSet:[NSSet setWithArray:[manifest[@"profiles"] allKeys]]]);
+    HCheck(cpuPack.retainedSkinInfluenceBytes == gpuPack.retainedSkinInfluenceBytes);
     printf("Metal skinning: %lu models, max component error %.8g, contact and re-entry OK\n",
            (unsigned long)tested.count,maximum);
     return 0;

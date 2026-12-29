@@ -7,7 +7,8 @@ import unittest
 
 from stage_local_character_pack import digest, stage
 import test_stage_local_character_pack as fixture
-from verify_pack import verify
+from verify_pack import (game_pin, game_pin_path, game_uses_checkout_library,
+                         verify)
 
 
 class PortablePackTests(unittest.TestCase):
@@ -108,6 +109,20 @@ class PortablePackTests(unittest.TestCase):
         (self.pack / "manifest.json").write_text(json.dumps(self.m))
         with self.assertRaisesRegex(ValueError, "Wrong rig family"):
             verify(self.pack)
+
+    def test_game_pin_path_preserves_legacy_and_checkout_pins(self):
+        harbor = game_pin_path("harbor-district")
+        self.assertEqual(harbor, Path(__file__).resolve().parents[2] /
+                         "games/harbor-district/data/characters/cast.json")
+        self.assertTrue(game_uses_checkout_library("harbor-district"))
+        self.assertEqual(game_pin("harbor-district")["directory"], "harbor-district")
+
+        driftline = game_pin_path("driftline")
+        self.assertEqual(driftline, Path(__file__).resolve().parents[2] /
+                         "games/driftline/art/characters/basemesh-pack.json")
+        self.assertFalse(game_uses_checkout_library("driftline"))
+        self.assertEqual(game_pin("driftline")["directory"],
+                         "driftline-roster-v7-atlas256-512")
 
 
 if __name__ == "__main__":

@@ -141,7 +141,7 @@ at startup. Supply the compiled district, map images, `missions.json` and
   and rear-window edges. Compare three-quarter views at both distance
   tiers; individually plausible flat views are not an acceptance test.
 
-[Character sources and the script-only cooker](CHARACTERS.md) document the player and pedestrian cast.
+[The BaseMesh character pack workflow](CHARACTERS.md) documents the player and pedestrian cast.
 
 ## City geometry
 

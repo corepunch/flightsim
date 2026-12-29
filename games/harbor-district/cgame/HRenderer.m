@@ -121,11 +121,12 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     __weak HPerson *_lastActor;
     simd_float2 _lastPosition;
     double _lastDistance;
-    float _lastAnimationSpeed, _height, _seatCorrection;
+    float _lastAnimationSpeed, _height;
     NSString *_requestedSemantic;
 }
 - (instancetype)initWithActor:(HPerson *)actor characters:(HCharacterVisualLibrary *)characters {
-    return [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters];
+    self = [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters];
+    return self;
 }
 
 - (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(HCharacterVisualLibrary *)characters {
@@ -138,12 +139,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
         _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented];
         if(!_visual) return nil;
-        _height=[_visual respondsToSelector:@selector(presentationHeight)] ? [_visual presentationHeight] : HAppearanceHeight(appearance);
-        if(_height<=0)_height=HVehicleSeatReferenceHeight;
-        // The native family poses were measured at the authored cushion.
-        // Only the scaled stock seats need the nominal-height correction.
-        if (!HActiveMotions().vehicleFits)
-            _seatCorrection=HVehicleSeatReferenceCushion*(1-_height/HVehicleSeatReferenceHeight);
+        _height = _visual.presentationHeight;
         if (_visual.node) [_root addChildNode:_visual.node];
         _root.name = [@"Harbor:pedestrian:" stringByAppendingString:identity];
     }
@@ -157,8 +153,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         @autoreleasepool {
             if ([_visual resumePresentation]) [_root addChildNode:_visual.node];
         }
-    } else if (!prepare && !_isPlayer && _visual.node &&
-               [_visual respondsToSelector:@selector(suspendPresentation)]) {
+    } else if (!prepare && !_isPlayer && _visual.node) {
         @autoreleasepool { [_visual suspendPresentation]; }
     }
 }
@@ -173,7 +168,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame {
     simd_float4x4 anchor=matrix_identity_float4x4;
-    anchor.columns[3]=(simd_float4){seat.x,seat.y+_seatCorrection,seat.z,1};
+    anchor.columns[3]=(simd_float4){seat.x,seat.y,seat.z,1};
     _root.simdTransform=simd_mul(body,anchor);
     _lastOnFoot=NO;
     [self present:HCharacterActionForTake(take,1) eligible:YES frame:frame];
@@ -190,8 +185,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     float facing = driver.side == HCarSideLeft ? M_PI_2 : -M_PI_2;
     simd_float4x4 anchor = simd_matrix4x4(simd_quaternion(-facing, (simd_float3){0,1,0}));
     HCarSample sample = driver.sample;
-    float shift=_seatCorrection*sample.seatBlend;
-    anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift+shift, sample.offset.y, 1};
+    anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift, sample.offset.y, 1};
     _root.simdTransform = simd_mul(body, anchor);
     _lastOnFoot=NO;
     [self present:action eligible:YES frame:frame];
@@ -206,8 +200,8 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     receipt[@"requestedSemantic"]=_requestedSemantic?:receipt[@"semantic"]?:@"";
     simd_float4x4 transform=_root.simdTransform;
     receipt[@"rootTransform"]=[NSData dataWithBytes:&transform length:sizeof(transform)];
-    receipt[@"scale"]=@([_visual respondsToSelector:@selector(presentationScale)]
-                         ? [_visual presentationScale] : _visual.node.simdScale.x);
+    receipt[@"scale"]=@(_visual.node.simdScale.x);
+    receipt[@"height"]=@(_height);
     return receipt;
 }
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point frame:(const HCharacterFrame *)frame {
@@ -329,9 +323,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     SCNNode *_moving;
     HPersonView *_player;
     NSMutableDictionary<NSString *, HPersonView *> *_people;
-    // Preserve the external pose clock while a still-active logical person
-    // is outside the camera's mounting range. Stock walkers in this set
-    // retain only playback and their root transform.
+    // Distant residents retain the clock and root transform without a draw node.
     NSMutableDictionary<NSString *, HPersonView *> *_offscreenPeople;
     NSMutableDictionary<NSString *, HPersonView *> *_occupants;
     NSMutableDictionary<NSString *, HVehicleView *> *_vehicles;
@@ -713,7 +705,7 @@ static int HSeatCompare(const void *a,const void *b) {
     } else {
         simd_float3 point;
         BOOL visible = !world.photoMode && [world.player visibleFrom:eye height:^float{
-            return world.playerBase + world.player.jumpHeight;
+            return world.playerBase;
         } position:&point];
         [_player apply:world.player at:visible ? &point : NULL frame:&frame];
     }

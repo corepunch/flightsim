@@ -239,7 +239,7 @@ class ProductSelection(unittest.TestCase):
             for game in PRODUCTS:
                 with self.subTest(game=game):
                     source = Path(work)/game/"source"
-                    shipped = public if game != "Driftline" else public - {"data/people/atlas.png"}
+                    shipped = public if game not in ("Driftline", "HarborDistrict") else public - {"data/people/atlas.png"}
                     for rel in public | private:
                         target = source / rel
                         target.parent.mkdir(exist_ok=True, parents=True)
@@ -272,12 +272,13 @@ class ProductSelection(unittest.TestCase):
         expected = {f"data/maps/{city}/{name}" for city in ("smena", "second") for name in names}
         poster = "data/maps/smena/shelter-posters.jpg"
         expected.add(poster)
-        expected |= {"game.json", "strings/en.json", "data/city-photos.bin", "data/vehicles/lineup/fleet.json", "data/people/player.usdz"}
+        expected |= {"game.json", "strings/en.json", "data/city-photos.bin",
+                     "data/vehicles/lineup/fleet.json", "data/characters/cast.json"}
         authoring = {"data/maps/smena/radar.jpg", "data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "maps/Smena.json", "maps/Second.json", "guides/assets.md",
                      "Play-PortFortune.command", "examples/market.js", "README.md",
                      "data/maps/smena/street-windows.jpg", "data/maps/smena/runtime.json",
                      "data/maps/smena/local-preview/debug.png", "data/maps/old/routes.json",
-                     "data/maps/smena/.DS_Store", "data/people/.DS_Store", "data/people/stock-tracks/stale.skl",
+                     "data/maps/smena/.DS_Store", "data/people/player.usdz", "data/people/.DS_Store",
                      "data/maps/smena/shelter-posters-preview.jpg"}
         receiver_only = {"data/coast/sky.jpg", "data/coast/sky-overcast.jpg", "data/coast/horizon.png", "data/coast/horizon.json", "data/maps/smena/old-preview.png", "data/maps/deleted/buildings.bin",
                          "maps/old-source.json", "guides/old.md",

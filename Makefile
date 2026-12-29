@@ -172,6 +172,12 @@ build/tools/TerrainPreview: $(TERRAIN_PREVIEW_SOURCES) $(NATIVE)/libLibertyBuild
 
 
 # Application bundles for local testing; these targets do not sign for distribution.
+# Install a local BaseMesh release. Ordinary builds stay offline.
+BASEMESH_ROOT ?= $(HOME)/Desktop/basemesh
+.PHONY: characters
+characters:
+	@python3 -B tools/characters/fetch_pack.py --game $(if $(filter file,$(origin GAME)),harbor-district,$(GAME)) --basemesh-root "$(BASEMESH_ROOT)" $(if $(ARCHIVE),--archive "$(ARCHIVE)")
+
 .PHONY: macos ios-simulator ios-device tvos-simulator tvos-device appletv terrain-assets
 terrain-assets:
 	@python3 tools/terrain-assets.py $(if $(filter file,$(origin GAME)),,$(GAME_ID))

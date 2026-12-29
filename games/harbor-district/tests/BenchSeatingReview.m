@@ -25,17 +25,11 @@ static float ExternalSole(SCNNode *node){
 }
 static NSDictionary *NativeBench(HRenderer *view,HPerson *person,SCNNode **same,NSString **model){
     NSDictionary *receipt=[view characterReceiptForIdentity:person.identifier];
-    BOOL external=[receipt[@"provider"]isEqual:@"external"];
     SCNNode *root=[view.scene.rootNode childNodeWithName:[@"Harbor:pedestrian:" stringByAppendingString:person.identifier] recursively:YES];
     HCheck(root&&!root.hidden&&root.childNodes.count==1);
-    NSString *actualModel;
-    if(external){
-        HCheck([receipt[@"visible"]boolValue]&&[receipt[@"worldPose"]length]&&root.childNodes.firstObject.geometry);
-        actualModel=receipt[@"model"];
-    }else{
-        HCheck([receipt[@"provider"]isEqual:@"stock"]&&[receipt[@"tracks"]count]&&[root childNodeWithName:@"Pelvis" recursively:YES]);
-        actualModel=[@"stock:" stringByAppendingString:person.appearance];
-    }
+    HCheck([receipt[@"provider"]isEqual:@"external"]&&[receipt[@"visible"]boolValue]&&
+           [receipt[@"worldPose"]length]&&root.childNodes.firstObject.geometry);
+    NSString *actualModel=receipt[@"model"];
     HCheck(actualModel.length);
     if(!*same){*same=root.childNodes.firstObject;*model=actualModel;}
     HCheck(*same==root.childNodes.firstObject&&[*model isEqual:actualModel]);
@@ -57,12 +51,11 @@ static void Capture(HWorld *world,HPerson *person,NSArray *row,NSURL *output,NSS
     id<MTLCommandBuffer> command=[queue commandBuffer];[renderer renderAtTime:world.elapsed viewport:(CGRect){CGPointZero,size} commandBuffer:command passDescriptor:pass];[command commit];[command waitUntilCompleted];HCheck(command.status==MTLCommandBufferStatusCompleted);
     NSUInteger width=size.width,height=size.height;NSMutableData *pixels=[NSMutableData dataWithLength:width*height*4];[tex getBytes:pixels.mutableBytes bytesPerRow:width*4 fromRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0];
     SCNNode *actor=[view.scene.rootNode childNodeWithName:[@"Harbor:pedestrian:" stringByAppendingString:person.identifier] recursively:YES];HCheck(actor&&!actor.hidden);
-    NSDictionary *receipt=[view characterReceiptForIdentity:person.identifier];BOOL external=[receipt[@"provider"]isEqual:@"external"];
-    SCNNode *pelvis=[actor childNodeWithName:@"Pelvis" recursively:YES];
-    if(!external)HCheck(pelvis);else HCheck(actor.childNodes.count==1&&actor.childNodes.firstObject.geometry&&[receipt[@"semantic"]isEqual:@"bench"]);
+    NSDictionary *receipt=[view characterReceiptForIdentity:person.identifier];
+    HCheck([receipt[@"provider"]isEqual:@"external"]&&actor.childNodes.count==1&&
+           actor.childNodes.firstObject.geometry&&[receipt[@"semantic"]isEqual:@"bench"]);
     NSString *file=[NSString stringWithFormat:@"%@-%@-%@.png",row[1],person.identifier,label];CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();CGImageRef rgb=CGImageCreate(width,height,8,32,width*4,space,kCGBitmapByteOrder32Little|kCGImageAlphaPremultipliedFirst,provider,NULL,NO,kCGRenderingIntentDefault);HCheck(rgb);NSBitmapImageRep *bitmap=[[NSBitmapImageRep alloc] initWithCGImage:rgb];NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];CGImageRelease(rgb);CGColorSpaceRelease(space);CGDataProviderRelease(provider);HCheck(png.length&&[png writeToURL:[output URLByAppendingPathComponent:file] atomically:YES]);
-    if(external)printf("CAP %s fixture=%ld id=%s model=%s elapsed=%.3f progress=%.4f nativeSole=%.4f floor=%.4f\n",label.UTF8String,(long)[row[1] integerValue],person.identifier.UTF8String,[receipt[@"model"]UTF8String],world.elapsed,person.benchProgress.floatValue,ExternalSole(actor.childNodes.firstObject),floor);
-    else printf("CAP %s fixture=%ld id=%s appearance=%s elapsed=%.3f progress=%.4f nativePelvis=%.4f floor=%.4f\n",label.UTF8String,(long)[row[1] integerValue],person.identifier.UTF8String,person.appearance.UTF8String,world.elapsed,person.benchProgress.floatValue,pelvis.presentationNode.simdWorldPosition.y,floor);
+    printf("CAP %s fixture=%ld id=%s model=%s elapsed=%.3f progress=%.4f nativeSole=%.4f floor=%.4f\n",label.UTF8String,(long)[row[1] integerValue],person.identifier.UTF8String,[receipt[@"model"]UTF8String],world.elapsed,person.benchProgress.floatValue,ExternalSole(actor.childNodes.firstObject),floor);
     fflush(stdout);
 }
 static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL render,BOOL block,NSString *hashRefusal){
@@ -102,8 +95,8 @@ static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL rend
             if(hasPrevious)distMax=fmaxf(distMax,simd_distance(previous,person.position));previous=person.position;hasPrevious=YES;
             if(person.benchProgress){HCheck(person.benchFixture.unsignedIntegerValue==[row[1] unsignedIntegerValue]&&person.benchFloor);float t=person.benchProgress.floatValue;
                 if(native&&view){float yaw=[row[5] floatValue],floor=[row[3] floatValue];simd_float3 center={[row[2] floatValue],floor+.80f,[row[4] floatValue]},forward={sinf(yaw),0,cosf(yaw)},right={cosf(yaw),0,-sinf(yaw)};simd_float3 eye=center+forward*2.7f+right*2.1f+(simd_float3){0,.32f,0};if([world.city cameraScale:center boom:eye-center]<.95f)eye=center+forward*2.7f-right*2.1f+(simd_float3){0,.32f,0};simd_float4x4 pose=CameraPose(eye,center);[view updateWorld:world dt:1.f/30 viewport:CGSizeMake(940,680) cameraPose:&pose];[renderer updateAtTime:world.elapsed];
-                    NSDictionary *receipt=NativeBench(view,person,&same,&model);++nativeBenchTicks;
-                    if([receipt[@"provider"]isEqual:@"external"])lowest=fminf(lowest,ExternalSole(same)-floor);
+                    NativeBench(view,person,&same,&model);++nativeBenchTicks;
+                    lowest=fminf(lowest,ExternalSole(same)-floor);
                 }
                 if(t>=.40f&&t<=.60f&&idle<0)idle=world.elapsed;if(t>.61f&&idle>=0&&rise<0)rise=world.elapsed;
                 HCheck(t>=0&&t<=1);last=t;float near=INFINITY;for(HPerson *other in world.npcs)if(other!=person&&other.activity==HActivityOnFoot)near=fminf(near,simd_distance(person.position,other.position));maxGap=fmaxf(maxGap,near<.64f?.64f-near:0);
@@ -112,9 +105,9 @@ static BOOL Observe(NSArray *row,NSURL *output,int seconds,BOOL native,BOOL rend
                 if(render&&t>.83f&&t<.94f&&!captured[2]){Capture(world,person,row,output,@"rising",&view,&renderer);captured[2]=YES;}
             }else if(rise>=0&&last>.9f&&simd_distance(person.position,goal)<.04f){
                 if(native){simd_float4x4 pose=view.camera.simdTransform;[view updateWorld:world dt:1.f/30 viewport:CGSizeMake(940,680) cameraPose:&pose];NSDictionary *receipt=NativeBench(view,person,&same,&model);HCheck(nativeBenchTicks>60);
-                    BOOL external=[receipt[@"provider"]isEqual:@"external"];if(external)HCheck(lowest>-.022f);
+                    HCheck([receipt[@"provider"]isEqual:@"external"]&&lowest>-.022f);
                     printf("PASS: actual %s bench visitor %s model %s, %lu native action ticks, same model/node returned to ordinary action.\n",[receipt[@"provider"]UTF8String],person.identifier.UTF8String,model.UTF8String,(unsigned long)nativeBenchTicks);
-                    if(external)printf("Exact external lowest sole relative %.4fm.\n",lowest);}
+                    printf("Exact external lowest sole relative %.4fm.\n",lowest);}
                 returned=world.elapsed;break;}
         }
         if(returned>=0)break;

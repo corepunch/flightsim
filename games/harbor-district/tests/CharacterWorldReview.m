@@ -2,10 +2,10 @@
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import "Shared.h"
+#import "../cgame/HCharacterVisual.h"
 #import "../../../tools/review/NativeSceneMovie.h"
 
-// Actual session, normal controls, no actor/model injection. The optional
-// external pack is selected before HRenderer creates its regular instances.
+// Actual session and normal controls using the required local character pack.
 static simd_float4x4 Look(simd_float3 eye,simd_float3 target) {
     simd_float3 z=simd_normalize(eye-target),x=simd_normalize(simd_cross((simd_float3){0,1,0},z)),y=simd_cross(z,x);
     return (simd_float4x4){.columns={{x.x,x.y,x.z,0},{y.x,y.y,y.z,0},{z.x,z.y,z.z,0},{eye.x,eye.y,eye.z,1}}};
@@ -38,7 +38,8 @@ static BOOL Observe(HRenderer *view,HWorld *world,SCNNode *camera,NSString *iden
     HPerson *actor=Person(world,identity);
     SCNNode *root=[view.scene.rootNode childNodeWithName:[@"Harbor:pedestrian:" stringByAppendingString:identity] recursively:YES];
     if(!actor||!root||root.hidden)return NO;
-    float height=HAppearanceHeight(actor.appearance);
+    float height = [[view characterReceiptForIdentity:identity][@"height"] floatValue];
+    HCheck(height > 0);
     simd_float3 center=root.simdWorldPosition+(simd_float3){0,height*.51f,0};
     simd_float2 d=HForward(actor.yaw);
     simd_float3 forward={d.x,0,d.y},right={-d.y,0,d.x};

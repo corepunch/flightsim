@@ -84,10 +84,9 @@ the fitted seat, front door pivot and collision bounds from the fleet data.
 
 The cabin budget is 130 triangles up close and 90 at distance. Keep the
 front cushion edges used to verify seated contact. Each headrest uses six
-triangles with a tapered top at both distances. The roof and window meshes
-also drive [owner-local cabin fitting](tools/characters/basepack/fit_vehicle_cast.py).
-After a change to the roof, doors or seats, recheck both the stock eligible
-occupants and any local roster before playing it.
+triangles with a tapered top at both distances. After changing the roof, doors or seats,
+verify entry and seating against both [BaseMesh rigs](CHARACTERS.md)
+with [CharacterDoorReview](tests/CharacterDoorReview.m).
 
 ### Build and review
 

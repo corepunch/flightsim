@@ -20,10 +20,11 @@ same motion library with independent playback.
 - `hit`: Adobe Mixamo, **Hit Reaction** (Hit Reaction While Holding A Rifle).
 - `death`: Adobe Mixamo, **Rifle Death** (Dying Reaction While Standing Holding A Rifle).
 
-The base idle and run come from [Harbor's source
-table](../../harbor-district/CHARACTERS.md#mixamo-sources). The standing combat
-downloads use the same X Bot bind and are recorded separately in
-[`tactics-combat-sources.json`](../data/people/tactics-combat-sources.json).
+The base idle and run use owner-authorized Mixamo exports pinned by SHA-256 in
+[`tactics-mixamo-source.json`](../tools/tactics-mixamo-source.json). Keep
+the two source packages in a separate local cache and pass its path explicitly
+to each builder. The standing combat downloads use the same X Bot bind and are
+recorded separately in [`tactics-combat-sources.json`](../data/people/tactics-combat-sources.json).
 All takes retain their sampled rotations; only horizontal combat placement
 is made relative to the starting cell. Raw FBX and intermediate BVH files
 stay out of the bundle.
@@ -35,3 +36,15 @@ directly. To check the robot models, the common squad skeleton and all six motio
 ```sh
 make -f tools/UnitChecks.mk check-breach-models
 ```
+
+
+For local source builds, pass an authorized cache containing the two source
+files named in `tactics-mixamo-source.json`:
+
+```sh
+python3 games/signal-breach/tools/build-tactics-soldier.py --mixamo-cache /path/to/authorized-mixamo-cache
+python3 games/signal-breach/tools/build-trooper-studies.py --paint /path/to/paint-sheet.png --out /path/to/review --mixamo-cache /path/to/authorized-mixamo-cache
+```
+
+The combat motion importer also takes `--mixamo-cache` because it uses the same
+canonical idle bind. The source cache remains outside the repository.
