@@ -52,7 +52,9 @@ static void CheckLightFixtures(HWorld *world,HRenderer *view,LCDayState state,BO
                 id<MTLTexture> tex=mask.contents;
                 ReviewRequire([tex conformsToProtocol:@protocol(MTLTexture)] && tex.width==128 && tex.height==128,
                     @"Measured photo mask lost at scene material copy");
-                ReviewRequire(fabs([[m valueForKey:@"nightWindows"] floatValue]-state.windows)<.01f,@"Photo window lights disagree with clock");
+                SCNVector3 lighting=[[m valueForKey:@"photoLighting"] SCNVector3Value];
+                ReviewRequire(lighting.y==0||lighting.y==1,@"Invalid window mask wrap mode");
+                ReviewRequire(fabs(lighting.x-state.windows)<.01f,@"Photo window lights disagree with clock");
             }
             if (![m.name isEqual:@"lampLens"]) continue;
             ReviewRequire(!shared || shared==m,@"Street lens not shared inside review scene");
