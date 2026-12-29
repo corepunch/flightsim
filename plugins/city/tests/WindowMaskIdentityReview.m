@@ -77,6 +77,28 @@ static void CheckEdgeCases(id<MTLCommandQueue> q,id<MTLBuffer> staging) {
         ReviewRequire([masks propertyForRecord:record fittedGrid:nil].contents==tex,@"edge-case texture was not reused");
     }
 }
+static void CheckUnlit(id<MTLDevice> device) {
+    LCNightWindowMasks *masks=[[LCNightWindowMasks alloc] initWithDevice:device illuminated:NO];
+    LCPhotoRecord *window=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"window.jpg",
+        @"features":@[@{@"kind":@"window",@"depth":@1,@"u0":@.1,@"u1":@.3,@"v0":@.2,@"v1":@.8}]} directory:@"/"];
+    LCPhotoRecord *balcony=[[LCPhotoRecord alloc] initWithEntry:@{@"file":@"balcony.jpg",
+        @"features":@[@{@"kind":@"balcony",@"depth":@1,@"u0":@.1,@"u1":@.3,@"v0":@.2,@"v1":@.8}]} directory:@"/"];
+    ReviewRequire(window.featureCount==1 && balcony.featureCount==1,@"invalid mask fixtures");
+    id<MTLTexture> fromRecord=[masks propertyForRecord:window fittedGrid:nil].contents;
+    id<MTLTexture> fromGrid=[masks propertyForRecord:nil fittedGrid:@{@"columns":@3,@"rows":@2}].contents;
+    ReviewRequire(fromRecord && fromRecord==fromGrid, @"unlit window texture was not reused");
+    ReviewRequire(fromRecord.width==1 && fromRecord.height==1 &&
+                  fromRecord.pixelFormat==MTLPixelFormatRG8Unorm &&
+                  fromRecord.storageMode==MTLStorageModeShared,
+                  @"unlit window texture contract changed");
+    uint8_t bytes[2]={255,255};
+    [fromRecord getBytes:bytes bytesPerRow:2 fromRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0];
+    ReviewRequire(bytes[0]==0 && bytes[1]==0, @"unlit window texture is not zero");
+    ReviewRequire([masks propertyForRecord:balcony fittedGrid:nil]==nil &&
+                  [masks propertyForRecord:nil fittedGrid:@{@"columns":@0,@"rows":@2}]==nil &&
+                  [masks propertyForRecord:nil fittedGrid:nil]==nil,
+                  @"unlit mask was applied without a window");
+}
 static void CheckOne(SCNMaterial *m,LCPhotoRecord *record,NSDictionary *fit,NSMutableDictionary *byPixel,
                      NSHashTable *textures,id<MTLCommandQueue> q,id<MTLBuffer> staging,BOOL interned,NSUInteger *total){
     NSData *expected=OriginalRaster(record,fit);if(!expected)return;
@@ -92,6 +114,7 @@ int main(int argc,char **argv){@autoreleasepool{
     id<MTLDevice> d=MTLCreateSystemDefaultDevice();ReviewRequire(d!=nil,@"native device");id<MTLCommandQueue> q=d.newCommandQueue;
     id<MTLBuffer> buf=[d newBufferWithLength:65536 options:MTLResourceStorageModeShared];
     CheckEdgeCases(q,buf);
+    CheckUnlit(d);
     LCCityMap *city=(id)ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]).city;
     NSArray *mats=ReviewPalette(city);NSMutableDictionary *byPixel=NSMutableDictionary.new;
     NSHashTable *textures=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];NSUInteger total=0;

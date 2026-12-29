@@ -458,6 +458,7 @@ static SCNMaterial *Lettering(void) {
     CFRelease(arrows);
     CFRelease(font);
     SCNMaterial *material = LCCityMaterial(0xffffff,YES);
+    material.name=@"Street lettering atlas";
     material.diffuse.contents = CFBridgingRelease(CGBitmapContextCreateImage(ink));
     CGContextRelease(ink);
     material.diffuse.mipFilter = SCNFilterModeLinear;
@@ -478,6 +479,7 @@ static SCNMaterial *CityStreetArtPage(NSInteger page) {
     NSCAssert(page>=0 && page<LCStreetArtPageCount,@"Invalid graffiti page");
     SCNMaterial *art=LCCityMaterial(0xffffff,NO);
     NSString *file=[NSString stringWithFormat:@"street-art-%ld.png",(long)page];
+    art.name=file;
     art.diffuse.contents=ArchitectureImage(file,0,NO);
     NSCAssert(art.diffuse.contents,@"Missing calibrated graffiti page %@",file);
     art.diffuse.wrapS=art.diffuse.wrapT=SCNWrapModeClamp;
@@ -652,7 +654,8 @@ _Static_assert(sizeof(LCPhotoBlock)==80,"BCP2 directory entry");
         case LCMeshWindowRecess: return CityTint(self.plaster,0x72655b);
         case LCMeshEntrance: {
             SCNMaterial *door=LCCityMaterial(0xffffff,NO);
-            door.diffuse.contents = ArchitectureImage(@"doors.jpg",0,NO);
+            door.name=@"doors.jpg";
+            door.diffuse.contents = ArchitectureImage(door.name,0,NO);
             door.diffuse.mipFilter=SCNFilterModeLinear;
             door.diffuse.maxAnisotropy=4;
             return door;
@@ -867,10 +870,14 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
 }
 
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
+    return LCCityPaletteWithNightWindows(city,landCover,YES);
+}
+
+LCMaterialSlots *LCCityPaletteWithNightWindows(LCCityMap *city,id landCover,BOOL includeWindowMasks) {
     LCCityFinishes *library=[LCCityFinishes new];
     library.city=city;
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
-    library.masks=[[LCNightWindowMasks alloc] initWithDevice:device];
+    library.masks=[[LCNightWindowMasks alloc] initWithDevice:device illuminated:includeWindowMasks];
 #if TARGET_OS_OSX
     library.photos=[[LCPhotoBlocks alloc] initWithDevice:device roots:city.roots];
 #endif

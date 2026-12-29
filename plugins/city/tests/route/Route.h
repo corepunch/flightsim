@@ -110,6 +110,7 @@ typedef struct {
 - (void)update:(SCPose)pose;
 - (void)render:(id<MTLCommandBuffer>)command pass:(MTLRenderPassDescriptor *)pass;
 - (RCPStats)stats;
+- (NSDictionary *)textureAudit;
 @end
 #endif
 
@@ -121,16 +122,21 @@ typedef struct {
 }
 @end
 @interface RCShader : NSObject
++ (RCProgram *)layoutForModifiers:(NSDictionary *)modifiers;
 + (RCProgram *)compileDevice:(id<MTLDevice>)device base:(NSString *)base
                    modifiers:(NSDictionary *)modifiers blend:(BOOL)blend label:(NSString *)label direct:(BOOL)direct;
 @end
+typedef struct { uint8_t cull; bool blend,alphaTest; } RCDrawState;
 @interface RCMetalMaterials : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory;
+- (RCDrawState)state:(uint32_t)materialID;
+- (simd_float2)uvPerTexel:(uint32_t)materialID;
+- (void)request:(uint32_t)materialID texelPixels:(float)pixels;
 - (RCSurface *)surface:(uint32_t)materialID;
 - (id<MTLTexture>)texture:(uint32_t)textureID;
-- (void)beginCellChange;
-- (void)endCellChange;
+- (void)endFrame;
 - (uint64_t)textureBytes;
+- (NSDictionary *)textureAudit:(NSIndexSet *)color shadows:(NSIndexSet *)shadows sky:(uint32_t)sky;
 @end
 
 #ifndef RC_DIRECT
@@ -139,6 +145,8 @@ typedef struct {
 @interface RCCookMaterials : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory;
 - (uint32_t)materialID:(SCNMaterial *)material;
+- (uint32_t)materialID:(SCNMaterial *)material diffuseLimit:(NSUInteger)limit;
+- (void)labelMaterial:(uint32_t)material source:(NSString *)source;
 - (uint32_t)textureID:(id)contents;
 - (void)finish;
 @end

@@ -25,6 +25,7 @@ make terrain-assets GAME=harbor-district
 make -j3 -f plugins/city/tests/route/Makefile inspect
 make -j3 -f plugins/city/tests/route/Makefile inventory
 make -j3 -f plugins/city/tests/route/Makefile residency
+make -j3 -f plugins/city/tests/route/Makefile textures
 make -j3 -f plugins/city/tests/route/Makefile compare
 ```
 
@@ -39,10 +40,24 @@ use the host's little-endian layout. They are scoped to this review.
 references, file ranges, indices and procedural records. It writes
 `build/CityRoute/pack-stats.json`. [compare.py](compare.py) writes the
 captures, `contact-sheet.png`, per-view errors, raw run data, summary,
-inventory and residency JSON to `build/CityRoute/DirectRun`. The strict
+inventory and residency JSON to `build/CityRoute/TextureRun`. The strict
 comparison returns a failure after saving diagnostic timings if any RGB
 channel in any pixel differs by more than 8/255. Use the `views` target to
 run only the image check.
+
+The `textures` target runs a separate readback pass. It records SHA-256
+of the full BGRA output, bound and resident texture IDs, base mip levels,
+Metal allocations and upload counters at frame 0 and frames 1–120.
+[texture_report.py](texture_report.py) checks the pack layout and writes
+`textures.csv` and `texture-report.json`. The CSV includes the original pack
+dimensions and the dimensions actually loaded at the first view. Size in
+the pack includes all stored mips. Metal's allocation also includes alignment.
+The file `Pack/texture-sources.json` supplies names and roles only to the
+report and is excluded from runtime costs.
+
+Use `texture_run=/path/to/run` to save a reference. On a subsequent
+`textures` run pass `baseline=/path/to/run` with a separate output directory.
+Any differing frame fails the check. The timed runs do no image readback.
 
 ## How geometry reaches Metal
 
@@ -68,11 +83,32 @@ run only the image check.
    can require wider rows. Indices use 16 bits when the range permits.
    Existing models use a direct read into a heap allocation. Instances
    reference the same model. Buffers retire when no pass needs them.
-4. [RCMetalMaterials](RCMetalMaterials.m) uploads mip levels on demand.
-   Materials outside the working set retire on cell changes.
+4. [RCMetalMaterials](RCMetalMaterials.m) resolves maps on the first color
+   or cutout draw. Opaque shadow casters only need winding and depth state.
    [RCShader](RCShader.m) composes the city modifiers with [City.metal](City.metal).
    A 1536 × 1536 directional shadow map tracks the camera and is drawn every
    frame, including foliage cutouts. Color output uses BGRA8 sRGB.
+
+### Texture residency
+
+The exporter uses the original sRGB mip chain starting at 256 × 256 for
+each of the eight street art pages. The game's 512 × 512 sources and UV
+charts are unchanged. The fixed noon pack shares a single zero RG8 window
+mask. The live game keeps its individual masks for changing light. On
+Apple GPUs the cooker can use RG8 sRGB for an RGBA8 sRGB map when every
+mip has zero blue and opaque alpha. This removes two channels from
+`landCover` without changing the sampler result.
+
+At load time the renderer bounds metres per texel across each part's
+packed triangles. It combines the UV derivatives with instance stretch
+and a conservative projection bound at the nearest point of the draw box.
+The most demanding visible instance wins. Only independent diffuse maps
+with implicit sampling, exact mip dimension halving and supported UV
+transforms qualify. Degenerate UVs, cutouts, shared maps and unrecognized
+geometry modifiers keep their full chains. One level of filtering slack
+protects transitions. Zooming in promotes immediately. Coarser requests
+and unused maps get a three-frame grace period. Small pipeline and uniform
+objects survive a texture eviction.
 
 ### Vertex accounting
 
@@ -109,40 +145,76 @@ export and a cold shader compilation are outside these numbers.
 
 | Measurement | SceneKit | Direct Metal |
 | --- | ---: | ---: |
-| First frame, ms | 2,280 | 223 |
-| Footprint after first frame, MB | 317.5 | 126.0 |
-| Footprint after warmup, MB | 325.0 | 136.4 |
-| Footprint on return, MB | 370.0 | 148.2 |
-| Peak sampled footprint, MB | 382.6 | 156.1 |
-| Metal allocations after first frame, MB | 120.6 | 93.9 |
-| Metal allocations on return, MB | 153.1 | 96.0 |
-| Submission, ms | 6.17 | 1.97 |
-| CPU through commit, ms | 7.68 | 3.86 |
-| GPU, ms | 2.98 | 3.10 |
-| Frame, ms | 11.36 | 7.64 |
-| Frame p95, ms | 34.75 | 20.92 |
+| First frame, ms | 2,214 | 214 |
+| Footprint after first frame, MB | 317.1 | 101.5 |
+| Footprint after warmup, MB | 324.7 | 111.9 |
+| Footprint on return, MB | 369.7 | 124.5 |
+| Peak sampled footprint, MB | 382.0 | 127.5 |
+| Metal allocations after first frame, MB | 120.6 | 69.4 |
+| Metal allocations on return, MB | 153.1 | 72.5 |
+| Submission, ms | 6.03 | 1.74 |
+| CPU through commit, ms | 7.58 | 3.65 |
+| GPU, ms | 2.95 | 3.04 |
+| Frame, ms | 10.99 | 7.23 |
+| Frame p95, ms | 36.96 | 20.55 |
 
-The slowest native frame in any run took 91.3 ms. Generation can still stall
-a frame. A separate three-lap run measured 370.7, 371.3 and 371.1 MB on
-return for SceneKit and 148.5, 149.2 and 149.3 MB for Metal.
+The slowest native frame in any run took 40.0 ms. Generation can still stall
+a frame. A separate three-lap run measured 368.6, 368.8 and 368.6 MB on
+return for SceneKit and 124.3, 124.6 and 125.1 MB for Metal.
 
 MB is decimal. Mach physical footprint is sampled after completed frames
 and autorelease pool drains. The peak covers those samples. Metal allocations
 can overlap footprint on unified memory. Do not add them. A separate
 first-frame inventory measured 10.26 MB of vertices and 1.93 MB of indices
-inside 12.58 MB of heaps, 62.73 MB of textures and 17.56 MB of color, depth
-and shadow targets. Live malloc allocations were 117.76 MB in the control
-and 11.07 MB in the native process. The native texture working set rose
-to 70.96 MB during the turn and returned to 62.73 MB.
+inside 12.58 MB of heaps, 38.19 MB of textures and 17.56 MB of color, depth
+and shadow targets. Live malloc allocations were 117.84 MB in the control
+and 10.88 MB in the native process.
+
+### Texture changes against the previous Metal renderer
+
+A separate five-pair run alternated the previous native renderer at
+`b49fc35b` with this version. All 121 BGRA frame hashes matched the
+rebuilt control. The original renderer also produced a second hash on
+frame 0 in an earlier run. Frames 1–120 agreed in every control. The six
+saved RGB views matched the previous Metal captures pixel for pixel.
+This route does not establish full-resolution equivalence for closer views
+of the smaller graffiti pages.
+
+| Measurement | Previous Metal | Current Metal |
+| --- | ---: | ---: |
+| Packed texture payload, MB | 65.46 | 52.41 |
+| First-view textures resident / bound | 257 / 245 | 205 / 205 |
+| First-view texture payload, MB | 56.90 | 33.97 |
+| First-view texture allocation, MB | 62.73 | 38.19 |
+| Mean texture allocation, MB | 65.90 | 37.77 |
+| Peak texture allocation, MB | 70.96 | 42.90 |
+| Texture allocation on return, MB | 62.73 | 39.11 |
+| First frame, ms | 221.51 | 229.44 |
+| First-view process footprint, MB | 126.44 | 101.75 |
+| Peak sampled footprint, MB | 156.34 | 127.68 |
+| Footprint on return, MB | 148.46 | 124.72 |
+| CPU through commit, ms | 3.90 | 3.74 |
+| GPU, ms | 3.01 | 2.91 |
+| Frame, ms | 7.51 | 7.17 |
+| Frame p95, ms | 20.66 | 20.21 |
+
+Timing ranges overlap. The lower residency increases uploads after frame 0
+from an estimated 10.05 MB to a measured 70.66 MB over 120 frames.
+The largest single step copied 3.65 MB. The audit found no duplicate full
+texture chains in either pack. Two faces of the street reflection cube
+share 349,524 bytes of identical content. The GPU needs six faces to
+sample the cube. Other repeated mip blocks total 432 bytes.
 
 The on-disk review library contains 611 models (10.70 MB with headers),
-a 1.07 MB spatial index, 65.46 MB of texture data and 0.49 MB of material
+a 1.07 MB spatial index, 52.41 MB of texture data and 0.48 MB of material
 and palette tables. The two game plans add 0.32 MB for housing and 2.67 MB
-for terrain. Together these files total 80.70 MB. The intermediate export
+for terrain. Together these files total 67.64 MB. The intermediate export
 that stored generated geometry for all LODs used 182.62 MB for models alone.
 The remaining placed model payload per 100 m cell has a median of 118 kB
 and a p95 of 271 kB, counting shared models once per referencing cell.
 This excludes generated geometry, global items and textures.
+
+### Image comparison with the game
 
 Frames 0, 10, 20, 30, 70 and 100 were captured in separate processes.
 The sheet shows SceneKit, Metal and three times the absolute RGB difference.

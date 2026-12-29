@@ -83,6 +83,7 @@ typedef SCNMaterial *(^LCMaterialRecipe)(NSArray<SCNMaterial *> *slots, NSUInteg
 @property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
 @end
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover);
+LCMaterialSlots *LCCityPaletteWithNightWindows(LCCityMap *city,id landCover,BOOL includeWindowMasks);
 
 #import "../native/CityNative.h"
 
@@ -256,5 +257,6 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
 @class LCPhotoRecord;
 @interface LCNightWindowMasks : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
+- (instancetype)initWithDevice:(id<MTLDevice>)device illuminated:(BOOL)illuminated;
 - (SCNMaterialProperty *)propertyForRecord:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid;
 @end

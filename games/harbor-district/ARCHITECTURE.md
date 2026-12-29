@@ -815,7 +815,10 @@ SceneKit renderer with an independent Metal executable. Both use the same
 building and terrain generators. The Metal path reads the plans directly,
 builds visible LODs and streams the model library and material mipmaps.
 SceneKit prepares that library offline. The review checks six daylight views,
-streaming counts, frame timings and memory over repeated trips.
+streaming counts, frame timings and memory over repeated trips. The
+[`textures` target](../../plugins/city/tests/route/texture_report.py) audits
+per-frame Metal residency, mip levels, uploads and duplicate texture data.
+A saved native run can verify all 121 frame hashes independently of timings.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
 by world simulation seconds. The game's `data/environment/time-of-day.json`
