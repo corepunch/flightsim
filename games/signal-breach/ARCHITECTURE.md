@@ -79,6 +79,9 @@ into the static world model. Q3 coordinates are 32 map units per metre:
 v46 surfaces with PVS, and traces misses against `WorldCollisionV1`.
 q3map2's BSP, VIS and LIGHT passes generate real cluster visibility and embedded
 RGB lightmaps with eight diffuse bounces. Diffuse UV0 is independent of baked UV1.
+Cold Return checks the lids of its overhead transformers against the ceiling
+light cones after folding the deck. Uncovered lids receive a local work light
+in the bake. The downward lamps and live actor lights keep their original aim.
 All local cooks, builds and captures use the verified `ts_andromeda` pack.
 The [shared registry](../../resources/industrial-surfaces/materials.json)
 defines shader identifiers, wrap modes and emission roles. The private

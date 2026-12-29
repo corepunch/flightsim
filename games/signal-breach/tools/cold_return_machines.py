@@ -6,6 +6,7 @@ the locomotion envelope. The plan compiler owns gameplay collision.
 
 
 COMPRESSOR_CAP=1.12
+BUS_LID_HEIGHT=.67
 
 
 def build_machine(machine, box, pipe, drum, light, mats):
@@ -37,7 +38,7 @@ def build_machine(machine, box, pipe, drum, light, mats):
         # segmented conductors and a visible lens shining directly down.
         w=machine.get("halfWidth",1.24)
         shell("bulkhead",-w,-.57,w,.57,0,.60)
-        shell("trim",-w-.09,-.59,w+.09,.59,.56,.67)
+        shell("trim",-w-.09,-.59,w+.09,.59,.56,BUS_LID_HEIGHT)
         for u in (-w+.18,w-.18):
             shell("orange",u-.14,-.70,u+.14,.70,.11,.73)
             tube("trim",(u,.53,-.90),(u,.53,.90),.092)
