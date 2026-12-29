@@ -75,7 +75,7 @@
     {"name": "Recovery cradle", "gate": [-3.25, 3.25, -74], "spawns": [[-3.5, -57.85], [0, -70.5], [8.99, -68]], "sign": "lift", "signSize": [4.4, 0.82]}
   ],
   "wallEquipment": [
-    {"model": "lower_bank", "origin": [0.18, 0.24, -6.39], "quarterTurns": 0},
+    {"model": "lower_bank", "origin": [3.0, 0.24, -6.39], "quarterTurns": 0},
     {"model": "lower_bank", "origin": [11.61, 0.20, -3.15], "quarterTurns": 3}
   ],
   "blocks": [
