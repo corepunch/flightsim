@@ -151,8 +151,11 @@ static void CheckGlass(void) {
     HCheck(Step(world,(HarborInput){.shutter=true}).photoTaken);
     world.photoMode = NO;
     Tap(world,YES);
-    Advance(world,36);
-    HCheck(!map.windowHitCount);
+    HCheck(world.player.jumpElapsed && !world.player.swingAge && !map.windowHitCount);
+    // The authored jump can outlast the old fixed delay. Bound the wait by its clock.
+    int frames = (int)ceilf(world.player.jumpDuration * 60);
+    for (int i = 0; i < frames && world.player.jumpElapsed; ++i) Step(world,(HarborInput){0});
+    HCheck(!world.player.jumpElapsed && !map.windowHitCount);
     Step(world,(HarborInput){.shutter=true});
     HCheck(world.player.swingAge && !map.windowHitCount);
     Advance(world,26);
