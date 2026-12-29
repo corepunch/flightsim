@@ -3,8 +3,6 @@
 #import "Shared.h"
 #import "WorldLighting.h"
 #import "WorldProbeMaterial.h"
-#import "WorldDirectShadow.h"
-#import "TextureImages.h"
 #import <math.h>
 
 // Asset manifests are not filesystem authority. Restrict resource keys to safe
@@ -55,11 +53,10 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
     SCNNode *_actorRoot;
     NSArray<SCNMaterial *> *_probeMaterials;
     float _probeStamp[10];bool _probeValid;
-    WorldDirectShadow *_directShadow;
     float _lookYaw,_pitch,_walkSpeed,_travelSincePublish;
 }
 - (instancetype)initWithPortal:(HInteriorPortal *)portal player:(HPerson *)player
-                    characters:(HCharacterVisualLibrary *)characters error:(NSError **)error {
+                    characters:(HCharacterVisualLibrary *)characters device:(id<MTLDevice>)device error:(NSError **)error {
     if (!(self=[super init])) return nil;
     if (!portal || !characters) return nil;
     NSURL *directory=nil;NSDictionary *manifest=nil;
@@ -79,35 +76,34 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
         interface:@protocol(WorldLoaderV1) version:PluginInterfaceV1 error:error];
     _asset=[loader loadWorldAtURL:[directory URLByAppendingPathComponent:[map stringByAppendingPathExtension:@"bsp"]] unitsPerMeter:32 error:error];
     if (!_asset || !_asset.collision) return nil;
-    NSMutableDictionary *materials=[NSMutableDictionary dictionary];
+    if (![_asset respondsToSelector:@selector(metalRendererWithDevice:surfaces:error:)]) {
+        HInvalid(error,@"Public interior requires the Metal BSP renderer");return nil;
+    }
     __block BOOL missing=NO;
-    _renderer=[_asset rendererWithMaterials:^SCNMaterial *(NSString *name, CGSize *size){
+    NSURL *(^textureURL)(NSString *)=^NSURL *(NSString *source){
+        NSString *file=[source stringByAppendingPathExtension:@"jpg"];
+        if([source hasPrefix:@"street-props/"]) {
+            for (NSURL *root in HDataDirectories()) {
+                NSURL *candidate=[root URLByAppendingPathComponent:file];
+                if ([NSFileManager.defaultManager fileExistsAtPath:candidate.path]) return candidate;
+            }
+            return nil;
+        }
+        return [[directory URLByAppendingPathComponent:@"textures"] URLByAppendingPathComponent:file];
+    };
+    _renderer=[_asset metalRendererWithDevice:device surfaces:^WorldSurfaceRecipe *(NSString *name){
         if ([name hasPrefix:@"textures/"]) name=[name substringFromIndex:9];
         if ([name hasPrefix:@"depot/"]) return nil; // compiler-only sky / clip
         NSString *source=roles[name];if(!source) {missing=YES;return nil;}
-        SCNMaterial *m=materials[name];
-        if (!m) {
-            NSString *file=[source stringByAppendingPathExtension:@"jpg"];NSURL *url=nil;
-            if([source hasPrefix:@"street-props/"]) {
-                for (NSURL *root in HDataDirectories()) {
-                    NSURL *candidate=[root URLByAppendingPathComponent:file];
-                    if ([NSFileManager.defaultManager fileExistsAtPath:candidate.path]) {url=candidate;break;}
-                }
-            } else url=[[directory URLByAppendingPathComponent:@"textures"] URLByAppendingPathComponent:file];
-            // Source-sized renderer-owned raster. The weak shared provider does
-            // not pin an abandoned room's textures or create NSImage wrappers.
-            CGImageRef image=url?RenderCopyOpaqueJPEG(url):NULL;
-            if (!image) {missing=YES;return nil;}
-            m=[SCNMaterial material];m.name=name;m.lightingModelName=SCNLightingModelConstant;
-            m.diffuse.contents=CFBridgingRelease(image);m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;
-            m.diffuse.minificationFilter=m.diffuse.magnificationFilter=SCNFilterModeLinear;m.diffuse.mipFilter=SCNFilterModeLinear;
-            if ([emissive containsObject:name]) m.emission.contents=m.diffuse.contents;
-            materials[name]=m;
-        }
-        if (size)*size=RenderTextureRasterPixelSize(m.diffuse.contents);
-        return m;
+        NSURL *url=textureURL(source);
+        if (!url || ![NSFileManager.defaultManager fileExistsAtPath:url.path]) {missing=YES;return nil;}
+        WorldSurfaceRecipe *recipe=[WorldSurfaceRecipe new];recipe.diffuse=url;
+        recipe.repeatU=recipe.repeatV=YES;
+        if ([emissive containsObject:name]) recipe.emission=url;
+        return recipe;
     } error:error];
-    if (!_renderer || missing) {HInvalid(error,@"Public interior BSP texture contract failed");return nil;}
+    if (!_renderer) return nil;
+    if (missing) {HInvalid(error,@"Public interior BSP texture contract failed");return nil;}
     // The exit uses the real threshold. An authored landing may put a third-
     // person entrant farther inside a deep vestibule, not alter the camera.
     const simd_float2 threshold={0,-1.15f};
@@ -132,10 +128,6 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
     if (_probeMaterials) for (SCNMaterial *m in _probeMaterials) WorldConfigureProbeMaterial(m);
     else _probeMaterials=WorldProbeMaterials(_visual.node);
     if (!_probeMaterials.count) {HInvalid(error,@"Public interior player probe materials unavailable");return nil;}
-    if ([_renderer conformsToProtocol:@protocol(WorldBakedDirectLightingV1)])
-        _directShadow=[[WorldDirectShadow alloc]initWithRenderer:(id<WorldRenderer,WorldBakedDirectLightingV1>)_renderer parent:_actors];
-    BOOL hasDirect=[NSFileManager.defaultManager fileExistsAtPath:[directory URLByAppendingPathComponent:[map stringByAppendingString:@".direct.json"]].path];
-    if (hasDirect&&!_directShadow) {HInvalid(error,@"Invalid optional interior fixture channel");return nil;}
     _pose=[[HPerson alloc]initWithID:player.identifier position:(simd_float2){0,-1.15f} yaw:0 appearance:player.appearance];
     _pose.activity=HActivityOnFoot;_pose.gait=HGaitIdle;
     [_visual setVisible:YES];
@@ -143,11 +135,7 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
     return self;
 }
 - (BOOL)nearExit {return simd_distance(_position.xz,(simd_float2){0,-1.15f})<.86f;}
-- (NSDictionary *)animationReceipt {
-    NSMutableDictionary *receipt=[[_visual animationReceipt] mutableCopy];
-    receipt[@"localDirectShadowAvailable"]=@(_directShadow!=nil);
-    receipt[@"localDirectShadowActive"]=@(_directShadow.active);return receipt;
-}
+- (NSDictionary *)animationReceipt {return [_visual animationReceipt];}
 - (BOOL)tick:(HarborInput)input dt:(float)dt {
     if (input.interact && self.nearExit && simd_dot(HForward(_pose.yaw),(simd_float2){0,1})>.25f) return YES;
     simd_float2 delta=input.look*(simd_float2){2.4f,1.6f}*dt+input.lookDelta;
@@ -173,7 +161,6 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
         if ([(id<WorldIlluminationV1>)_asset sampleLightAt:_position+(simd_float3){0,1.35f,0} result:&baked]) sample=baked;
     }
     WorldPaintProbeMaterials(_probeMaterials,sample,_probeStamp,&_probeValid);
-    [_directShadow updateCasters:@[_actorRoot]];
     if (!camera)return;
     simd_float2 f=HForward(_lookYaw);simd_float3 forward={f.x,0,f.y};
     simd_float3 focus=_position+(simd_float3){0,1.35f,0};
