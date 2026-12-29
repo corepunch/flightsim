@@ -327,7 +327,10 @@ checks hidden mesh reuse, reentry and shadow coverage with `--visibility-only`.
 interrupted animation blends, culling, jump and door poses, punch recovery,
 blocked movement, gait thresholds,
 reordered pedestrians, reaction priority, sustained contact, patrol resumption,
-boarding, dropping off passengers and photo objectives. The [native pack review](tests/CharacterPackReview.m)
+boarding, dropping off passengers and photo objectives. [Harbor CI](../../.github/workflows/harbor-city.yml)
+runs `character-animation-core` with synthetic fixtures and the tracked cast metadata.
+The [full local check](CHARACTERS.md#verification) adds playback with the installed private cast.
+The [native pack review](tests/CharacterPackReview.m)
 checks both patrol families, native jump timing and the release of character resources between sessions.
 
 ## Authoring tools

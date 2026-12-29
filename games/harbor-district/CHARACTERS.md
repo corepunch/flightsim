@@ -53,7 +53,13 @@ Vehicle entry, exit, seated motion, punch and public bench actions are already b
 
 ## Verification
 
-Run from the engine repository with the local pack installed.
+From the engine root, run the same animation checks as Harbor CI with the tracked cast metadata and synthetic rigs. These checks cover compact tracks, pack validation, transitions and deferred poses without opening the private release.
+
+```sh
+games/harbor-district/tests/check.sh character-actions character-animation-core
+```
+
+With the local pack installed, `character-animation` runs the core checks and verifies the actual patrol model, jumping, suspension and offscreen walker playback. A missing or invalid release fails this group.
 
 ```sh
 python3 tools/characters/verify_pack.py --game harbor-district

@@ -457,22 +457,11 @@ static void CheckLocalPack(void) {
 }
 
 void HCheckCharacterAnimation(void) {
-    CheckCompactTracks();
-    // Sequential IDs must span the idle cycle and replay deterministically.
-    NSMutableIndexSet *bins = [NSMutableIndexSet indexSet];
-    for (NSInteger i = 500; i < 600; ++i) {
-        NSString *key = [NSString stringWithFormat:@"resident-%ld", (long)i];
-        SkeletalMotionTimeline *first = [[SkeletalMotionTimeline alloc] initWithIdentity:key scale:1];
-        SkeletalMotionTimeline *second = [[SkeletalMotionTimeline alloc] initWithIdentity:key scale:1];
-        HCheck(first && second && first.sourcePhase == second.sourcePhase);
-        HCheck(first.sourcePhase >= 0 && first.sourcePhase < 1);
-        [bins addIndex:(NSUInteger)(first.sourcePhase * 16)];
-    }
-    HCheck(bins.count >= 14);
+    HCheckCharacterAnimationCore();
 
     NSError *error = nil;
     HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
-    HCheck(library && !error);
+    NSCAssert(library && !error, @"Cannot load the installed Harbor cast. %@", error.localizedDescription);
     id<HCharacterVisual> player = [library characterWithIdentity:@"animation-player" appearance:@"player" clothVariant:0];
     HCheck(player && player.node && player.presentationHeight > 0);
     HCheck([player verticalMotionDuration:@"jump"] > 0);
@@ -495,6 +484,23 @@ void HCheckCharacterAnimation(void) {
         HCheck([walker playAction:step identity:@"walker" player:NO deltaTime:1./30]);
     HCheck([near.animationReceipt[@"worldPose"] isEqual:far.animationReceipt[@"worldPose"]]);
     HCheck([near.animationReceipt[@"phase"] isEqual:far.animationReceipt[@"phase"]]);
+    puts("PASS: installed patrol model, jump, suspension and offscreen walker pose and phase.");
+}
+
+void HCheckCharacterAnimationCore(void) {
+    HCheck(HCharacterRoster.shared);
+    CheckCompactTracks();
+    // Sequential IDs must span the idle cycle and replay deterministically.
+    NSMutableIndexSet *bins = [NSMutableIndexSet indexSet];
+    for (NSInteger i = 500; i < 600; ++i) {
+        NSString *key = [NSString stringWithFormat:@"resident-%ld", (long)i];
+        SkeletalMotionTimeline *first = [[SkeletalMotionTimeline alloc] initWithIdentity:key scale:1];
+        SkeletalMotionTimeline *second = [[SkeletalMotionTimeline alloc] initWithIdentity:key scale:1];
+        HCheck(first && second && first.sourcePhase == second.sourcePhase);
+        HCheck(first.sourcePhase >= 0 && first.sourcePhase < 1);
+        [bins addIndex:(NSUInteger)(first.sourcePhase * 16)];
+    }
+    HCheck(bins.count >= 14);
 
     NSArray *names=@[@"root",@"elbow",@"wrist"],*parents=@[@-1,@0,@1];
     NSData *bind=Pose(0,0),*end=Pose(M_PI_2,.3);
