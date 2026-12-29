@@ -705,9 +705,11 @@ static void LCBuildSupport(LCMeshBatch *batch, LCBuildingSupport *post, LCRegion
 @implementation LCBuildingOutput
 @end
 
-LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArray<NSNumber *> *levels,
-                                    LCBuildingDamage *broken, NSArray<LCGarage *> *garages) {
+LCBuildingOutput *LCBuildingGenerateWithFacadeStyle(NSArray<LCRegionalBuilding *> *plans, NSArray<NSNumber *> *levels,
+                                    LCBuildingDamage *broken, NSArray<LCGarage *> *garages,
+                                    LCBuildingFacadeRenderStyle style) {
     NSCParameterAssert(levels.count == plans.count);
+    NSCParameterAssert(style==LCBuildingFacadeRenderStylePhoto || style==LCBuildingFacadeRenderStyleProceduralUpper);
     LCMeshBatch *shell = [LCMeshBatch new], *upper = [LCMeshBatch new], *street = [LCMeshBatch new], *balconies = [LCMeshBatch new];
     for (NSUInteger i = 0; i < plans.count; i++) {
         LCRegionalBuilding *plan = plans[i];
@@ -718,7 +720,7 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
         for (LCBuildingWall *wall in plan.walls) {
             __attribute__((objc_precise_lifetime)) LCWallContacts *contacts = detail == LCBuildingDetailSkyline ? nil : [LCWallContacts new];
             LCElevation elevation = {.plan = plan, .wall = wall, .shell = shell, .upper = upper, .street = street,
-                .balconies = balconies, .broken = broken, .contacts = contacts, .detail = detail};
+                .balconies = balconies, .broken = broken, .contacts = contacts, .detail = detail, .facadeRenderStyle=style};
             LCElevationBuild(elevation);
             LCLandmarkTrim(elevation);
             LCFinishWall(elevation);
@@ -734,6 +736,11 @@ LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArr
     output.street = [street finishMesh];
     output.balconies = [balconies finishMesh];
     return output;
+}
+
+LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArray<NSNumber *> *levels,
+                                    LCBuildingDamage *broken, NSArray<LCGarage *> *garages) {
+    return LCBuildingGenerateWithFacadeStyle(plans,levels,broken,garages,LCBuildingFacadeRenderStylePhoto);
 }
 
 LCBuildingOutput *LCBuildingGenerateAtDetail(NSArray<LCRegionalBuilding *> *plans, LCBuildingDetail detail) {

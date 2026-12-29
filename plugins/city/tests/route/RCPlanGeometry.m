@@ -66,11 +66,14 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
     NSArray *_garages;
     NSData *_streets,*_housing,*_balconies;
     NSCache *_decoded;
+    LCBuildingFacadeRenderStyle _facadeStyle;
 }
 
 - (instancetype)initWithDirectory:(NSString *)directory map:(NSString *)map world:(const RCPWorld *)world {
     if (!(self=[super init])) return nil;
     NSDictionary *tables=[NSDictionary dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"plans.plist"]];
+    _facadeStyle=[tables[@"facadeStyle"] unsignedCharValue];
+    Check(_facadeStyle<=LCBuildingFacadeRenderStyleProceduralUpper,@"Invalid facade style");
     _streets=tables[@"streets"]; _housing=tables[@"housing"]; _balconies=tables[@"balconies"];
     Check(_streets.length && _housing.length && _balconies.length,@"Missing plan palettes");
     NSMutableArray *garages=[NSMutableArray array];
@@ -119,7 +122,7 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
     }
     Check(item->building<plans.count,@"Invalid house plan index");
     if (timing) timing->decoded=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    LCBuildingOutput *geometry=LCBuildingGenerate(@[plans[item->building]],@[@(level)],nil,_garages);
+    LCBuildingOutput *geometry=LCBuildingGenerateWithFacadeStyle(@[plans[item->building]],@[@(level)],nil,_garages,_facadeStyle);
     if (timing) timing->built=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     LCMesh *pieces[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
     // All parts meeting along a facade edge need the same rounding grid.

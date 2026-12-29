@@ -170,7 +170,24 @@ static void LCPlatePanel(LCElevation e, LCMeshBatch *batch, LCFacadeRect r, floa
     LCPanelMesh(e, batch, photo.slot, r.l, r.r, r.b, r.t, z, photo.size, photo.origin, (vector_float4){1, 1, 1, 1});
 }
 
+static NSInteger LCProceduralUpperMaterial(LCElevation e) {
+    NSInteger slot=LCMasonrySlot(e);
+    if(slot==8 || slot==LCMeshBrick || slot==LCMeshWeatheredPlaster())return slot;
+    NSInteger panel=slot-LCMeshPanelStart();
+    NSArray<NSDictionary *> *catalog=LCArchitectureCatalog()[@"panels"];
+    if(panel>=0 && panel<(NSInteger)catalog.count) {
+        NSDictionary *entry=catalog[panel];
+        if([entry[@"role"] isEqual:@"wall"] && [entry[@"tileMeters"] floatValue]>0)return slot;
+    }
+    return NSNotFound;
+}
+
 static void LCDrawPlate(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMeshBatch *batch, BOOL flatPhoto) {
+    BOOL proceduralCandidate=e.facadeRenderStyle==LCBuildingFacadeRenderStyleProceduralUpper &&
+        e.detail!=LCBuildingDetailSkyline && batch==e.upper && !e.wall.plate;
+    NSInteger proceduralSlot=proceduralCandidate?LCProceduralUpperMaterial(e):NSNotFound;
+    BOOL proceduralBase=proceduralCandidate&&proceduralSlot!=NSNotFound;
+    flatPhoto=flatPhoto&&!proceduralBase;
     NSData *pieces = [NSData dataWithBytes:&area length:sizeof(area)];
     const LCPlateOpening *openings = plate.openings.bytes;
     for (NSUInteger i = 0; i < plate.openings.length / sizeof(*openings); i++) {
@@ -211,6 +228,10 @@ static void LCDrawPlate(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMesh
         }
         if (!damage) {
             LCPlatePanel(e, batch, r, depth, opening.photo);
+            if(proceduralBase && LCClose(e) && bay.finish==LCWindowOriginal) {
+                float overhang=fminf(.06f,LCFacadeRectWidth(r)*.05f);
+                LCLedge(e,e.upper,r.l-overhang,r.r+overhang,r.b,.08f,.045f,0,LCMeshPlasterTrim(),NULL);
+            }
             continue;
         }
         NSData *panes = LCWindowBayPanes(bay);
@@ -229,7 +250,8 @@ static void LCDrawPlate(LCElevation e, LCPlate *plate, LCFacadeRect area, LCMesh
     }
     const LCFacadeRect *rects = pieces.bytes;
     for (NSUInteger i = 0; i < pieces.length / sizeof(*rects); i++) {
-        LCPlatePanel(e, e.shell, rects[i], 0, LCPlateCrop(plate.photo, rects[i], area));
+        if(proceduralBase) LCBlindPanel(e,proceduralSlot,rects[i].l,rects[i].r,rects[i].b,rects[i].t,0);
+        else LCPlatePanel(e, e.shell, rects[i], 0, LCPlateCrop(plate.photo, rects[i], area));
     }
     const LCPlateBalcony *balconies = plate.balconies.bytes;
     for (NSUInteger i = 0; i < plate.balconies.length / sizeof(*balconies); i++) LCBalcony(e, balconies[i].door, balconies[i].depth);

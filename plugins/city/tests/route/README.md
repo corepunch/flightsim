@@ -60,7 +60,7 @@ Use `texture_run=/path/to/run` to save a reference. On a subsequent
 `textures` run pass `baseline=/path/to/run` with a separate output directory.
 Any differing frame fails the check. The timed runs do no image readback.
 
-## Building visibility
+## Visibility, walls and roads
 
 The native renderer defaults to `CITY_OCCLUSION=stream`. Select `off` for
 the original control or `buildings` for draw culling alone. Both culling
@@ -124,6 +124,18 @@ Use ordinary runs without flags for timings. The first 40 measured frames
 rotate the camera through 360°. `turn_ms`, `turn_p95_ms`, `turn_max_ms`
 and `turn_late` describe the median, 95th percentile, maximum and count
 of frames above 1/60 s in this segment. Profile collection is opt-in.
+
+### Optional material comparisons
+
+Use a fresh output directory per material comparison. For example, run
+`CITY_FACADE=modules FLIGHTSIM_ROAD_VARIANT=winter make -j3 -f "$rc/Makefile" rcout="$out/ModulesSnow" pack`
+and point the same executable at it with
+`CITY_ROUTE_PACK="$out/ModulesSnow/Pack"`. Options are baked into the pack.
+`CITY_FACADE=photo` and `FLIGHTSIM_ROAD_VARIANT=baseline` are the controls.
+`modules` replaces eligible upper wall backgrounds with tiled masonry and
+adds close window sills. Window crops, shops, special elevations and the
+skyline retain their original art. `summer` and `winter` reuse the asphalt
+samples and lane masks. They change only the road finish.
 
 ## How geometry reaches Metal
 

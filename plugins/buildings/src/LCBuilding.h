@@ -831,6 +831,10 @@ static inline LCFacadeRect LCFacadeRectValue(NSValue *box) {
 typedef NS_ENUM(NSInteger, LCBuildingDetail) {
     LCBuildingDetailSkyline, LCBuildingDetailFlat, LCBuildingDetailClose
 };
+typedef NS_ENUM(uint8_t, LCBuildingFacadeRenderStyle) {
+    LCBuildingFacadeRenderStylePhoto = 0,
+    LCBuildingFacadeRenderStyleProceduralUpper = 1,
+};
 LCBuildingDetail LCBuildingDetailLevel(LCBuildingDetail previous, float distance);
 typedef NSDictionary<NSData *, NSSet<NSValue *> *> LCBuildingDamage;
 
@@ -848,6 +852,9 @@ typedef NSDictionary<NSData *, NSSet<NSValue *> *> LCBuildingDamage;
 
 LCBuildingOutput *LCBuildingGenerate(NSArray<LCRegionalBuilding *> *plans, NSArray<NSNumber *> *levels,
                                     LCBuildingDamage * _Nullable broken, NSArray<LCGarage *> * _Nullable garages);
+LCBuildingOutput *LCBuildingGenerateWithFacadeStyle(NSArray<LCRegionalBuilding *> *plans, NSArray<NSNumber *> *levels,
+                                    LCBuildingDamage * _Nullable broken, NSArray<LCGarage *> * _Nullable garages,
+                                    LCBuildingFacadeRenderStyle style);
 LCBuildingOutput *LCBuildingGenerateAtDetail(NSArray<LCRegionalBuilding *> *plans, LCBuildingDetail detail);
 NSDictionary *LCArchitectureCatalog(void);
 NSArray<NSDictionary *> *LCFittedFacades(void);
@@ -968,6 +975,7 @@ typedef struct {
     __unsafe_unretained LCWallContacts * _Nullable contacts;
     LCBuildingDetail detail;
     float projection;
+    LCBuildingFacadeRenderStyle facadeRenderStyle;
 } LCElevation;
 
 // Shared geometry of an exposed opaque industrial service wall, in local metres.
