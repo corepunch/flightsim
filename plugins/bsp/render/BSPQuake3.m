@@ -101,7 +101,7 @@ static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFi
         NSUInteger w=CGImageGetWidth(image),h=CGImageGetHeight(image);
         CGPoint origin; [placement[1] getValue:&origin size:sizeof origin];
         NSInteger ox=(NSInteger)floor(origin.x),oy=(NSInteger)floor(origin.y);
-        if (ox<1 || oy<1 || ox+128>=w || oy+128>=h) return nil;
+        if (ox<1 || oy<1 || (NSUInteger)ox+128>=w || (NSUInteger)oy+128>=h) return nil;
         NSMutableData *rgba=pixels[page];
         if (!rgba) pixels[page]=rgba=[NSMutableData dataWithLength:w*h*4];
         uint8_t *dst=rgba.mutableBytes;
@@ -136,7 +136,11 @@ static NSDictionary<NSNumber *,SCNMaterialProperty *> *Q3DirectAtlas(BSPDirectFi
     return textures.copy;
 }
 
-SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,BSPDirectFixture *direct,BSPMaterialBindings *bindings,NSData *patchGrid) {
+SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPVisibility **visibility,
+                       BSPDirectFixture *direct,BSPMaterialBindings *bindings,NSData *patchGrid,
+                       WorldSurfaceResolver surfaces,BSPMetalUpload upload) {
+    if (!isfinite(scale) || scale<=0 || !visibility) return nil;
+    if (upload ? (!surfaces || direct || bindings || resolve) : (!resolve || !bindings || surfaces)) return nil;
     if (file.length<sizeof(Q3Header)) return nil;
     const uint8_t *base=file.bytes;
     const Q3Header *header=file.bytes;
@@ -180,7 +184,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     // Shader records are immutable for this load. Validate only when a drawable face
     // actually uses a slot; unused/nodraw records retain the original behavior.
     NSMutableDictionary<NSNumber *,NSString *> *namesBySlot=[NSMutableDictionary dictionary];
-    NSMutableDictionary<NSString *,SCNMaterial *> *materials=[NSMutableDictionary dictionary];
+    NSMutableDictionary *materials=[NSMutableDictionary dictionary];
     NSMutableSet<NSString *> *omitted=[NSMutableSet set];
     NSMutableDictionary<NSString *,BSPDrawBatch *> *batches=[NSMutableDictionary dictionary];
     for (int i=models[0].first;i<models[0].first+models[0].count;i++) {
@@ -205,10 +209,10 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
             namesBySlot[slot]=name;
         }
         if ([omitted containsObject:name]) continue;
-        SCNMaterial *material=materials[name];
+        id material=materials[name];
         if (!material) {
             CGSize size=CGSizeZero;
-            material=resolve(name,&size);
+            material=surfaces ? (id)surfaces(name) : (id)resolve(name,&size);
             if (!material) { [omitted addObject:name]; continue; }
             materials[name]=material;
         }
@@ -239,7 +243,7 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
         NSString *key=[NSString stringWithFormat:@"%@/%lu/%.0f/%.0f/%.0f",name,(unsigned long)page,
                        floorf(cell.x),floorf(cell.y),floorf(cell.z)];
         BSPDrawBatch *batch=batches[key];
-        if (!batch) { batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES]; batch.name=name; batch.material=material; batch.page=page;
+        if (!batch) { batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES]; batch.name=name; if (!upload) batch.material=material; batch.page=page;
                       batches[key]=batch; }
         if (clusters.count) [batch.clusters addIndexes:clusters];
         else batch.alwaysVisible=YES;
@@ -290,9 +294,11 @@ SCNNode *BSPQuake3World(NSData *file,float scale,BSPTextureMaterial resolve,BSPV
     if (direct && [renderedDirectFaces isEqualToSet:direct.faces])
         directTextures=Q3DirectAtlas(direct,pages,placements,images);
     SCNNode *node=[SCNNode node];
-    for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        BSPDrawBatch *batch=batches[key];
-        [batch orientTrianglesToNormals];
+    NSMutableArray<BSPDrawBatch *> *ordered=[NSMutableArray arrayWithCapacity:batches.count];
+    for (NSString *key in [batches.allKeys sortedArrayUsingSelector:@selector(compare:)]) [ordered addObject:batches[key]];
+    for (BSPDrawBatch *batch in ordered) [batch orientTrianglesToNormals];
+    if (upload && !upload(ordered,images,materials,vis)) return nil;
+    if (!upload) for (BSPDrawBatch *batch in ordered) {
         SCNNode *mesh=[batch nodeWithImage:(__bridge CGImageRef)images[batch.page] bindings:bindings];
         if (!mesh) return nil;
         [node addChildNode:mesh];

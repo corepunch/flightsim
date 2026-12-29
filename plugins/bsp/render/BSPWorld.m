@@ -61,7 +61,7 @@ static simd_float2 Project(simd_float3 p,const Texture *tex) {
     if (!memcmp(file.bytes,"IBSP",4) && prefix[1]==46) {
         _scale=scale;
         BSPVisibility *visibility=nil;
-        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,grid);
+        _node=BSPQuake3World(file,scale,resolve,&visibility,_direct,_bindings,grid,nil,nil);
         _visibility=visibility;
         _bspVersion=46;
         return _node!=nil;

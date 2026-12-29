@@ -45,7 +45,7 @@ SOURCES = {
     "grid": {"game/Grid"},
     "mesh": {"MeshBuilder"},
     "sandbox": {"SandboxMove", "SandboxCamera", "SandboxInteract", "SandboxPatrol"},
-    "bsp": {"render/BSPCollision", "render/BSPDirectFixture", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPQuake3",
+    "bsp": {"render/BSPCollision", "render/BSPDirectFixture", "render/BSPGeometry", "render/BSPLightmapJPEG", "render/BSPMetal", "render/BSPQuake3",
             "render/BSPQuake3Visibility", "render/BSPVisibility", "render/BSPWorld"},
     "space": {"render/CapitalView"},
     "sky": {"render/SpaceSky", "render/HorizonTileSky"},

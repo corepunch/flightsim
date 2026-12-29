@@ -145,6 +145,21 @@ static void CheckBatchUnion(void) {
     // Outside all clusters preserves the original all-visible rule.
     [batches applyVisibleBits:NULL byteCount:0];assert(a.hiddenWrites==2&&b.hiddenWrites==2&&!unclustered.hiddenWrites);
 }
+static void CheckPVSGroups(void) {
+    BSPVisibilityBatches *batches=[BSPVisibilityBatches new];
+    NSMutableIndexSet *first=[NSMutableIndexSet indexSetWithIndex:1];[first addIndex:9];
+    NSMutableIndexSet *same=[NSMutableIndexSet indexSetWithIndex:1];[same addIndex:9];
+    NSIndexSet *other=[NSIndexSet indexSetWithIndex:2];
+    uint32_t a=[batches registerClusters:first],b=[batches registerClusters:same],c=[batches registerClusters:other];
+    assert(a==1 && b==a && c==2 && [batches registerClusters:[NSIndexSet indexSet]]==0);
+    [batches finishRegistration];
+    const uint8_t *hidden=[batches hiddenGroups];assert(hidden && hidden[0]==0);
+    uint8_t row[]={0,2}; // shared group is visible through cluster 9; group 2 is not
+    [batches applyVisibleBits:row byteCount:sizeof row];assert(hidden[a]==0 && hidden[c]==1);
+    row[1]=0;row[0]=4; // only the second group is now visible
+    [batches applyVisibleBits:row byteCount:sizeof row];assert(hidden[a]==1 && hidden[c]==0);
+    [batches applyVisibleBits:NULL byteCount:0];assert(hidden[a]==0 && hidden[c]==0);
+}
 // A contiguous inclusive span crossing bytes must neither admit a bit
 // just outside its first/last mask, nor read past a truncated row. An
 // independent same-byte span exercises the combined endpoint mask.
@@ -166,7 +181,7 @@ static void CheckSpanEndpoints(void) {
     [batches applyVisibleBits:NULL byteCount:0];assert(!wide.hidden&&!narrow.hidden);
 }
 int main(void){
-    @autoreleasepool { CheckDialect(NO);CheckDialect(YES);CheckBatchUnion();CheckSpanEndpoints(); }
-    puts("PASS Q2/Q3 PVS literal/RLE/invalid/outside rows, independent worlds, external overrides, exact delta writes, unclustered batches and inclusive span endpoints.");
+    @autoreleasepool { CheckDialect(NO);CheckDialect(YES);CheckBatchUnion();CheckPVSGroups();CheckSpanEndpoints(); }
+    puts("PASS Q2/Q3 PVS literal/RLE/invalid/outside rows, independent worlds, external overrides, exact delta writes, group IDs, unclustered batches and inclusive span endpoints.");
     return 0;
 }

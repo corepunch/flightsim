@@ -23,6 +23,8 @@ static BOOL BSPSpanVisible(const uint8_t *bits,NSUInteger bytes,BSPClusterSpan s
 // camera updates need neither dictionary enumeration nor NSIndexSet queries.
 @implementation BSPVisibilityBatches {
     NSMutableDictionary<NSIndexSet *,NSMutableArray<SCNNode *> *> *_registration;
+    NSMutableDictionary<NSIndexSet *,NSNumber *> *_groupIDs;
+    NSMutableData *_hidden;
     NSArray<NSArray<SCNNode *> *> *_nodes;
     NSData *_rows, *_members;
 }
@@ -32,17 +34,28 @@ static BOOL BSPSpanVisible(const uint8_t *bits,NSUInteger bytes,BSPClusterSpan s
 }
 - (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters {
     if (!clusters.count) return; // uncovered faces are always visible
-    NSParameterAssert(_registration && node);
+    NSParameterAssert(_registration && !_groupIDs && node);
     NSMutableArray *nodes=_registration[clusters];
     if (!nodes) _registration[clusters]=nodes=[NSMutableArray array];
     [nodes addObject:node];
 }
+// Group zero always draws. Every equal cluster set shares one visibility byte.
+- (uint32_t)registerClusters:(NSIndexSet *)clusters {
+    if (!clusters.count) return 0;
+    NSParameterAssert(_registration && !_registration.count);
+    if (!_groupIDs) _groupIDs=[NSMutableDictionary dictionary];
+    NSNumber *group=_groupIDs[clusters];
+    if (!group) _groupIDs[clusters]=group=@(_groupIDs.count+1);
+    return group.unsignedIntValue;
+}
+- (const uint8_t *)hiddenGroups { return _hidden.bytes; }
 - (void)finishRegistration {
     if (!_registration) return;
-    NSMutableArray *nodes=[NSMutableArray arrayWithCapacity:_registration.count];
-    NSMutableData *rows=[[NSMutableData alloc] initWithCapacity:_registration.count*sizeof(BSPMembership)];
+    NSMutableArray *nodes=_groupIDs?nil:[NSMutableArray arrayWithCapacity:_registration.count];
+    if (_groupIDs) _hidden=[NSMutableData dataWithLength:_groupIDs.count+1];
+    NSMutableData *rows=[NSMutableData dataWithLength:(_groupIDs.count+_registration.count)*sizeof(BSPMembership)];
     NSMutableData *members=[[NSMutableData alloc] init];
-    for (NSIndexSet *membership in _registration) {
+    for (NSIndexSet *membership in (_groupIDs ?: (NSDictionary *)_registration)) {
         BSPMembership row={.first=members.length/sizeof(BSPClusterSpan)};
         [membership enumerateRangesUsingBlock:^(NSRange range,BOOL *stop){
             (void)stop;
@@ -53,21 +66,24 @@ static BOOL BSPSpanVisible(const uint8_t *bits,NSUInteger bytes,BSPClusterSpan s
             [members appendBytes:&span length:sizeof(span)];
         }];
         row.count=members.length/sizeof(BSPClusterSpan)-row.first;
-        [rows appendBytes:&row length:sizeof row];
+        NSUInteger slot=_groupIDs ? _groupIDs[membership].unsignedIntegerValue-1 : nodes.count;
+        ((BSPMembership *)rows.mutableBytes)[slot]=row;
         [nodes addObject:_registration[membership]];
     }
     _nodes=nodes; _rows=rows; _members=members;
-    _registration=nil;
+    _registration=nil; _groupIDs=nil;
 }
 - (void)applyVisibleBits:(const uint8_t *)bits byteCount:(NSUInteger)bytes {
     const BSPMembership *rows=_rows.bytes;
     const BSPClusterSpan *members=_members.bytes;
-    for(NSUInteger i=0;i<_nodes.count;i++) {
+    uint8_t *hiddenGroups=_hidden.mutableBytes;
+    for(NSUInteger i=0;i<_rows.length/sizeof(*rows);i++) {
         BSPMembership row=rows[i];
         BOOL show=!bits;
         for(NSUInteger j=row.first;!show && j<row.first+row.count;j++)
             show=BSPSpanVisible(bits,bytes,members[j]);
         BOOL hidden=!show;
+        if (hiddenGroups) { hiddenGroups[i+1]=hidden; continue; }
         // The SceneKit node remains the source of truth for its model
         // visibility. Even if a caller changed a node since the last camera
         // cluster, restore the intended PVS state on this transition.

@@ -22,6 +22,8 @@
 @end
 
 typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; simd_float4 color; } BSPVertex;
+typedef struct { float position[3]; int8_t normal[4]; float uv[2], light[2]; uint8_t color[4]; } BSPMetalVertex;
+_Static_assert(sizeof(BSPMetalVertex)==36, "BSP Metal vertex layout must remain 36 bytes");
 @interface BSPDrawBatch : NSObject
 @property(nonatomic) SCNMaterial *material;
 @property(nonatomic) NSString *name;
@@ -30,6 +32,7 @@ typedef struct { simd_float3 position,normal; simd_float2 diffuse,light,detail; 
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithAuthoredUVs:(BOOL)authored vertexColors:(BOOL)colors;
 - (void)appendVertex:(BSPVertex)vertex;
+- (BOOL)writeMetalVertices:(BSPMetalVertex *)vertices atlasSize:(simd_float2)size low:(simd_float3 *)low high:(simd_float3 *)high;
 - (void)orientTrianglesToNormals;
 @property(nonatomic) NSMutableIndexSet *clusters;
 @property(nonatomic) BOOL alwaysVisible, receivesDirectFixture;
@@ -50,7 +53,14 @@ typedef struct { float xyz[3],diffuse[2],detail[2]; } BSPMaterialVertex;
 NSData *BSPDecodeLightmapJPEG(NSData *file, Lump lump);
 
 // Load the static world model in a Quake III IBSP v46 file.
-SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility, BSPDirectFixture *direct, BSPMaterialBindings *bindings, NSData *patchGrid);
+typedef BOOL (^BSPMetalUpload)(NSArray<BSPDrawBatch *> *batches, NSArray *pages,
+                               NSDictionary<NSString *,WorldSurfaceRecipe *> *materials,
+                               BSPVisibility *visibility);
+SCNNode *BSPQuake3World(NSData *file, float scale, BSPTextureMaterial resolve, BSPVisibility **visibility,
+                       BSPDirectFixture *direct, BSPMaterialBindings *bindings, NSData *patchGrid,
+                       WorldSurfaceResolver surfaces, BSPMetalUpload upload);
 @interface BSPQuake3Visibility : BSPVisibility
 - (instancetype)initWithFile:(NSData *)file;
+- (uint32_t)registerClusters:(NSIndexSet *)clusters;
+- (const uint8_t *)hiddenGroups;
 @end

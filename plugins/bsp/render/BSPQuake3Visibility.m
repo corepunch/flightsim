@@ -66,6 +66,8 @@ typedef struct { char magic[4]; int32_t version; Lump lumps[17]; } Q3VisHeader;
 }
 - (NSIndexSet *)clustersForFace:(NSUInteger)face { return _faceClusters[face]; }
 - (void)registerNode:(SCNNode *)node clusters:(NSIndexSet *)clusters { [_batches registerNode:node clusters:clusters]; }
+- (uint32_t)registerClusters:(NSIndexSet *)clusters { return [_batches registerClusters:clusters]; }
+- (const uint8_t *)hiddenGroups { return [_batches hiddenGroups]; }
 - (void)finishRegistration {
     _faceClusters=nil;
     [_batches finishRegistration];

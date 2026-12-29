@@ -2,6 +2,12 @@
 #import "World.h"
 #import "WorldLighting.h"
 
+// MARK: - Metal static surfaces
+@interface BSPMetalWorld : NSObject <WorldMetalSurfaceRenderer, SCNNodeRendererDelegate>
+- (instancetype)initWithFile:(NSData *)file scale:(float)scale patchGrid:(NSData *)grid
+                      device:(id<MTLDevice>)device surfaces:(WorldSurfaceResolver)surfaces error:(NSError **)error;
+@end
+
 // Loads the static world model from an IBSP v38 or v46 file, with baked RGB lightmaps.
 // The game resolves a texture name and supplies the diffuse image's pixel size.
 // Return nil to omit a surface, for instance when richer prop models cover it.

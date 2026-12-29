@@ -65,6 +65,37 @@ static void CheckWinding(void) {
     assert(!memcmp(batch.indices.bytes,expected,sizeof expected));
 }
 
+static void CheckMetalUpload(void) {
+    BSPDrawBatch *batch=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES];
+    const simd_float3 positions[]={{-2,3,7},{4,-1,2}};
+    for(int i=0;i<2;i++) [batch appendVertex:(BSPVertex){.position=positions[i],.normal={-.25f,.75f,1},.diffuse={.125f,-.5f},.light={256,512},.color={.3f,.6f,.9f,.8f}}];
+    const uint32_t indices[]={0,1,0}; [batch.indices appendBytes:indices length:sizeof indices];
+    BSPMetalVertex output[2]; simd_float3 low,high;
+    simd_float2 atlasSize={1024,512};
+    assert([batch writeMetalVertices:output atlasSize:atlasSize low:&low high:&high]);
+    assert(sizeof(output[0])==36 && batch.indices.length==sizeof indices);
+    assert(low.x==-2 && low.y==-1 && low.z==2 && high.x==4 && high.y==3 && high.z==7);
+    assert(output[0].position[0]==-2 && output[0].position[1]==3 && output[0].position[2]==7);
+    assert(output[0].normal[0]==-32 && output[0].normal[1]==95 && output[0].normal[2]==127 && output[0].normal[3]==0);
+    assert(output[0].uv[0]==.125f && output[0].uv[1]==-.5f);
+    assert(output[0].light[0]==.25f && output[0].light[1]==1.f);
+    const uint8_t rgba[]={76,153,230,204}; assert(!memcmp(output[0].color,rgba,sizeof rgba));
+    assert(output[1].position[0]==4 && output[1].color[3]==204);
+
+    BSPDrawBatch *authored=[[BSPDrawBatch alloc] initWithAuthoredUVs:YES vertexColors:YES];
+    [authored appendVertex:(BSPVertex){.color={1,1,1,1}}];
+    simd_float2 unitSize={1,1};
+    assert(![authored writeMetalVertices:output atlasSize:unitSize low:&low high:&high]);
+    BSPDrawBatch *noColors=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:NO];
+    [noColors appendVertex:(BSPVertex){.color={1,1,1,1}}];
+    assert(![noColors writeMetalVertices:output atlasSize:unitSize low:&low high:&high]);
+    BSPDrawBatch *badColor=[[BSPDrawBatch alloc] initWithAuthoredUVs:NO vertexColors:YES];
+    [badColor appendVertex:(BSPVertex){.color={1.001f,0,0,1}}];
+    memset(output,0x5a,sizeof output);
+    assert(![badColor writeMetalVertices:output atlasSize:unitSize low:&low high:&high]);
+    assert(((const uint8_t *)output)[0]==0x5a);
+}
+
 static void CheckMaterialBindings(void) {
     @autoreleasepool {
         BSPLightmapPage *pageA=[BSPLightmapPage new],*pageB=[BSPLightmapPage new];
@@ -100,6 +131,7 @@ static void CheckMaterialBindings(void) {
 
 int main(void) {
     @autoreleasepool { CheckWinding(); }
+    CheckMetalUpload();
     CheckMaterialBindings();
     CheckLayout(NO,NO,3);CheckLayout(YES,NO,3);
     CheckLayout(NO,YES,3);CheckLayout(YES,YES,3);

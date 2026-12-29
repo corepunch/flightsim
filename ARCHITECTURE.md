@@ -199,13 +199,20 @@ the same `TrackPath`.
 interface. Its simulation and renderer share the game's immutable city layout.
 The engine has no knowledge of the building catalog or pedestrian states.
 
-The [BSP plugin](plugins/bsp) provides `BSPWorld`, which reads the
+The [BSP plugin](plugins/bsp) reads the
 static world model in Quake III IBSP v46 and Quake II
 IBSP v38. The game resolves
 material names and supplies map scale. The loader batches geometry by
 material, lightmap page and spatial cell. It uses BSP leaves and cluster PVS
-to filter batches, then SceneKit tests their bounds against the camera
-frustum. A camera outside valid visibility leaves uses the full scene.
+to filter batches. A camera outside valid visibility leaves bypasses PVS.
+Harbor's baked rooms and Signal Breach use [BSPMetalWorld](plugins/bsp/render/BSPMetal.m)
+to test the remaining bounds against the camera frustum and encode indexed
+draws with [BSP.metallib](plugins/bsp/shaders/BSP.metal). One geometry-free
+node covering the world bounds schedules the Metal draw inside the actor
+pass. It borrows the active matrices, encoder and depth attachment. Quake II
+and other scene graph clients, including Driftline's direct-shadow fixture,
+still use `BSPWorld`. On a Mac with Metal, `make -f plugins/Checks.mk bsp-metal`
+checks foreground and background depth against a two-triangle BSP fixture.
 
 Quake III supplies indexed surfaces, quadratic patch control grids,
 per-vertex colors, and embedded 128 × 128 RGB lightmap pages. The loader

@@ -1,6 +1,6 @@
 # Headless plugin checks. The application and its resources are not required.
 out := build/PluginChecks
-.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry bsp-visibility
+.PHONY: check mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture capture-video bsp-geometry bsp-visibility bsp-metal
 check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural capture bsp-geometry bsp-visibility
 
 mesh: $(out)/MeshTests
@@ -18,6 +18,15 @@ bsp-visibility: $(out)/BSPVisibilityTests
 $(out)/BSPVisibilityTests: plugins/bsp/tests/BSPVisibilityTests.m plugins/bsp/render/BSPVisibility.m plugins/bsp/render/BSPQuake3Visibility.m plugins/bsp/render/BSPVisibilityBatches.m plugins/bsp/render/BSPFormat.h plugins/bsp/render/BSPGeometry.h
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Wextra -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
+
+# Opt-in headless native-depth test for the real BSP Metal world draw.
+bsp-metal: $(out)/BSPMetalTests
+	@$<
+$(out)/BSPMetalTests: plugins/bsp/tests/BSPMetalTests.m plugins/bsp/render/BSPMetal.m plugins/bsp/render/BSPQuake3.m plugins/bsp/render/BSPQuake3Visibility.m plugins/bsp/render/BSPVisibility.m plugins/bsp/render/BSPVisibilityBatches.m plugins/bsp/render/BSPGeometry.m plugins/bsp/render/BSPPatchGrid.m sources/world/World.m plugins/mesh/Mesh.h plugins/bsp/render/BSPWorld.h plugins/bsp/render/BSPGeometry.h plugins/bsp/render/BSPFormat.h plugins/bsp/render/BSPPatchGrid.h sources/world/World.h | $(out)/shaders/BSP.metallib
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -Wextra -Isources/world -Iplugins/mesh -Iplugins/bsp/render $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -framework Metal -framework MetalKit -framework CoreGraphics -framework ImageIO -o $@
+$(out)/shaders/BSP.metallib: plugins/bsp/shaders/BSP.metal tools/build-bsp-shader.sh
+	@tools/build-bsp-shader.sh macosx "$@"
 
 vehicle: $(out)/VehicleTests
 	@$<

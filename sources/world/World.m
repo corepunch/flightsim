@@ -1,5 +1,15 @@
 #import "World.h"
 
+@implementation WorldSurfaceRecipe
+- (instancetype)init {
+    if ((self = [super init])) {
+        _tint = (simd_float3){1, 1, 1};
+        _emissionScale = 1;
+    }
+    return self;
+}
+@end
+
 void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMaterialVisitor visitor) {
     if (!renderer || !visitor) return;
     if ([renderer respondsToSelector:@selector(enumerateStaticMaterials:)]) {
@@ -8,6 +18,7 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
     }
     NSHashTable *seen=[[NSHashTable alloc] initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
     [renderer.node enumerateHierarchyUsingBlock:^(SCNNode *node, BOOL *stop) {
+        (void)stop;
         for (SCNMaterial *material in node.geometry.materials) {
             if ([seen containsObject:material]) continue;
             [seen addObject:material];
