@@ -2,11 +2,13 @@
 #import "HAction.h"
 
 NS_ASSUME_NONNULL_BEGIN
+@class SkeletalLocalDirectDrawData;
 
 // Scene ownership and action resolution are independent of skin encoding.
 // Every logical actor receives one playback, kept for all supported actions.
 @protocol HCharacterVisual <NSObject>
 @property(nonatomic,readonly,nullable) SCNNode *node;
+@property(nonatomic,readonly,nullable) SkeletalLocalDirectDrawData *directDrawData;
 @property(nonatomic,readonly) int footContacts;
 - (void)setVisible:(BOOL)visible;
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity
@@ -30,6 +32,8 @@ NSURL * _Nullable HCharacterPackURL(void);
 - (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue;
 - (void)commitSkinning;
 - (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
+                 appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented;
+- (nullable id<HCharacterVisual>)directCharacterWithIdentity:(NSString *)identity
                  appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented;
 @end
 

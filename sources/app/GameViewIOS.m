@@ -2,6 +2,7 @@
 #if TARGET_OS_IOS || TARGET_OS_TV
 #import "App.h"
 #import "Refresh.h"
+#import "Render.h"
 #import "UI.h"
 #import "World.h"
 #import <MetalKit/MetalKit.h>
@@ -336,21 +337,20 @@ static CGFloat MobileWorldScale(UIView *view) {
 
 @implementation MobileGameSurface {
     MTKView *_metalView;
+    SCNRenderer *_worldRenderer;
     NSTimeInterval _timestamp;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device {
     if (!(self=[super initWithFrame:frame]) || !device) return nil;
-    _worldRenderer=[SCNRenderer rendererWithDevice:device options:nil];
-    if (!_worldRenderer) return nil;
-    _worldRenderer.usesReverseZ=YES;
-    _worldRenderer.playing=YES;
+    _commandQueue=[device newCommandQueue];
+    if (!_commandQueue) return nil;
     _metalView=[[MTKView alloc] initWithFrame:self.bounds device:device];
     _metalView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     _metalView.userInteractionEnabled=NO;
     _metalView.colorPixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
     _metalView.depthStencilPixelFormat=MTLPixelFormatDepth32Float;
-    _metalView.depthStencilStorageMode=MTLStorageModePrivate;
+    _metalView.depthStencilStorageMode=[device supportsFamily:MTLGPUFamilyApple1] ? MTLStorageModeMemoryless : MTLStorageModePrivate;
     _metalView.clearDepth=0;
     _metalView.sampleCount=1;
     _metalView.paused=YES;
@@ -358,6 +358,8 @@ static CGFloat MobileWorldScale(UIView *view) {
     [self addSubview:_metalView];
     return self;
 }
+
+- (id<MTLDevice>)device { return _metalView.device; }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -376,17 +378,32 @@ static CGFloat MobileWorldScale(UIView *view) {
 - (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {}
 
 - (void)drawInMTKView:(MTKView *)view { @autoreleasepool {
-    if (!self.window || !_worldRenderer.scene || !self.bounds.size.width || !self.bounds.size.height) return;
+    SceneKitRefresh *refresh=_refresh;
+    if (!self.window || !refresh || !self.bounds.size.width || !self.bounds.size.height) return;
     MTLRenderPassDescriptor *pass=view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable=view.currentDrawable;
     if (!pass || !drawable || pass.colorAttachments[0].texture!=drawable.texture) return;
-    id<MTLCommandBuffer> commands=[_worldRenderer.commandQueue commandBuffer];
+    id<MTLCommandBuffer> commands=[_commandQueue commandBuffer];
     if (!commands) return;
     CGRect pixels=CGRectMake(0,0,drawable.texture.width,drawable.texture.height);
     if (_advance) _advance(_timestamp,self.bounds.size,pixels.size);
+    WorldScene *worldScene=refresh.worldScene;
+    if (worldScene.rendersCompleteFrame) {
+        _worldRenderer=nil;
+    } else {
+        [worldScene prepareSceneGraph];
+        if (!_worldRenderer) {
+            _worldRenderer=[SCNRenderer rendererWithDevice:view.device options:nil];
+            if (!_worldRenderer) return;
+            _worldRenderer.usesReverseZ=YES;
+            _worldRenderer.playing=YES;
+        }
+        if (_worldRenderer.scene!=refresh.scene) _worldRenderer.scene=refresh.scene;
+        if (_worldRenderer.pointOfView!=refresh.cameraNode) _worldRenderer.pointOfView=refresh.cameraNode;
+    }
     pass.colorAttachments[0].storeAction=MTLStoreActionStore;
     pass.depthAttachment.storeAction=MTLStoreActionDontCare;
-    [_worldScene renderAtTime:_timestamp renderer:_worldRenderer bounds:pixels commands:commands pass:pass];
+    [worldScene renderAtTime:_timestamp renderer:_worldRenderer bounds:pixels commands:commands pass:pass];
     [commands presentDrawable:drawable];
     [commands commit];
 }}

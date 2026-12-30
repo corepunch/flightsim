@@ -102,7 +102,7 @@ def cook(map_path, assets, directory, cooker, env):
 def compile_library(directory, sdk, pack_key):
     sdk_path = subprocess.check_output(["xcrun", "--sdk", sdk, "--show-sdk-path"], text=True).strip()
     compiler = Path(subprocess.check_output(["xcrun", "--sdk", sdk, "--find", "metal"], text=True).strip())
-    sources = [SHADER_SCRIPT, directory / GENERATED, ROOT / "plugins/mesh/shaders/MeshShadow.metal",
+    sources = [SHADER_SCRIPT, directory / GENERATED,
                ROOT / "plugins/sky/shaders/HorizonTileSky.metal"]
     compiler_info = compiler.stat()
     key = digest(sources, pack_key, sdk_path, compiler, compiler_info.st_mtime_ns)

@@ -640,11 +640,16 @@ typedef struct { bool flash, photoTaken; } HEffects;
 
 // The city supplies ground heights and obstruction tests. This object owns
 // the gameplay lens, final camera pose and world-space mission markers.
+@class LCActorBatch;
 @interface HGuidance : NSObject
 - (instancetype)initWithCamera:(SCNNode *)camera parent:(SCNNode *)parent;
+- (instancetype)initWithMetal;
+@property(nonatomic,readonly) simd_float4x4 pose;
+@property(nonatomic,readonly) float verticalFOV;
 - (void)aimFrom:(simd_float3)eye target:(simd_float3)target floor:(float)floor fieldOfView:(float)fov;
 - (void)updateMarkers:(float)dt actor:(simd_float3)actor hasActor:(BOOL)hasActor
                  zone:(simd_float3)zone hasZone:(BOOL)hasZone;
+- (void)submitMarkers:(LCActorBatch *)batch envelope:(const simd_float3 * _Nullable)point;
 @end
 
 // MARK: - VehicleArt
@@ -660,6 +665,37 @@ FOUNDATION_EXPORT HVehicleFinish HVehicleFinishForCar(HCar *car);
 FOUNDATION_EXPORT uint32_t HVehicleLiveryPaint(NSInteger livery);
 FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_RETAINED;
 
+typedef NS_ENUM(uint8_t, HVehicleMetalSurface) {
+    HVehicleMetalBody, HVehicleMetalIvory, HVehicleMetalWindow, HVehicleMetalRubber,
+    HVehicleMetalMolding, HVehicleMetalChrome, HVehicleMetalInterior, HVehicleMetalEngine,
+    HVehicleMetalUnderbody, HVehicleMetalFascia, HVehicleMetalTail, HVehicleMetalSpare,
+    HVehicleMetalAmber, HVehicleMetalWheel, HVehicleMetalTransit,
+    HVehicleMetalBeaconBase, HVehicleMetalBeaconCap
+};
+typedef struct {
+    float p[3];
+    int8_t n[4];
+    __fp16 uv[2];
+    uint8_t rgba[4];
+} HVMetalVertex;
+
+@interface HVehicleMetalPart : NSObject
+@property(nonatomic, readonly) HVehicleMetalSurface surface;
+@property(nonatomic, readonly) NSData *vertices, *indices;
+@property(nonatomic, readonly) NSUInteger cabinStart;
+@end
+
+typedef struct { simd_float3 pivot, axis; float radians; } HVehicleMetalHinge;
+typedef struct {
+    uint32_t color, emission;
+    float specular, gloss, alpha, reflection;
+    BOOL doubleSided;
+    simd_float4x4 panelData;
+} HVehicleMetalMaterial;
+
+@class HVehicleDent;
+FOUNDATION_EXPORT id _Nullable HVehicleTransitSignImage(NSString *text, BOOL side);
+
 @interface HVehicleMounted : NSObject
 @property(nonatomic, readonly) SCNNode *near, *far;
 @property(nonatomic, readonly) NSArray<SCNNode *> *wheels;
@@ -672,6 +708,19 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @property(nonatomic, readonly) NSInteger nearTrim, farTrim;
 @property(nonatomic, readonly) HVehicleFloorPan floorPan;
 @property(nonatomic, readonly) simd_float3 headLamp; // one positive-X lens socket
+@property(nonatomic, readonly) NSData *shadowHullPositions, *shadowHullFaces;
+@property(nonatomic, readonly) NSArray<HVehicleMetalPart *> *metalParts, *metalDistantParts;
+@property(nonatomic, readonly) HVehicleMetalPart *metalNearWheel, *metalFarWheel;
+@property(nonatomic, readonly) NSArray<HVehicleMetalPart *> *metalTransitParts, *metalBeaconParts;
+@property(nonatomic, readonly) NSArray *metalReflectionFaces, *metalWheelImages, *metalSigns;
+@property(nonatomic, readonly, nullable) id metalShade, metalDetail, metalRoad;
+@property(nonatomic, readonly) simd_float3 metalRoof;
+- (HVehicleMetalHinge)metalHinge:(HVehiclePanel)panel;
+- (simd_float3)metalWheelCenter:(NSUInteger)wheel;
+- (BOOL)metalTransitSide:(NSUInteger)face;
+- (nullable id)metalTexture:(HVehicleMetalSurface)surface;
+- (HVehicleMetalMaterial)metalMaterial:(HVehicleMetalSurface)surface finish:(HVehicleFinish)finish trimOnly:(BOOL)trimOnly;
+- (nullable HVehicleDent *)metalDent:(uint32_t)damage model:(HCarModel *)model;
 - (nullable instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error;
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish;
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear;
@@ -688,7 +737,28 @@ FOUNDATION_EXPORT CGColorRef HVehicleCreatePaintColor(uint32_t rgb) CF_RETURNS_R
 @interface HVehicleArtLibrary : NSObject
 - (void)applyNightLighting:(float)amount;
 - (HVehicleArt *)required:(HCarModel *)model;
+- (HVehicleArt *)requiredMetal:(HCarModel *)model;
 - (nullable HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error;
+@end
+
+// Draw data remains valid for the duration of the callback. Keep the NSData
+// owners if a renderer carries the submission across frames.
+typedef void (^HVehicleMetalDraw)(HVehicleMetalPart *part, NSData *vertices, NSData *indices,
+    NSRange indexRange, simd_float4x4 transform, HVehicleMetalMaterial material,
+    id _Nullable texture, id _Nullable detail, id _Nullable sign, BOOL powered);
+
+@interface HVehicleMetalState : NSObject
+@property(nonatomic, readonly) HVehicleArt *art;
+@property(nonatomic) HVehicleFinish finish;
+@property(nonatomic, readonly) uint32_t damage;
+- (instancetype)initWithArt:(HVehicleArt *)art car:(HCar *)car;
+- (void)setDamage:(uint32_t)damage;
+- (void)drawsNear:(BOOL)near opening:(float)opening panel:(HVehiclePanel)panel powered:(BOOL)powered
+             bus:(nullable HBusRun *)bus block:(HVehicleMetalDraw)draw;
+// Panels detached by the current impact use the full-detail damaged shell.
+- (void)drawDetachedPanel:(HVehiclePanel)panel block:(HVehicleMetalDraw)draw;
+- (simd_float3)detachedPivot:(HVehiclePanel)panel;
+- (HVehicleMetalState *)snapshotForDebris;
 @end
 
 // MARK: - VehicleDamage
@@ -697,10 +767,13 @@ FOUNDATION_EXPORT NSInteger HVehiclePanelLevel(HVehiclePanel panel, uint32_t dam
 
 @interface HPanelDebris : VehiclePanelDebris
 - (void)launchPanel:(HVehiclePanel)panel node:(SCNNode *)node car:(HCar *)car chassis:(SCNNode *)chassis parent:(SCNNode *)parent;
+- (void)launchMetalPanel:(HVehiclePanel)panel state:(HVehicleMetalState *)state car:(HCar *)car chassis:(simd_float4x4)chassis;
+- (void)enumerateMetal:(void (^)(HVehicleMetalState *state, HVehiclePanel panel, simd_float4x4 transform, float opacity))block;
 @end
 
 @interface HVehicleDent : VehicleDent
 - (instancetype)initWithDamage:(uint32_t)damage model:(HCarModel *)model crown:(float)crown stamps:(VehicleImpactStamps *)stamps tint:(CGColorRef)tint;
+- (nullable id)metalDamageImageForSurface:(HVehicleMetalSurface)surface baseDetail:(nullable id)detail;
 - (NSArray<SCNMaterial *> *)materialsFor:(SCNGeometry *)source;
 @end
 
@@ -716,14 +789,16 @@ HCarGround HFitCarGround(HCar *car, float wheelWidth, float contact, float (NS_N
 @interface HRenderer : NSObject
 // Read-only native witness of the actual selected skin and sampled action.
 - (nullable NSDictionary *)characterReceiptForIdentity:(NSString *)identity;
-@property(nonatomic, readonly) SCNScene *scene;
+@property(nonatomic, readonly, nullable) SCNScene *scene;
 @property(nonatomic, readonly) int playerFootContacts;
 @property(nonatomic, readonly) float soundNight;
-@property(nonatomic, readonly) SCNNode *camera;
-- (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
-- (nullable instancetype)initWithWorld:(HWorld *)world scene:(SCNScene *)scene camera:(SCNNode *)camera
-                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(id<HCharacterVisualSource>)characters;
+@property(nonatomic, readonly, nullable) SCNNode *camera;
+@property(nonatomic, readonly) simd_float4x4 streetCamera;
+@property(nonatomic, readonly) float streetVerticalFOV;
+- (nullable instancetype)initWithWorld:(HWorld *)world scene:(nullable SCNScene *)scene camera:(nullable SCNNode *)camera
+                       parent:(nullable SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithWorld:(HWorld *)world scene:(nullable SCNScene *)scene camera:(nullable SCNNode *)camera
+                       parent:(nullable SCNNode *)parent worldScene:(WorldScene *)worldScene characters:(id<HCharacterVisualSource>)characters;
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport;
 // Submit one complete game frame. Diagnostics must use the same SceneKit transaction boundary.
 - (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 * _Nullable)cameraPose;
@@ -882,14 +957,14 @@ int HSoundFootContacts(double before,double after);
 // Production simulation startup without presentation; callers tick HWorld,
 // not the display session, and create a renderer only for actual evidence.
 - (nullable instancetype)initSimulationWithMapDirectory:(nullable NSURL *)map;
-- (nullable instancetype)initWithMapDirectory:(NSURL *)map scene:(SCNScene *)scene camera:(SCNNode *)camera
-                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+- (nullable instancetype)initWithMapDirectory:(NSURL *)map scene:(nullable SCNScene *)scene camera:(nullable SCNNode *)camera
+                              parent:(nullable SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
-                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
-                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene;
+                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(nullable SCNScene *)scene camera:(nullable SCNNode *)camera
+                              parent:(nullable SCNNode *)parent worldScene:(WorldScene *)worldScene;
 - (nullable instancetype)initWithMapDirectory:(nullable NSURL *)map questPack:(nullable NSData *)pack checkpoints:(BOOL)enabled
-                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(SCNScene *)scene camera:(SCNNode *)camera
-                              parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass;
+                 checkpointDirectory:(nullable NSURL *)checkpointDirectory scene:(nullable SCNScene *)scene camera:(nullable SCNNode *)camera
+                              parent:(nullable SCNNode *)parent worldScene:(WorldScene *)worldScene hudClass:(Class)hudClass;
 @property(nonatomic,readonly,nullable) id<HGameplayHUD> hudController;
 - (BOOL)loadQuestPack:(NSData *)data;
 - (void)setSoundEnabled:(BOOL)enabled;

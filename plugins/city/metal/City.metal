@@ -50,7 +50,7 @@ vertex Raster cityVertex(uint index [[vertex_id]], device const uchar *rows [[bu
 }
 
 // Each material shades both direct-light outcomes on chip. Preserve the
-// projection depth separately while testing receivers drawn by the scene pass.
+// nearest receiver depth for alpha-tested foliage volumes.
 struct CityPixel { float4 lit [[color(0)]], shaded [[color(1)]]; float depth [[color(2)]]; };
 fragment CityPixel cityPixel(Raster in [[stage_in]], bool front [[front_facing]],
     constant Frame& scn_frame [[buffer(1)]], constant Material& mat [[buffer(2)]],

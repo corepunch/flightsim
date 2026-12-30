@@ -154,20 +154,17 @@ typedef struct {
     uint64_t vertices,indices,heaps,textures,targets,activeMeshes,indexFile;
     uint64_t geometry,heapUsed,skyIndices,shadow,uniforms,drawList,modelBytes;
     uint64_t vertexCount,indexCount,colorTables;
-    uint64_t colorTriangles,shadowTriangles,volumeBytes,coverageBytes,vehicleTriangles,personTriangles;
+    uint64_t colorTriangles,shadowTriangles,volumeBytes,vehicleTriangles,personTriangles;
     uint32_t buildings,props,people,vehicles,cutoutTriangles;
     uint32_t terrain,detail,entered,exited,programs,textureCount,drawCalls,shadowCalls;
 } RCPStats;
-// Shared tile layout for the city, actor depth, volume and resolve pipelines.
-// Only final color, world depth and one byte of direct-light coverage leave the tile.
+// Opaque actors and scenery write both lighting outcomes and the same receiver depth.
 static inline void LCCityAttachments(MTLRenderPipelineDescriptor *p) {
     p.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
     p.stencilAttachmentPixelFormat=MTLPixelFormatStencil8;
     p.colorAttachments[0].pixelFormat=p.colorAttachments[1].pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
     p.colorAttachments[2].pixelFormat=MTLPixelFormatR32Float;
-    p.colorAttachments[3].pixelFormat=MTLPixelFormatR8Unorm;
-    p.colorAttachments[4].pixelFormat=MTLPixelFormatR16Float;
-    for (unsigned i=0;i<5;i++) p.colorAttachments[i].writeMask=MTLColorWriteMaskNone;
+    for (unsigned i=0;i<3;i++) p.colorAttachments[i].writeMask=MTLColorWriteMaskNone;
 }
 
 // MARK: - Compiled materials
@@ -318,18 +315,18 @@ static inline BOOL LCShadowVisible(const LCShadowView *view,simd_float3 center,s
 
 // MARK: - Actor silhouettes
 enum { LCShadowVehicle=0x40, LCShadowPerson=0x80, LCShadowActor=LCShadowVehicle|LCShadowPerson };
-@class SCNNode;
+@protocol MeshShadowPose;
 @interface LCActorVolumes : NSObject
 @property(nonatomic,readonly) RCSunVolume *people,*vehicles;
 @property(nonatomic,readonly) NSUInteger personCount,vehicleCount;
 - (void)beginWithView:(const LCShadowView *)view;
-- (uint32_t)addNode:(SCNNode *)node;
+- (void)pose:(id<MeshShadowPose>)provider transform:(simd_float4x4)transform;
+- (void)vehicle:(NSData *)positions faces:(NSData *)faces transform:(simd_float4x4)transform;
 - (void)finish:(RCShadowAllocate)allocate;
 @end
 
 // MARK: - Directional shadow pass
 @interface LCVolumePass : NSObject
-@property(nonatomic,readonly) id<MTLTexture> coverage;
 - (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library;
 - (void)prepare:(MTLRenderPassDescriptor *)pass;
 - (void)beginReceivers:(id<MTLRenderCommandEncoder>)encoder;
@@ -349,11 +346,39 @@ typedef struct {
     LCMetalLampList lamps;
 } LCMetalView;
 
-typedef void (^LCActorShadowPass)(id<MTLRenderCommandEncoder> encoder,LCActorVolumes *volumes,id<MTLTexture> coverage,const LCMetalView *view);
+// MARK: - Metal actors
+// Rigid vertices are float3, snorm8x4, half2, unorm8x4. Posed meshes
+// use the compute result (packed float3 position and normal) and a shared
+// static stream of float2 UV and unorm8x4 colour. Indices are local UInt16.
+#include "ActorFlags.metalh"
+typedef struct {
+    simd_float4 tint, emission, params; // linear RGB + opacity, then specular, gloss, reflection and reserve
+    simd_float4x4 panel;
+    uint32_t flags;
+} LCActorSurface;
+typedef struct {
+    __unsafe_unretained id diffuse, environment, detail, badge, wear, shade;
+} LCActorMaps;
+@class LCActorBatch;
+@protocol LCActorSource <NSObject>
+- (void)submitActors:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows;
+@end
+@interface LCActorBatch : NSObject
+@property(nonatomic,readonly) NSUInteger drawCalls, triangles;
+- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library;
+- (void)prepare:(id<MTLCommandBuffer>)commands frame:(const RCFrame *)frame
+         source:(id<LCActorSource>)source shadows:(LCActorVolumes *)shadows allocate:(RCShadowAllocate)allocate;
+- (BOOL)visible:(simd_float3)center radius:(float)radius;
+- (void)submit:(NSData *)vertices skin:(id<MTLBuffer>)skin indices:(NSData *)indices range:(NSRange)range
+     transform:(simd_float4x4)transform surface:(LCActorSurface)surface maps:(LCActorMaps)maps
+      receiver:(uint32_t)receiver;
+- (void)draw:(id<MTLRenderCommandEncoder>)encoder transparent:(BOOL)transparent;
+@end
 @interface LCMetalCity : NSObject
 @property(nonatomic,readonly) id<MTLLibrary> library;
 @property(nonatomic,readonly) double visibilityGPUTime;
-@property(nonatomic,copy) LCActorShadowPass actorShadows;
+@property(nonatomic,weak) id<LCActorSource> actorSource;
+@property(nonatomic,readonly) LCActorBatch *actorBatch;
 - (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory
                           city:(LCCityMap *)city gates:(NSArray<id<HCityGate>> *)gates;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;

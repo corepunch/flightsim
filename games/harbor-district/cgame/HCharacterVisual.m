@@ -1,7 +1,6 @@
 #import "HCharacterVisual.h"
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
-#import "../../../plugins/mesh/Mesh.h"
 #import "SkeletalSceneMotion.h"
 
 NSURL *HCharacterPackURL(void) {
@@ -61,17 +60,17 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     return self;
 }
 - (SCNNode *)node { return _character.node; }
+- (SkeletalLocalDirectDrawData *)directDrawData { return _character.directDrawData; }
 - (NSArray<SCNMaterial *> *)materialInstances {return _character.materials;}
 - (BOOL)suspendPresentation { return [_character suspendPresentation]; }
 - (BOOL)resumePresentation {
     if (![_character resumePresentation]) return NO;
-    [self configureNode];
+    if (_character.node) [self configureNode];
     return YES;
 }
 - (void)configureNode {
     _character.node.name = @"Harbor:character:external";
     _character.node.simdOrientation = SkeletalModelFacing((simd_float2){0,-1});
-    MeshSetShadowPose(_character.node, _character);
 }
 - (int)footContacts { return _character.footContacts; }
 - (float)presentationHeight { return (float)_character.height; }
@@ -131,6 +130,21 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
         if (fabs([actor verticalMotionDuration:@"jump"] - roster.standingJump) > 1e-6 ||
             fabs([actor verticalMotionDuration:@"jump-running"] - roster.runningJump) > 1e-6) return nil;
     }
+    return [[HCastCharacter alloc] initWithCharacter:actor];
+}
+- (id<HCharacterVisual>)directCharacterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
+                                        clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
+    NSString *role = [appearance isEqual:@"player"] ? _patrol : appearance;
+    SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:NO];
+    if (!actor) return nil;
+    [actor selectDirectPresentation];
+    if (presented && ![actor beginDirectPresentation]) return nil;
+    if ([role isEqual:_patrol]) {
+        HCharacterRoster *roster = HCharacterRoster.shared;
+        if (fabs([actor verticalMotionDuration:@"jump"] - roster.standingJump) > 1e-6 ||
+            fabs([actor verticalMotionDuration:@"jump-running"] - roster.runningJump) > 1e-6) return nil;
+    }
+    [actor setVisible:presented];
     return [[HCastCharacter alloc] initWithCharacter:actor];
 }
 @end

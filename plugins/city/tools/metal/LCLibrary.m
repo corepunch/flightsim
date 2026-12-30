@@ -130,6 +130,14 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
                                               encoding:NSUTF8StringEncoding error:NULL];
     ReviewRequire(lights.length>0,@"Missing city light program");
     [out appendString:lights];
+    NSString *flags=[NSString stringWithContentsOfFile:@"plugins/city/metal/ActorFlags.metalh"
+                                              encoding:NSUTF8StringEncoding error:NULL];
+    ReviewRequire(flags.length>0,@"Missing city actor flags");
+    [out appendString:flags];
+    NSString *actors=[NSString stringWithContentsOfFile:@"plugins/city/metal/Actor.metal"
+                                             encoding:NSUTF8StringEncoding error:NULL];
+    ReviewRequire(actors.length>0,@"Missing city actor program");
+    [out appendString:actors];
     [out appendString:helpers];
     NSString *leaf=[NSString stringWithContentsOfFile:@"plugins/city/metal/Leaf.metal"
                                              encoding:NSUTF8StringEncoding error:NULL];

@@ -64,11 +64,4 @@ vertex float4 volumeVertex(uint i [[vertex_id]],device const packed_float3 *poin
 vertex float4 resolveVertex(uint i [[vertex_id]]) {
     return float4(i==1 ? 3.f : -1.f,i==2 ? 3.f : -1.f,0,1);
 }
-struct ShadowResult { half4 color [[color(0)]]; half coverage [[color(3)]]; };
-fragment ShadowResult resolveShadow(half4 shaded [[color(1)]]) {
-    return {shaded,1.h};
-}
-// SceneKit reprojects actor vertices. Restore the exact city depth so that
-// differing rounding of the actor prepass can never clip the final surface.
-struct WorldDepth { float depth [[depth(any)]]; };
-fragment WorldDepth restoreWorldDepth(float z [[color(2)]]) { return {z}; }
+fragment half4 resolveShadow(half4 shaded [[color(1)]]) { return shaded; }

@@ -1,6 +1,9 @@
 #import "Harbor.h"
 #import "../../../sources/render/ReviewModels.h"
 #import "HCharacterVisual.h"
+#import "SkeletalLocalCharacterPack.h"
+#import "SkeletalSceneMotion.h"
+#import "../../../plugins/city/metal/CityMetal.h"
 #import "World.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"
@@ -58,18 +61,17 @@ typedef struct {
     float sunSlope[6];
 } HCharacterFrame;
 
-static HCharacterFrame CharacterFrame(SCNNode *camera, CGSize viewport, simd_float3 sun, float dt) {
+static HCharacterFrame CharacterFrame(simd_float4x4 pose, float verticalFOV, CGSize viewport, simd_float3 sun, float dt) {
     HCharacterFrame frame = {.dt=dt};
-    SCNCamera *lens = camera.camera;
     // Startup and non-display queries have no viewport. Zero planes keep all candidates.
-    if (viewport.width <= 0 || viewport.height <= 0 || !lens || lens.usesOrthographicProjection) return frame;
-    float tangent = tanf(lens.fieldOfView * (float)M_PI / 360);
+    if (viewport.width <= 0 || viewport.height <= 0) return frame;
+    float tangent = tanf(verticalFOV * (float)M_PI / 360);
     float aspect = viewport.width / viewport.height;
-    float y = lens.projectionDirection == SCNCameraProjectionDirectionVertical ? tangent : tangent / aspect;
+    float y = tangent;
     float x = y * aspect;
     simd_float4 local[] = {{1,0,-x,0},{-1,0,-x,0},{0,1,-y,0},{0,-1,-y,0},
-                           {0,0,-1,-lens.zNear},{0,0,1,lens.zFar}};
-    simd_float4x4 toWorld = simd_transpose(simd_inverse(camera.simdWorldTransform));
+                           {0,0,-1,-.1f},{0,0,1,900.f}};
+    simd_float4x4 toWorld = simd_transpose(simd_inverse(pose));
     for (int i=0; i<6; i++) {
         simd_float4 plane = simd_mul(toWorld,local[i]);
         frame.planes[i] = plane / simd_length(plane.xyz);
@@ -100,14 +102,27 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 
 // MARK: - Character presentation
 
+static float LinearChannel(float c) {
+    return c<=.04045f ? c/12.92f : powf((c+.055f)/1.055f,2.4f);
+}
+static simd_float4 ActorTint(uint32_t rgb,float opacity) {
+    static float linear[256];
+    static dispatch_once_t once;
+    dispatch_once(&once,^{for (int i=0;i<256;i++) linear[i]=LinearChannel(i/255.f);});
+    return (simd_float4){linear[(rgb>>16)&255],linear[(rgb>>8)&255],linear[rgb&255],opacity};
+}
+
 @interface HPersonView : NSObject
+@property(nonatomic,readonly) simd_float4x4 anchor;
+@property(nonatomic,readonly) BOOL hidden;
+- (void)submit:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows;
 @property(nonatomic, readonly) SCNNode *root;
 @property(nonatomic, readonly) int footContacts;
 @property(nonatomic, readonly) BOOL hasRig;
 - (NSDictionary *)animationReceipt;
-- (instancetype)initWithActor:(HPerson *)actor characters:(id<HCharacterVisualSource>)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(id<HCharacterVisualSource>)characters;
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(id<HCharacterVisualSource>)characters;
+- (instancetype)initWithActor:(HPerson *)actor characters:(id<HCharacterVisualSource>)characters native:(BOOL)native;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(id<HCharacterVisualSource>)characters native:(BOOL)native;
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(id<HCharacterVisualSource>)characters native:(BOOL)native;
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame;
 - (void)driveIn:(simd_float4x4)body pose:(HCarPose *)driver model:(HCarModel *)model frame:(const HCharacterFrame *)frame;
 - (void)apply:(HPerson *)actor at:(const simd_float3 *)point frame:(const HCharacterFrame *)frame;
@@ -124,20 +139,22 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     float _lastAnimationSpeed, _height;
     NSString *_requestedSemantic;
 }
-- (instancetype)initWithActor:(HPerson *)actor characters:(id<HCharacterVisualSource>)characters {
-    self = [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters];
+- (instancetype)initWithActor:(HPerson *)actor characters:(id<HCharacterVisualSource>)characters native:(BOOL)native {
+    self = [self initWithIdentity:actor.identifier appearance:actor.appearance clothVariant:actor.clothVariant presented:[actor.identifier isEqual:@"player"] characters:characters native:native];
     return self;
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(id<HCharacterVisualSource>)characters {
-    return [self initWithIdentity:identity appearance:appearance clothVariant:0 presented:YES characters:characters];
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance characters:(id<HCharacterVisualSource>)characters native:(BOOL)native {
+    return [self initWithIdentity:identity appearance:appearance clothVariant:0 presented:YES characters:characters native:native];
 }
 
-- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(id<HCharacterVisualSource>)characters {
+- (instancetype)initWithIdentity:(NSString *)identity appearance:(NSString *)appearance clothVariant:(NSUInteger)variant presented:(BOOL)presented characters:(id<HCharacterVisualSource>)characters native:(BOOL)native {
     if ((self = [super init])) {
-        _root = [SCNNode node];
+        if (!native) _root = [SCNNode node];
+        _anchor=matrix_identity_float4x4;
         _identity=identity.copy;_isPlayer=[identity isEqual:@"player"];
-        _visual=[characters characterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented];
+        _visual=native ? [characters directCharacterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented] :
+            [characters characterWithIdentity:identity appearance:appearance clothVariant:variant presented:presented];
         if(!_visual) return nil;
         _height = _visual.presentationHeight;
         if (_visual.node) [_root addChildNode:_visual.node];
@@ -146,30 +163,39 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     return self;
 }
 
-- (BOOL)hasRig { return _visual.node != nil; }
+- (BOOL)hasRig { return _root ? _visual.node != nil : _visual.directDrawData != nil; }
 
 - (void)prepareRig:(BOOL)prepare {
-    if (prepare && !_visual.node) {
+    if (prepare && !self.hasRig) {
         @autoreleasepool {
             if ([_visual resumePresentation]) [_root addChildNode:_visual.node];
         }
-    } else if (!prepare && !_isPlayer && _visual.node) {
+    } else if (!prepare && !_isPlayer && self.hasRig) {
         @autoreleasepool { [_visual suspendPresentation]; }
     }
 }
 
 - (void)present:(HCharacterAction)action eligible:(BOOL)eligible frame:(const HCharacterFrame *)frame {
-    BOOL draw = eligible && CharacterContributes(frame,_root.simdWorldPosition,_height);
+    BOOL draw = eligible && CharacterContributes(frame,_anchor.columns[3].xyz,_height);
     if (draw) [self prepareRig:YES];
     _requestedSemantic=HCharacterActionSemantic(action);
     // Hidden actors still consume this exact action, distance and time once.
-    HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,draw,frame->dt);
+    if (_root) {
+        HCharacterPresentAction(_visual,_root,action,_identity,_isPlayer,draw,frame->dt);
+        _hidden=_root.hidden;
+    } else {
+        [_visual setVisible:draw];
+        BOOL applied=[_visual playAction:action identity:_identity player:_isPlayer deltaTime:frame->dt];
+        _hidden=!draw || !applied || !self.hasRig;
+        if (draw && !applied) [_visual setVisible:NO];
+    }
 }
 
 - (void)seatIn:(simd_float4x4)body seat:(simd_float3)seat take:(NSString *)take frame:(const HCharacterFrame *)frame {
     simd_float4x4 anchor=matrix_identity_float4x4;
     anchor.columns[3]=(simd_float4){seat.x,seat.y,seat.z,1};
-    _root.simdTransform=simd_mul(body,anchor);
+    _anchor=simd_mul(body,anchor);
+    _root.simdTransform=_anchor;
     _lastOnFoot=NO;
     [self present:HCharacterActionForTake(take,1) eligible:YES frame:frame];
 }
@@ -186,7 +212,8 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     simd_float4x4 anchor = simd_matrix4x4(simd_quaternion(-facing, (simd_float3){0,1,0}));
     HCarSample sample = driver.sample;
     anchor.columns[3] = (simd_float4){sample.offset.x, sample.lift, sample.offset.y, 1};
-    _root.simdTransform = simd_mul(body, anchor);
+    _anchor=simd_mul(body,anchor);
+    _root.simdTransform=_anchor;
     _lastOnFoot=NO;
     [self present:action eligible:YES frame:frame];
 }
@@ -198,9 +225,9 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     receipt[@"travelMetres"]=@(_lastDistance);
     receipt[@"animationSpeedMps"]=@(_lastAnimationSpeed);
     receipt[@"requestedSemantic"]=_requestedSemantic?:receipt[@"semantic"]?:@"";
-    simd_float4x4 transform=_root.simdTransform;
+    simd_float4x4 transform=_anchor;
     receipt[@"rootTransform"]=[NSData dataWithBytes:&transform length:sizeof(transform)];
-    receipt[@"scale"]=@(_visual.node.simdScale.x);
+    receipt[@"scale"]=@(_root ? _visual.node.simdScale.x : _visual.directDrawData.scale);
     receipt[@"height"]=@(_height);
     return receipt;
 }
@@ -208,8 +235,9 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     float dt=frame->dt;
     if (point) {
         simd_float3 grounded=*point;if(actor.benchProgress&&actor.benchFloor)grounded.y=actor.benchFloor.floatValue;
-        _root.simdPosition = grounded;
-        _root.simdEulerAngles = (simd_float3){0, -actor.yaw, 0};
+        _anchor=simd_matrix4x4(simd_quaternion(-actor.yaw,(simd_float3){0,1,0}));
+        _anchor.columns[3]=simd_make_float4(grounded,1);
+        _root.simdTransform=_anchor;
     }
     HCharacterAction action=HCharacterActionForActor(actor);
     // The total published frame can contain several physics ticks. Use the
@@ -224,21 +252,53 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     _lastAnimationSpeed=action.speed;
     [self present:action eligible:point!=NULL frame:frame];
 }
+- (void)submit:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows {
+    if (_hidden) return;
+    SkeletalLocalDirectDrawData *data=_visual.directDrawData;
+    if (!data) return;
+    simd_float4x4 local=simd_matrix4x4(SkeletalModelFacing((simd_float2){0,-1}));
+    for (int i=0;i<3;i++) local.columns[i]*=(float)data.scale;
+    local.columns[3].y=data.placementY;
+    simd_float4x4 transform=simd_mul(_anchor,local);
+    [shadows pose:data.shadowPose transform:transform];
+    if (![batch visible:_anchor.columns[3].xyz+(simd_float3){0,_height*.5f,0} radius:_height]) return;
+    for (SkeletalLocalDrawElement *e in data.elements) {
+        LCActorSurface surface={.tint={1,1,1,1}};
+        if (!e.textured) {
+            simd_float4 c=e.baseColor;
+            surface.tint=(simd_float4){LinearChannel(c.x),LinearChannel(c.y),LinearChannel(c.z),c.w};
+        }
+        if (e.doubleSided) surface.flags|=LCActorDouble;
+        if (e.alphaBlend) surface.flags|=LCActorGlass;
+        if (!data.colorsAreUnorm8) surface.flags|=LCActorFloatColors;
+        [batch submit:data.staticVertexData skin:data.vertexBuffer indices:e.indices range:NSMakeRange(0,e.indexCount)
+            transform:transform surface:surface maps:(LCActorMaps){.diffuse=e.textured?e.textureContents:nil} receiver:LCShadowPerson];
+    }
+}
 @end
 
 @interface HVehicleView : NSObject
+@property(nonatomic,readonly) HVehicleMetalState *metalState;
+@property(nonatomic,readonly) simd_float4x4 chassis;
+@property(nonatomic,readonly) BOOL distant;
+@property(nonatomic) BOOL powered;
+@property(nonatomic) HVehiclePanel panel;
+@property(nonatomic) float opening;
+- (void)submit:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows eye:(simd_float3)eye;
 @property(nonatomic, readonly) SCNNode *root;
 @property(nonatomic, readonly) HVehicleMounted *mounted;
 @property(nonatomic, readonly) HVehicleArt *art;
 @property(nonatomic, readonly) HCarModel *model;
 @property(nonatomic, readonly) simd_float4x4 bodyPose;
-- (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art;
+- (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art native:(BOOL)native;
 - (void)selectLOD:(simd_float3)eye;
 - (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city contact:(float)contact;
 @end
 
 @implementation HVehicleView {
-    BOOL _distant, _hasContact;
+    BOOL _hasContact;
+    simd_float4x4 _suspension,_hubs[4];
+    __weak HCar *_car;
     RenderArticulationStamp _articulation; // valid only for this mounted body and its four hubs
     simd_float2 _position;
     float _yaw, _contact;
@@ -246,10 +306,19 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     simd_float4 _travel;
 }
 
-- (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art {
+- (instancetype)initWithCar:(HCar *)car art:(HVehicleArt *)art native:(BOOL)native {
     if ((self = [super init])) {
+        _art = art;_model=car.model;_car=car;
+        _suspension=matrix_identity_float4x4;
+        if (native) {
+            if (art) _metalState=[[HVehicleMetalState alloc] initWithArt:art car:car];
+            for (int i=0;i<4;i++) {
+                _hubs[i]=matrix_identity_float4x4;
+                _hubs[i].columns[3].xyz=[art metalWheelCenter:i];
+            }
+            return self;
+        }
         _root = [SCNNode node];
-        _art = art;_model=car.model;
         BOOL lazy = HReviewExperiment("HARBOR_LAZY_VEHICLES") &&
                     !car.flow && !car.bus && car.civilianDriver == nil;
         if (art) _mounted = [art mountOn:_root finish:HVehicleFinishForCar(car) lazyNear:lazy];
@@ -259,14 +328,13 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 }
 
 - (simd_float4x4)bodyPose {
-    return _mounted ? _mounted.near.simdWorldTransform : _root.simdWorldTransform;
+    return simd_mul(_chassis,_suspension);
 }
 
 - (void)selectLOD:(simd_float3)eye {
-    if (!_mounted) return;
-    float squared = simd_distance_squared(eye, _root.simdPosition);
+    float squared = simd_distance_squared(eye, _chassis.columns[3].xyz);
     BOOL next = _distant ? squared > 26 * 26 : squared > 30 * 30;
-    if (!next) [_art ensureNear:_mounted];
+    if (_mounted && !next) [_art ensureNear:_mounted];
     if (next == _distant) return;
     _distant = next;
     _mounted.near.hidden = next;
@@ -274,7 +342,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 }
 
 - (void)apply:(HCar *)actor ride:(HCarRide *)ride city:(id<HCity>)city contact:(float)contact {
-    if (actor.bus) {
+    if (_mounted && actor.bus) {
         [_art setOpening:actor.bus.opening forPanel:HVehiclePanelFrontRight on:_mounted];
         [_art setTransitDisplay:actor.bus on:_mounted];
     }
@@ -284,6 +352,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         HCarGround ground = HFitCarGround(actor, _art.wheelWidth, contact, ^float(simd_float2 point) {
             return [city surface:point from:deck];
         });
+        _chassis=ground.pose;
         _root.simdTransform = ground.pose;
         // Moving the root alone leaves all four local wheel transforms valid.
         if (!simd_equal(_travel, ground.travel)) RenderArticulationInvalidate(&_articulation);
@@ -294,7 +363,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         _deck = deck;
         _hasContact = YES;
     }
-    if (!_mounted || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
+    if (!_art || !RenderArticulationNeedsSubmission(&_articulation, ride != nil)) return;
     simd_float4x4 body = ride ? ride.body : matrix_identity_float4x4;
     if (ride && contact < 1) {
         simd_quatf tilt = simd_slerp(simd_quaternion(0.f,0.f,0.f,1.f), simd_quaternion(body), contact);
@@ -302,22 +371,86 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         body = simd_matrix4x4(tilt);
         body.columns[3].xyz = offset;
     }
+    _suspension=body;
     _mounted.near.simdTransform = body;
     _mounted.far.simdTransform = body;
     _mounted.transitSigns.simdTransform = body;
-    [_mounted.wheels enumerateObjectsUsingBlock:^(SCNNode *wheel, NSUInteger i, BOOL *stop) {
+    for (unsigned i=0;i<4;i++) {
         simd_float4x4 hub = ride ? [ride wheel:i] : matrix_identity_float4x4;
         if (contact < 1 || !ride) {
             simd_float3 rest = [actor.model center:(int)i];
             hub.columns[3].xyz = ride ? simd_mix(rest, hub.columns[3].xyz, contact) : rest;
         }
         hub.columns[3].y += self->_travel[i];
-        wheel.simdTransform = hub;
-    }];
+        _hubs[i]=hub;
+        _mounted.wheels[i].simdTransform = hub;
+    }
+}
+
+// Map authored material semantics once per span. The batch combines identical
+// opaque geometry and texture bindings across differently painted vehicles.
+static void SubmitPart(LCActorBatch *batch,HVehicleArt *art,HVehicleMetalPart *part,
+                       NSData *vertices,NSData *indices,NSRange range,simd_float4x4 transform,
+                       HVehicleMetalMaterial m,id texture,id detail,id sign,BOOL powered,float opacity) {
+    HVehicleMetalSurface kind=part.surface;
+    LCActorSurface surface={.tint=ActorTint(m.color,m.alpha*opacity),.emission=ActorTint(m.emission,1),
+        .params={LinearChannel(m.specular),m.gloss,m.reflection,0},.panel=m.panelData,.flags=LCActorSkyVisibility};
+    LCActorMaps maps={.diffuse=texture,.environment=m.reflection?art.metalReflectionFaces:nil,.detail=detail,.badge=sign};
+    if (m.doubleSided) surface.flags|=LCActorDouble;
+    if (opacity<1 || kind==HVehicleMetalWindow) surface.flags|=LCActorGlass;
+    if (powered) surface.flags|=LCActorPowered;
+    switch (kind) {
+        case HVehicleMetalBody:
+            if (detail) surface.flags|=LCActorDetail;
+            if (sign) surface.flags|=LCActorBadge;
+            if (m.panelData.columns[3].w>0) {
+                maps.wear=art.metalRoad;
+                surface.flags|=LCActorWear;
+            }
+            maps.shade=art.metalShade;
+            if (maps.shade) surface.flags|=LCActorShade;
+            // fall through
+        case HVehicleMetalIvory: surface.flags|=LCActorPaint|LCActorExposure;break;
+        case HVehicleMetalFascia: surface.flags|=LCActorFrontLamp|LCActorExposure;break;
+        case HVehicleMetalTail: surface.flags|=LCActorRearLamp|LCActorExposure;break;
+        case HVehicleMetalChrome: surface.flags|=LCActorChrome;break;
+        case HVehicleMetalTransit: surface.flags|=LCActorUnlit;break;
+        default: break;
+    }
+    [batch submit:vertices skin:nil indices:indices range:range transform:transform surface:surface maps:maps receiver:LCShadowVehicle];
+}
+
+- (void)submit:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows eye:(simd_float3)eye {
+    if (!_metalState) return;
+    simd_float4x4 body=self.bodyPose;
+    [shadows vehicle:_art.shadowHullPositions faces:_art.shadowHullFaces transform:body];
+    simd_float3 center=body.columns[3].xyz;
+    if (![batch visible:center radius:simd_length(_model.halfSize)+2.f]) return;
+    [_metalState drawsNear:!_distant opening:_opening panel:_panel powered:_powered bus:_car.bus
+        block:^(HVehicleMetalPart *part,NSData *v,NSData *ix,NSRange span,simd_float4x4 local,
+                HVehicleMetalMaterial m,id texture,id detail,id sign,BOOL powered) {
+            BOOL beacon=part.surface==HVehicleMetalBeaconBase || part.surface==HVehicleMetalBeaconCap;
+            SubmitPart(batch,self->_art,part,v,ix,span,simd_mul(beacon?self->_chassis:body,local),
+                       m,texture,detail,sign,powered,1);
+        }];
+    HVehicleFinish finish=_metalState.finish;
+    HVehicleMetalMaterial m=[_art metalMaterial:HVehicleMetalWheel finish:finish trimOnly:NO];
+    id disc=_art.metalWheelImages[finish.disc];
+    for (unsigned i=0;i<4;i++) {
+        simd_float4x4 hub=simd_mul(_chassis,_hubs[i]);
+        if ([_art metalWheelCenter:i].x<0) {hub.columns[0]*=-1;hub.columns[2]*=-1;}
+        HVehicleMetalPart *wheel=simd_distance_squared(hub.columns[3].xyz,eye)<28*28?_art.metalNearWheel:_art.metalFarWheel;
+        SubmitPart(batch,_art,wheel,wheel.vertices,wheel.indices,NSMakeRange(0,wheel.indices.length/2),hub,m,disc,nil,nil,NO,1);
+    }
 }
 @end
 
+@interface HRenderer () <LCActorSource>
+@end
+
 @implementation HRenderer {
+    BOOL _native,_showEnvelope;
+    simd_float3 _envelopePoint;
     id<HCharacterVisualSource> _characters;
     id<HCityPresentation> _district;
     SCNNode *_moving;
@@ -354,8 +487,9 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         _scene = scene;
         _camera = camera;
         _cameraBoomScale = 1;
-        _moving = [SCNNode node];
-        _player = [[HPersonView alloc] initWithActor:world.player characters:_characters];
+        _native=worldScene.supportsWorldPass;
+        if (!_native) _moving = [SCNNode node];
+        _player = [[HPersonView alloc] initWithActor:world.player characters:_characters native:_native];
         if(!_player) return nil;
         _people = [NSMutableDictionary dictionary];
         _offscreenPeople=[NSMutableDictionary dictionary];
@@ -365,7 +499,10 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
         _debris = [HPanelDebris new];
         _district = HCityPresentationCreate(world.city, scene, parent, worldScene, world.gates);
         if (!_district) return nil;
-        _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
+        if (_native) {
+            [_district setActorSource:self];
+            _guidance=[[HGuidance alloc] initWithMetal];
+        } else _guidance = [[HGuidance alloc] initWithCamera:camera parent:_moving];
         [parent addChildNode:_moving];
         [_moving addChildNode:_player.root];
         // The first update mounts only visible actors, just like every subsequent frame.
@@ -382,7 +519,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 - (int)playerFootContacts {return _player.footContacts;}
 - (float)soundNight {return _district.nightLighting;}
 - (void)addPerson:(HPerson *)actor {
-    HPersonView *model=_offscreenPeople[actor.identifier]?:[[HPersonView alloc] initWithActor:actor characters:_characters];
+    HPersonView *model=_offscreenPeople[actor.identifier]?:[[HPersonView alloc] initWithActor:actor characters:_characters native:_native];
     [_offscreenPeople removeObjectForKey:actor.identifier];
     if(!model)return;
     _people[actor.identifier] = model;
@@ -390,8 +527,9 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 }
 
 - (void)addCar:(HCar *)actor {
-    HVehicleView *model = [[HVehicleView alloc] initWithCar:actor art:_vehicleArt ? [_vehicleArt required:actor.model] : nil];
-    if (model.art) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
+    HVehicleArt *art=_native ? [_vehicleArt requiredMetal:actor.model] : [_vehicleArt required:actor.model];
+    HVehicleView *model=[[HVehicleView alloc] initWithCar:actor art:art native:_native];
+    if (model.mounted) [model.art setDamage:actor.damage model:actor.model on:model.mounted departing:nil];
     _vehicles[actor.identifier] = model;
     [_moving addChildNode:model.root];
 }
@@ -436,6 +574,19 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 // One reusable pair lights the road from the player's actual headlamp
 // sockets. NPCs use their textured emissive lenses, never their own lights.
 - (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
+    if (_native) {
+        if (!vehicle.art || amount<.005f || vehicle.art.headLamp.x<=0) {
+            [_district setHeadlightSockets:NULL direction:(simd_float3){0} strength:0];
+            return;
+        }
+        simd_float3 anchor=vehicle.art.headLamp,points[HCityHeadlightCount];
+        simd_float4x4 chassis=vehicle.chassis;
+        points[0]=simd_mul(chassis,(simd_float4){-anchor.x,anchor.y,anchor.z,1}).xyz;
+        points[1]=simd_mul(chassis,simd_make_float4(anchor,1)).xyz;
+        simd_float3 direction=simd_mul(chassis,(simd_float4){0,sinf(.105f),cosf(.105f),0}).xyz;
+        [_district setHeadlightSockets:points direction:direction strength:amount];
+        return;
+    }
     SCNNode *root=HReviewSkip(HReviewCars) ? nil : vehicle.root;
     simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
     if (!root || amount<.005f || anchor.x<=0) {
@@ -512,7 +663,7 @@ static int HSeatCompare(const void *a,const void *b) {
         [selected addObject:identifier];
         HPersonView *view=_occupants[identifier];
         if(!view) {
-            view=_offscreenPeople[identifier]?:[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance characters:_characters];
+            view=_offscreenPeople[identifier]?:[[HPersonView alloc]initWithIdentity:identifier appearance:c.occupant.appearance characters:_characters native:_native];
             [_offscreenPeople removeObjectForKey:identifier];
             if(!view)continue;
             view.root.name=[@"Harbor:civilian-occupant:" stringByAppendingString:identifier];
@@ -543,10 +694,9 @@ static int HSeatCompare(const void *a,const void *b) {
 
 - (void)publishWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport cameraPose:(const simd_float4x4 *)cameraPose {
     // Publish visual changes at the end of this frame, before the next physics step.
-    [SCNTransaction begin];
-    SCNTransaction.disableActions = YES;
+    if (!_native) { [SCNTransaction begin]; SCNTransaction.disableActions=YES; }
     [self updateWorld:world dt:dt viewport:viewport cameraPose:cameraPose];
-    [SCNTransaction commit];
+    if (!_native) [SCNTransaction commit];
 }
 
 - (void)updateWorld:(HWorld *)world dt:(float)dt viewport:(CGSize)viewport {
@@ -558,7 +708,11 @@ static int HSeatCompare(const void *a,const void *b) {
         _cameraBoomScale=1;
         _camera.simdTransform = *cameraPose;
     } else [self updateCamera:world dt:dt];
-    simd_float3 eye = _camera.simdPosition;
+    _streetCamera=cameraPose ? *cameraPose : _guidance.pose;
+    float fov=_camera.camera ? (float)_camera.camera.fieldOfView : _guidance.verticalFOV;
+    _streetVerticalFOV=fov;
+    if (_native) [_district setStreetCamera:_streetCamera verticalFOV:fov];
+    simd_float3 eye=_streetCamera.columns[3].xyz;
     NSMutableArray<HPerson *> *actors = [NSMutableArray array];
     NSMutableSet<NSString *> *actorIDs = [NSMutableSet set];
     // Review omissions affect presentation only. The player, world simulation,
@@ -612,11 +766,22 @@ static int HSeatCompare(const void *a,const void *b) {
         }
         HCarRide *ride = contact > 0 ? [world.physics rideFor:car.identifier] : nil;
         [vehicle apply:car ride:ride city:world.city contact:contact];
-        if(vehicle.art) [vehicle.art setLampPower:car.civilianDriver!=nil||lampDriver==car on:vehicle.mounted];
-        SCNNode *chassis = vehicle.root;
-        [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
-            [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
-        }];
+        vehicle.powered=car.civilianDriver!=nil || lampDriver==car;
+        if (vehicle.metalState) {
+            uint32_t previous=vehicle.metalState.damage;
+            if (previous!=car.damage) {
+                vehicle.metalState.damage=car.damage;
+                for (HVehiclePanel panel=HVehiclePanelHood;panel<=HVehiclePanelRearRight;panel++)
+                    if (HVehiclePanelLevel(panel,previous)!=7 && HVehiclePanelLevel(panel,car.damage)==7)
+                        [_debris launchMetalPanel:panel state:vehicle.metalState car:car chassis:vehicle.chassis];
+            }
+        } else if (vehicle.mounted) {
+            [vehicle.art setLampPower:vehicle.powered on:vehicle.mounted];
+            SCNNode *chassis=vehicle.root;
+            [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
+                [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
+            }];
+        }
         if (vehicle.art) {
             HVehicleFloorPan floor=vehicle.art.floorPan;
             pans[panCount++]=(LCShadePan){vehicle.bodyPose,floor.center,floor.extent};
@@ -624,7 +789,7 @@ static int HSeatCompare(const void *a,const void *b) {
     }
     _floorPans.length=panCount*sizeof(LCShadePan);
     [_district updateCamera:_camera viewport:viewport time:world.elapsed floorPans:_floorPans];
-    HCharacterFrame frame = CharacterFrame(_camera,viewport,_district.shadowDirection,dt);
+    HCharacterFrame frame = CharacterFrame(_streetCamera,fov,viewport,_district.shadowDirection,dt);
     for (NSString *identifier in _offscreenPeople.allKeys) {
         HPerson *actor=active[identifier];
         if(!actor) {[_offscreenPeople removeObjectForKey:identifier];continue;}
@@ -685,7 +850,10 @@ static int HSeatCompare(const void *a,const void *b) {
     }
     float exchange = world.exchangePhase;
     HPersonView *ward = _people[@"ward"], *pike = _people[@"pike"];
-    if (HExchanging(exchange) && ward && pike && !ward.root.hidden && !pike.root.hidden) {
+    _showEnvelope=HExchanging(exchange) && ward && pike && !ward.hidden && !pike.hidden && !HReviewSkip(HReviewActors);
+    if (_showEnvelope && _native) {
+        _envelopePoint=(ward.anchor.columns[3].xyz+pike.anchor.columns[3].xyz)*.5f+(simd_float3){.12f*(exchange-4),1.26f,0};
+    } else if (_showEnvelope) {
         if (!_exchangeEnvelope && !HReviewSkip(HReviewActors)) {
             _exchangeEnvelope = [SCNNode node];
             _exchangeEnvelope.geometry = [SCNBox boxWithWidth:.27 height:.15 length:.024 chamferRadius:.008];
@@ -705,11 +873,13 @@ static int HSeatCompare(const void *a,const void *b) {
     HVehiclePanel panel = doorPose.side == HCarSideLeft ? HVehiclePanelFrontLeft : HVehiclePanelFrontRight;
     HVehicleView *previous = _openDoor;
     if (previous && previous.art && (door != previous || panel != _openPanel)) {
-        [previous.art setOpening:0 forPanel:_openPanel on:previous.mounted];
+        previous.opening=0;
+        if (previous.mounted) [previous.art setOpening:0 forPanel:_openPanel on:previous.mounted];
     }
     _openDoor = door;
     _openPanel = panel;
-    if(door.art) [door.art setOpening:opening forPanel:panel on:door.mounted];
+    door.panel=panel; door.opening=opening;
+    if(door.mounted) [door.art setOpening:opening forPanel:panel on:door.mounted];
 
     HVehicleView *driverVehicle = driver ? _vehicles[driver.identifier] : nil;
     if (driverVehicle) {
@@ -740,11 +910,25 @@ static int HSeatCompare(const void *a,const void *b) {
     }
     [_guidance updateMarkers:dt actor:actorPoint hasActor:hasActor zone:zonePoint hasZone:zone != nil];
     float night=_district.nightLighting;
-    [_vehicleArt applyNightLighting:night];
+    if (!_native) [_vehicleArt applyNightLighting:night];
     HCar *current=world.currentCar;
     [self updateHeadlights:current ? _vehicles[current.identifier] : nil night:night];
     for (HVehicleView *vehicle in _vehicles.allValues) [vehicle selectLOD:eye];
     [_characters commitSkinning];
 }
-@end
 
+- (void)submitActors:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows {
+    simd_float3 eye=_streetCamera.columns[3].xyz;
+    for (NSString *key in _vehicles) [_vehicles[key] submit:batch shadows:shadows eye:eye];
+    [_player submit:batch shadows:shadows];
+    for (NSString *key in _people) [_people[key] submit:batch shadows:shadows];
+    for (NSString *key in _occupants) [_occupants[key] submit:batch shadows:shadows];
+    [_debris enumerateMetal:^(HVehicleMetalState *state,HVehiclePanel panel,simd_float4x4 pose,float opacity) {
+        [state drawDetachedPanel:panel block:^(HVehicleMetalPart *part,NSData *v,NSData *ix,NSRange span,
+            simd_float4x4 local,HVehicleMetalMaterial m,id texture,id detail,id sign,BOOL powered) {
+            SubmitPart(batch,state.art,part,v,ix,span,simd_mul(pose,local),m,texture,detail,sign,powered,opacity);
+        }];
+    }];
+    [_guidance submitMarkers:batch envelope:_showEnvelope?&_envelopePoint:NULL];
+}
+@end

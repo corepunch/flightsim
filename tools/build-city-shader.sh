@@ -9,7 +9,7 @@ mkdir -p "${output:h}"
 scratch=$(mktemp -d "${output:h}/.city-shaders.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 typeset -a inputs
-for program in "$source" plugins/sky/shaders/HorizonTileSky.metal plugins/mesh/shaders/MeshShadow.metal; do
+for program in "$source" plugins/sky/shaders/HorizonTileSky.metal; do
     air="$scratch/${program:t:r}.air"
     xcrun --sdk "$sdk" metal -fmodules-cache-path="$scratch/Modules" -std=metal3.0 -c "$program" -o "$air"
     inputs+=("$air")
