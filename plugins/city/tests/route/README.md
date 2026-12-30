@@ -291,6 +291,31 @@ from 1,018 to 3,407 calls at 124,929 triangles raised it to 9.44 MB.
 The half-geometry case retained 5.37 MB. The two drivers of cost can be
 varied independently in the replay, but their effects need not add.
 
+### Isolating the charge without the city
+
+A separate M1 control submitted 132 completed command buffers per case.
+Empty commands left zero bytes in this category. A single clear and store
+of a private Depth32Float target, with no draws, retained 1 MiB at
+1280×768 and 3 MiB at the 1536² shadow resolution. All 13 sizes tested
+from 512² through 2048² followed `ceil(width × height / 1048576)` MiB.
+The transitions included 1024×1024 to 1024×1025 and 1448² to 1449².
+This empirical result applies to the isolated clear on this GPU.
+The allocation for the texture itself is tracked separately.
+
+The draw control used the same depth pass at 1280×768 with the packed
+`castShadow` vertex function and 16,384 disjoint triangles in a 128×128
+grid. Every vertex had its own index. One draw retained 1,310,720 bytes,
+256 draws retained 1,179,648, 2,048 retained 1,310,720 and 8,192 retained
+2,883,584. Separate readbacks matched exactly. Repeating the same pass
+up to four times with one draw per pass retained 1,310,720 bytes even
+with separate command buffers and waits.
+
+In the optimized city, omitting the shadow encoder entirely in a diagnostic
+run reduced the charge from 7.47 to 6.16 MB. Moving it to a separate
+command buffer on the same queue with or without a wait left 7.47 MB.
+The isolated 3 MiB floor and the full scene charge overlap. The renderer
+keeps the original resolution, shadow pass and submission order.
+
 ### Bounded model visibility and depth batching
 
 The following measurements compare the default `stream` route before and
