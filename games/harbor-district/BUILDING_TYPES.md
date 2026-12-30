@@ -29,6 +29,19 @@ neighboring footprints, walk and local slope. Optional piers are omitted or the 
 if they block the approach. The native mesh, door opening, walk blockers and damage hit boxes use the
 same fitted record. On sloping lots, uphill sashes clear the hillside and downhill walls expose a
 masonry plinth. Short street-facing returns can take one narrower sash where the reveal fits.
+On multi-storey homes the window bays on either side of an entrance keep the
+same horizontal positions on each floor. An upper floor can also fit a sash
+above the door. This keeps the door clearance and terrain-seated sills while
+giving the elevation a coherent rhythm, as in the shared facade layout used by
+[Volta](https://github.com/jcllobet/volta/blob/main/docs/FACADES.md).
+Villas retain a consistent family per address: traditional homes can use tan
+or red brick, modern homes plaster or painted boards, and Mediterranean homes
+plaster. A house-wide sash proportion varies the windows without moving their
+shared axes. Selected upper front windows have shallow French guards: green
+rails with a crossbar, dark vertical bars, or horizontal rails for the three
+families respectively. These are window guards, not accessible balcony floors;
+they stay within the existing sill projection and reuse shared materials. The
+skyline LOD omits the guards.
 
 Run `bash plugins/city/tests/check-residential.sh` to test flat and 9%-grade lots through the production
 plan encoder and runtime decoder at all three LODs. With `--capture build/ResidentialReview`, it also
