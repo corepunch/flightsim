@@ -17,12 +17,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly, nullable) SCNMaterial *startSignal;
 @end
 
-@interface RaceTrackWorld : NSObject <TrackWorldRenderer>
-@property(nonatomic, readonly, nullable) SCNMaterial *startSignal;
-@property(nonatomic, readonly) SCNNode *node;
-- (instancetype)initWithTrack:(TrackPath *)track;
-@end
-
 enum {
     CourseWallSlot = DeckPatternStart + 1,
     CourseGutterSlot = CourseWallSlot + WallPatternLabel + 1,
@@ -41,7 +35,6 @@ enum {
 + (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover
                  shadowEnds:(nullable NSMutableData *)shadowEnds;
 + (nullable TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path surfaces:(TrackSurfaceBaker *)surfaces;
-+ (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNMaterial *)hullMaterialTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (SCNMaterial *)neon:(simd_float3)color intensity:(CGFloat)intensity;
@@ -100,6 +93,8 @@ static const MTLPixelFormat TrackShadowFormat = MTLPixelFormatDepth32Float_Stenc
 // MARK: - Metal course
 // The native course and its resolve share depth with the scene-managed racers.
 @protocol TrackCourseRenderer <TrackWorldRenderer>
+// Controls distance fog and rain haze without changing precipitation or wetness.
+@property(nonatomic, getter=isFogEnabled) BOOL fogEnabled;
 - (void)registerHull:(MeshShadowHull *)hull node:(SCNNode *)node;
 - (void)beginRaceWithRain:(float)intensity;
 - (void)advanceRain:(float)dt track:(TrackPath *)track sections:(const TrackSection *)sections distance:(float)s;

@@ -37,4 +37,13 @@ typedef BOOL (^CaptureFillFrame)(void *pixels, size_t stride, NSError **error);
 @class SCNRenderer, UIImage;
 UIImage *CaptureSnapshot(SCNRenderer *renderer, double time, CGSize size);
 BOOL CaptureWritePNG(UIImage *image, NSURL *url, NSError **error);
+
+// Render the same native world, SceneKit actors, and resolve passes as the
+// display. The targets are reused; consume each image before requesting the
+// next frame. The caller advances the scene before capturing.
+@class WorldScene;
+@interface CaptureWorld : NSObject
+- (instancetype)initWithRenderer:(SCNRenderer *)renderer world:(WorldScene *)world;
+- (UIImage *)snapshotAtTime:(double)time size:(CGSize)size error:(NSError **)error;
+@end
 #endif

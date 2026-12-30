@@ -213,9 +213,10 @@ into rain haze. Each live Metal race picks an intensity for sky tint, haze, road
 and depth-tested streaks. Local restarts roll again. LAN racers derive the
 same seed from the server's loading deadline. The composite pass draws rain
 only on nearby open sections and advances it with the race simulation.
-Offline capture and unsupported devices use
-`RaceTrackWorld`. Both paths build from the same course mesh and `TrackPath`.
-Collision remains a separate physics mesh.
+Offline capture uses the same Metal world, SceneKit actor and resolve passes as
+the live race. The circuit renderer requires Metal; initialization failures are
+reported rather than falling back to an older track renderer. Collision remains
+a separate physics mesh.
 
 [Harbor District](games/harbor-district/ARCHITECTURE.md) opts in by setting
 `presentation.metalCity`. [LCMetalCity](plugins/city/metal/LCMetalCity.m)

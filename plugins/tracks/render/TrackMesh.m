@@ -1,22 +1,6 @@
 #import "TrackRender.h"
 #import "../../mesh/Mesh.h"
 
-@interface TrackMeshBuilder ()
-+ (SCNNode *)sceneryNodeForPath:(TrackPath *)path;
-@end
-
-@implementation RaceTrackWorld
-- (instancetype)initWithTrack:(TrackPath *)track {
-    if ((self=[super init])) {
-        _node=[SCNNode node];
-        [_node addChildNode:[TrackMeshBuilder sceneryNodeForPath:track]];
-        if (track.definition.signDirectory) _startSignal = [SCNMaterial material];
-        [_node addChildNode:[CityScenery buildPath:track lampPairs:nil startSignal:_startSignal]];
-    }
-    return self;
-}
-@end
-
 const NSInteger TrackMeshBuilderHeadlightReceiverMask = 1 << 1;
 typedef struct {
     float scale, offset, y;
@@ -94,35 +78,6 @@ static simd_float3 Make3(float x, float y, float z) {
 static uint32_t AddV(MeshBuilder *m, simd_float3 p, simd_float3 n, simd_float2 uv) {
     return [m vertex:p normal:n uv:uv color:Make3(1, 1, 1) uv2:simd_make_float2(0, 0)];
 }
-// Intersect the reflected view with the illuminated rail on the banked
-// road. Derivatives recover the local metre scale even on widening corners.
-static void ReflectRails(SCNMaterial *deck, TrackTheme theme) {
-    deck.shaderModifiers = @{ SCNShaderModifierEntryPointSurface :
-        @"#pragma arguments\n"
-         "float3 railLight;\n"
-         "#pragma body\n"
-         "float2 uv = _surface.diffuseTexcoord;\n"
-         "float3 dpdx = dfdx(_surface.position), dpdy = dfdy(_surface.position);\n"
-         "float3 n = normalize(_surface.normal), v = normalize(_surface.view);\n"
-         "float3 across = dpdx * dfdy(uv.y) - dpdy * dfdx(uv.y);\n"
-         "float det = dfdx(uv.x) * dfdy(uv.y) - dfdy(uv.x) * dfdx(uv.y);\n"
-         "float span = max(length(across), 1e-8);\n"
-         "float3 right = across * (sign(det) / span);\n"
-         "float width = clamp(span / max(abs(det), 1e-9), 6.0, 60.0);\n"
-         "float pitch = max(dot(n,v), 0.035);\n"
-         "float slope = dot(reflect(-v, n), right) / pitch;\n"
-         "float distance = (uv.x - 0.5) * width;\n"
-         "float rough = saturate(_surface.roughness);\n"
-         "float scatter = 0.30 + rough * 2.8;\n"
-         "float edge = (abs(distance + slope * 1.06) - (0.5*width + 0.6)) / scatter;\n"
-         "float shelf = (abs(distance + slope * 6.3) - (0.5*width - 0.5)) / (scatter * 1.8);\n"
-         "float pool = 0.35 + 0.65 * pow(0.5 + 0.5*cos(uv.y * 6.283), 3.0);\n"
-         "float fresnel = (1.0 - pitch) * (1.0 - rough);\n"
-         "_surface.emission.rgb += fresnel * fresnel * (railLight * exp(-edge*edge) * 0.68\n"
-         "                          + float3(1.0,0.78,0.5) * exp(-shelf*shelf) * pool * 0.28);\n" };
-    [deck setValue:[NSValue valueWithSCNVector3:SCNVector3FromFloat3(theme.neonA)] forKey:@"railLight"];
-}
-
 static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     return [ProceduralTextures hullTheme:theme seed:seed + 60];
 }
@@ -139,11 +94,6 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     m.emission.contents = color;
     m.emission.intensity = i;
     return m;
-}
-+ (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask {
-    SCNNode *root = [self sceneryNodeForPath:path];
-    [root childNodeWithName:@"trackMesh" recursively:NO].physicsBody = [self collisionBodyForPath:path category:category collidesWith:mask];
-    return root;
 }
 + (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover
                  shadowEnds:(nullable NSMutableData *)shadowEnds {
@@ -180,7 +130,6 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                 switch (q.kind) {
                 case PieceDeck:
                     if (theme.compactSurfaces) {
-                        // ReflectRails uses the full width, including the inset.
                         ua.x = .5f + .5f * a.x / s.halfWidth;
                         ub.x = .5f + .5f * b.x / s.halfWidth;
                     }
@@ -324,50 +273,6 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     default:
         return nil;
     }
-}
-+ (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
-    MeshBuilder *mesh = [self courseMesh:path shelteredRows:nil shadowEnds:nil];
-    TrackTheme theme = path.definition.theme;
-    static NSString *const names[] = {@"hull", @"belly", @"tunnel-wall", @"tunnel-light", @"apron-boost"};
-    static const CGFloat glows[] = {1, 1.6, 2.2, 3.2, 3.2};
-    TrackSurfaceBaker *surfaces = [[TrackSurfaceBaker alloc] initWithTrack:path.definition];
-    SCNGeometry *geometry = [mesh geometryWithMaterialForSlot:^SCNMaterial *(NSInteger slot) {
-        if (slot == CourseGutterSlot && !theme.compactSurfaces) {
-            SCNMaterial *gutter = [SCNMaterial material];
-            gutter.lightingModelName = SCNLightingModelPhysicallyBased;
-            gutter.diffuse.contents = [UIColor colorWithWhite:.62 alpha:1];
-            gutter.roughness.contents = @.6;
-            gutter.metalness.contents = @0;
-            return gutter;
-        }
-        NSString *name;
-        CGFloat glow;
-        if (slot < CourseWallSlot) {
-            name = [NSString stringWithFormat:@"deck-%lu", (unsigned long)slot];
-            glow = 3.2;
-        } else if (slot < CourseGutterSlot) {
-            name = [NSString stringWithFormat:@"wall-%lu", (unsigned long)(slot - CourseWallSlot)];
-            glow = 1;
-        } else if (slot == CourseGutterSlot) {
-            name = @"kerb";
-            glow = 2.2;
-        } else {
-            name = names[slot - CourseHullSlot];
-            glow = glows[slot - CourseHullSlot];
-        }
-        SCNMaterial *material = [[self courseTexture:slot path:path surfaces:surfaces] materialName:name
-                                                                         tile:simd_make_float2(1, 1)
-                                                                         glow:glow];
-        if (slot < CourseWallSlot || slot == CourseApronBoostSlot) ReflectRails(material, theme);
-        return material;
-    }];
-    SCNNode *node = [SCNNode nodeWithGeometry:geometry];
-    node.name = @"trackMesh";
-    node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;
-    SCNNode *root = [SCNNode node];
-    root.name = @"trackRoot";
-    [root addChildNode:node];
-    return root;
 }
 + (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask {
     SCNNode *node = [SCNNode node];

@@ -259,6 +259,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     if (![self textures:path queue:queue]) return nil;
     _frame.radiance=simd_make_float4(t.sunColor*(float)(t.sunIntensity*.001f),.36f+t.ambient*.001f);
     _frame.atmosphere=(simd_float4){t.fogStart*.36f,t.fogEnd*.55f,0,0};
+    // The alpha component controls both distance fog and rain haze.
     _frame.horizon=simd_make_float4(t.skyHorizon*t.skyHorizon,1);
     _reflect=![NSUserDefaults.standardUserDefaults objectForKey:@"trackSSR"] ||
         [NSUserDefaults.standardUserDefaults boolForKey:@"trackSSR"];
@@ -270,6 +271,9 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
 - (SCNMaterial *)startSignal { return _startSignal; }
 
 // MARK: - Race weather
+
+- (BOOL)isFogEnabled { return _frame.horizon.w != 0; }
+- (void)setFogEnabled:(BOOL)enabled { _frame.horizon.w = enabled ? 1 : 0; }
 
 - (void)beginRaceWithRain:(float)intensity {
     // xy are the fog distances. zw hold rainfall and its simulation clock.
@@ -453,8 +457,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
 @end
 
 id<TrackCourseRenderer> TrackMetalWorld(TrackPath *path,TrackTheme theme,UIImage *sky,id<MTLCommandQueue> queue,SCNNode *root) {
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"legacyTrack"]) return nil;
     TrackWorldMetal *world=[[TrackWorldMetal alloc] initWithPath:path theme:theme sky:sky queue:queue root:root];
-    if (!world) NSLog(@"Could not initialize Metal circuit, using scene renderer");
+    if (!world) NSLog(@"Could not initialize Metal circuit");
     return world;
 }

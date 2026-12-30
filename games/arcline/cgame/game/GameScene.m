@@ -276,12 +276,6 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     HUDState *_hudState;
     NSMutableArray<RaceEvent *> *_events;
 }
-- (instancetype)initWithDefinition:(TrackDefinition *)definition audio:(BOOL)audio {
-    return [self initWithConfig:[[RaceConfig alloc] initWithDefinition:definition carIndex:0]];
-}
-- (instancetype)initWithConfig:(RaceConfig *)config {
-    return [self initWithConfig:config commandQueue:nil];
-}
 - (instancetype)initWithConfig:(RaceConfig *)config commandQueue:(id<MTLCommandQueue>)queue {
     if ((self = [super init])) {
         _config = [config copy];
@@ -305,7 +299,10 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         _contactShadows = [NSMutableArray array];
         [SCNTransaction begin];
         [SCNTransaction setDisableActions:YES];
-        [self buildScene:queue];
+        if (![self buildScene:queue]) {
+            [SCNTransaction commit];
+            return nil;
+        }
         [self restart];
         [SCNTransaction commit];
         [SCNTransaction flush];
@@ -362,31 +359,25 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     [self.player setDemo:YES];
     for (NSUInteger i = 1; i < _cars.count; i++) _cars[i].node.hidden = YES;
 }
-- (void)buildScene:(id<MTLCommandQueue>)queue {
+- (BOOL)buildScene:(id<MTLCommandQueue>)queue {
+    if (!queue) return NO;
     TrackTheme theme = _track.definition.theme;
     if (_config.isStreetRace) theme = TrackThemeStreetNight(theme);
     UIImage *sky = [ProceduralTextures skyTheme:theme seed:_track.definition.seed];
     _worldScene = [[WorldScene alloc] initWithParent:_scene.rootNode device:queue.device];
     _worldScene.commandQueue = queue;
-    _course = queue ? TrackMetalWorld(_track, theme, sky, queue, _scene.rootNode) : nil;
-    _worldScene.supportsWorldPass = _course != nil;
-    if (!_course) {
-        _scene.background.contents = sky;
-        _scene.background.wrapT = SCNWrapModeMirror;
-    }
+    _course = TrackMetalWorld(_track, theme, sky, queue, _scene.rootNode);
+    if (!_course) return NO;
+    _worldScene.supportsWorldPass = YES;
     UIImage *reflections = [ProceduralTextures raceReflections:theme];
     _scene.lightingEnvironment.contents = reflections;
     _scene.lightingEnvironment.intensity = theme.environment * .85;
     _scene.fogStartDistance = theme.fogStart * .36;
     _scene.fogEndDistance = theme.fogEnd * .55;
     _scene.fogDensityExponent = 1.08;
-    _scene.wantsScreenSpaceReflection = !_course;
-    _scene.screenSpaceReflectionSampleCount = 12;
-    _scene.screenSpaceReflectionMaximumDistance = 32;
-    _scene.screenSpaceReflectionStride = 3;
     _scene.fogColor = SceneColor(theme.skyHorizon);
     [self addLighting:theme];
-    _worldScene.renderer = (id<WorldRenderer>)_course ?: [[RaceTrackWorld alloc] initWithTrack:_track];
+    _worldScene.renderer = (id<WorldRenderer>)_course;
     [_scene.rootNode addChildNode:[TrackMeshBuilder collisionNodeForPath:_track
                                                                category:PhysicsCategoryTrack
                                                            collidesWith:PhysicsCategoryCar]];
@@ -419,7 +410,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         [CarMesh setReflections:reflections gain:theme.environment on:car.node];
         [_scene.rootNode addChildNode:car.node];
         [car installIn:_scene.physicsWorld];
-        if (_course) [_course registerHull:car.shadowHull node:car.node];
+        [_course registerHull:car.shadowHull node:car.node];
         if (_remote[i].boolValue) [car setRemote];
     }
     self.player.node.physicsBody.contactTestBitMask = PhysicsCategoryCar | PhysicsCategoryTrack;
@@ -431,22 +422,21 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         [_contactShadows addObject:shadow];
     }
     [self setupCamera];
+    return YES;
 }
 - (void)restart {
     [_lock lock];
     [_events removeAllObjects];
     [_lock unlock];
-    if (_course) {
-        // Use a separate draw so weather never changes rival driving or physics.
-        uint64_t seed = _config.online ? _config.online.client.raceSeed : arc4random();
-        float rain = TrackRainIntensity(seed);
-        if (!_config.online) {
-            NSString *weather = [NSUserDefaults.standardUserDefaults stringForKey:@"raceWeather"];
-            if ([weather isEqualToString:@"dry"]) rain = 0;
-            if ([weather isEqualToString:@"rain"]) rain = 1;
-        }
-        [_course beginRaceWithRain:rain];
+    // Use a separate draw so weather never changes rival driving or physics.
+    uint64_t seed = _config.online ? _config.online.client.raceSeed : arc4random();
+    float rain = TrackRainIntensity(seed);
+    if (!_config.online) {
+        NSString *weather = [NSUserDefaults.standardUserDefaults stringForKey:@"raceWeather"];
+        if ([weather isEqualToString:@"dry"]) rain = 0;
+        if ([weather isEqualToString:@"rain"]) rain = 1;
     }
+    [_course beginRaceWithRain:rain];
     NSUInteger count = _cars.count;
     static const float paces[] = {.9, .95, 1}, skills[] = {.6, .78, 1};
     BOOL filming = self.debugDriver && self.debugDriver.integerValue == GameSceneDebugDriverFilming;
@@ -494,16 +484,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     sun.type = SCNLightTypeDirectional;
     sun.color = SceneColor(theme.sunColor);
     sun.intensity = theme.sunIntensity;
-    sun.castsShadow = !_worldScene.supportsWorldPass;
-    sun.shadowMode = SCNShadowModeForward;
-    sun.shadowSampleCount = _config.isStreetRace ? 8 : 2;
-    sun.shadowRadius = 1.5;
-    sun.shadowMapSize = CGSizeMake(2048, 2048);
-    sun.shadowCascadeCount = 4;
-    sun.shadowCascadeSplittingFactor = .8;
-    sun.automaticallyAdjustsShadowProjection = YES;
-    sun.maximumShadowDistance = _config.isStreetRace ? 110 : 200;
-    sun.shadowColor = [UIColor colorWithWhite:0 alpha:_config.isStreetRace ? .85 : .69];
+    sun.castsShadow = NO;
     SCNNode *node = [SCNNode node];
     node.light = sun;
     node.eulerAngles = SCNVector3Make(theme.sunAngles.x, theme.sunAngles.y, 0);
@@ -527,7 +508,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     _camera.zFar = 2400;
     _camera.zNear = .5;
     // SceneKit HDR owns a private depth target and would drop the native world.
-    _camera.wantsHDR = !_worldScene.supportsWorldPass;
+    _camera.wantsHDR = NO;
     _camera.wantsExposureAdaptation = NO;
     _camera.motionBlurIntensity = 0;
     _camera.bloomIntensity = .7;

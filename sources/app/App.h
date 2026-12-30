@@ -152,14 +152,12 @@ BOOL StoreRatingRequest(void);
 // UIKit games with SceneKit physics step on the renderer queue. The host owns
 // the clock and view, while the mode supplies navigation and the active scene.
 @protocol SceneGameMode <NSObject>
-- (instancetype)initWithGameView:(GameView *)view;
+- (instancetype)initWithMobileSurface:(MobileGameSurface *)surface;
 @property(nonatomic, readonly) UIViewController *rootViewController;
 - (void)step:(float)dt;
 - (void)didSimulatePhysics:(id<SCNSceneRenderer>)renderer atTime:(NSTimeInterval)time;
 - (void)applicationResignedActive;
 - (void)applicationBecameActive;
-@optional
-- (instancetype)initWithMobileSurface:(MobileGameSurface *)surface;
 @end
 #endif
 

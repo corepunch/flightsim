@@ -310,12 +310,8 @@
     if ((self = [super initWithView:view input:input])) {
 #if TARGET_OS_IOS || TARGET_OS_TV
         if ([modeClass conformsToProtocol:@protocol(SceneGameMode)]) {
-            _sceneMode = [[modeClass alloc] initWithGameView:(GameView *)view];
-            if (!_sceneMode) return nil;
-            view.delegate = self;
-            view.preferredFramesPerSecond = 60;
-            _booted = YES;
-            return self;
+            NSLog(@"This game requires a Metal game surface");
+            return nil;
         }
 #endif
         if (![self buildLocalMode:modeClass renderer:view device:nil queue:nil size:view.bounds.size polygon:NO]) return nil;
@@ -349,7 +345,7 @@
     if (!mode) return nil;
     _mobileSurface=surface;
     if ([mode conformsToProtocol:@protocol(SceneGameMode)]) {
-        if (![mode instancesRespondToSelector:@selector(initWithMobileSurface:)] || !surface.worldRenderer) return nil;
+        if (!surface.worldRenderer) return nil;
         surface.worldRenderer.delegate=self;
         surface.playing=NO;
         _sceneMode=[[mode alloc] initWithMobileSurface:surface];

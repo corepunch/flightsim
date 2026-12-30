@@ -107,16 +107,6 @@ static BOOL CleanFrame(GameScene *game) {
 + (BOOL)record:(TrackDefinition *)definition
          index:(NSInteger)index
            dir:(NSURL *)dir
-       seconds:(double)seconds
-          size:(CGSize)size
-           fps:(int32_t)fps
-         error:(NSError **)error {
-    TrackRecording recording = {.size = size, .seconds = seconds};
-    return [self record:definition index:index dir:dir recording:recording fps:fps error:error];
-}
-+ (BOOL)record:(TrackDefinition *)definition
-         index:(NSInteger)index
-           dir:(NSURL *)dir
      recording:(TrackRecording)recording
            fps:(int32_t)fps
          error:(NSError **)error {
@@ -126,13 +116,26 @@ static BOOL CleanFrame(GameScene *game) {
     NSInteger careerIndex = index - (NSInteger)TrackLibrary.all.count;
     CircuitEvent *event =
         race && careerIndex >= 0 && careerIndex < (NSInteger)Events.all.count ? Events.all[careerIndex] : nil;
-    GameScene *game;
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    SCNRenderer *renderer = device ? [SCNRenderer rendererWithDevice:device options:nil] : nil;
+    id<MTLCommandQueue> queue = renderer.commandQueue ?: [device newCommandQueue];
+    if (!renderer || !queue) {
+        if (error) *error = [NSError errorWithDomain:@"ArclineCapture" code:1
+                                            userInfo:@{NSLocalizedDescriptionKey:@"Metal capture is unavailable"}];
+        return NO;
+    }
+    RaceConfig *config;
     if (event) {
         CarDesign *player = BlueprintDesign(BlueprintMake(1401, 0, .54, CarClassBudget(event.carClass)));
-        RaceConfig *config = [[RaceConfig alloc] initWithDefinition:definition player:player event:event];
-        game = [[GameScene alloc] initWithConfig:config];
+        config = [[RaceConfig alloc] initWithDefinition:definition player:player event:event];
     } else {
-        game = [[GameScene alloc] initWithDefinition:definition audio:NO];
+        config = [[RaceConfig alloc] initWithDefinition:definition carIndex:0];
+    }
+    GameScene *game = [[GameScene alloc] initWithConfig:config commandQueue:queue];
+    if (!game) {
+        if (error) *error = [NSError errorWithDomain:@"ArclineCapture" code:2
+                                            userInfo:@{NSLocalizedDescriptionKey:@"Cannot initialize the Metal race"}];
+        return NO;
     }
     if (race) {
         game.debugDriver = @(recording.clean ? GameSceneDebugDriverFilming : GameSceneDebugDriverRival);
@@ -142,13 +145,18 @@ static BOOL CleanFrame(GameScene *game) {
     }
     NSLog(@"[record] %@ built in %.2fs (lap %.0f m)", definition.name, -start.timeIntervalSinceNow,
           game.track.totalLength);
-    SCNRenderer *renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
     renderer.scene = game.scene;
+    CaptureWorld *capture = [[CaptureWorld alloc] initWithRenderer:renderer world:game.worldScene];
+    if (!capture) {
+        if (error) *error = [NSError errorWithDomain:@"ArclineCapture" code:3
+                                            userInfo:@{NSLocalizedDescriptionKey:@"Cannot initialize world capture"}];
+        return NO;
+    }
     NSString *slug = [definition.name.lowercaseString stringByReplacingOccurrencesOfString:@" "
                                                                                 withString:@"-"];
     NSString *base = [NSString stringWithFormat:@"%ld-%@", (long)index + 1, slug];
     if (!recording.clip) {
-        if (![self writeReferenceFrames:renderer game:game size:size name:base dir:dir error:error])
+        if (![self writeReferenceFrames:renderer capture:capture game:game size:size name:base dir:dir error:error])
             return NO;
     }
     renderer.pointOfView = game.cameraNode;
@@ -165,13 +173,13 @@ static BOOL CleanFrame(GameScene *game) {
     if (race) [game.scene.rootNode addChildNode:trackside];
     CaptureTimeline interval = CaptureInterval(recording.start, recording.seconds, fps);
     if (!interval.frameCount)
-        return [self writeStills:renderer game:game trackside:trackside race:race
+        return [self writeStills:renderer capture:capture game:game trackside:trackside race:race
                               fps:fps size:size name:base dir:dir error:error];
     for (NSInteger f = 1; f <= interval.firstFrame; f++) {
         [self advance:renderer game:game race:race toTime:(double)f / fps];
     }
     if (recording.clip) [game drainEvents];
-    return [self writeVideo:renderer game:game trackside:trackside recording:recording
+    return [self writeVideo:renderer capture:capture game:game trackside:trackside recording:recording
                 interval:interval name:base dir:dir error:error];
 }
 + (void)advance:(SCNRenderer *)renderer game:(GameScene *)game race:(BOOL)race toTime:(double)time {
@@ -179,6 +187,7 @@ static BOOL CleanFrame(GameScene *game) {
     else [game renderer:renderer updateAtTime:time];
 }
 + (BOOL)writeReferenceFrames:(SCNRenderer *)renderer
+                     capture:(CaptureWorld *)capture
                         game:(GameScene *)game
                         size:(CGSize)size
                         name:(NSString *)base
@@ -186,20 +195,27 @@ static BOOL CleanFrame(GameScene *game) {
                        error:(NSError **)error {
     SCNNode *overview = [SCNNode node];
     SCNCamera *camera = [SCNCamera camera];
-    camera.usesOrthographicProjection = YES;
     simd_float2 extent = game.track.boundsMax - game.track.boundsMin;
-    camera.orthographicScale = fmaxf(extent.x, extent.y) * 0.6;
-    camera.zFar = 3000;
+    camera.projectionDirection = SCNCameraProjectionDirectionHorizontal;
+    camera.fieldOfView = 60;
+    CGFloat altitude = fmaxf(extent.x, extent.y) * 0.6f / tanf((float)M_PI / 6);
+    camera.zNear = 1;
+    camera.zFar = altitude + 2000;
     overview.camera = camera;
     simd_float2 mid = (game.track.boundsMax + game.track.boundsMin) / 2;
-    overview.simdPosition = (simd_float3){mid.x, 1200, mid.y};
+    overview.simdPosition = (simd_float3){mid.x, altitude, mid.y};
     overview.simdEulerAngles = (simd_float3){-M_PI_2, 0, 0};
     [game.scene.rootNode addChildNode:overview];
     renderer.pointOfView = overview;
     CGFloat fog = game.scene.fogEndDistance;
+    id<TrackCourseRenderer> course = (id<TrackCourseRenderer>)game.worldScene.renderer;
+    BOOL worldFog = course.isFogEnabled;
     game.scene.fogEndDistance = 0;
-    UIImage *map = CaptureSnapshot(renderer, 0, CGSizeMake(1200, 1200));
+    course.fogEnabled = NO;
+    UIImage *map = [capture snapshotAtTime:0 size:CGSizeMake(1200, 1200) error:error];
+    course.fogEnabled = worldFog;
     game.scene.fogEndDistance = fog;
+    if (!map) return NO;
     if (![self writeImage:map name:[base stringByAppendingString:@"-overview.png"] dir:dir error:error])
         return NO;
     [overview removeFromParentNode];
@@ -213,13 +229,15 @@ static BOOL CleanFrame(GameScene *game) {
     [startCam simdLookAt:game.track.samples[0].position + (simd_float3){0, 4, 0}];
     [game.scene.rootNode addChildNode:startCam];
     renderer.pointOfView = startCam;
-    UIImage *shot = CaptureSnapshot(renderer, 0, size);
+    UIImage *shot = [capture snapshotAtTime:0 size:size error:error];
+    if (!shot) return NO;
     if (![self writeImage:shot name:[base stringByAppendingString:@"-start.png"] dir:dir error:error])
         return NO;
     [startCam removeFromParentNode];
     return YES;
 }
 + (BOOL)writeStills:(SCNRenderer *)renderer
+             capture:(CaptureWorld *)capture
                 game:(GameScene *)game
            trackside:(SCNNode *)trackside
                 race:(BOOL)race
@@ -235,13 +253,15 @@ static BOOL CleanFrame(GameScene *game) {
             t += 1.0 / fps;
             [self advance:renderer game:game race:race toTime:t];
         }
-        UIImage *image = CaptureSnapshot(renderer, t, size);
+        UIImage *image = [capture snapshotAtTime:t size:size error:error];
+        if (!image) return NO;
         if (![self writeImage:image name:[NSString stringWithFormat:@"%@-still%lu.png", base, (unsigned long)k]
                           dir:dir error:error]) return NO;
         if (race) {
             FollowTrackside(trackside, game, k % 2 ? -1 : 1);
             renderer.pointOfView = trackside;
-            UIImage *pass = CaptureSnapshot(renderer, t, size);
+            UIImage *pass = [capture snapshotAtTime:t size:size error:error];
+            if (!pass) return NO;
             if (![self writeImage:pass name:[NSString stringWithFormat:@"%@-pass%lu.png", base, (unsigned long)k]
                               dir:dir error:error]) return NO;
             renderer.pointOfView = game.cameraNode;
@@ -250,6 +270,7 @@ static BOOL CleanFrame(GameScene *game) {
     return YES;
 }
 + (BOOL)writeVideo:(SCNRenderer *)renderer
+            capture:(CaptureWorld *)capture
                game:(GameScene *)game
           trackside:(SCNNode *)trackside
           recording:(TrackRecording)recording
@@ -268,13 +289,17 @@ static BOOL CleanFrame(GameScene *game) {
     NSDate *renderStart = NSDate.date;
     BOOL sideCamera = recording.race && recording.camera != TrackCameraChase;
     NSMutableArray *driveAudio = recording.clip ? [NSMutableArray arrayWithCapacity:frameCount] : nil;
-    if (sideCamera) renderer.pointOfView = trackside;
     for (NSInteger f = 0; f < frameCount; f++) {
         @autoreleasepool {
             double t = CaptureSampleTime(interval, f);
             [self advance:renderer game:game race:recording.race toTime:t];
-            if (sideCamera) FollowBroadcast(trackside, game, recording.camera, f == 0);
-            UIImage *image = CaptureSnapshot(renderer, t, size);
+            if (sideCamera) {
+                FollowBroadcast(trackside, game, recording.camera, f == 0);
+                renderer.pointOfView = trackside;
+            }
+            UIImage *image = [capture snapshotAtTime:t size:size error:error];
+            if (sideCamera) renderer.pointOfView = game.cameraNode;
+            if (!image) return NO;
             if (!recording.clip && f % stillEvery == stillEvery / 2 &&
                 ![self writeImage:image
                              name:[NSString stringWithFormat:@"%@-still%ld.png", base, (long)(f / stillEvery)]

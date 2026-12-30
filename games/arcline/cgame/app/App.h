@@ -11,7 +11,6 @@ NS_ASSUME_NONNULL_BEGIN
 // MARK: - MenuNavigationController
 // Provides system menu navigation with a hidden bar and edge-swipe back.
 @interface MenuNavigationController : UINavigationController<UIGestureRecognizerDelegate>
-@property(nonatomic, strong, nullable) SCNView *gameView;
 @property(nonatomic, strong, nullable) MobileGameSurface *surface;
 @property(atomic, weak, nullable) GameScene *race;
 @property(nonatomic, weak, nullable) GameViewController *driver;
@@ -55,13 +54,6 @@ NS_ASSUME_NONNULL_BEGIN
 // Renders offline track videos and stills.
 @interface TrackVideoRecorder : NSObject
 + (BOOL)runFromLaunchArguments;
-+ (BOOL)record:(TrackDefinition *)definition
-         index:(NSInteger)index
-           dir:(NSURL *)dir
-       seconds:(double)seconds
-          size:(CGSize)size
-           fps:(int32_t)fps
-         error:(NSError *_Nullable *_Nullable)error;
 @end
 
 NS_ASSUME_NONNULL_END

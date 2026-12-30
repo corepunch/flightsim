@@ -1,10 +1,10 @@
 #import "../Racing.h"
 #import "../../../../sources/app/App.h"
+#import "Common.h"
 
 @implementation GameViewController {
     RaceConfig *_config;
     RaceGameAudio *_audio;
-    SCNView *_scnView;
     MobileGameSurface *_surface;
     GameScene *_gameScene;
     HUDView *_hud;
@@ -77,9 +77,8 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UI.ink;
-    _scnView = _menuRoot.gameView;
     _surface = _menuRoot.surface;
-    UIView *display = _surface ?: (UIView *)_scnView;
+    UIView *display = _surface;
     id<MTLCommandQueue> queue = _surface.worldRenderer.commandQueue;
     // The track owns the entire window. Only the HUD uses display safe-area
     // insets; those must never reduce the race render area.
@@ -130,7 +129,21 @@
 #if ARCLINE_LIVE_CAPTURE
         if (debugDriver.integerValue == GameSceneDebugDriverFilming && debugDriver) [scene restart];
 #endif
-        dispatch_async(dispatch_get_main_queue(), ^{ [weak installScene:scene]; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            GameViewController *controller = weak;
+            if (!controller) return;
+            if (scene) {
+                [controller installScene:scene];
+            } else {
+                UIViewController *menu = controller->_menuRoot;
+                [controller quit];
+                UIAlertController *notice = [UIAlertController alertControllerWithTitle:L10n(@"arcline.race_renderer_failed.title")
+                    message:L10n(@"arcline.race_renderer_failed.message")
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [notice addAction:[UIAlertAction actionWithTitle:L10n(@"arcline.ok") style:UIAlertActionStyleDefault handler:nil]];
+                [menu presentViewController:notice animated:YES completion:nil];
+            }
+        });
     });
 }
 #if TARGET_OS_TV
@@ -147,13 +160,8 @@
     _surface.worldScene = scene.worldScene;
     _surface.worldRenderer.scene = scene.scene;
     _surface.worldRenderer.pointOfView = scene.cameraNode;
-    _scnView.scene = scene.scene;
     _menuRoot.race = scene;
-    _scnView.pointOfView = scene.cameraNode;
     _surface.playing = YES;
-    _scnView.playing = YES;
-    _scnView.antialiasingMode = SCNAntialiasingModeNone;
-    _scnView.rendersContinuously = YES;
     _hud = [[HUDView alloc] initWithFrame:self.view.bounds];
 #if TARGET_OS_TV
     RaceLayoutTVView(_hud, self.view);
@@ -507,13 +515,8 @@
     _surface.worldRenderer.scene = nil;
     _surface.worldScene = nil;
     [_surface removeFromSuperview];
-    _scnView.playing = NO;
-    _scnView.rendersContinuously = NO;
     _menuRoot.race = nil;
     _menuRoot.driver = nil;
-    _scnView.pointOfView = nil;
-    _scnView.scene = nil;
-    [_scnView removeFromSuperview];
     UIViewController *menu = _menuRoot;
     _menuRoot = nil;
     window.rootViewController = menu;
@@ -524,8 +527,6 @@
     _gameScene.controls = CarInputMake(0, 0, 0, NO);
     [_gameScene setActive:!value];
     _surface.playing = !value;
-    _scnView.playing = !value;
-    _scnView.rendersContinuously = !value;
     [self updateRaceControls];
 }
 - (void)appInactive {
@@ -540,8 +541,6 @@
 - (void)appActive {
     if (_gameScene && !_paused) {
         _surface.playing = YES;
-        _scnView.playing = YES;
-        _scnView.rendersContinuously = YES;
     }
     if (_gameScene && !self.online && _pauseButton.hidden)
         [self setPaused:NO];

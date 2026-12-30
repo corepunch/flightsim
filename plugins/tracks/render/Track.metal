@@ -137,7 +137,7 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
         float spot=beam*smoothstep(.73f,.84f,axis)*saturate(-dot(dir,n))*saturate(1-d2/(95*95));
         result+=albedo*(float3(.75f,.91f,1)*spot*min(36.f,3000/d2));
     }
-    float fog=smoothstep(f.atmosphere.x,f.atmosphere.y,length(view));
+    float fog=smoothstep(f.atmosphere.x,f.atmosphere.y,length(view))*f.horizon.w;
     return half4(half3(mix(result,f.horizon.xyz,fog)),1);
 }
 
@@ -249,7 +249,7 @@ fragment Highlights trackHighlights(Screen in [[stage_in]], constant Frame &f [[
     // Resolve rain haze once against the final depth, including cars and the
     // skyline. Keep the chase camera and nearby road outside the mist.
     float haze=max(0.f,z-18.f)*.0085f;
-    half mist=half(f.atmosphere.z*.73f*haze*haze/(1+haze*haze));
+    half mist=half(f.atmosphere.z*f.horizon.w*.73f*haze*haze/(1+haze*haze));
     half3 air=weatherSky(half3(f.horizon.rgb),1)*.84h+half3(.048h,.062h,.08h);
     half3 light=mix(bright*.042h,air,mist);
     return {half4(light,mist),depth};

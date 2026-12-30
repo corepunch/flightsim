@@ -1,0 +1,7 @@
+{
+  "strings": {
+    "arcline.race_renderer_failed.title": "Unable to Start Race",
+    "arcline.race_renderer_failed.message": "The circuit renderer could not be initialized. Please try again.",
+    "arcline.ok": "OK"
+  }
+}

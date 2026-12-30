@@ -17,8 +17,7 @@ mode to include two views of the selected car.
 The iOS and tvOS packager compiles `plugins/tracks/render/Track.metal` for
 the selected OS and simulator or device target. In a live race, look for
 `Circuit stencil shadows` and `Metal circuit ready` in the log. The first
-reports the static volume count and uploaded payload bytes. The offline
-recorder uses the scene path.
+reports the static volume count and uploaded payload bytes. The offline recorder uses the same Metal world and SceneKit actor passes.
 
 Run `make -f plugins/Checks.mk mesh` at the repository root for hull closure,
 seam welding, silhouette winding, moving instances and index widths. For a
@@ -38,8 +37,7 @@ at 60 Hz. Both frame counts are capped at 3600. Repeat with
 `-raceWeather rain` and keep screen recording off during both samples.
 The final footprint, live heap and Metal allocation readings overlap.
 Some simulators do not report Metal allocations. Launch the same build with
-`-trackSSR NO` to isolate the reflection pass or with `-legacyTrack YES`
-to compare the SceneKit course on the same display surface. Keep display
+`-trackSSR NO` to isolate the reflection pass on the same display surface. Keep display
 size and route fixed. Update and encoding time includes drawable waits.
 The GPU interval covers the display command buffer. A zero timed count
 means timestamps were unavailable. Use a device to measure shipping performance.
