@@ -175,8 +175,104 @@ static void CheckIndexOwnership(void) {
     assert(copy.length==large.length && !fresh.allObjects.count && copy!=large);
 }
 
+// The volume uploader needs only length and contents. Inspect its actual
+// packed bytes without creating a graphics device in the headless checks.
+@interface MeshVolumeTestStorage : NSObject
+@property(nonatomic, readonly) NSMutableData *data;
+- (instancetype)initWithLength:(NSUInteger)length;
+- (NSUInteger)length;
+- (void *)contents;
+@end
+
+@implementation MeshVolumeTestStorage
+- (instancetype)initWithLength:(NSUInteger)length {
+    if ((self = [super init])) _data = [NSMutableData dataWithLength:length];
+    return self;
+}
+- (NSUInteger)length { return _data.length; }
+- (void *)contents { return _data.mutableBytes; }
+@end
+
+static void CheckShadowVolumes(void) {
+    const simd_float3 points[] = {
+        {0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1},
+        {0, 1, 0}, {1, 1, 0}, {1, 1, 1}, {0, 1, 1},
+    };
+    const MeshShadowFace faces[] = {
+        {4, 7, 6}, {4, 6, 5}, {0, 1, 2}, {0, 2, 3},
+        {0, 4, 5}, {0, 5, 1}, {3, 2, 6}, {3, 6, 7},
+        {0, 3, 7}, {0, 7, 4}, {1, 5, 6}, {1, 6, 2},
+    };
+    MeshShadowHull *sheet = [MeshShadowHull points:points count:8 faces:faces count:1 closed:NO];
+    MeshShadowHull *cube = [MeshShadowHull points:points count:8 faces:faces count:12 closed:YES];
+    assert(sheet && cube);
+    assert(![MeshShadowHull points:points count:8 faces:faces count:11 closed:YES]);
+    const MeshShadowFace badIndex[] = {{0, 1, 8}};
+    const MeshShadowFace degenerate[] = {{0, 1, 1}};
+    assert(![MeshShadowHull points:points count:8 faces:badIndex count:1 closed:NO]);
+    assert(![MeshShadowHull points:points count:8 faces:degenerate count:1 closed:YES]);
+
+    MeshShadowBatch *batch = [[MeshShadowBatch alloc] initWithSun:(simd_float3){0, 1, 0}];
+    [batch add:sheet transform:matrix_identity_float4x4];
+    assert(batch.vertexCount == 3 && batch.isClosed);
+    __block MeshVolumeTestStorage *storage;
+    MeshShadowAllocate allocate = ^id<MTLBuffer>(NSUInteger length) {
+        storage = [[MeshVolumeTestStorage alloc] initWithLength:length];
+        return (id<MTLBuffer>)storage;
+    };
+    MeshSunVolume *volume = [batch upload:allocate];
+    const uint16_t expected[] = {
+        0, 2, 4, 1, 5, 3,
+        2, 0, 1, 2, 1, 3,
+        4, 2, 3, 4, 3, 5,
+        0, 4, 5, 0, 5, 1,
+    };
+    const NSUInteger packedPositions = 3 * 3 * sizeof(float);
+    assert(volume.triangles == 8 && volume.bufferByteCount == packedPositions + sizeof(expected));
+    assert(memcmp((const uint8_t *)storage.data.bytes + packedPositions, expected, sizeof(expected)) == 0);
+
+    [batch reset];
+    assert(batch.vertexCount == 0 && !batch.isClosed && ![batch upload:allocate]);
+    [batch add:cube transform:matrix_identity_float4x4];
+    assert(batch.vertexCount == 4 && batch.isClosed && [batch upload:allocate].triangles == 12);
+
+    simd_float4x4 pose = matrix_identity_float4x4;
+    pose.columns[0] = (simd_float4){0, 1, 0, 0};
+    pose.columns[1] = (simd_float4){-1, 0, 0, 0};
+    pose.columns[3] = (simd_float4){5, 2, 3, 1};
+    [batch add:cube transform:pose];
+    volume = [batch upload:allocate];
+    assert(batch.vertexCount == 8 && batch.isClosed && volume.triangles == 24);
+    const float (*positions)[3] = storage.data.bytes;
+    assert(positions[4][0] == 5 && fabsf(positions[4][1] - 2.99f) < 1e-5f && positions[4][2] == 3);
+
+    const simd_float3 splitPoints[] = {
+        {0, 0, 0}, {0, 0, 1}, {1, 0, 1},
+        {-0.0f, 0, 0}, {1, -0.0f, 1}, {1, 0, 0},
+    };
+    const MeshShadowFace splitFaces[] = {{0, 1, 2}, {3, 4, 5}};
+    MeshShadowHull *quad = [MeshShadowHull weldedPoints:splitPoints count:6 faces:splitFaces count:2];
+    assert(quad && ![MeshShadowHull weldedPoints:splitPoints count:6 faces:badIndex count:1]);
+    [batch reset];
+    [batch add:quad transform:matrix_identity_float4x4];
+    assert(batch.vertexCount == 4 && batch.isClosed && [batch upload:allocate].triangles == 12);
+
+    [batch reset];
+    for (NSUInteger i = 0; i < 10923; i++) [batch add:sheet transform:matrix_identity_float4x4];
+    volume = [batch upload:allocate];
+    assert(batch.vertexCount == 32769 && batch.isClosed && volume.triangles == 10923 * 8);
+    assert(volume.bufferByteCount == batch.vertexCount * 12 + volume.triangles * 3 * sizeof(uint32_t));
+
+    [batch resetWithSun:(simd_float3){0, -1, 0}];
+    [batch add:sheet transform:matrix_identity_float4x4];
+    assert(batch.vertexCount == 0 && !batch.isClosed && ![batch upload:allocate]);
+    [batch add:cube transform:matrix_identity_float4x4];
+    assert(batch.vertexCount == 4 && batch.isClosed && [batch upload:allocate].triangles == 12);
+}
+
 int main(void) {
     @autoreleasepool {
+        CheckShadowVolumes();
         CheckWheelProfile();
         CheckTexturedWheels();
         CheckInterleavedSources();

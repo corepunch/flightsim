@@ -18,6 +18,40 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)copyPosedJointPositions:(simd_float3 *)positions capacity:(NSUInteger)capacity;
 @end
 
+// MARK: - Directional shadow volumes
+
+typedef struct { uint16_t a, b, c; } MeshShadowFace;
+typedef id<MTLBuffer> _Nullable (^MeshShadowAllocate)(NSUInteger length);
+
+@interface MeshShadowHull : NSObject
+// Copies position-only topology. A sealed hull requires opposite half-edges
+// at every seam. An open sheet may also have boundary edges.
++ (nullable instancetype)points:(const simd_float3 *)points count:(NSUInteger)pointCount
+                         faces:(const MeshShadowFace *)faces count:(NSUInteger)faceCount
+                        closed:(BOOL)closed;
+// Welds exact XYZ positions across static render seams before finding edges.
++ (nullable instancetype)weldedPoints:(const simd_float3 *)points count:(NSUInteger)pointCount
+                               faces:(const MeshShadowFace *)faces count:(NSUInteger)faceCount;
+@end
+
+@interface MeshSunVolume : NSObject
+@property(nonatomic, readonly) NSUInteger bufferByteCount, triangles;
+// Binds packed float3 positions at buffer index 0. Index bit 0 selects
+// the far endpoint in the caller's extrusion shader.
+- (void)draw:(id<MTLRenderCommandEncoder>)encoder;
+@end
+
+@interface MeshShadowBatch : NSObject
+@property(nonatomic, readonly) NSUInteger vertexCount;
+- (instancetype)initWithSun:(simd_float3)sun;
+- (void)reset;
+- (void)resetWithSun:(simd_float3)sun;
+- (void)add:(MeshShadowHull *)hull transform:(simd_float4x4)transform;
+- (BOOL)isClosed;
+// The allocator supplies CPU-writable storage for this upload.
+- (nullable MeshSunVolume *)upload:(MeshShadowAllocate)allocate;
+@end
+
 // MARK: - Opaque constant surfaces
 
 // A page shares one material across immutable geometry. Vertex color.xyz
