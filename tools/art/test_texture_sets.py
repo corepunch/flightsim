@@ -42,7 +42,7 @@ class TextureSets(unittest.TestCase):
         self.assertEqual(set(assets), {'indigo.png', 'bronze.png', 'service.png'})
         for path in assets.values():
             with Image.open(path) as image:
-                self.assertEqual((image.size, image.mode), ((128, 128), 'RGB'))
+                self.assertEqual((image.size, image.mode), ((256, 256), 'RGB'))
                 image.verify()
 
     def test_meridian_signs(self):

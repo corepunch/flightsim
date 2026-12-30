@@ -311,9 +311,11 @@ static SCNMaterial *PaintedMaterial(NSString *file, BOOL tiled) {
         material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
         material.diffuse.contentsTransform = SCNMatrix4MakeScale(1.f / 48, 1.f / 48, 1);
     }
-    material.diffuse.magnificationFilter = SCNFilterModeNearest;
-    material.diffuse.minificationFilter = SCNFilterModeNearest;
-    material.diffuse.mipFilter = SCNFilterModeNearest;
+    // Blend the repeating facade maps while keeping the sign atlas cells crisp.
+    SCNFilterMode filter = tiled ? SCNFilterModeLinear : SCNFilterModeNearest;
+    material.diffuse.magnificationFilter = filter;
+    material.diffuse.minificationFilter = filter;
+    material.diffuse.mipFilter = filter;
     material.diffuse.maxAnisotropy = 1;
     return material;
 }
