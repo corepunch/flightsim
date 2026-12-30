@@ -47,7 +47,7 @@ static BOOL Visible(const LCShadowView *view,simd_float3 low,simd_float3 high,si
     _people=_vehicles=nil;
 }
 
-- (void)pose:(id<MeshShadowPose>)provider node:(SCNNode *)node {
+- (void)pose:(id<MeshShadowPose>)provider transform:(simd_float4x4)transform {
     NSArray<NSString *> *names=provider.posedJointNames;
     NSUInteger count=names.count;
     if (!count || count>UINT16_MAX) return;
@@ -55,7 +55,6 @@ static BOOL Visible(const LCShadowView *view,simd_float3 low,simd_float3 high,si
     simd_float3 *joints=_jointScratch.mutableBytes;
     if (![provider copyPosedJointPositions:joints capacity:count]) return;
     // The provider already converted joint positions to actor metres.
-    simd_float4x4 transform=node.simdWorldTransform;
     for (unsigned j=0;j<3;j++) {
         float scale=simd_length(transform.columns[j].xyz);
         if (!(scale>0)) return;
@@ -79,20 +78,13 @@ static BOOL Visible(const LCShadowView *view,simd_float3 low,simd_float3 high,si
     _personCount++;
 }
 
-- (uint32_t)addNode:(SCNNode *)node {
-    id<MeshShadowPose> provider=MeshShadowPoseForNode(node);
-    if (provider) {
-        [self pose:provider node:node];
-        return LCShadowPerson;
-    }
-    NSData *positions=MeshShadowPositions(node);
-    if (!positions) return 0;
+- (void)vehicle:(NSData *)positions faces:(NSData *)faces transform:(simd_float4x4)transform {
+    if (!positions) return;
     LCModelHull *hull=[_vehicleMeshes objectForKey:positions];
     if (!hull) {
-        NSData *faces=MeshShadowFaces(node);
         const simd_float3 *points=positions.bytes;
         NSUInteger n=positions.length/sizeof(*points);
-        if (!n || positions.length%sizeof(*points) || !faces.length || faces.length%sizeof(RCFace)) return 0;
+        if (!n || positions.length%sizeof(*points) || !faces.length || faces.length%sizeof(RCFace)) return;
         hull=[LCModelHull new];
         hull->low=hull->high=points[0];
         for (NSUInteger i=1;i<n;i++) {
@@ -102,12 +94,10 @@ static BOOL Visible(const LCShadowView *view,simd_float3 low,simd_float3 high,si
         hull->mesh=[RCShadowMesh points:points count:n faces:faces.bytes count:faces.length/sizeof(RCFace) closed:YES];
         [_vehicleMeshes setObject:hull forKey:positions];
     }
-    simd_float4x4 transform=node.simdWorldTransform;
     if (Visible(&_view,hull->low,hull->high,transform)) {
         [_vehicleBatch add:hull->mesh transform:transform];
         _vehicleCount++;
     }
-    return LCShadowVehicle;
 }
 
 - (void)finish:(RCShadowAllocate)allocate {

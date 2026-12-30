@@ -2,89 +2,164 @@
 #import "../../../games/harbor-district/cgame/HCharacterVisual.h"
 #import "Common.h"
 #import "../metal/CityMetal.h"
-#import "../../mesh/Mesh.h"
-#import <QuartzCore/QuartzCore.h>
+#import "../../character-pack/SkeletalLocalCharacterPack.h"
 #include <string.h>
 
-static void SetFixtureActorShadowHull(SCNNode *node,float height,float radius) {
-    static NSData *positions,*faces;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        simd_float3 points[18];
-        RCFace triangles[32];
-        for(unsigned i=0;i<8;i++) {
-            float a=(float)(2*M_PI*i/8);
-            points[i]=(simd_float3){radius*cosf(a),-height*.5f,radius*sinf(a)};
-            points[i+8]=(simd_float3){radius*cosf(a),height*.5f,radius*sinf(a)};
-        }
-        points[16]=(simd_float3){0,-height*.5f,0};
-        points[17]=(simd_float3){0,height*.5f,0};
-        for(unsigned i=0;i<8;i++) {
-            uint16_t j=(i+1)%8;
-            triangles[4*i]=(RCFace){16,(uint16_t)i,j};
-            triangles[4*i+1]=(RCFace){17,(uint16_t)(8+j),(uint16_t)(8+i)};
-            triangles[4*i+2]=(RCFace){(uint16_t)i,(uint16_t)(8+i),j};
-            triangles[4*i+3]=(RCFace){j,(uint16_t)(8+i),(uint16_t)(8+j)};
-        }
-        positions=[NSData dataWithBytes:points length:sizeof(points)];
-        faces=[NSData dataWithBytes:triangles length:sizeof(triangles)];
-    });
-    MeshSetShadowHull(node,positions,faces);
-}
+enum { CapsuleSides=8, CapsuleRings=4, CapsuleVertices=CapsuleSides*CapsuleRings+2,
+       CapsuleIndices=(CapsuleRings-1)*CapsuleSides*6+CapsuleSides*6 };
+static const float CapsuleHeight=1.75f,CapsuleRadius=.22f;
 
-// The lamp test needs moving occluders at the gameplay anchors. A shared
-// opaque capsule keeps those occluders in both renders without any skin data.
-@interface ShadowActor : NSObject <HCharacterVisual>
-@property(nonatomic,strong) SCNCapsule *shape;
-@property(nonatomic,strong) SCNNode *node;
+typedef struct { float position[3],normal[3]; } FixtureVertex;
+typedef struct { float uv[2];uint8_t rgba[4]; } FixtureUV;
+_Static_assert(sizeof(FixtureVertex)==24 && sizeof(FixtureUV)==12,"Fixture actor vertex layout");
+
+@interface ShadowElement : SkeletalLocalDrawElement
+- (instancetype)initWithIndices:(NSData *)indices;
 @end
-@implementation ShadowActor
-- (float)presentationHeight { return (float)_shape.height; }
-- (BOOL)resumePresentation {
-    if (!_node) {
-        _node = [SCNNode nodeWithGeometry:_shape];
-        _node.simdPosition = (simd_float3){0,self.presentationHeight*.5f,0};
-        _node.castsShadow = YES;
-        SetFixtureActorShadowHull(_node,self.presentationHeight,.22f);
+
+@implementation ShadowElement {
+    NSData *_fixtureIndices;
+}
+- (instancetype)initWithIndices:(NSData *)indices {
+    if ((self=[super init])) _fixtureIndices=indices;
+    return self;
+}
+- (NSData *)indices { return _fixtureIndices; }
+- (NSUInteger)indexCount { return _fixtureIndices.length/sizeof(uint16_t); }
+- (simd_float4)baseColor { return (simd_float4){1,1,1,1}; }
+@end
+
+// The two captures share rigid gameplay-anchor occluders when a private
+// character pack is unavailable. Their fixed pose exercises the same walker
+// shadow proxy and direct-draw submission as the production pack.
+@interface ShadowDrawData : SkeletalLocalDirectDrawData <MeshShadowPose>
+- (instancetype)initWithDevice:(id<MTLDevice>)device;
+@end
+
+@implementation ShadowDrawData {
+    id<MTLBuffer> _capsule;
+    NSData *_attributes;
+    NSArray<SkeletalLocalDrawElement *> *_draws;
+    NSArray<NSString *> *_joints;
+}
+- (instancetype)initWithDevice:(id<MTLDevice>)device {
+    if (!(self=[super init])) return nil;
+    FixtureVertex vertices[CapsuleVertices]={0};
+    FixtureUV attributes[CapsuleVertices]={0};
+    uint16_t indices[CapsuleIndices];
+    const float diagonal=.7071067812f;
+    const float depth[]={diagonal,1,1,diagonal};
+    const float normalY[]={-diagonal,0,0,diagonal};
+    const float elevation[]={CapsuleRadius*(1-diagonal),CapsuleRadius,
+                            CapsuleHeight-CapsuleRadius,CapsuleHeight-CapsuleRadius*(1-diagonal)};
+    NSUInteger count=0;
+    for (unsigned ring=0;ring<CapsuleRings;ring++) {
+        for (unsigned side=0;side<CapsuleSides;side++) {
+            float angle=(float)(2*M_PI*side/CapsuleSides);
+            float nx=depth[ring]*cosf(angle),nz=depth[ring]*sinf(angle);
+            unsigned i=ring*CapsuleSides+side;
+            vertices[i]=(FixtureVertex){{CapsuleRadius*nx,elevation[ring],CapsuleRadius*nz},{nx,normalY[ring],nz}};
+            if (ring<CapsuleRings-1) {
+                unsigned next=ring*CapsuleSides+(side+1)%CapsuleSides;
+                uint16_t face[]={i,i+CapsuleSides,next,next,i+CapsuleSides,next+CapsuleSides};
+                memcpy(indices+count,face,sizeof face);
+                count+=6;
+            }
+        }
     }
+    const unsigned bottom=CapsuleVertices-2,top=CapsuleVertices-1;
+    const unsigned high=(CapsuleRings-1)*CapsuleSides;
+    vertices[bottom]=(FixtureVertex){{0,0,0},{0,-1,0}};
+    vertices[top]=(FixtureVertex){{0,CapsuleHeight,0},{0,1,0}};
+    for (unsigned i=0;i<CapsuleSides;i++) {
+        unsigned next=(i+1)%CapsuleSides;
+        uint16_t cap[]={bottom,i,next,top,high+next,high+i};
+        memcpy(indices+count,cap,sizeof cap);
+        count+=6;
+    }
+    NSAssert(count==CapsuleIndices,@"Fixture capsule topology");
+    for (unsigned i=0;i<CapsuleVertices;i++) memset(attributes[i].rgba,255,sizeof attributes[i].rgba);
+    _capsule=[device newBufferWithBytes:vertices length:sizeof vertices options:MTLResourceStorageModeShared];
+    if (!_capsule) return nil;
+    _attributes=[NSData dataWithBytes:attributes length:sizeof attributes];
+    _draws=@[[[ShadowElement alloc] initWithIndices:[NSData dataWithBytes:indices length:sizeof indices]]];
+    _joints=@[@"Hips",@"Spine",@"Spine2",@"Neck",@"Head",@"HeadTop_End",
+              @"LeftArm",@"LeftForeArm",@"LeftHand",@"LeftHandMiddle4",
+              @"LeftUpLeg",@"LeftLeg",@"LeftFoot",@"LeftToeBase",@"LeftToe_End",
+              @"RightArm",@"RightForeArm",@"RightHand",@"RightHandMiddle4",
+              @"RightUpLeg",@"RightLeg",@"RightFoot",@"RightToeBase",@"RightToe_End"];
+    return self;
+}
+- (id<MTLBuffer>)vertexBuffer { return _capsule; }
+- (NSUInteger)vertexCount { return CapsuleVertices; }
+- (NSData *)staticVertexData { return _attributes; }
+- (NSUInteger)staticVertexStride { return sizeof(FixtureUV); }
+- (BOOL)colorsAreUnorm8 { return YES; }
+- (NSArray<SkeletalLocalDrawElement *> *)elements { return _draws; }
+- (NSData *)worldPose { return NSData.data; }
+- (double)scale { return 1; }
+- (id<MeshShadowPose>)shadowPose { return self; }
+- (NSArray<NSString *> *)posedJointNames { return _joints; }
+- (BOOL)copyPosedJointPositions:(simd_float3 *)positions capacity:(NSUInteger)capacity {
+    static const simd_float3 joints[]={
+        {0,.90,0},{0,1.08,0},{0,1.30,0},{0,1.48,0},{0,1.59,0},{0,1.75,0},
+        {-.14,1.37,0},{-.18,1.13,.01},{-.18,.92,.02},{-.18,.83,.03},
+        {-.085,.84,0},{-.085,.48,0},{-.085,.09,0},{-.085,.035,.075},{-.085,.025,.13},
+        {.14,1.37,0},{.18,1.13,.01},{.18,.92,.02},{.18,.83,.03},
+        {.085,.84,0},{.085,.48,0},{.085,.09,0},{.085,.035,.075},{.085,.025,.13},
+    };
+    if (capacity<sizeof joints/sizeof joints[0]) return NO;
+    memcpy(positions,joints,sizeof joints);
     return YES;
 }
-- (BOOL)suspendPresentation { [_node removeFromParentNode]; _node = nil; return YES; }
-- (void)setVisible:(BOOL)visible { _node.hidden = !visible; }
-- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
-    // Rigid actors follow the parent transform for every action.
-    return YES;
+@end
+
+@interface ShadowActor : NSObject <HCharacterVisual>
+@property(nonatomic,strong) ShadowDrawData *fixture;
+@end
+
+@implementation ShadowActor {
+    BOOL _presented;
 }
+- (SCNNode *)node { return nil; }
+- (SkeletalLocalDirectDrawData *)directDrawData { return _presented ? _fixture : nil; }
+- (float)presentationHeight { return CapsuleHeight; }
+- (BOOL)resumePresentation { _presented=YES; return YES; }
+- (BOOL)suspendPresentation { _presented=NO; return YES; }
+- (void)setVisible:(BOOL)visible {}
+- (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt { return YES; }
 - (int)footContacts { return 0; }
 - (double)verticalMotionDuration:(NSString *)semantic { return 0; }
 - (NSDictionary *)animationReceipt { return @{}; }
-- (NSArray<SCNMaterial *> *)materialInstances { return _shape.materials; }
+- (NSArray<SCNMaterial *> *)materialInstances { return nil; }
 @end
 
 @interface ShadowActors : NSObject <HCharacterVisualSource>
 @end
+
 @implementation ShadowActors {
-    SCNCapsule *_shape;
+    ShadowDrawData *_fixture;
 }
-- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue { return YES; }
+- (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue {
+    if (!_fixture) _fixture=[[ShadowDrawData alloc] initWithDevice:queue.device];
+    return _fixture!=nil;
+}
 - (void)commitSkinning {}
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                 clothVariant:(NSUInteger)variant presented:(BOOL)presented {
-    if (!_shape) {
-        _shape = [SCNCapsule capsuleWithCapRadius:.22 height:1.75];
-        _shape.radialSegmentCount = 8;
-        _shape.capSegmentCount = 2;
-        _shape.heightSegmentCount = 1;
-    }
-    ShadowActor *actor = [ShadowActor new];
-    actor.shape = _shape;
+    return nil;
+}
+- (id<HCharacterVisual>)directCharacterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
+                                      clothVariant:(NSUInteger)variant presented:(BOOL)presented {
+    ShadowActor *actor=[ShadowActor new];
+    actor.fixture=_fixture;
     if (presented) [actor resumePresentation];
     return actor;
 }
 @end
 
-static double Render(WorldScene *worldScene,SCNRenderer *r,id<MTLCommandQueue> queue,
-                     id<MTLTexture> tex,id<MTLTexture> depth,float time,void *bytes) {
+static double Render(WorldScene *worldScene,id<MTLCommandQueue> queue,
+                     id<MTLTexture> tex,id<MTLTexture> depth,void *bytes) {
     MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
     pass.colorAttachments[0].texture=tex;
     pass.colorAttachments[0].loadAction=MTLLoadActionClear;
@@ -94,15 +169,23 @@ static double Render(WorldScene *worldScene,SCNRenderer *r,id<MTLCommandQueue> q
     pass.depthAttachment.storeAction=MTLStoreActionStore;
     pass.depthAttachment.clearDepth=0;
     id<MTLCommandBuffer> cb=queue.commandBuffer;
-    [worldScene renderAtTime:time renderer:r bounds:CGRectMake(0,0,tex.width,tex.height)
+    [worldScene renderAtTime:1 renderer:nil bounds:CGRectMake(0,0,tex.width,tex.height)
                     commands:cb pass:pass];
     [cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"No frame");
     [tex getBytes:bytes bytesPerRow:4*tex.width fromRegion:MTLRegionMake2D(0,0,tex.width,tex.height) mipmapLevel:0];
     return (cb.GPUEndTime-cb.GPUStartTime)*1000;
 }
-static simd_float2 Project(SCNNode*cam,simd_float3 p,int w,int h) {
-    simd_float4 local=simd_mul(simd_inverse(cam.simdWorldTransform),(simd_float4){p.x,p.y,p.z,1});
-    float t=tanf(cam.camera.fieldOfView*M_PI/360),a=w/(float)h;
+static simd_float4x4 ObliquePose(simd_float3 eye,simd_float3 target) {
+    simd_float3 back=simd_normalize(eye-target);
+    simd_float3 right=simd_normalize((simd_float3){back.z,0,-back.x});
+    return (simd_float4x4){.columns={
+        simd_make_float4(right,0),simd_make_float4(simd_cross(back,right),0),
+        simd_make_float4(back,0),simd_make_float4(eye,1)}};
+}
+
+static simd_float2 Project(simd_float4x4 view,float tangent,simd_float3 p,int w,int h) {
+    simd_float4 local=simd_mul(view,simd_make_float4(p,1));
+    float t=tangent,a=w/(float)h;
     return (simd_float2){w*.5f*(1+local.x/(-local.z*t*a))-.5f,h*.5f*(1-local.y/(-local.z*t))-.5f};
 }
 // Intersect the actual sloping street, preserving the fixture's sidewalk offset.
@@ -122,9 +205,11 @@ static simd_float3 Receiver(id<HCity> city,simd_float3 foot,simd_float3 ray,floa
 
 // Read the actual caster contribution, not the darkness of a photo texture.
 // Project the mid-shaft onto the ground and sample a narrow band along it.
-static float ShaftContrast(SCNNode *camera,simd_float3 first,simd_float3 last,
+static float ShaftContrast(HRenderer *renderer,simd_float3 first,simd_float3 last,
                           const uint8_t *lit,const uint8_t *control,int w,int h) {
-    simd_float2 start=Project(camera,first,w,h),end=Project(camera,last,w,h);
+    simd_float4x4 view=simd_inverse(renderer.streetCamera);
+    float halfFOV=tanf(renderer.streetVerticalFOV*((float)M_PI/360));
+    simd_float2 start=Project(view,halfFOV,first,w,h),end=Project(view,halfFOV,last,w,h);
     simd_float2 tangent=simd_normalize(end-start),normal={-tangent.y,tangent.x};
     float total=0;
     for(int k=0;k<24;k++){
@@ -167,30 +252,22 @@ static LCFixture *NearestStreetLamp(LCCityMap *city,simd_float2 anchor) {
 @property(nonatomic,strong) HWorld *world;
 @property(nonatomic,strong) WorldScene *worldScene;
 @property(nonatomic,strong) HRenderer *view;
-@property(nonatomic,strong) SCNRenderer *sceneRenderer;
 @end
 @implementation ShadowHarness @end
 
 static ShadowHarness *MakeHarness(NSURL *map,id<MTLDevice> device,id<MTLCommandQueue> queue,BOOL fixtureActors) {
     ShadowHarness *h=[ShadowHarness new];
     h.world=ReviewWorld(map);
-    SCNScene *scene=SCNScene.scene;
-    SCNNode *camera=[SCNNode node];
-    [scene.rootNode addChildNode:camera];
-    h.worldScene=[[WorldScene alloc]initWithParent:scene.rootNode device:device];
+    h.worldScene=[[WorldScene alloc]initWithParent:nil device:device];
     h.worldScene.supportsWorldPass=YES;
     h.worldScene.commandQueue=queue;
     h.view=fixtureActors
-        ? [[HRenderer alloc]initWithWorld:h.world scene:scene camera:camera parent:scene.rootNode
+        ? [[HRenderer alloc]initWithWorld:h.world scene:nil camera:nil parent:nil
                               worldScene:h.worldScene characters:[ShadowActors new]]
-        : [[HRenderer alloc]initWithWorld:h.world scene:scene camera:camera parent:scene.rootNode worldScene:h.worldScene];
+        : [[HRenderer alloc]initWithWorld:h.world scene:nil camera:nil parent:nil worldScene:h.worldScene];
     ReviewRequire(h.view!=nil,@"Cannot initialize a production Metal city shadow world");
-    ReviewRequire([h.worldScene.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)],
-                  @"The production Metal city world pass is unavailable");
-    h.sceneRenderer=[SCNRenderer rendererWithDevice:device options:nil];
-    h.sceneRenderer.scene=h.view.scene;
-    h.sceneRenderer.pointOfView=h.view.camera;
-    h.sceneRenderer.usesReverseZ=YES;
+    ReviewRequire(h.worldScene.rendersCompleteFrame && !h.view.scene && !h.view.camera,
+                  @"The production Metal city frame is unavailable");
     return h;
 }
 
@@ -313,15 +390,15 @@ int main(int argc,char **argv){@autoreleasepool{
                           @"Cannot allocate the Metal shadow review targets");
             NSMutableData *litPixels=[NSMutableData dataWithLength:w*h*4];
             NSMutableData *controlPixels=[NSMutableData dataWithLength:w*h*4];
-            SCNNode *sun=[lit.view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
-            SCNNode *controlSun=[control.view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
-            ReviewRequire(sun&&controlSun&&sun.simdWorldFront.y<-.5f&&
-                          simd_distance(sun.simdWorldFront,controlSun.simdWorldFront)<1e-5f,
+            id<HCityPresentation> lighting=(id<HCityPresentation>)lit.worldScene.renderer;
+            id<HCityPresentation> controlLighting=(id<HCityPresentation>)control.worldScene.renderer;
+            simd_float3 ray=lighting.shadowDirection;
+            ReviewRequire(ray.y<-.5f && simd_distance(ray,controlLighting.shadowDirection)<1e-5f,
                           @"Expected matched daytime sun");
-            puts("Production Metal world pass, packed fixture shadow control");fflush(stdout);
+            puts("Production Metal frame, packed fixture shadow control");fflush(stdout);
 
             for(int route=obliqueOnly?1:0;route<2;route++)@autoreleasepool {
-                simd_float3 foot=lamps[route].position,ray=sun.simdWorldFront;
+                simd_float3 foot=lamps[route].position;
                 simd_float3 first=Receiver(lit.world.city,foot,ray,.85f);
                 simd_float3 last=Receiver(lit.world.city,foot,ray,2.35f);
                 [lit.world.player enter:HActivityOnFoot vehicle:nil at:anchors[route]];
@@ -335,34 +412,33 @@ int main(int argc,char **argv){@autoreleasepool{
                         // including the player briefly occluding part of the footprint.
                         simd_float2 position=foot.xz+(simd_float2){-5.5f+f*.14f,1};
                         lit.world.player.position=control.world.player.position=position;
-                        [lit.view updateWorld:lit.world dt:0 viewport:vp];
-                        [control.view updateWorld:control.world dt:0 viewport:vp];
+                        [lit.view publishWorld:lit.world dt:0 viewport:vp cameraPose:NULL];
+                        [control.view publishWorld:control.world dt:0 viewport:vp cameraPose:NULL];
                     } else {
                         // Independent downtown pole, viewing the same receiver on a moving
                         // oblique camera rather than the axis-aligned gameplay route.
                         simd_float3 eye=foot+(simd_float3){-8+f*.065f,3.8,4.0f+f*.035f};
-                        lit.view.camera.simdPosition=eye;
-                        [lit.view.camera simdLookAt:foot+(simd_float3){1,.3,1}
-                                                  up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
-                        simd_float4x4 pose=lit.view.camera.simdTransform;
-                        control.view.camera.simdTransform=pose;
+                        simd_float4x4 pose=ObliquePose(eye,foot+(simd_float3){1,.3,1});
                         simd_float2 player=eye.xz-(simd_float2){2,0};
                         lit.world.player.position=control.world.player.position=player;
-                        [lit.view updateWorld:lit.world dt:0 viewport:vp cameraPose:&pose];
-                        [control.view updateWorld:control.world dt:0 viewport:vp cameraPose:&pose];
+                        [lit.view publishWorld:lit.world dt:0 viewport:vp cameraPose:&pose];
+                        [control.view publishWorld:control.world dt:0 viewport:vp cameraPose:&pose];
                     }
-                    ReviewRequire(simd_distance(lit.view.camera.simdWorldPosition,
-                                                control.view.camera.simdWorldPosition)<1e-4f,
-                                  @"Lamp control camera diverged");
+                    simd_float4x4 a=lit.view.streetCamera,b=control.view.streetCamera;
+                    for (int axis=0;axis<4;axis++)
+                        ReviewRequire(simd_distance(a.columns[axis],b.columns[axis])<1e-4f,
+                                      @"Lamp control camera diverged");
+                    ReviewRequire(fabsf(lit.view.streetVerticalFOV-control.view.streetVerticalFOV)<1e-4f,
+                                  @"Lamp control lens diverged");
                     if(f==0) {
                         for(int warm=0;warm<2;warm++) {
-                            Render(lit.worldScene,lit.sceneRenderer,queue,litTexture,litDepth,1,litPixels.mutableBytes);
-                            Render(control.worldScene,control.sceneRenderer,queue,controlTexture,controlDepth,1,controlPixels.mutableBytes);
+                            Render(lit.worldScene,queue,litTexture,litDepth,litPixels.mutableBytes);
+                            Render(control.worldScene,queue,controlTexture,controlDepth,controlPixels.mutableBytes);
                         }
                     }
-                    gpu+=Render(lit.worldScene,lit.sceneRenderer,queue,litTexture,litDepth,1,litPixels.mutableBytes);
-                    Render(control.worldScene,control.sceneRenderer,queue,controlTexture,controlDepth,1,controlPixels.mutableBytes);
-                    float contrast=ShaftContrast(lit.view.camera,first,last,litPixels.bytes,controlPixels.bytes,w,h);
+                    gpu+=Render(lit.worldScene,queue,litTexture,litDepth,litPixels.mutableBytes);
+                    Render(control.worldScene,queue,controlTexture,controlDepth,controlPixels.mutableBytes);
+                    float contrast=ShaftContrast(lit.view,first,last,litPixels.bytes,controlPixels.bytes,w,h);
                     minimum=fminf(minimum,contrast);
                     if(contrast<10)fprintf(stderr,"shadow below threshold route %d frame %d contrast %.2f\n",route,f,contrast);
                 }

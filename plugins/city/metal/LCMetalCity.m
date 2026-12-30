@@ -224,6 +224,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     _sky=Pipeline(device,lib,@"horizonVertex");
     _shadows=[[LCVolumePass alloc] initWithDevice:device library:lib];
     _actors=[LCActorVolumes new];
+    _actorBatch=[[LCActorBatch alloc] initWithDevice:device library:lib];
     _worldVolumes=[NSMutableArray array];
     _batch=[[RCShadowBatch alloc] initWithSun:(simd_float3){0,1,0}];
     if (_probes) {
@@ -971,14 +972,16 @@ static inline void Submit(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,R
     [self prepareVolumes:allocate];
     if (visibility) [self resolveVisibility:visibility];
     pass.depthAttachment.clearDepth=0;
+    [_actors beginWithView:&_receivers];
+    [_actorBatch prepare:command frame:&_frame source:_actorSource shadows:view.fog.w>0 ? _actors : nil allocate:allocate];
     [_shadows prepare:pass];
     id<MTLRenderCommandEncoder> color=[command renderCommandEncoderWithDescriptor:pass];
     [self sky:color frame:&_frame];
     [self draw:color translucent:NO shards:nil];
-    [self draw:color translucent:YES shards:shards];
-    [_actors beginWithView:&_receivers];
     [_shadows beginReceivers:color];
-    if (_actorShadows) _actorShadows(color,_actors,_shadows.coverage,&view);
+    [_actorBatch draw:color transparent:NO];
+    [color setStencilReferenceValue:0];
+    [self draw:color translucent:YES shards:shards];
     if (view.fog.w>0) {
         [_actors finish:allocate];
         [self drawCutouts:color];
@@ -986,6 +989,10 @@ static inline void Submit(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,R
         [_shadows resolve:color actors:_actors world:_worldVolumes
                      clip:simd_mul(_frame.projection,_frame.viewTransform) extrusion:extrusion];
     }
+    [color setVertexBytes:&_frame length:sizeof(_frame) atIndex:1];
+    [color setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
+    [color setFragmentBytes:&_local length:sizeof(_local) atIndex:3];
+    [_actorBatch draw:color transparent:YES];
     [color endEncoding];
     [_palette endFrame];
     _stats.volumeBytes=0;
@@ -996,9 +1003,8 @@ static inline void Submit(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,R
     for (RCSunVolume *volume in _worldVolumes) [self recordVolume:volume];
     [self recordVolume:_actors.people];
     [self recordVolume:_actors.vehicles];
-    _stats.coverageBytes=_shadows.coverage.allocatedSize;
-    _stats.shadow=_stats.coverageBytes+_stats.volumeBytes;
-    _stats.targets=_stats.coverageBytes+colorTarget.allocatedSize+pass.depthAttachment.texture.allocatedSize;
+    _stats.shadow=_stats.volumeBytes;
+    _stats.targets=colorTarget.allocatedSize+pass.depthAttachment.texture.allocatedSize;
 }
 
 - (RCPStats)stats {

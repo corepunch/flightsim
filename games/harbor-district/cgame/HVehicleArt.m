@@ -267,12 +267,61 @@ static SCNMaterial *BaseMaterial(void) {
     m.shaderModifiers = @{SCNShaderModifierEntryPointSurface:AmbientShader};
     return m;
 }
-typedef NS_ENUM(NSInteger, HSurface) {
-    Body,Ivory,Window,Rubber,MoldingSurface,Chrome,Interior,Engine,Underbody,Fascia,Tail,Spare,Amber
+typedef HVehicleMetalSurface HSurface;
+enum {
+    Body=HVehicleMetalBody, Ivory=HVehicleMetalIvory, Window=HVehicleMetalWindow,
+    Rubber=HVehicleMetalRubber, MoldingSurface=HVehicleMetalMolding, Chrome=HVehicleMetalChrome,
+    Interior=HVehicleMetalInterior, Engine=HVehicleMetalEngine, Underbody=HVehicleMetalUnderbody,
+    Fascia=HVehicleMetalFascia, Tail=HVehicleMetalTail, Spare=HVehicleMetalSpare, Amber=HVehicleMetalAmber
 };
-static NSArray<NSString *> *SurfaceNames(void) {
-    return @[@"body",@"ivory",@"window",@"rubber",@"molding",@"chrome",@"interior",@"engine",@"underbody",@"fascia",@"tail",@"spare",@"amber"];
+
+@interface HVehicleMetalPart ()
+@property(nonatomic, readwrite) HVehicleMetalSurface surface;
+@property(nonatomic, readwrite) NSData *vertices, *indices;
+@property(nonatomic) NSData *metalSections;
+@property(nonatomic, readwrite) NSUInteger cabinStart;
+@end
+@implementation HVehicleMetalPart
+@end
+
+_Static_assert(sizeof(HVMetalVertex)==24,"Vehicle vertex stride");
+
+static int8_t MetalNormal(float component) {
+    return (int8_t)lrintf(fmaxf(-1,fminf(1,component))*127);
 }
+static HVMetalVertex MetalVertex(SCNVector3 p, SCNVector3 n, CGPoint uv, float visibility) {
+    uint8_t ao = (uint8_t)lrintf(visibility*255);
+    return (HVMetalVertex){{p.x,p.y,p.z},{MetalNormal(n.x),MetalNormal(n.y),MetalNormal(n.z),0},
+        {uv.x,uv.y},{ao,ao,ao,255}};
+}
+static NSArray<NSString *> *SurfaceNames(void) {
+    static NSArray<NSString *> *names;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{names = @[@"body",@"ivory",@"window",@"rubber",@"molding",@"chrome",@"interior",
+        @"engine",@"underbody",@"fascia",@"tail",@"spare",@"amber"];});
+    return names;
+}
+static const float VehicleSpecular[] = {.26,.26,.59,.11,.012,.53,.08,.11,.11,.32,.32,.11,.11,.10,0,.65,.65};
+static const float VehicleGloss[] = {.60,.60,.89,.37,.25,.82,.23,.37,.37,.67,.67,.37,.37,.35,0,.65,.65};
+
+static BOOL VehicleTwoSided(HSurface surface) {
+    return surface == Body || surface == Ivory || surface == Window || surface == Rubber || surface == Underbody;
+}
+
+static uint32_t VehicleSurfaceColor(HSurface surface) {
+    switch (surface) {
+        case Amber: return 0xFFAB32;
+        case Ivory: return 0xE8E3D4;
+        case Body: return 0x407786;
+        case Rubber: return 0x31373B;
+        case MoldingSurface: return Molding[0];
+        case Chrome: return 0xA4ADB2;
+        case HVehicleMetalBeaconBase: return 0x24262A;
+        case HVehicleMetalBeaconCap: return 0xD50916;
+        default: return 0xFFFFFF;
+    }
+}
+
 static SCNMaterial *SurfaceMaterial(HSurface surface, NSDictionary *textures, NSArray *environment, id tint, BOOL smoked) {
     SCNMaterial *m = BaseMaterial();
     NSMutableDictionary *shaders = [m.shaderModifiers mutableCopy];
@@ -280,30 +329,26 @@ static SCNMaterial *SurfaceMaterial(HSurface surface, NSDictionary *textures, NS
     shaders[SCNShaderModifierEntryPointGeometry] = VehicleVisibilityGeometry;
     BOOL painted = surface == Body || surface == Ivory;
     BOOL trim = textures[@"rubber"] != nil;
-    m.doubleSided = painted || surface == Window || surface == Rubber || surface == Underbody;
+    m.doubleSided = VehicleTwoSided(surface);
     if (painted || surface == Fascia || surface == Tail) sky = [sky stringByAppendingString:ExposureShader];
     SCNMaterialProperty *diffuse = m.diffuse;
     switch (surface) {
-        case Amber: diffuse.contents = Paint(0xFFAB32); m.emission.contents = Paint(0xFF951B); break;
-        case Ivory: diffuse.contents = Paint(0xE8E3D4); break;
-        case Body: diffuse.contents = Paint(0x407786); break;
+        case Amber: diffuse.contents = Paint(VehicleSurfaceColor(surface)); m.emission.contents = Paint(0xFF951B); break;
+        case Ivory: case Body: case MoldingSurface: case Chrome:
+            diffuse.contents = Paint(VehicleSurfaceColor(surface)); break;
         case Window: diffuse.contents = tint; break;
         case Rubber:
-            diffuse.contents = textures[@"rubber"] ?: Paint(0x31373B);
+            diffuse.contents = textures[@"rubber"] ?: Paint(VehicleSurfaceColor(surface));
             if (trim) diffuse.mipFilter = SCNFilterModeLinear;
             break;
-        case MoldingSurface: diffuse.contents = Paint(Molding[0]); break;
-        case Chrome: diffuse.contents = Paint(0xA4ADB2); break;
         default:
             diffuse.contents = textures[SurfaceNames()[surface]];
             diffuse.mipFilter = diffuse.minificationFilter = diffuse.magnificationFilter = SCNFilterModeLinear;
             diffuse.maxAnisotropy = 4;
             break;
     }
-    static const CGFloat levels[] = {.26,.26,.59,.11,.012,.53,.08,.11,.11,.32,.32,.11,.11};
-    static const CGFloat gloss[] = {.60,.60,.89,.37,.25,.82,.23,.37,.37,.67,.67,.37,.37};
-    m.specular.contents = Gray(levels[surface]);
-    m.shininess = gloss[surface];
+    m.specular.contents = Gray(VehicleSpecular[surface]);
+    m.shininess = VehicleGloss[surface];
     if (surface == Window) {
         m.blendMode = SCNBlendModeAlpha;
         m.transparencyMode = SCNTransparencyModeAOne;
@@ -363,9 +408,9 @@ static void WheelRing(HWheelVertices *v, uint16_t *ring, simd_float3 *directions
         ring[i] = WheelVertex(v,MeshWheelRingPoint(x,radius*scale,radial),normal,uv);
     }
 }
-static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials, NSHashTable<NSData *> *pool) {
+static void BuildWheel(float radius, float width, int count, BOOL detail,
+                       HWheelVertices *output, NSMutableData *indices) {
     HWheelVertices vertices = {0};
-    NSMutableData *indices = [NSMutableData data];
     simd_float3 directions[24];
     float h = width/2, shoulder = detail ? h*.74f : h;
     for (int i = 0; i < count; i++) {
@@ -415,6 +460,12 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
             Triangle(indices,center,rim[side > 0 ? i : j],rim[side > 0 ? j : i]);
         }
     }
+    *output = vertices;
+}
+static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials, NSHashTable<NSData *> *pool) {
+    HWheelVertices vertices;
+    NSMutableData *indices = [NSMutableData data];
+    BuildWheel(radius,width,count,detail,&vertices,indices);
     NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
                          [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
                          [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
@@ -428,6 +479,21 @@ static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL
         [result addObject:geometry];
     }
     return result;
+}
+
+static HVehicleMetalPart *MetalWheel(float radius, float width, int count, BOOL detail) {
+    HWheelVertices source;
+    NSMutableData *indices = [NSMutableData data];
+    BuildWheel(radius,width,count,detail,&source,indices);
+    HVehicleMetalPart *part = [HVehicleMetalPart new];
+    part.surface = HVehicleMetalWheel;
+    NSMutableData *vertices = [NSMutableData dataWithLength:source.count*sizeof(HVMetalVertex)];
+    HVMetalVertex *out = vertices.mutableBytes;
+    for (NSUInteger i = 0; i < source.count; ++i)
+        out[i] = MetalVertex(source.vertices[i],source.normals[i],source.uv[i],1);
+    part.vertices = vertices;
+    part.indices = indices;
+    return part;
 }
 
 typedef NS_ENUM(NSInteger, HVehicleArtError) { MalformedMesh = 1, MissingAtlas };
@@ -477,10 +543,26 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     }
 }
 
-@interface HArtPart : NSObject
+typedef struct {
+    uint32_t first, count;
+    int8_t panel;
+    uint8_t cabin;
+} HVehicleSection;
+
+static void AppendMetalRange(NSMutableData *sections, NSInteger start, NSInteger end, NSInteger split, NSInteger panel) {
+    for (NSInteger cabin = 0; cabin < 2; ++cabin) {
+        NSInteger first = cabin ? MAX(start,split) : start;
+        NSInteger last = cabin ? end : MIN(end,split);
+        if (first >= last) continue;
+        HVehicleSection section = {(uint32_t)first,(uint32_t)(last-first),(int8_t)panel,(uint8_t)cabin};
+        [sections appendBytes:&section length:sizeof(section)];
+    }
+}
+
+@interface HArtPart : HVehicleMetalPart
 @property SCNGeometry *geometry;
-@property simd_float3 lowBounds, highBounds, centerCrown;
 @property NSDictionary<NSNumber *,NSData *> *sections;
+@property simd_float3 lowBounds, highBounds, centerCrown;
 @property NSArray<SCNGeometryElement *> *twoTone;
 @end
 @implementation HArtPart
@@ -504,7 +586,9 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @end
 
 @interface HVehicleArtLibrary ()
-@property NSMutableDictionary<NSString *,HVehicleArt *> *models;
+@property NSMutableDictionary<NSString *,HVehicleArt *> *models, *metalModels;
+@property NSMutableDictionary<NSArray *,NSArray<HVehicleMetalPart *> *> *metalWheelSets;
+@property NSMutableDictionary<NSURL *,NSArray *> *metalDiscSets;
 @property NSMutableDictionary<NSURL *,id> *images;
 @property NSMutableDictionary<NSURL *,NSArray *> *reflections;
 @property NSHashTable<NSData *> *indices16;
@@ -512,13 +596,15 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 @property NSMutableDictionary<NSArray *,NSArray<SCNGeometry *> *> *wheelSets;
 @property VehicleImpactStamps *stamps;
 @property NSArray<SCNMaterialProperty *> *signs;
+@property NSArray *signImages;
+@property id roadImage;
 @property SCNMaterialProperty *road;
 @property float currentNight;
 - (id)image:(NSURL *)url width:(size_t)width height:(size_t)height;
 @end
 
 @interface HVehicleArt ()
-- (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library error:(NSError **)error;
+- (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library metal:(BOOL)metal error:(NSError **)error;
 - (BOOL)matches:(HCarModel *)model;
 - (void)applyNightLighting:(float)amount;
 @end
@@ -527,6 +613,9 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 - (instancetype)init {
     if ((self = [super init])) {
         _models = [NSMutableDictionary dictionary];
+        _metalModels = [NSMutableDictionary dictionary];
+        _metalWheelSets = [NSMutableDictionary dictionary];
+        _metalDiscSets = [NSMutableDictionary dictionary];
         _images = [NSMutableDictionary dictionary];
         _reflections = [NSMutableDictionary dictionary];
         _indices16 = MeshCreateIndexPool16();
@@ -597,10 +686,32 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     _wheelSets[key] = near;
     return near;
 }
+- (NSArray *)metalDiscsAt:(NSURL *)shared error:(NSError **)error {
+    NSArray *cached = _metalDiscSets[shared];
+    if (cached) return cached;
+    NSMutableArray *images = [NSMutableArray arrayWithCapacity:10];
+    for (int i = 0; i < 10; ++i) {
+        NSURL *url = [shared URLByAppendingPathComponent:[NSString stringWithFormat:@"wheels/%d.png",i]];
+        id image = [self image:url width:128 height:128];
+        if (!image) { ArtError(error,MissingAtlas,url); return nil; }
+        [images addObject:image];
+    }
+    return _metalDiscSets[shared] = [images copy];
+}
+- (NSArray<HVehicleMetalPart *> *)metalWheelsWithRadius:(float)radius width:(float)width
+                                           nearSegments:(NSInteger)near farSegments:(NSInteger)far {
+    NSArray *key = @[@(radius),@(width),@(near),@(far)];
+    NSArray *cached = _metalWheelSets[key];
+    if (cached) return cached;
+    return _metalWheelSets[key] = @[MetalWheel(radius,width,(int)near,YES),MetalWheel(radius,width,(int)far,NO)];
+}
 - (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error {
+    return [self loadDirectory:directory profile:model metal:NO error:error];
+}
+- (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model metal:(BOOL)metal error:(NSError **)error {
     NSURL *folder = [model.identifier isEqual:HCarModel.sedan.identifier] ? directory : [directory URLByAppendingPathComponent:@"lineup"];
     NSURL *url = [folder URLByAppendingPathComponent:[model.identifier stringByAppendingPathExtension:@"json"]];
-    HVehicleArt *art = [[HVehicleArt alloc] initWithURL:url directory:directory library:self error:error];
+    HVehicleArt *art = [[HVehicleArt alloc] initWithURL:url directory:directory library:self metal:metal error:error];
     if (art && ![art matches:model]) {
         ArtError(error,MalformedMesh,url);
         return nil;
@@ -608,15 +719,22 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
     return art;
 }
 - (HVehicleArt *)required:(HCarModel *)model {
-    HVehicleArt *art = _models[model.identifier];
+    return [self required:model metal:NO];
+}
+- (HVehicleArt *)requiredMetal:(HCarModel *)model {
+    return [self required:model metal:YES];
+}
+- (HVehicleArt *)required:(HCarModel *)model metal:(BOOL)metal {
+    NSMutableDictionary *models = metal ? _metalModels : _models;
+    HVehicleArt *art = models[model.identifier];
     if (!art) @autoreleasepool {
         // Parse and cook one model at a time; the library retains its actual
         // geometry and materials, not all prior models' JSON import scratch.
         NSError *error;
-        art = [self loadDirectory:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] profile:model error:&error];
+        art = [self loadDirectory:[HDataDirectory() URLByAppendingPathComponent:@"vehicles"] profile:model metal:metal error:&error];
         if (!art) [NSException raise:NSInternalInconsistencyException format:@"Invalid vehicle %@: %@",model.identifier,error];
-        [art applyNightLighting:_currentNight];
-        _models[model.identifier] = art;
+        if (!metal) [art applyNightLighting:_currentNight];
+        models[model.identifier] = art;
     }
     return art;
 }
@@ -749,7 +867,7 @@ static BOOL VehicleShadowHull(const HShadowSupport *support,NSData **positions,N
 
 static HArtPart *BuildPart(NSDictionary *part, HShadowSupport *support, BOOL bus, NSMutableSet *moving, NSSet *hinges,
                            NSDictionary *textures, NSArray *environment, id tint, BOOL smoked,
-                           NSMutableDictionary *palette, NSHashTable<NSData *> *pool) {
+                           NSMutableDictionary *palette, NSHashTable<NSData *> *pool, BOOL metal) {
     if (![part isKindOfClass:NSDictionary.class]) return nil;
     NSString *name = part[@"material"];
     NSUInteger surface = [SurfaceNames() indexOfObject:name ?: @""];
@@ -775,17 +893,20 @@ static HArtPart *BuildPart(NSDictionary *part, HShadowSupport *support, BOOL bus
     }
 
     HArtPart *result = [HArtPart new];
+    result.surface = (HVehicleMetalSurface)surface;
     NSArray *ranges = OptionalValue(part[@"panels"]);
     if (ranges) {
         if (![ranges isKindOfClass:NSArray.class]) return nil;
         NSInteger split = cabinStart ? cabinStart.integerValue : (NSInteger)indices.count;
         if (surface == Body && (split <= 0 || split >= (NSInteger)indices.count || split % 3)) return nil;
         split = MAX(0,MIN(split,(NSInteger)indices.count));
-        if (surface == Body) {
+        if (surface == Body) result.cabinStart = split;
+        if (!metal && surface == Body) {
             result.twoTone = @[MeshPooledTriangleElement16(pool,[indexData subdataWithRange:NSMakeRange(0,split*sizeof(*index))]),
                                MeshPooledTriangleElement16(pool,[indexData subdataWithRange:NSMakeRange(split*sizeof(*index),(indices.count-split)*sizeof(*index))])];
         }
-        NSMutableDictionary *groups = [NSMutableDictionary dictionary];
+        NSMutableDictionary *groups = metal ? nil : [NSMutableDictionary dictionary];
+        NSMutableData *sections = metal ? [NSMutableData data] : nil;
         NSInteger cursor = 0;
         for (NSDictionary *range in ranges) {
             if (![range isKindOfClass:NSDictionary.class] || !IsInteger(range[@"start"]) || !IsInteger(range[@"end"])) return nil;
@@ -793,12 +914,22 @@ static HArtPart *BuildPart(NSDictionary *part, HShadowSupport *support, BOOL bus
             NSInteger start = [range[@"start"] integerValue], end = [range[@"end"] integerValue];
             if (panel < 0 || ![hinges containsObject:@(panel)] || start < cursor || end <= start || end > (NSInteger)indices.count || start%3 || end%3) return nil;
             [moving addObject:@(panel)];
-            AppendRange(groups,indexData,cursor,start,split,-1);
-            AppendRange(groups,indexData,start,end,split,panel);
+            if (metal) {
+                AppendMetalRange(sections,cursor,start,split,-1);
+                AppendMetalRange(sections,start,end,split,panel);
+            } else {
+                AppendRange(groups,indexData,cursor,start,split,-1);
+                AppendRange(groups,indexData,start,end,split,panel);
+            }
             cursor = end;
         }
-        AppendRange(groups,indexData,cursor,indices.count,split,-1);
-        result.sections = groups;
+        if (metal) {
+            AppendMetalRange(sections,cursor,indices.count,split,-1);
+            result.metalSections = sections;
+        } else {
+            AppendRange(groups,indexData,cursor,indices.count,split,-1);
+            result.sections = groups;
+        }
     }
 
     NSMutableData *vertices = [NSMutableData dataWithLength:count*sizeof(SCNVector3)];
@@ -819,27 +950,53 @@ static HArtPart *BuildPart(NSDictionary *part, HShadowSupport *support, BOOL bus
     result.lowBounds = low;
     result.highBounds = high;
     result.centerCrown = crown;
-    NSMutableArray *sources = [NSMutableArray arrayWithArray:@[[SCNGeometrySource geometrySourceWithVertices:p count:count],
-                                                               [SCNGeometrySource geometrySourceWithNormals:n count:count]]];
-    if (surface == Window) {
-        [sources addObject:VehicleDamageGlassCoordinates(p,n,count)];
-    } else if (uvs || (bus && surface == Body)) {
-        NSMutableData *coordinates = [NSMutableData dataWithLength:count*sizeof(CGPoint)];
+    NSMutableData *coordinates = nil;
+    if (surface == Window || uvs || (bus && surface == Body)) {
+        coordinates = [NSMutableData dataWithLength:count*sizeof(CGPoint)];
         CGPoint *uv = coordinates.mutableBytes;
-        simd_float3 size = simd_max(high-low,(simd_float3){.001,.001,.001});
-        for (NSUInteger i = 0; i < count; i++) {
-            if (uvs) {
-                uv[i] = CGPointMake([uvs[2*i] doubleValue],[uvs[2*i+1] doubleValue]);
-            } else {
-                simd_float3 t = (V(p[i])-low)/size;
-                CGFloat v = 2+92*(1-t.y);
-                uv[i] = fabs(n[i].z) > .7
-                    ? CGPointMake((n[i].z > 0 ? 130+124*t.x : 2+124*(1-t.x))/256,(160+v)/256)
-                    : CGPointMake((2+252*t.z)/256,v/256);
+        if (surface == Window) {
+            for (int rear = 0; rear < 2; rear++) {
+                simd_float3 min = {INFINITY,INFINITY,INFINITY}, max = -min;
+                for (NSUInteger i = 0; i < count; i++) {
+                    if (fabs(n[i].x) >= .6 || (n[i].z > 0) != rear) continue;
+                    min = simd_min(min,V(p[i]));
+                    max = simd_max(max,V(p[i]));
+                }
+                simd_float3 size = simd_max(max-min,(simd_float3){.001,.001,.001});
+                for (NSUInteger i = 0; i < count; i++) {
+                    if (fabs(n[i].x) >= .6 || (n[i].z > 0) != rear) continue;
+                    simd_float3 t = (V(p[i])-min)/size;
+                    uv[i] = CGPointMake(t.x,(1-t.y+rear)*.5);
+                }
+            }
+        } else {
+            simd_float3 size = simd_max(high-low,(simd_float3){.001,.001,.001});
+            for (NSUInteger i = 0; i < count; i++) {
+                if (uvs) {
+                    uv[i] = CGPointMake([uvs[2*i] doubleValue],[uvs[2*i+1] doubleValue]);
+                } else {
+                    simd_float3 t = (V(p[i])-low)/size;
+                    CGFloat v = 2+92*(1-t.y);
+                    uv[i] = fabs(n[i].z) > .7
+                        ? CGPointMake((n[i].z > 0 ? 130+124*t.x : 2+124*(1-t.x))/256,(160+v)/256)
+                        : CGPointMake((2+252*t.z)/256,v/256);
+                }
             }
         }
-        [sources addObject:[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:count]];
     }
+    const CGPoint *uv = coordinates.bytes;
+    if (metal) {
+        NSMutableData *packed = [NSMutableData dataWithLength:count*sizeof(HVMetalVertex)];
+        HVMetalVertex *out = packed.mutableBytes;
+        for (NSUInteger i = 0; i < count; ++i)
+            out[i] = MetalVertex(p[i],n[i],uv ? uv[i] : CGPointZero,ao ? [ao[i] floatValue] : 1.f);
+        result.vertices = packed;
+        result.indices = indexData;
+        return result;
+    }
+    NSMutableArray *sources = [NSMutableArray arrayWithArray:@[[SCNGeometrySource geometrySourceWithVertices:p count:count],
+                                                               [SCNGeometrySource geometrySourceWithNormals:n count:count]]];
+    if (uv) [sources addObject:[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:count]];
     // Every imported surface has a defined visibility varying, including
     // unoccluded windows/trim. Wheel geometry uses the separate BaseMaterial.
     {
@@ -860,8 +1017,8 @@ static HArtPart *BuildPart(NSDictionary *part, HShadowSupport *support, BOOL bus
     return result;
 }
 
-static SCNMaterialProperty *RoadGrain(NSURL *directory) {
-    if (HReviewSkip(HReviewTextures)) return [SCNMaterialProperty materialPropertyWithContents:HReviewWhitePixel()];
+static id RoadGrain(NSURL *directory) {
+    if (HReviewSkip(HReviewTextures)) return HReviewWhitePixel();
     NSString *name = @"concrete_wall_006.jpg";
     NSURL *data = directory.URLByDeletingLastPathComponent;
     // A vehicle pack may override the shared material.
@@ -876,17 +1033,13 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
                                    (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@256};
         CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
         CFRelease(source);
-        if (image) {
-            size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
-            SCNMaterialProperty *map = Map(CFBridgingRelease(image));
-            map.wrapS = map.wrapT = SCNWrapModeRepeat;
-            map.contentsTransform = SCNMatrix4MakeScale(128.f/width,128.f/height,1);
-            map.maxAnisotropy = 8;
-            return map;
-        }
+        if (image) return CFBridgingRelease(image);
     }
     return nil;
 }
+
+static HVehicleMetalPart *MetalTransitPart(NSDictionary *face);
+static NSArray<HVehicleMetalPart *> *MetalBeaconParts(void);
 
 @implementation HVehicleArt {
     NSInteger _wheelSegmentsNear, _wheelSegmentsFar;
@@ -919,17 +1072,24 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     NSMapTable<SCNGeometry *,SCNGeometry *> *_lampOnVariants,*_lampOffVariants;
     NSMapTable<SCNMaterial *,SCNMaterial *> *_oppositeLampMaterials;
     NSData *_shadowPositions, *_shadowFaces;
+    id _metalTextures[HVehicleMetalAmber+1];
+    uint8_t _metalTransitSides;
+    uint32_t _cabinTint, _glassColor;
+    BOOL _smoked;
+
 }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
-    return [self initWithURL:model directory:materials library:[HVehicleArtLibrary new] error:error];
+    return [self initWithURL:model directory:materials library:[HVehicleArtLibrary new] metal:NO error:error];
 }
-- (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library error:(NSError **)error {
+- (instancetype)initWithURL:(NSURL *)url directory:(NSURL *)directory library:(HVehicleArtLibrary *)library metal:(BOOL)metal error:(NSError **)error {
     if (!(self = [super init])) return nil;
-    _lampMaterials=[NSHashTable weakObjectsHashTable];
-    _darkLampMaterials=[NSHashTable weakObjectsHashTable];
-    _lampOnVariants=[NSMapTable weakToWeakObjectsMapTable];
-    _lampOffVariants=[NSMapTable weakToWeakObjectsMapTable];
+    if (!metal) {
+        _lampMaterials=[NSHashTable weakObjectsHashTable];
+        _darkLampMaterials=[NSHashTable weakObjectsHashTable];
+        _lampOnVariants=[NSMapTable weakToWeakObjectsMapTable];
+        _lampOffVariants=[NSMapTable weakToWeakObjectsMapTable];
+    }
     NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
     if (!data) return nil;
     NSDictionary *mesh = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
@@ -1053,8 +1213,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
             ArtError(error,MissingAtlas,url);
             return nil;
         }
-        _shade = Map(shade);
-        _detail = Map(detail);
+        if (metal) { _metalShade = shade; _metalDetail = detail; }
+        else { _shade = Map(shade); _detail = Map(detail); }
         _sill = [finish[@"floor"] floatValue];
         NSArray *rows=finish[@"lampRows"],*beams=finish[@"frontBeams"],*anchor=finish[@"headLamp"];
         if (rows || beams || anchor) {
@@ -1069,7 +1229,9 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         }
     } else {
         CGContextRef blank = VehicleDamageCanvas(1,1);
-        _detail = Map(CFBridgingRelease(CGBitmapContextCreateImage(blank)));
+        id image = CFBridgingRelease(CGBitmapContextCreateImage(blank));
+        if (metal) _metalDetail = image;
+        else _detail = Map(image);
         CGContextRelease(blank);
     }
 
@@ -1083,7 +1245,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         library.stamps = [[VehicleImpactStamps alloc] initWithMask:(__bridge CGImageRef)mask];
     }
     _impact = library.stamps;
-    if (!library.signs) {
+    if (!library.signImages) {
         id first = sharedMap(@"Logos-0.png",512,512), second = sharedMap(@"Logos-1.png",512,512);
         if (!first || !second) { ArtError(error,MissingAtlas,shared); return nil; }
         NSArray *pages = @[first,second];
@@ -1093,13 +1255,33 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
             // Keep the 256x128 crop and its alpha-safe mip behaviour.
             id sign = Crop(pages[i/8],CGRectMake(i%2*256,(i%8)/2*128,256,128));
             if (!sign) { ArtError(error,MissingAtlas,shared); return nil; }
-            [signs addObject:Map(sign)];
+            [signs addObject:sign];
         }
-        library.signs = signs;
+        library.signImages = signs.copy;
     }
-    _signs = library.signs;
-    if (!library.road) library.road = RoadGrain(directory);
-    _road = library.road;
+    if (!library.roadImage) library.roadImage = RoadGrain(directory);
+    if (metal) {
+        _metalSigns = library.signImages;
+        _metalRoad = library.roadImage;
+        _metalReflectionFaces = environment;
+    } else {
+        if (!library.signs) {
+            NSMutableArray *maps = [NSMutableArray arrayWithCapacity:library.signImages.count];
+            for (id image in library.signImages) [maps addObject:Map(image)];
+            library.signs = maps.copy;
+        }
+        _signs = library.signs;
+        if (!library.road && library.roadImage) {
+            CGImageRef image = (__bridge CGImageRef)library.roadImage;
+            SCNMaterialProperty *map = Map(library.roadImage);
+            map.wrapS = map.wrapT = SCNWrapModeRepeat;
+            if (!HReviewSkip(HReviewTextures))
+                map.contentsTransform = SCNMatrix4MakeScale(128.f/CGImageGetWidth(image),128.f/CGImageGetHeight(image),1);
+            map.maxAnisotropy = 8;
+            library.road = map;
+        }
+        _road = library.road;
+    }
     NSMutableDictionary *textures = [NSMutableDictionary dictionary];
     textures[@"interior"] = sharedMap(@"upholstery.jpg",128,128);
     textures[@"underbody"] = sharedMap(@"underbody.jpg",128,256);
@@ -1116,8 +1298,13 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         ArtError(error,MissingAtlas,shared);
         return nil;
     }
-    BOOL smoked = [OptionalValue(mesh[@"smokedGlass"]) boolValue];
-    _glassTint = Paint(smoked ? 0x304352 : (bus ? 0xA7BEC7 : 0x637F91));
+    _smoked = [OptionalValue(mesh[@"smokedGlass"]) boolValue];
+    _glassColor = _smoked ? 0x304352 : (bus ? 0xA7BEC7 : 0x637F91);
+    _glassTint = Paint(_glassColor);
+    if (metal) {
+        NSArray<NSString *> *names = SurfaceNames();
+        for (NSUInteger i = 0; i < names.count; ++i) _metalTextures[i] = textures[names[i]];
+    }
 
     NSMutableDictionary *palette = [NSMutableDictionary dictionary];
     NSSet *panelNames = [NSSet setWithArray:_hinges.allKeys];
@@ -1134,7 +1321,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         NSMutableSet *materials = [NSMutableSet set];
         NSInteger trims = 0;
         for (NSDictionary *part in parts) {
-            HArtPart *built = BuildPart(part,lod ? &support : NULL,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library.indices16);
+            HArtPart *built = BuildPart(part,lod ? &support : NULL,bus,moving,panelNames,textures,environment,_glassTint,_smoked,palette,library.indices16,metal);
             if (!built) { ArtError(error,MalformedMesh,url); return nil; }
             [geometries addObject:built];
             [materials addObject:part[@"material"]];
@@ -1158,18 +1345,16 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     }
     _shadowPositions=vertices;
     _shadowFaces=faces;
-    uint32_t cabin=CabinTint(url.lastPathComponent.stringByDeletingPathExtension);
-    if(cabin!=0xFFFFFF)
-        ((SCNMaterial *)palette[@"interior"]).multiply.contents=Paint(cabin);
+    _cabinTint = CabinTint(url.lastPathComponent.stringByDeletingPathExtension);
+    if (!metal && _cabinTint != 0xFFFFFF)
+        ((SCNMaterial *)palette[@"interior"]).multiply.contents = Paint(_cabinTint);
 
     HArtPart *roof, *painted;
     for (HArtPart *part in _body) {
-        NSString *name = part.geometry.name;
-        if ([name isEqual:@"Vehicle:ivory"] && !roof) roof = part;
-        if ([name isEqual:@"Vehicle:body"] && !painted) painted = part;
-        if ([name isEqual:@"Vehicle:underbody"]) {
-            SCNVector3 low, high;
-            [part.geometry getBoundingBoxMin:&low max:&high];
+        if (part.surface == Ivory && !roof) roof = part;
+        if (part.surface == Body && !painted) painted = part;
+        if (part.surface == Underbody) {
+            simd_float3 low = part.lowBounds, high = part.highBounds;
             _floorPan.center = (simd_float3){(low.x+high.x)*.5,low.y,(low.z+high.z)*.5};
             _floorPan.extent = (simd_float2){(high.x-low.x)*.5,(high.z-low.z)*.5};
         }
@@ -1180,14 +1365,29 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     _roof = roof.centerCrown;
     if (!isfinite(_roof.y)) { ArtError(error,MalformedMesh,url); return nil; }
 
-    _wheelStyles = [library wheelsAt:shared radius:_radius width:_wheelWidth
-                         nearSegments:_wheelSegmentsNear farSegments:_wheelSegmentsFar error:error];
-    if (!_wheelStyles) return nil;
-    // A paint can disappear and return while other cars still use it.
-    // Index live recipes without retaining past repaints or flushing live ones.
-    _finishes = [NSMapTable strongToWeakObjectsMapTable];
-    for (SCNMaterial *material in palette.allValues) [self trackNightMaterial:material];
-    if (bus) for (HArtPart *part in _body) if ([part.geometry.name isEqual:@"Vehicle:fascia"]) {
+    if (metal) {
+        _metalWheelImages = [library metalDiscsAt:shared error:error];
+        if (!_metalWheelImages) return nil;
+        NSArray<HVehicleMetalPart *> *wheels = [library metalWheelsWithRadius:_radius width:_wheelWidth
+            nearSegments:_wheelSegmentsNear farSegments:_wheelSegmentsFar];
+        _metalNearWheel = wheels[0];
+        _metalFarWheel = wheels[1];
+        NSMutableArray *signs = [NSMutableArray arrayWithCapacity:_transitFaces.count];
+        for (NSDictionary *face in _transitFaces) {
+            if ([face[@"normal"][0] intValue] != 0) _metalTransitSides |= 1u << signs.count;
+            [signs addObject:MetalTransitPart(face)];
+        }
+        _metalTransitParts = signs.copy;
+    } else {
+        _wheelStyles = [library wheelsAt:shared radius:_radius width:_wheelWidth
+                             nearSegments:_wheelSegmentsNear farSegments:_wheelSegmentsFar error:error];
+        if (!_wheelStyles) return nil;
+        // A paint can disappear and return while other cars still use it.
+        // Index live recipes without retaining past repaints or flushing live ones.
+        _finishes = [NSMapTable strongToWeakObjectsMapTable];
+        for (SCNMaterial *material in palette.allValues) [self trackNightMaterial:material];
+    }
+    if (bus) for (HArtPart *part in _body) if (part.surface == Fascia) {
         // The coach has a dedicated mirrored headlamp strip; find its actual face.
         simd_float3 lo=part.lowBounds, hi=part.highBounds;
         _headLamp=(simd_float3){hi.x*.69f,(lo.y+hi.y)*.5f,lo.z-.025f};
@@ -1227,6 +1427,58 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
                  (fabsf(p.z-n.z*(end+.006f))>.015f||fabsf(p.x)+width*.5f>model.halfSize.x)))return NO;
     }
     return simd_distance((simd_float2){pivot.x,pivot.z},model.hinge) < .001f;
+}
+
+- (NSData *)shadowHullPositions { return _shadowPositions; }
+- (NSData *)shadowHullFaces { return _shadowFaces; }
+- (NSArray<HVehicleMetalPart *> *)metalParts { return (NSArray<HVehicleMetalPart *> *)_body; }
+- (NSArray<HVehicleMetalPart *> *)metalDistantParts { return (NSArray<HVehicleMetalPart *> *)_distant; }
+- (NSArray<HVehicleMetalPart *> *)metalBeaconParts { return MetalBeaconParts(); }
+- (simd_float3)metalRoof { return _roof; }
+- (simd_float3)metalWheelCenter:(NSUInteger)wheel { return _centers[wheel]; }
+- (BOOL)metalTransitSide:(NSUInteger)face { return (_metalTransitSides & (1u << face)) != 0; }
+- (id)metalTexture:(HVehicleMetalSurface)surface {
+    return surface <= HVehicleMetalAmber ? _metalTextures[surface] : nil;
+}
+- (HVehicleMetalHinge)metalHinge:(HVehiclePanel)panel {
+    NSDictionary *hinge = _hinges[@(panel)];
+    if (!hinge) return (HVehicleMetalHinge){0};
+    return (HVehicleMetalHinge){Vector(hinge[@"pivot"],0),Vector(hinge[@"axis"],0),[hinge[@"radians"] floatValue]};
+}
+- (HVehicleDent *)metalDent:(uint32_t)damage model:(HCarModel *)model {
+    return damage ? [[HVehicleDent alloc] initWithDamage:damage model:model crown:_roof.y stamps:_impact
+        tint:(__bridge CGColorRef)_glassTint] : nil;
+}
+- (simd_float4x4)panelData:(HVehicleFinish)finish trimOnly:(BOOL)trimOnly {
+    simd_float3 rect = _hasSide && !trimOnly && finish.livery >= 0 ? _side : (simd_float3){0};
+    if (finish.livery == 4) rect.z = fminf(rect.z,.42);
+    float age = trimOnly ? 0.f : AllowedWear(finish.wear,finish.livery)/3.f;
+    return (simd_float4x4){.columns={{rect.x,rect.y,rect.z,_sill},_lampRows,_frontBeams,
+                                         {_axles.x,_axles.y,_radius,age}}};
+}
+- (HVehicleMetalMaterial)metalMaterial:(HVehicleMetalSurface)surface finish:(HVehicleFinish)finish trimOnly:(BOOL)trimOnly {
+    HVehicleMetalMaterial material = {.color=VehicleSurfaceColor(surface),.specular=VehicleSpecular[surface],
+        .gloss=VehicleGloss[surface],.alpha=1,.doubleSided=VehicleTwoSided(surface)};
+    switch (surface) {
+        case HVehicleMetalBody:
+            material.color = finish.livery == 4 && !trimOnly ? 0xF5F6F5 :
+                (finish.livery < 0 ? finish.paint & 0xFFFFFF : LiveryPaint[finish.livery]);
+            material.panelData = [self panelData:finish trimOnly:trimOnly];
+            material.reflection = 1;
+            break;
+        case HVehicleMetalIvory: case HVehicleMetalChrome: material.reflection = 1; break;
+        case HVehicleMetalWindow:
+            material.color = _glassColor;
+            material.alpha = _smoked ? .43 : (_metalTextures[HVehicleMetalRubber] ? .32 : .19);
+            material.reflection = _smoked ? .24 : .075;
+            break;
+        case HVehicleMetalRubber: if (_metalTextures[HVehicleMetalRubber]) material.color = 0xFFFFFF; break;
+        case HVehicleMetalMolding: material.color = Molding[AllowedWear(finish.wear,finish.livery)]; break;
+        case HVehicleMetalInterior: material.color = _cabinTint; break;
+        case HVehicleMetalAmber: material.emission = 0xFF951B; break;
+        default: break;
+    }
+    return material;
 }
 
 - (BOOL)isLampMaterial:(SCNMaterial *)material {
@@ -1292,14 +1544,9 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
 - (void)applyFinish:(HVehicleFinish)finish material:(SCNMaterial *)material trimOnly:(BOOL)trimOnly {
     NSMutableString *uniforms = [NSMutableString string], *graphics = [NSMutableString string];
-    simd_float3 rect = {0,0,0};
+    simd_float4x4 data = [self panelData:finish trimOnly:trimOnly];
     if (_hasSide) {
-        // Keep one paint program for plain and signed panels. Zero width
-        // skips the projection and texture sample, including two-tone trim.
-        // Reuse an already bound map for the inactive texture slot.
         BOOL signedPanel = !trimOnly && finish.livery >= 0;
-        if (signedPanel) rect = _side;
-        if (finish.livery == 4) rect.z = fminf(rect.z,.42);
         [material setValue:(signedPanel ? _signs[finish.livery] : _detail) forKey:@"companySign"];
         [uniforms appendString:SignUniformsShader];
         [graphics appendString:SignShader];
@@ -1322,13 +1569,9 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     // SceneKit binds each numeric modifier argument in its own Metal
     // buffer. Pack the immutable finish in columns, leaving the live
     // electrical state independent for parked and occupied copies.
-    float age = trimOnly ? 0.f : finish.wear/3.f;
+    float age = data.columns[3].w;
     if (_hasSide || _lampRows.y>_lampRows.x || age) {
         [uniforms appendString:@"float4x4 panelData;\n"];
-        simd_float4x4 data = { .columns = {
-            {rect.x,rect.y,rect.z,_sill}, _lampRows, _frontBeams,
-            {_axles.x,_axles.y,_radius,age}
-        }};
         [material setValue:[NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(data)] forKey:@"panelData"];
     }
     NSString *layers = graphics;
@@ -1421,11 +1664,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     [_finishes setObject:result forKey:key];
     return result;
 }
-- (SCNNode *)beacon {
-    if (_beacon) return _beacon;
+static void BuildBeacon(SCNVector3 points[19], SCNVector3 normals[19], NSMutableData *base, NSMutableData *cap) {
     struct { float radius, y, slope; } profile[] = {{.131,-.009,0},{.131,.038,0},{.119,.132,.52}};
-    SCNVector3 points[19], normals[19];
-    NSMutableData *base = [NSMutableData data], *cap = [NSMutableData data];
     for (int row = 0; row < 3; row++) {
         for (int i = 0; i < 6; i++) {
             float angle = i*2*M_PI/6;
@@ -1444,6 +1684,34 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     points[18] = SCNVector3Make(0,.176,0);
     normals[18] = SCNVector3Make(0,1,0);
     for (int i = 0; i < 6; i++) Triangle(cap,18,12+(i+1)%6,12+i);
+}
+
+static NSArray<HVehicleMetalPart *> *MetalBeaconParts(void) {
+    static NSArray<HVehicleMetalPart *> *parts;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        SCNVector3 points[19], normals[19];
+        NSMutableData *base = [NSMutableData data], *cap = [NSMutableData data];
+        BuildBeacon(points,normals,base,cap);
+        HVMetalVertex vertices[19];
+        for (NSUInteger i = 0; i < 19; ++i) vertices[i] = MetalVertex(points[i],normals[i],CGPointZero,1);
+        NSData *buffer = [NSData dataWithBytes:vertices length:sizeof(vertices)];
+        HVehicleMetalPart *pedestal = [HVehicleMetalPart new], *light = [HVehicleMetalPart new];
+        pedestal.vertices = light.vertices = buffer;
+        pedestal.indices = base;
+        light.indices = cap;
+        pedestal.surface = HVehicleMetalBeaconBase;
+        light.surface = HVehicleMetalBeaconCap;
+        parts = @[pedestal,light];
+    });
+    return parts;
+}
+
+- (SCNNode *)beacon {
+    if (_beacon) return _beacon;
+    SCNVector3 points[19], normals[19];
+    NSMutableData *base = [NSMutableData data], *cap = [NSMutableData data];
+    BuildBeacon(points,normals,base,cap);
     SCNGeometry *geo = [SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:points count:19],
                                                          [SCNGeometrySource geometrySourceWithNormals:normals count:19]]
                                              elements:@[MeshTriangleElement16(base),MeshTriangleElement16(cap)]];
@@ -1464,14 +1732,17 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 // Small native sign textures, shared by actual label and panel format.
 // This is an illuminated vehicle surface: dark housing + amber raster text,
 // no billboard, no overlay UI and no per-frame texture generation.
-static SCNMaterial *TransitSignMaterial(NSString *text,BOOL side) {
-    static NSCache<NSString *,SCNMaterial *> *cache;static dispatch_once_t once;
+id HVehicleTransitSignImage(NSString *text, BOOL side) {
+    static NSCache<NSString *,id> *cache;
+    static dispatch_once_t once;
     dispatch_once(&once,^{cache=[NSCache new];cache.totalCostLimit=1024*1024;cache.countLimit=48;});
     text=text?:@"";
-    NSString *key=[NSString stringWithFormat:@"%d/%@",side,text];SCNMaterial *existing=[cache objectForKey:key];if(existing)return existing;
+    NSString *key=[NSString stringWithFormat:@"%d/%@",side,text];
+    id existing=[cache objectForKey:key];
+    if (existing) return existing;
     size_t width=side?320:192,height=side?20:32;
     CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();
-    CGContextRef ink=CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,kCGImageAlphaPremultipliedLast);CGColorSpaceRelease(rgb);
+    CGContextRef ink=CGBitmapContextCreate(NULL,width,height,8,width*4,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);CGColorSpaceRelease(rgb);
     if(!ink)return nil;
     CGContextSetRGBFillColor(ink,.045,.052,.054,1);CGContextFillRect(ink,CGRectMake(0,0,width,height));
     CGContextSetRGBFillColor(ink,.013,.018,.020,1);CGContextFillRect(ink,CGRectMake(2,2,width-4,height-4));
@@ -1491,23 +1762,60 @@ static SCNMaterial *TransitSignMaterial(NSString *text,BOOL side) {
         CGContextSetTextPosition(ink,-CGRectGetMidX(bounds),-CGRectGetMidY(bounds));CTLineDraw(line,ink);
         CFRelease(line);CFRelease(font);
     }
+    id image = CFBridgingRelease(CGBitmapContextCreateImage(ink));
+    CGContextRelease(ink);
+    if (image) [cache setObject:image forKey:key cost:width*height*4];
+    return image;
+}
+
+static SCNMaterial *TransitSignMaterial(NSString *text,BOOL side) {
+    static NSCache<NSString *,SCNMaterial *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{cache=[NSCache new];cache.countLimit=48;});
+    text = text ?: @"";
+    NSString *key = [NSString stringWithFormat:@"%d/%@",side,text];
+    SCNMaterial *existing = [cache objectForKey:key];
+    if (existing) return existing;
     SCNMaterial *material=[SCNMaterial material];material.name=[@"Transit display: " stringByAppendingString:text];
-    material.lightingModelName=SCNLightingModelConstant;material.diffuse.contents=CFBridgingRelease(CGBitmapContextCreateImage(ink));CGContextRelease(ink);
+    material.lightingModelName=SCNLightingModelConstant;material.diffuse.contents=HVehicleTransitSignImage(text,side);
     material.diffuse.magnificationFilter=SCNFilterModeNearest;material.diffuse.minificationFilter=SCNFilterModeLinear;material.diffuse.mipFilter=SCNFilterModeLinear;
     material.diffuse.wrapS=material.diffuse.wrapT=SCNWrapModeClamp;material.doubleSided=NO;
-    [cache setObject:material forKey:key cost:width*height*4];return material;
+    [cache setObject:material forKey:key];return material;
 }
-static SCNGeometry *TransitSignGeometry(NSDictionary *face,HVehicleDent *dent) {
+static const CGPoint TransitUV[] = {{0,1},{1,1},{1,0},{0,0}};
+static const uint16_t TransitTriangles[] = {0,1,2,0,2,3};
+
+static simd_float3 TransitPoints(NSDictionary *face, simd_float3 pts[4]) {
     simd_float3 center=Vector(face[@"center"],0),normal=Vector(face[@"normal"],0),up={0,1,0},right=simd_cross(up,normal);
     float w=[face[@"size"][0] floatValue]*.5f,h=[face[@"size"][1] floatValue]*.5f;
-    simd_float3 pts[]={center-right*w-up*h,center+right*w-up*h,center+right*w+up*h,center-right*w+up*h};
+    pts[0] = center-right*w-up*h;
+    pts[1] = center+right*w-up*h;
+    pts[2] = center+right*w+up*h;
+    pts[3] = center-right*w+up*h;
+    return normal;
+}
+
+static HVehicleMetalPart *MetalTransitPart(NSDictionary *face) {
+    simd_float3 points[4];
+    simd_float3 normal = TransitPoints(face,points);
+    HVMetalVertex vertices[4];
+    for (NSUInteger i = 0; i < 4; ++i) vertices[i] = MetalVertex(S(points[i]),S(normal),TransitUV[i],1);
+    HVehicleMetalPart *part = [HVehicleMetalPart new];
+    part.surface = HVehicleMetalTransit;
+    part.vertices = [NSData dataWithBytes:vertices length:sizeof(vertices)];
+    part.indices = [NSData dataWithBytes:TransitTriangles length:sizeof(TransitTriangles)];
+    return part;
+}
+
+static SCNGeometry *TransitSignGeometry(NSDictionary *face,HVehicleDent *dent) {
+    simd_float3 pts[4];
+    simd_float3 normal = TransitPoints(face,pts);
     if(dent)for(int i=0;i<4;i++)pts[i]=[dent point:pts[i]];
     simd_float3 n=simd_cross(pts[1]-pts[0],pts[2]-pts[0]);if(simd_length_squared(n)>.000001f)normal=simd_normalize(n);
     SCNVector3 vertices[4],normals[4];for(int i=0;i<4;i++){vertices[i]=S(pts[i]);normals[i]=S(normal);}
-    CGPoint uv[]={{0,1},{1,1},{1,0},{0,0}};uint16_t triangles[]={0,1,2,0,2,3};
     SCNGeometry *geometry=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:vertices count:4],
-        [SCNGeometrySource geometrySourceWithNormals:normals count:4],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv count:4]]
-        elements:@[MeshTriangleElement16([NSData dataWithBytes:triangles length:sizeof(triangles)])]];
+        [SCNGeometrySource geometrySourceWithNormals:normals count:4],[SCNGeometrySource geometrySourceWithTextureCoordinates:TransitUV count:4]]
+        elements:@[MeshTriangleElement16([NSData dataWithBytes:TransitTriangles length:sizeof(TransitTriangles)])]];
     geometry.name=@"Vehicle:transitDisplay";return geometry;
 }
 - (void)prepareTransitSigns:(HVehicleMounted *)mounted root:(SCNNode *)root {
@@ -1557,7 +1865,6 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     return [self mountOn:root finish:finish lazyNear:NO];
 }
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear {
-    MeshSetShadowHull(root,_shadowPositions,_shadowFaces);
     HVehicleMounted *m = [HVehicleMounted new];
     finish.wear = AllowedWear(finish.wear,finish.livery);
     m.finish = finish;
@@ -1751,5 +2058,217 @@ static void SetPivot(SCNNode *piece, simd_float3 anchor) {
         }
     }
     [self separate:mounted departing:nil];
+}
+@end
+
+// MARK: - Metal vehicle state
+
+static simd_float4x4 MetalVehicleTranslation(simd_float3 p) {
+    simd_float4x4 transform = matrix_identity_float4x4;
+    transform.columns[3].xyz = p;
+    return transform;
+}
+
+static NSData *MetalBend(HVehicleMetalPart *part, HVehicleDent *dent) {
+    NSMutableData *data = [part.vertices mutableCopy];
+    HVMetalVertex *vertices = data.mutableBytes;
+    NSUInteger count = data.length/sizeof(*vertices);
+    for (NSUInteger i = 0; i < count; ++i) {
+        HVMetalVertex *v = vertices+i;
+        simd_float3 p = {v->p[0],v->p[1],v->p[2]};
+        simd_float3 q = [dent point:p];
+        for (int c = 0; c < 3; ++c) v->p[c] = q[c];
+        if (part.surface == HVehicleMetalTransit) continue;
+        simd_float3 x = [dent point:p+(simd_float3){.005,0,0}]-q;
+        simd_float3 y = [dent point:p+(simd_float3){0,.005,0}]-q;
+        simd_float3 z = [dent point:p+(simd_float3){0,0,.005}]-q;
+        simd_float3 n = simd_cross(y,z)*v->n[0]+simd_cross(z,x)*v->n[1]+simd_cross(x,y)*v->n[2];
+        if (simd_length_squared(n) > 1e-16f*127*127) {
+            n = simd_normalize(n);
+            for (int c = 0; c < 3; ++c) v->n[c] = MetalNormal(n[c]);
+        }
+    }
+    if (part.surface == HVehicleMetalTransit) {
+        simd_float3 p[3];
+        for (int i = 0; i < 3; ++i) p[i] = (simd_float3){vertices[i].p[0],vertices[i].p[1],vertices[i].p[2]};
+        simd_float3 n = simd_cross(p[1]-p[0],p[2]-p[0]);
+        if (simd_length_squared(n) > .000001f) {
+            n = simd_normalize(n);
+            for (NSUInteger i = 0; i < count; ++i)
+                for (int c = 0; c < 3; ++c) vertices[i].n[c] = MetalNormal(n[c]);
+        }
+    }
+    return data;
+}
+
+@implementation HVehicleMetalState {
+    HCarModel *_model;
+    HVehicleDent *_dent;
+    HVehicleMetalHinge _hinges[5];
+    uint8_t _levels[5];
+    NSMapTable<HVehicleMetalPart *,NSData *> *_bent;
+    NSString *_frontText, *_sideText;
+    id _frontSign, _sideSign;
+}
+
+- (instancetype)initWithArt:(HVehicleArt *)art car:(HCar *)car {
+    if ((self = [super init])) {
+        _art = art;
+        _model = car.model;
+        _finish = HVehicleFinishForCar(car);
+        for (NSInteger i = 0; i < 5; ++i) _hinges[i] = [art metalHinge:i];
+        [self setDamage:car.damage];
+    }
+    return self;
+}
+
+- (void)setDamage:(uint32_t)damage {
+    if (_damage == damage) return;
+    _damage = damage;
+    _dent = [_art metalDent:damage model:_model];
+    _bent = _dent ? [NSMapTable strongToStrongObjectsMapTable] : nil;
+    for (NSInteger i = 0; i < 5; ++i) _levels[i] = (uint8_t)HVehiclePanelLevel(i,damage);
+}
+
+- (HVehicleMetalState *)snapshotForDebris {
+    HVehicleMetalState *snapshot = [HVehicleMetalState new];
+    snapshot->_art = _art;
+    snapshot->_finish = _finish;
+    snapshot->_damage = _damage;
+    snapshot->_dent = _dent;
+    snapshot->_bent = _bent;
+    memcpy(snapshot->_hinges,_hinges,sizeof(_hinges));
+    memcpy(snapshot->_levels,_levels,sizeof(_levels));
+    return snapshot;
+}
+
+- (NSData *)verticesFor:(HVehicleMetalPart *)part {
+    if (!_dent) return part.vertices;
+    NSData *vertices = [_bent objectForKey:part];
+    if (!vertices) {
+        vertices = MetalBend(part,_dent);
+        [_bent setObject:vertices forKey:part];
+    }
+    return vertices;
+}
+
+- (simd_float3)detachedPivot:(HVehiclePanel)panel {
+    simd_float3 pivot = _hinges[panel].pivot+(simd_float3){0,0,panel == HVehiclePanelHood ? -.65f : .52f};
+    return _dent ? [_dent point:pivot] : pivot;
+}
+
+- (void)drawPart:(HVehicleMetalPart *)part indices:(NSData *)indices range:(NSRange)range
+       transform:(simd_float4x4)transform patrolTrim:(BOOL)trim moving:(BOOL)moving
+         powered:(BOOL)powered block:(HVehicleMetalDraw)draw {
+    HVehicleMetalSurface surface = part.surface;
+    HVehicleMetalMaterial material = [_art metalMaterial:surface finish:_finish trimOnly:trim];
+    material.doubleSided |= moving;
+    id texture = [_art metalTexture:surface], detail = nil, sign = nil;
+    if (surface == HVehicleMetalBody) {
+        detail = [_dent metalDamageImageForSurface:surface baseDetail:_art.metalDetail] ?: _art.metalDetail;
+        if (material.panelData.columns[0].z > 0) sign = _art.metalSigns[_finish.livery];
+    } else {
+        id replacement = [_dent metalDamageImageForSurface:surface baseDetail:texture];
+        if (replacement) {
+            texture = replacement;
+            material.color = 0xFFFFFF;
+        }
+    }
+    draw(part,[self verticesFor:part],indices,range,transform,material,texture,detail,sign,powered);
+}
+
+- (void)drawDetachedPanel:(HVehiclePanel)panel block:(HVehicleMetalDraw)draw {
+    if (!simd_length_squared(_hinges[panel].axis) || _levels[panel] != 7) return;
+    simd_float4x4 transform = MetalVehicleTranslation(-[self detachedPivot:panel]);
+    for (HVehicleMetalPart *part in _art.metalParts) {
+        BOOL patrol = _finish.livery == 4 && part.cabinStart;
+        const HVehicleSection *sections = part.metalSections.bytes;
+        NSUInteger count = part.metalSections.length/sizeof(*sections);
+        for (NSUInteger i = 0; i < count; ++i) {
+            HVehicleSection section = sections[i];
+            if (section.panel != panel) continue;
+            [self drawPart:part indices:part.indices range:NSMakeRange(section.first,section.count)
+                 transform:transform patrolTrim:patrol && !section.cabin moving:YES powered:NO block:draw];
+        }
+    }
+}
+
+- (void)drawsNear:(BOOL)near opening:(float)opening panel:(HVehiclePanel)panel powered:(BOOL)powered
+             bus:(HBusRun *)bus block:(HVehicleMetalDraw)draw {
+    uint8_t split = 0;
+    simd_float4x4 transforms[5];
+    for (NSInteger i = 0; i < 5; ++i) {
+        HVehicleMetalHinge hinge = _hinges[i];
+        if (!simd_length_squared(hinge.axis)) continue;
+        float requested = i == panel && isfinite(opening) ? fminf(1,fmaxf(0,opening)) : 0;
+        if (bus && i == HVehiclePanelFrontRight) requested = fmaxf(requested,bus.opening);
+        if (!requested && _levels[i] < 4) continue;
+        split |= 1u << i;
+        float loose = MAX(0,_levels[i]-3)*(i == HVehiclePanelHood ? .055f : .13f);
+        simd_float3 pivot = _dent ? [_dent point:hinge.pivot] : hinge.pivot;
+        simd_float4x4 rotation = simd_matrix4x4(simd_quaternion(hinge.radians*fmaxf(loose,requested),hinge.axis));
+        rotation.columns[3].xyz = pivot-simd_mul(rotation,(simd_float4){pivot.x,pivot.y,pivot.z,1}).xyz;
+        transforms[i] = rotation;
+    }
+    simd_float4x4 identity = matrix_identity_float4x4;
+    for (HVehicleMetalPart *part in near ? _art.metalParts : _art.metalDistantParts) {
+        if (part.surface == HVehicleMetalEngine && !(split & (1u << HVehiclePanelHood))) continue;
+        BOOL patrol = _finish.livery == 4 && part.cabinStart;
+        BOOL separate = NO;
+        const HVehicleSection *sections = part.metalSections.bytes;
+        NSUInteger sectionCount = part.metalSections.length/sizeof(*sections);
+        if (split) for (NSUInteger i = 0; i < sectionCount; ++i) {
+            int index = sections[i].panel;
+            if (index >= 0 && (split & (1u << index))) { separate = YES; break; }
+        }
+        if (!separate) {
+            NSUInteger count = part.indices.length/sizeof(uint16_t);
+            NSUInteger first = patrol ? part.cabinStart : count;
+            [self drawPart:part indices:part.indices range:NSMakeRange(0,first)
+                 transform:identity patrolTrim:patrol moving:NO powered:powered block:draw];
+            if (patrol)
+                [self drawPart:part indices:part.indices range:NSMakeRange(first,count-first)
+                     transform:identity patrolTrim:NO moving:NO powered:powered block:draw];
+            continue;
+        }
+        for (NSUInteger i = 0; i < sectionCount; ++i) {
+            HVehicleSection section = sections[i];
+            int index = section.panel;
+            BOOL moving = index >= 0 && (split & (1u << index));
+            if (moving && _levels[index] == 7) continue;
+            NSRange range = NSMakeRange(section.first,section.count);
+            BOOL trim = patrol && !section.cabin;
+            // Keep adjacent spans in one draw when their panel and finish agree.
+            while (i+1 < sectionCount) {
+                HVehicleSection next = sections[i+1];
+                int nextIndex = next.panel;
+                BOOL nextMoving = nextIndex >= 0 && (split & (1u << nextIndex));
+                if (moving != nextMoving || (moving && nextIndex != index) || trim != (patrol && !next.cabin)) break;
+                range.length += next.count;
+                ++i;
+            }
+            [self drawPart:part indices:part.indices range:range transform:moving ? transforms[index] : identity
+                 patrolTrim:trim moving:YES powered:powered block:draw];
+        }
+    }
+    if (_art.metalTransitParts.count) {
+        NSString *front = bus.frontSignText ?: @"", *side = bus.sideSignText ?: @"";
+        if (![_frontText isEqualToString:front]) { _frontText = [front copy]; _frontSign = HVehicleTransitSignImage(front,NO); }
+        if (![_sideText isEqualToString:side]) { _sideText = [side copy]; _sideSign = HVehicleTransitSignImage(side,YES); }
+        HVehicleMetalMaterial material = [_art metalMaterial:HVehicleMetalTransit finish:_finish trimOnly:NO];
+        [_art.metalTransitParts enumerateObjectsUsingBlock:^(HVehicleMetalPart *part, NSUInteger i, BOOL *stop) {
+            draw(part,[self verticesFor:part],part.indices,NSMakeRange(0,6),identity,material,
+                 [self.art metalTransitSide:i] ? self->_sideSign : self->_frontSign,nil,nil,powered);
+        }];
+    }
+    if (_finish.livery == 4) {
+        simd_float3 roof = _art.metalRoof;
+        simd_float4x4 transform = MetalVehicleTranslation(_dent ? [_dent point:roof] : roof);
+        for (HVehicleMetalPart *part in _art.metalBeaconParts) {
+            HVehicleMetalMaterial material = [_art metalMaterial:part.surface finish:_finish trimOnly:NO];
+            draw(part,part.vertices,part.indices,NSMakeRange(0,part.indices.length/sizeof(uint16_t)),
+                 transform,material,nil,nil,nil,powered);
+        }
+    }
 }
 @end

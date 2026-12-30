@@ -27,6 +27,7 @@
     NSArray<HInteriorPortal *> *_interiorPortals;HInteriorPortal *_visitedPortal;
     HInterior *_interior;
     WorldScene *_worldScene;
+    BOOL _deferredGraph;
     __weak SCNNode *_hostParent;
     SCNNode *_exteriorRoot;
     __weak id<WorldRenderer> _exteriorStatic;
@@ -52,11 +53,14 @@
     _scene = scene;
     _camera = camera;
     _worldScene=worldScene;_hostParent=parent;
-    _exteriorRoot=[SCNNode node];_exteriorRoot.name=@"Harbor:exterior";
-    [parent addChildNode:_exteriorRoot];
+    _deferredGraph=!scene && !camera && !parent;
+    if (parent) {
+        _exteriorRoot=[SCNNode node];_exteriorRoot.name=@"Harbor:exterior";
+        [parent addChildNode:_exteriorRoot];
+    }
     _renderer = [[HRenderer alloc] initWithWorld:_game scene:scene camera:camera parent:_exteriorRoot worldScene:worldScene characters:_characters];
     _exteriorStatic=worldScene.renderer;
-    if (!_renderer) return nil;
+    if (!_renderer || (_deferredGraph && !worldScene.rendersCompleteFrame)) return nil;
     NSURL *directory=map?:[HDataDirectory() URLByAppendingPathComponent:@"maps/smena" isDirectory:YES];
     NSData *layoutData=[NSData dataWithContentsOfURL:[directory URLByAppendingPathComponent:@"layout.json"]];
     NSDictionary *layout=layoutData?HDecodeLayout(layoutData,NULL):nil;
@@ -130,6 +134,7 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
 - (void)dealloc {
     if (_worldScene.renderer==_interior.renderer || _worldScene.renderer==_exteriorStatic) _worldScene.renderer=nil;
     [_interior.actors removeFromParentNode];[_exteriorRoot removeFromParentNode];
+    if (_deferredGraph && _interior) [self releaseInteriorGraph];
 }
 - (BOOL)insideLocalInterior {return _interior!=nil;}
 
@@ -144,12 +149,37 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     for(HInteriorPortal *p in _interiorPortals)if([p allowsEntry:_game])return p;
     return nil;
 }
+- (void)prepareInteriorGraph {
+    if (!_deferredGraph) return;
+    [_worldScene prepareSceneGraph];
+    _scene=_worldScene.scene;
+    _camera=_worldScene.camera;
+    _hostParent=_worldScene.parent;
+    if (_scene) return;
+    // Standalone sessions own their temporary interior graph.
+    _scene=[SCNScene scene];
+    _camera=[SCNNode node];
+    _camera.camera=[SCNCamera camera];
+    SCNNode *parent=[SCNNode node];
+    [_scene.rootNode addChildNode:parent];
+    [_scene.rootNode addChildNode:_camera];
+    _hostParent=parent;
+    [_worldScene setSceneGraph:_scene camera:_camera parent:parent];
+}
+- (void)releaseInteriorGraph {
+    [_worldScene releaseSceneGraph];
+    [_worldScene setSceneGraph:nil camera:nil parent:nil];
+    _hostParent=nil;
+    _camera=nil;
+    _scene=nil;
+}
 - (BOOL)enterPublicDoor:(HInteriorPortal *)portal viewport:(CGSize)viewport {
-    if (!portal || !_hostParent) return NO;
+    if (!portal || (!_deferredGraph && !_hostParent)) return NO;
     NSError *error=nil;
     HInterior *next=[[HInterior alloc]initWithPortal:portal player:_game.player characters:_characters
                                               device:_worldScene.device ?: MTLCreateSystemDefaultDevice() error:&error];
     if (!next) {NSLog(@"Harbor: local interior load failed: %@",error.localizedDescription);_transitionNotice=L10n(@"harbor.interior.unavailable");return NO;}
+    [self prepareInteriorGraph];
     // Commit only after the small BSP, all materials and its starting hull
     // have been validated. Release the real city renderer and its whole
     // dynamic subtree; never park a hidden full city behind an interior.
@@ -165,22 +195,28 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     // The exact outdoor state and safe doorway pose never advanced while
     // inside. Reject failure without moving the player, clock or missions.
     if (!_interior || ![_visitedPortal allowsEntry:_game] || !_hostParent) return NO;
-    SCNNode *root=[SCNNode node];root.name=@"Harbor:exterior";
+    SCNNode *root=nil;
+    if (!_deferredGraph) {
+        root=[SCNNode node];root.name=@"Harbor:exterior";
+    }
     WorldScene *staging=[[WorldScene alloc]initWithParent:root device:_worldScene.device];
     staging.supportsWorldPass=_worldScene.supportsWorldPass;
     staging.commandQueue=_worldScene.commandQueue;
     SCNCamera *oldLens=_camera.camera;simd_float4x4 oldPose=_camera.simdTransform;
     id oldBackground=_scene.background.contents,oldFog=_scene.fogColor;
     CGFloat fogStart=_scene.fogStartDistance,fogEnd=_scene.fogEndDistance,fogDensity=_scene.fogDensityExponent;
-    HRenderer *next=[[HRenderer alloc]initWithWorld:_game scene:_scene camera:_camera parent:root worldScene:staging characters:_characters];
-    if (!next || ![_worldScene takeRendererFrom:staging]) {
+    HRenderer *next=[[HRenderer alloc]initWithWorld:_game scene:_deferredGraph ? nil : _scene
+        camera:_deferredGraph ? nil : _camera parent:root worldScene:staging characters:_characters];
+    if (!next || (_deferredGraph && !staging.rendersCompleteFrame) || ![_worldScene takeRendererFrom:staging]) {
         staging.renderer=nil;_camera.camera=oldLens;_camera.simdTransform=oldPose;
         _scene.background.contents=oldBackground;_scene.fogColor=oldFog;
         _scene.fogStartDistance=fogStart;_scene.fogEndDistance=fogEnd;_scene.fogDensityExponent=fogDensity;
         _transitionNotice=L10n(@"harbor.interior.unavailable");return NO;
     }
     [_interior.actors removeFromParentNode];_interior=nil;_visitedPortal=nil;
-    _exteriorRoot=root;_renderer=next;[_hostParent addChildNode:root];
+    _exteriorRoot=root;_renderer=next;
+    if (root) [_hostParent addChildNode:root];
+    if (_deferredGraph) [self releaseInteriorGraph];
     _exteriorStatic=_worldScene.renderer;
     [_sound setPaused:!_soundEnabled];_accumulator=0;_pending=(HarborInput){0};_transitionNotice=nil;
     return YES;
@@ -352,8 +388,11 @@ static const CGSize PhotoSize = {960, 540};
     [_renderer publishWorld:_game dt:elapsed viewport:sceneViewport cameraPose:NULL];
     HCar *car=_game.currentCar;
     float pedal=car&&(fabsf(car.speed)<.5f||car.speed<0)?fmaxf(input.gas,input.brake):input.gas;
-    if(_soundEnabled)[_sound updateWorld:_game listener:_camera.simdWorldPosition yaw:_game.cameraYaw
-        night:_renderer.soundNight throttle:pedal footContacts:_renderer.playerFootContacts dt:elapsed];
+    if (_soundEnabled) {
+        simd_float3 listener=_worldScene.rendersCompleteFrame ? _renderer.streetCamera.columns[3].xyz : _camera.simdWorldPosition;
+        [_sound updateWorld:_game listener:listener yaw:_game.cameraYaw
+            night:_renderer.soundNight throttle:pedal footContacts:_renderer.playerFootContacts dt:elapsed];
+    }
     if (!full && _game.missions.fullDelivery) [_sound playWhistle];
     if (capture) {
         BOOL saved = [self savePhoto:evidence];
@@ -382,8 +421,8 @@ static const CGSize PhotoSize = {960, 540};
     if (!device) return NO;
     id image=nil;
     [_characters waitForSkinning];
-    if ([_worldScene.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) {
-        CGImageRef cg=[_worldScene newWorldImageAtTime:_game.elapsed scene:_scene camera:_camera size:PhotoSize];
+    if (_worldScene.rendersCompleteFrame) {
+        CGImageRef cg=[_worldScene newWorldImageAtTime:_game.elapsed size:PhotoSize];
         if (!cg) return NO;
 #if TARGET_OS_OSX
         image=[[NSImage alloc] initWithCGImage:cg size:PhotoSize];

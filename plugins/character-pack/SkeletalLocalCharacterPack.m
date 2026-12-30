@@ -81,6 +81,31 @@ static BOOL FloatStream(id value, NSUInteger count) {
     }
     return YES;
 }
+static NSData *DirectStaticVertexData(NSData *uv, NSData *colors, NSUInteger count,
+                                      NSUInteger *stride, BOOL *unorm8) {
+    const float *tex = uv.bytes;
+    const float *rgba = colors.bytes;
+    BOOL packed = YES;
+    if (colors) for (NSUInteger i=0; i<count*4; ++i)
+        if (rgba[i] < 0 || rgba[i] > 1 || fabsf(roundf(rgba[i]*255.f)/255.f-rgba[i])>1.e-6f) { packed = NO; break; }
+    *unorm8 = packed;
+    *stride = packed ? 12 : 24;
+    NSMutableData *data = [NSMutableData dataWithLength:count * *stride];
+    uint8_t *dst = data.mutableBytes;
+    for (NSUInteger i=0; i<count; ++i) {
+        memcpy(dst,tex+i*2,2*sizeof(float));
+        if (packed) {
+            uint8_t white[4] = {255,255,255,255};
+            if (rgba) for (NSUInteger c=0; c<4; ++c)
+                white[c] = (uint8_t)lrintf(rgba[i*4+c]*255.0f);
+            memcpy(dst+2*sizeof(float),white,sizeof(white));
+        } else {
+            memcpy(dst+2*sizeof(float),rgba+i*4,4*sizeof(float));
+        }
+        dst += *stride;
+    }
+    return data;
+}
 
 @interface SkeletalLocalRig : NSObject
 @property(nonatomic,readonly) SkeletalOffsetRig *rig;
@@ -254,6 +279,34 @@ static SCNMaterial *MakeActorMaterial(id contents, uint8_t flags) {
     return m;
 }
 
+@interface SkeletalLocalDrawElement ()
+@property(nonatomic,strong,readwrite) NSData *indices;
+@property(nonatomic,readwrite) NSUInteger indexCount;
+@property(nonatomic,strong,readwrite,nullable) id textureContents;
+@property(nonatomic,readwrite) BOOL textured;
+@property(nonatomic,readwrite) simd_float4 baseColor;
+@property(nonatomic,readwrite) BOOL doubleSided;
+@property(nonatomic,readwrite) BOOL alphaBlend;
+@end
+@implementation SkeletalLocalDrawElement
+@end
+
+@interface SkeletalLocalDirectDrawData ()
+@property(nonatomic,strong,readwrite) id<MTLBuffer> vertexBuffer;
+@property(nonatomic,readwrite) NSUInteger vertexCount;
+@property(nonatomic,strong,readwrite) NSData *staticVertexData;
+@property(nonatomic,readwrite) NSUInteger staticVertexStride;
+@property(nonatomic,readwrite) BOOL colorsAreUnorm8;
+@property(nonatomic,strong,readwrite) NSArray<SkeletalLocalDrawElement *> *elements;
+@property(nonatomic,strong,readwrite) NSData *worldPose;
+@property(nonatomic,readwrite) double scale;
+@property(nonatomic,readwrite) float supportY;
+@property(nonatomic,readwrite) float placementY;
+@property(nonatomic,weak,readwrite,nullable) id<MeshShadowPose> shadowPose;
+@end
+@implementation SkeletalLocalDirectDrawData
+@end
+
 // MARK: - Metal skinning
 
 // The pack stores a different point and normal in each bone's local frame.
@@ -382,9 +435,14 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
 @property(nonatomic,readonly) double height;
 @property(nonatomic,readonly,nullable) NSString *motionSet;
 @property(nonatomic,readonly) SkeletalOffsetSkin *skin;
-@property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements, *opaqueTriangles;
+@property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
+@property(nonatomic,readonly) NSData *directStaticVertexData;
+@property(nonatomic,readonly) NSUInteger directStaticVertexStride;
+@property(nonatomic,readonly) BOOL directColorsAreUnorm8;
+@property(nonatomic,readonly) NSArray<SkeletalLocalDrawElement *> *directElements;
+@property(nonatomic,readonly) NSUInteger directVertexCount;
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials supportY:(float *)supportY;
 - (BOOL)copyJointPositionsFromPose:(NSData *)pose scale:(double)scale into:(simd_float3 *)positions capacity:(NSUInteger)capacity;
@@ -398,7 +456,44 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     id<MTLBuffer> _starts, _records, _ranges;
     simd_double4x4 _basis;
     NSUInteger _vertexCount;
+    BOOL _hasVertexColors;
+    NSData *_directStaticVertexData;
+    NSUInteger _directStaticVertexStride;
+    BOOL _directColorsAreUnorm8;
+    NSArray<SkeletalLocalDrawElement *> *_directElements;
+    NSArray<SCNGeometryElement *> *_elements;
+    NSArray<SCNGeometrySource *> *_staticSources;
 }
+- (NSArray<SkeletalLocalDrawElement *> *)directElements { return _directElements; }
+- (NSArray<SCNGeometryElement *> *)elements {
+    if (!_elements) {
+        NSMutableArray *out=[NSMutableArray arrayWithCapacity:_directElements.count];
+        for (SkeletalLocalDrawElement *draw in _directElements)
+            [out addObject:[SCNGeometryElement geometryElementWithData:draw.indices
+                primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:draw.indexCount/3 bytesPerIndex:sizeof(uint16_t)]];
+        _elements=out.copy;
+    }
+    return _elements;
+}
+- (NSArray<SCNGeometrySource *> *)staticSources {
+    if (!_staticSources) {
+        SCNGeometrySource *uv=[SCNGeometrySource geometrySourceWithData:_directStaticVertexData
+            semantic:SCNGeometrySourceSemanticTexcoord vectorCount:_vertexCount floatComponents:YES
+            componentsPerVector:2 bytesPerComponent:4 dataOffset:0 dataStride:_directStaticVertexStride];
+        NSMutableArray *out=[NSMutableArray arrayWithObject:uv];
+        if (_hasVertexColors) {
+            [out addObject:[SCNGeometrySource geometrySourceWithData:_directStaticVertexData
+                semantic:SCNGeometrySourceSemanticColor vectorCount:_vertexCount floatComponents:!_directColorsAreUnorm8
+                componentsPerVector:4 bytesPerComponent:_directColorsAreUnorm8?1:4 dataOffset:8 dataStride:_directStaticVertexStride]];
+        }
+        _staticSources=out.copy;
+    }
+    return _staticSources;
+}
+- (NSUInteger)directVertexCount { return _vertexCount; }
+- (NSData *)directStaticVertexData { return _directStaticVertexData; }
+- (NSUInteger)directStaticVertexStride { return _directStaticVertexStride; }
+- (BOOL)directColorsAreUnorm8 { return _directColorsAreUnorm8; }
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images {
     NSUInteger n, triangleCount;
     if (!doc || !rig || !LocalName(key) || !isfinite(height) || height < 1.4 || height > 2.2 ||
@@ -416,7 +511,6 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     NSArray *rows = Array(doc[@"elements"]);
     if (!skin || !rows.count || rows.count > LocalElementLimit) return nil;
     NSMutableArray *elements = [NSMutableArray arrayWithCapacity:rows.count], *keys = [NSMutableArray array];
-    NSMutableArray *opaque = [NSMutableArray arrayWithCapacity:rows.count];
     uint8_t slots[LocalElementLimit], recipeFlags[LocalElementLimit];
     NSUInteger triangles = 0;
     NSMutableIndexSet *support = [NSMutableIndexSet indexSet];
@@ -451,10 +545,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
             [keys addObject:diffuseKey];
         }
         slots[elements.count] = (uint8_t)recipe;
-        SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:packed
-            primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:sizeof(uint16_t)];
-        [elements addObject:element];
-        if (!(flags & LocalAlphaBlend)) [opaque addObject:element];
+        [elements addObject:packed];
     }
     if (triangles != triangleCount) return nil;
     NSData *positions = nil, *normals = nil;
@@ -472,10 +563,12 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
             _supportVertices = indices;
         }
         _skin = skin;
+        _vertexCount = n;
+        _hasVertexColors=doc[@"colors"]!=nil;
+        _directStaticVertexData = DirectStaticVertexData(doc[@"uv"],doc[@"colors"],n,
+                                                         &_directStaticVertexStride,&_directColorsAreUnorm8);
         // Joint queries also run on hosts that skin directly on the CPU.
         _basis = skin.basis;
-        _elements = elements.copy;
-        _opaqueTriangles = opaque.count==elements.count ? _elements : opaque.copy;
         NSMutableArray *contents = [NSMutableArray arrayWithCapacity:keys.count];
         for (id diffuseKey in keys) [contents addObject:DiffuseContents(diffuseKey)];
         _diffuseByRecipe = contents.copy;
@@ -483,20 +576,44 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
         [layout appendBytes:slots length:rows.count];
         [layout appendBytes:recipeFlags length:keys.count];
         _materialLayout = layout;
-        NSMutableArray *streams = [NSMutableArray arrayWithObject:Stream(doc[@"uv"],SCNGeometrySourceSemanticTexcoord,n,2)];
-        if (doc[@"colors"]) [streams addObject:Stream(doc[@"colors"],SCNGeometrySourceSemanticColor,n,4)];
-        _staticSources = streams.copy;
+        NSMutableArray *drawElements = [NSMutableArray arrayWithCapacity:rows.count];
+        const uint8_t *materialSlots = _materialLayout.bytes;
+        for (NSUInteger i=0; i<rows.count; ++i) {
+            uint8_t flags = MaterialFlags(rows[i]);
+            SkeletalLocalDrawElement *draw = [SkeletalLocalDrawElement new];
+            draw.indices = elements[i];
+            draw.indexCount = draw.indices.length / sizeof(uint16_t);
+            draw.textureContents = _diffuseByRecipe[materialSlots[i]];
+            id diffuse = draw.textureContents;
+            draw.textured = ![diffuse isKindOfClass:[PackColor class]];
+            if (draw.textured) draw.baseColor = (simd_float4){1,1,1,1};
+            else {
+#if TARGET_OS_OSX
+                PackColor *color = [diffuse colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]] ?: diffuse;
+#else
+                PackColor *color = diffuse;
+#endif
+                CGFloat r=1,g=1,b=1,a=1;
+                [color getRed:&r green:&g blue:&b alpha:&a];
+                draw.baseColor = (simd_float4){r,g,b,a};
+            }
+            draw.doubleSided = (flags & LocalTwoSided) != 0;
+            draw.alphaBlend = (flags & LocalAlphaBlend) != 0;
+            [drawElements addObject:draw];
+        }
+        _directElements = drawElements.copy;
     }
     return self;
 }
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots {
-    const uint8_t *slots = _materialLayout.bytes, *flags = slots + _elements.count;
+    NSUInteger count = _directElements.count;
+    const uint8_t *slots = _materialLayout.bytes, *flags = slots + count;
     NSMutableArray *states = [NSMutableArray arrayWithCapacity:_diffuseByRecipe.count];
     for (NSUInteger i = 0; i < _diffuseByRecipe.count; ++i)
         [states addObject:MakeActorMaterial(_diffuseByRecipe[i],flags[i])];
-    if (states.count == _elements.count) return states.copy; // first-use order
-    NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:_elements.count];
-    for (NSUInteger i = 0; i < _elements.count; ++i) [ordered addObject:states[slots[i]]];
+    if (states.count == count) return states.copy; // first-use order
+    NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:count];
+    for (NSUInteger i = 0; i < count; ++i) [ordered addObject:states[slots[i]]];
     return ordered.copy;
 }
 - (NSUInteger)influenceBytes {
@@ -524,9 +641,8 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
             semantic:SCNGeometrySourceSemanticVertex vertexCount:_vertexCount dataOffset:0 dataStride:SkinVertexStride],
         [SCNGeometrySource geometrySourceWithBuffer:buffer vertexFormat:MTLVertexFormatFloat3
             semantic:SCNGeometrySourceSemanticNormal vertexCount:_vertexCount dataOffset:3*sizeof(float) dataStride:SkinVertexStride],nil];
-    [sources addObjectsFromArray:_staticSources];
-    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:_elements];
-    if (geometry) MeshSetSharedVertexBuffer(geometry, buffer, _vertexCount, SkinVertexStride, _opaqueTriangles);
+    [sources addObjectsFromArray:self.staticSources];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:self.elements];
     geometry.materials = materials;
     // GPU buffers have no initial CPU bounds. Cover limb reach, crouches and
     // vertical action tracks without querying the previous frame's vertices.
@@ -601,8 +717,8 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     NSMutableArray *sources = [NSMutableArray arrayWithObjects:
         Stream(positions,SCNGeometrySourceSemanticVertex,n,3),
         Stream(normals,SCNGeometrySourceSemanticNormal,n,3),nil];
-    [sources addObjectsFromArray:_staticSources];
-    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:_elements];
+    [sources addObjectsFromArray:self.staticSources];
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:self.elements];
     geometry.materials = materials;
     return geometry;
 }
@@ -620,6 +736,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 @property(nonatomic,readonly) NSDictionary *appearances;
 @end
 @interface SkeletalLocalCharacter ()
+- (float)placementY;
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
                         identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented;
 @end
@@ -773,6 +890,8 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     id<MTLBuffer> _vertexBuffer;
     float _supportY;
     BOOL _onFoot;
+    BOOL _direct, _directMode;
+    SkeletalLocalDirectDrawData *_directData;
     NSMutableSet<NSString *> *_missingActions;
 }
 @synthesize node = _node;
@@ -796,27 +915,66 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return self;
 }
 - (BOOL)suspendPresentation {
+    if (_direct) {
+        _direct=NO;
+        _directData=nil;
+        _vertexBuffer=nil;
+        _drawnPose=nil;
+        return YES;
+    }
     if (!_node) return NO;
     [_node removeFromParentNode];
     _node=nil;
     _materials=nil;
     _vertexBuffer=nil;
+    _direct=NO;
+    _directData=nil;
     _drawnPose=nil;
     return YES;
 }
+- (float)placementY {
+    if (!_onFoot) return 0;
+    float support = _supportY < 0 ? _supportY : _supportY * _animation.groundContactWeight;
+    return (float)(-support * _scale);
+}
+- (void)selectDirectPresentation { _directMode=YES; }
+- (BOOL)beginDirectPresentation {
+    if (_direct) return YES;
+    if (_node || !_profile.batch) return NO;
+    _vertexBuffer = [_profile newVertexBuffer];
+    if (!_vertexBuffer || ![_profile encodePose:_animation.worldPose into:_vertexBuffer supportY:&_supportY]) {
+        _vertexBuffer = nil;
+        return NO;
+    }
+    SkeletalLocalDirectDrawData *data = [SkeletalLocalDirectDrawData new];
+    data.vertexBuffer = _vertexBuffer;
+    data.vertexCount = _profile.directVertexCount;
+    data.staticVertexData = _profile.directStaticVertexData;
+    data.staticVertexStride = _profile.directStaticVertexStride;
+    data.colorsAreUnorm8 = _profile.directColorsAreUnorm8;
+    data.elements = _profile.directElements;
+    data.worldPose = _animation.worldPose;
+    data.scale = _scale;
+    data.supportY = _supportY;
+    data.placementY = self.placementY;
+    data.shadowPose = self;
+    _directData = data;
+    _direct = YES;
+    _drawnPose = _animation.worldPose;
+    return YES;
+}
+- (SkeletalLocalDirectDrawData *)directDrawData { return _direct ? _directData : nil; }
 - (void)placeOnGround {
     // The parent owns terrain height and facing. Only place the visual in
     // that frame. Free-flight cycles may lift off; seat and action anchors
     // never inherit a correction from a previous locomotion sample.
-    float height = 0;
-    if (_onFoot)
-        height = _supportY < 0 ? _supportY : _supportY * _animation.groundContactWeight;
     simd_float3 position = _node.simdPosition;
-    float y = (float)(-height * _scale);
+    float y = self.placementY;
     if (position.y != y) { position.y = y; _node.simdPosition = position; }
 }
 - (BOOL)resumePresentation {
     if (_node) return NO;
+    if (_directMode) return [self beginDirectPresentation];
     // Each mounted lease owns independent materials. Light-grid uniforms
     // are reapplied by the current world, never retained from the old map.
     NSArray *owned=[_profile makeActorMaterialSlots];
@@ -848,7 +1006,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 - (int)footContacts { return (int)_animation.footContacts; }
 - (void)setVisible:(BOOL)visible { _visible = visible; }
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {
-    if (!_node && _visible) return NO;
+    if (!_node && !_direct && _visible) return NO;
     if (![_animation applyRequest:action deltaTime:dt evaluatePose:_visible]) {
         NSString *semantic = action.semantic ?: @"invalid";
         if (![_missingActions containsObject:semantic]) {
@@ -865,7 +1023,12 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     if (!_visible) return YES;
     NSData *pose = _animation.worldPose;
     if (![pose isEqual:_drawnPose]) {
-        if (_vertexBuffer) {
+        if (_direct) {
+            if (![_profile encodePose:pose into:_vertexBuffer supportY:&_supportY]) return NO;
+            _directData.worldPose = pose;
+            _directData.supportY = _supportY;
+            _directData.placementY = self.placementY;
+        } else if (_vertexBuffer) {
             if (![_profile encodePose:pose into:_vertexBuffer supportY:&_supportY]) { _node.hidden = YES; return NO; }
         } else {
             SCNGeometry *geometry = [_profile geometry:pose materials:_materials supportY:&_supportY];
@@ -874,7 +1037,9 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         }
         _drawnPose = pose;
     }
-    [self placeOnGround];
+    if (_direct)
+        _directData.placementY = self.placementY;
+    if (_node) [self placeOnGround];
     return YES;
 }
 - (NSDictionary *)animationReceipt {
@@ -882,9 +1047,9 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
         @"phase":@(_animation.sourcePhase),@"blend":@(_animation.blendFraction),
         @"outgoing":_animation.outgoingSemantic?:@"",@"outgoingPhase":@(_animation.outgoingPhase),
         @"transitioning":@(_animation.transitioning),@"footContacts":@(_animation.footContacts),
-        @"supportY":@(_supportY),@"placementY":@(_node ? _node.simdPosition.y : 0),
+        @"supportY":@(_supportY),@"placementY":@(_node ? _node.simdPosition.y : self.placementY),
         @"groundContactWeight":@(_animation.groundContactWeight),
-        @"worldPose":_animation.worldPose,@"visible":@(_node && _visible && !_node.hidden)};
+        @"worldPose":_animation.worldPose,@"visible":@((_node || _direct) && _visible && (!_node || !_node.hidden))};
 }
 - (double)verticalMotionDuration:(NSString *)semantic {
     return [_animation verticalMotionDuration:semantic];

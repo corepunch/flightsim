@@ -1,7 +1,7 @@
 city := plugins/city
 city_src := $(wildcard $(city)/src/*.m) $(city)/native/CityNative.m
 city_metal := $(wildcard $(city)/metal/*.m)
-city_render := plugins/mesh/MeshPickableAttributes.m plugins/mesh/MeshSurface.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m $(city)/native/CityChartTriangles.m $(city_metal) plugins/mesh/MeshShadow.m
+city_render := plugins/mesh/MeshPickableAttributes.m plugins/mesh/MeshSurface.m $(wildcard $(city)/render/*.m) $(city)/native/CityPresentation.m $(city)/native/CityChartTriangles.m $(city_metal)
 city_headers := $(city)/src/City.h $(city)/src/CitySolid.h $(city)/render/CityRender.h $(city)/native/CityNative.h
 # The SceneKit authoring adapter is linked by the cooker and reference
 # executables only. Game binaries keep the shared clock and view settings.

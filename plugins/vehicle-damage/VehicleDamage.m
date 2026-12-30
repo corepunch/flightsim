@@ -86,28 +86,41 @@ void VehicleDamageStamp(CGImageRef image, CGContextRef canvas, CGRect rect, CGFl
 
 @interface VehiclePanelPiece : NSObject
 @property SCNNode *node;
+@property id payload;
 @property simd_float3 origin, velocity;
 @property simd_quatf road;
 @property simd_float3 spinAxis;
 @property double spinAngle;
 @property float flight, age;
+- (simd_float3)position;
+- (simd_quatf)orientation;
+- (float)opacity;
 - (BOOL)advance:(float)dt;
 @end
 
 @implementation VehiclePanelPiece
+- (simd_float3)position {
+    float t = fminf(_age,_flight), slide = fminf(.5,_age-t);
+    simd_float3 shift = _velocity*(t+slide*(1-slide));
+    shift.y = _velocity.y*t-4.905f*t*t;
+    return _origin+simd_act(_road,shift);
+}
+- (simd_quatf)orientation {
+    float angle = _flight > 0 ? fminf(_age,_flight)/_flight*_spinAngle : 0;
+    return simd_mul(_road,simd_quaternion(angle,_spinAxis));
+}
+- (float)opacity { return fminf(1,(4-_age)*2); }
 - (BOOL)advance:(float)dt {
     _age += dt;
     if (_age >= 4) {
         [_node removeFromParentNode];
         return NO;
     }
-    float t = fminf(_age,_flight), slide = fminf(.5,_age-t);
-    simd_float3 shift = _velocity*(t+slide*(1-slide));
-    shift.y = _velocity.y*t-4.905f*t*t;
-    _node.simdPosition = _origin+simd_act(_road,shift);
-    float angle = _flight > 0 ? t/_flight*_spinAngle : 0;
-    _node.simdOrientation = simd_mul(_road,simd_quaternion(angle,_spinAxis));
-    _node.opacity = fminf(1,(4-_age)*2);
+    if (_node) {
+        _node.simdPosition = self.position;
+        _node.simdOrientation = self.orientation;
+        _node.opacity = self.opacity;
+    }
     return YES;
 }
 @end
@@ -119,21 +132,40 @@ void VehicleDamageStamp(CGImageRef image, CGContextRef canvas, CGRect rect, CGFl
     if ((self = [super init])) _pieces = [NSMutableArray array];
     return self;
 }
+- (void)launchPiece:(VehiclePanelPiece *)piece from:(simd_float3)chassis
+            velocity:(simd_float3)velocity spinAxis:(simd_float3)axis spinAngle:(double)angle {
+    piece.spinAxis = axis;
+    piece.spinAngle = angle;
+    float height = fmaxf(0,simd_act(simd_inverse(piece.road),piece.origin-chassis).y-.12);
+    float up = velocity.y;
+    piece.flight = (up+sqrtf(up*up+19.62f*height))/9.81f;
+    piece.velocity = velocity;
+    [piece advance:0];
+    [_pieces addObject:piece];
+}
 - (void)launchNode:(SCNNode *)node chassis:(SCNNode *)chassis parent:(SCNNode *)parent
           velocity:(simd_float3)velocity spinAxis:(simd_float3)axis spinAngle:(double)angle {
     VehiclePanelPiece *piece = [VehiclePanelPiece new];
     piece.node = node;
-    piece.spinAxis = axis;
-    piece.spinAngle = angle;
     piece.origin = [chassis simdConvertPosition:node.simdPosition toNode:parent];
     piece.road = chassis.simdOrientation;
-    float height = fmaxf(0,simd_act(simd_inverse(piece.road),piece.origin-chassis.simdPosition).y-.12);
-    float up = velocity.y;
-    piece.flight = (up+sqrtf(up*up+19.62f*height))/9.81f;
-    piece.velocity = velocity;
     [parent addChildNode:node];
-    [piece advance:0];
-    [_pieces addObject:piece];
+    [self launchPiece:piece from:chassis.simdPosition velocity:velocity spinAxis:axis spinAngle:angle];
+}
+- (void)launchPayload:(id)payload pivot:(simd_float3)pivot chassis:(simd_float4x4)chassis
+             velocity:(simd_float3)velocity spinAxis:(simd_float3)axis spinAngle:(double)angle {
+    VehiclePanelPiece *piece = [VehiclePanelPiece new];
+    piece.payload = payload;
+    piece.origin = simd_mul(chassis,(simd_float4){pivot.x,pivot.y,pivot.z,1}).xyz;
+    piece.road = simd_quaternion(chassis);
+    [self launchPiece:piece from:chassis.columns[3].xyz velocity:velocity spinAxis:axis spinAngle:angle];
+}
+- (void)enumeratePayloads:(void (^)(id, simd_float4x4, float))block {
+    for (VehiclePanelPiece *piece in _pieces) if (piece.payload) {
+        simd_float4x4 transform = simd_matrix4x4(piece.orientation);
+        transform.columns[3].xyz = piece.position;
+        block(piece.payload,transform,piece.opacity);
+    }
 }
 - (void)update:(float)dt {
     for (NSUInteger i = _pieces.count; i > 0; i--) {

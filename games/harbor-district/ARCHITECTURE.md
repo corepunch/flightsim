@@ -2,8 +2,9 @@
 
 Harbor District runs inside the [shared FlightSim engine](../../ARCHITECTURE.md)
 as a [native local mode](../../ARCHITECTURE.md#native-local-modes). The engine
-creates the window, view, input system, SceneKit scene, camera and WorldScene.
-The game runs a single-player simulation and presents it in that scene.
+creates the window, view, input system and WorldScene. The street supplies
+its own Metal camera and frame. The host creates a SceneKit scene and camera
+on demand for interiors. Local vehicle physics uses a separate headless solver.
 There is one authoritative Objective-C `HWorld` in the session. Harbor uses no
 flight server, loopback connection, snapshots or client prediction.
 
@@ -419,13 +420,15 @@ It also compiles the shaders for the target SDK. The desktop and mobile
 games exclude the SceneKit city provider. The review executable can link
 it as a matched control.
 
-[WorldScene](../../sources/world/World.m) encodes the outdoor color and
-reverse-Z depth before SceneKit draws moving actors and effects on the
-same attachments. Characters skin on the display queue from the pinned
-[compact animation pack](CHARACTERS.md). [MeshShadow](../../plugins/mesh/MeshShadow.m)
-uses their live position buffers and vehicle geometry for receiver depth.
-The frame ends with the HUD.
-Photo mode uses the world and actor passes without the HUD, filters four
+[WorldScene](../../sources/world/World.m) delegates the complete street frame
+to the Metal city. [HRenderer](cgame/HRenderer.m) supplies the camera, lamps,
+markers and live actor state. [LCActorBatch](../../plugins/city/metal/LCActorBatch.m)
+instances compatible rigid draws, including wheels, and consumes the skinned
+vertex buffers produced on the display queue from the
+[compact animation pack](CHARACTERS.md). The street uses a common reverse-Z
+depth buffer and a single color pass for the city and actors. The HUD follows.
+The host defers SceneKit setup until a scene-based interior needs it.
+Photo mode uses that same frame without the HUD, filters four
 samples per pixel in linear light and releases its temporary targets.
 Entering a public interior retires the outdoor world. The BSP renderer
 and the restored city each take the same WorldScene slot.
@@ -866,9 +869,9 @@ edges from the resident building footprints, balconies and opaque prop meshes.
 [LCActorVolumes](../../plugins/city/metal/LCActorVolumes.m) updates vehicle hulls
 and rig-driven limb volumes from mounted actors each frame. The
 [volume pass](../../plugins/city/metal/LCVolumePass.m) keeps a shaded color,
-world depth and a stencil counter in tile memory on Apple GPUs. It restores
-world depth before the scene draw. A one-channel screen-space mask carries
-direct-light coverage to actors. The `metal-shadow` target verifies closed
+receiver depth and a stencil counter in tile memory on Apple GPUs. Opaque
+actors write the two lighting outcomes and the receiver class directly.
+The resolve selects the shaded color before transparent vehicle glass. The `metal-shadow` target verifies closed
 volumes over the regional plans and `metal-vertex` checks packed colors
 and all 16-bit index visibility masks. The game and the display checks
 share this implementation.

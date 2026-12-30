@@ -16,8 +16,10 @@ typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *ma
 // Renderers that encode a complete backdrop have no scene node.
 @property(nonatomic, readonly) SCNNode *node;
 @optional
-- (void)encodeWorld:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass
-             camera:(SCNNode *)camera;
+// Encodes all world and actor draws into the supplied colour and depth targets.
+// The display or capture owner presents the result and composes any HUD.
+- (void)encodeFrame:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass
+             bounds:(CGRect)bounds;
 // Completed GPU time in seconds outside the display command buffer.
 - (double)prepassGPUTime;
 // Visit each actual world-owned static material binding once, not resolver prototypes.
@@ -67,15 +69,23 @@ typedef struct { simd_float3 origin; float yaw; } WorldPipeMount;
 @property(nonatomic,strong) id<MTLCommandQueue> commandQueue;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
 @property(nonatomic) BOOL supportsWorldPass;
-// Encode a native world into a stored colour/depth pair, then load those
-// attachments for actors and any scene-managed effects on the same camera.
+@property(nonatomic,readonly) BOOL rendersCompleteFrame;
+@property(nonatomic,weak,readonly) SCNScene *scene;
+@property(nonatomic,weak,readonly) SCNNode *camera;
+@property(nonatomic,weak,readonly) SCNNode *parent;
+// The presentation owner decides when to allocate or retire its scene graph.
+- (void)setSceneGraphPreparation:(void (^)(void))prepare release:(void (^)(void))release;
+- (void)setSceneGraph:(SCNScene *)scene camera:(SCNNode *)camera parent:(SCNNode *)parent;
+- (void)prepareSceneGraph;
+- (void)releaseSceneGraph;
+// A complete Metal renderer encodes the frame and can receive a nil SceneKit
+// renderer. Scene-based worlds use the host renderer instead.
 - (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
               bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
                 pass:(MTLRenderPassDescriptor *)pass;
 // HUD-free capture through the same world and actor passes. The caller
 // owns the image. No photo surfaces persist between requests.
-- (CGImageRef)newWorldImageAtTime:(NSTimeInterval)time scene:(SCNScene *)scene
-                           camera:(SCNNode *)camera size:(CGSize)size CF_RETURNS_RETAINED;
+- (CGImageRef)newWorldImageAtTime:(NSTimeInterval)time size:(CGSize)size CF_RETURNS_RETAINED;
 // Commit a prepared renderer without leaving the same node installed in two
 // owners. A failed transfer leaves both scenes unchanged.
 - (BOOL)takeRendererFrom:(WorldScene *)staging;

@@ -2,8 +2,9 @@
 
 FlightSim is the shared application host and game engine for macOS, iOS and
 tvOS. A game can run through the flight client and server or supply a native
-local mode. Both paths use the same platform views, input system and SceneKit
-backend. The game decides what a tick means and which objects to draw.
+local mode. They share platform startup, input and frame scheduling.
+Local worlds can supply complete Metal frames or use the SceneKit backend.
+The game decides what a tick means and which objects to draw.
 
 | Product | Entry point | Who advances the game? | World presentation |
 | --- | --- | --- | --- |
@@ -96,7 +97,7 @@ for IDs and [plugin layout](plugins/README.md) for source and shader directories
 ```text
 App / Host · GameView · Input
   ├─ LocalGameMode ── game session ── local simulation
-  │                     ├─ actor views and camera ── SceneKitRefresh
+  │                     ├─ world and actors ── WorldScene / SceneKitRefresh
   │                     └─ SpriteKit overlay
   └─ Flight front end ── Client ── Refresh ── SceneKitRefresh
                            │
@@ -175,13 +176,13 @@ parent movement, and explicit invalidation. The same small exact-matrix
 review with `build/tools/PresentationReview --benchmark` reports paired CPU
 submission cost and native setter counts; this is not whole-game FPS.
 
-[SceneKitRefresh](sources/render/SceneKitRefresh.m) owns the SceneKit scene
-and camera. [WorldScene](sources/world/World.m) manages a replaceable scenery
-subtree. Assigning its `renderer` on the render thread detaches the old root
-and attaches the new one. The camera, gameplay actors and collision state
-survive a swap. A [WorldRenderer](sources/world/World.h) supplies one node
-and may implement camera updates and a GPU bake. World coordinates use
-metres with +Y up and −Z forward.
+[WorldScene](sources/world/World.m) manages the active
+[WorldRenderer](sources/world/World.h) and attaches its root when it supplies
+a scenery node. The interface also supports a native backdrop with shared
+depth and a complete Metal frame. [SceneKitRefresh](sources/render/SceneKitRefresh.m)
+owns the camera and scene for graph-based rendering. The Metal presenters can
+defer the graph and its SceneKit renderer until a frame needs them. World
+coordinates use metres with +Y up and −Z forward.
 
 The backend draws the frame. The scenery provider chooses the static
 geometry to show. A game can supply a city, track or landscape without
@@ -194,16 +195,18 @@ the result when registration ends. Arcline links `WorldScene` and uses
 `RaceTrackWorld` for the road and city. The race scene builds collision from
 the same `TrackPath`.
 
-[Harbor District](games/harbor-district/ARCHITECTURE.md) uses the optional
-native world pass. [LCMetalCity](plugins/city/metal/LCMetalCity.m) renders
-the streamed outdoor city and moving infrastructure into the display
-attachments. [LCVolumePass](plugins/city/metal/LCVolumePass.m) resolves
-directional shadows with depth-fail stencil volumes from building plans,
-mounted props, posed characters and vehicle hulls. [WorldScene](sources/world/World.m) loads
-that color and reverse-Z depth for SceneKit actors, then the host draws
-the HUD. The city owns no scene nodes. Its simulation and renderer share
-the immutable survey. The [offline pack builder](plugins/city/tools/metal/stage.py)
-and authoring checks still use the SceneKit material recipes.
+[Harbor District](games/harbor-district/ARCHITECTURE.md) opts in by setting
+`presentation.metalCity`. [LCMetalCity](plugins/city/metal/LCMetalCity.m)
+renders the streamed outdoor world, moving infrastructure and actors as a
+complete Metal frame. The same renderer supplies HUD-free photos.
+[LCVolumePass](plugins/city/metal/LCVolumePass.m) resolves directional shadows
+with depth-fail stencil volumes from building plans, mounted props, posed
+characters and vehicle hulls. The platform host then composites the HUD.
+A public interior loads its BSP and prepares a SceneKit graph for indoor
+actors, then releases that graph on return to the street. The simulation and
+renderer share the immutable survey. The
+[offline pack builder](plugins/city/tools/metal/stage.py) and authoring checks
+use SceneKit material recipes.
 
 The [BSP plugin](plugins/bsp) reads the
 static world model in Quake III IBSP v46 and Quake II

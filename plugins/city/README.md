@@ -28,9 +28,9 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    poses a shared topology for each rig and reuses a hull per vehicle model.
    [LCVolumePass](metal/LCVolumePass.m) counts depth failures and selects
    the lit or shaded surface on the GPU. Ambient light, local lights, emission
-   and fog are preserved. [MeshShadow](../mesh/MeshShadow.m) uses the current
-   actor vertices to locate receivers. The scene pass loads restored world
-   depth and reads one R8 coverage value per visible actor pixel.
+   and fog are preserved. [LCActorBatch](metal/LCActorBatch.m) writes
+   rigid and skinned receiver depth alongside the lit and shaded colors.
+   Apple GPUs keep the stencil and depth attachments in tile memory.
 
 [stage.py](tools/metal/stage.py) builds the offline authoring executable on
 macOS and compiles the Metal library for the target SDK. The map pack in
@@ -42,7 +42,10 @@ and offline scene inspections. [Actor measurements](../../games/harbor-district/
 always use the game's Metal world pass. Compare revisions in separate Git checkouts.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
-presents actors and controls the camera. Harbor supplies the
+submits live actors and controls the camera. [LCActorBatch](metal/LCActorBatch.m)
+binds the shared geometry, textures and character skinning output directly
+in the city pass. The object and scenery shaders use the same local light
+list and shadow resolve. Harbor supplies the
 map selection, garage rules, clock, missions and HUD.
 
 ### Live survey ownership

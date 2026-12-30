@@ -38,5 +38,8 @@ void VehicleDamageStamp(CGImageRef image, CGContextRef canvas, CGRect rect, CGFl
 // Velocity and spin axis are given in the chassis frame.
 - (void)launchNode:(SCNNode *)node chassis:(SCNNode *)chassis parent:(SCNNode *)parent
           velocity:(simd_float3)velocity spinAxis:(simd_float3)axis spinAngle:(double)angle;
+- (void)launchPayload:(id)payload pivot:(simd_float3)pivot chassis:(simd_float4x4)chassis
+             velocity:(simd_float3)velocity spinAxis:(simd_float3)axis spinAngle:(double)angle;
+- (void)enumeratePayloads:(void (^)(id payload, simd_float4x4 transform, float opacity))block;
 - (void)update:(float)dt;
 @end

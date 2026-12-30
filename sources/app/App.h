@@ -35,7 +35,7 @@
 @end
 
 #if TARGET_OS_IOS || TARGET_OS_TV
-@class WorldScene;
+@class SceneKitRefresh;
 @interface MobileGameControls : UIView
 @property(nonatomic,strong) Input *input;
 @property(nonatomic,readonly) SKView *overlayView;
@@ -45,8 +45,9 @@
 
 @interface MobileGameSurface : MobileGameControls
 - (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device;
-@property(nonatomic,readonly) SCNRenderer *worldRenderer;
-@property(nonatomic,weak) WorldScene *worldScene;
+@property(nonatomic,readonly) id<MTLDevice> device;
+@property(nonatomic,readonly) id<MTLCommandQueue> commandQueue;
+@property(nonatomic,weak) SceneKitRefresh *refresh;
 @property(nonatomic,copy) void (^advance)(NSTimeInterval time,CGSize points,CGSize pixels);
 - (void)drawWorldAtTime:(NSTimeInterval)time;
 @end

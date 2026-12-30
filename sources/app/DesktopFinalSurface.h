@@ -7,14 +7,15 @@
 #import <SceneKit/SceneKit.h>
 #import <SpriteKit/SpriteKit.h>
 
-@class WorldScene;
+@class SceneKitRefresh;
 
-/// Desktop on-screen frames using one public SCNRenderer and one CAMetalLayer.
-/// The game still owns its scene, its single update clock, HUD tree and input.
+/// One CAMetalLayer presents the world and HUD. SceneKit renders only frames
+/// whose world needs its scene graph.
 @interface DesktopFinalSurface : MTKView <MTKViewDelegate>
 - (instancetype)initWithFrame:(NSRect)frame device:(id<MTLDevice>)device hudLibrary:(id<MTLLibrary>)library;
 @property (nonatomic, readonly) SCNRenderer *worldRenderer;
-@property (nonatomic, weak) WorldScene *worldScene;
+@property (nonatomic, readonly) id<MTLCommandQueue> commandQueue;
+@property (nonatomic, weak) SceneKitRefresh *refresh;
 @property (nonatomic, strong) SKScene *hud;
 @property (nonatomic, strong) id<FXPolygonHUD> polygonHUD;
 @property (nonatomic, readonly) BOOL drawsTriangles;

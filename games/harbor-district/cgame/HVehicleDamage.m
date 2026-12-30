@@ -5,16 +5,44 @@ NSInteger HVehiclePanelLevel(HVehiclePanel panel, uint32_t damage) {
     return HDamageAt(damage, (int)(15+3*panel));
 }
 
-@implementation HPanelDebris
-- (void)launchPanel:(HVehiclePanel)panel node:(SCNNode *)node car:(HCar *)car chassis:(SCNNode *)chassis parent:(SCNNode *)parent {
+typedef struct { simd_float3 velocity, axis; double angle; } HPanelLaunch;
+
+static HPanelLaunch PanelLaunch(HVehiclePanel panel, HCar *car) {
     BOOL hood = panel == HVehiclePanelHood;
     float side = (panel == HVehiclePanelFrontLeft || panel == HVehiclePanelRearLeft) ? -1 : 1;
     float up = hood ? 4.6 : 2.8;
     float drift = HDamageAt(car.damage, HDamageLeftFront) > HDamageAt(car.damage, HDamageRightFront) ? -2.4 : 2.4;
-    simd_float3 velocity = {hood ? drift : side*3.4f,up,-car.speed*.65f+(hood ? 3 : 0)};
-    simd_float3 axis = hood ? (simd_float3){1,0,0} : (simd_float3){0,0,1};
-    [self launchNode:node chassis:chassis parent:parent velocity:velocity
-               spinAxis:axis spinAngle:hood ? 2*M_PI : side*M_PI/2];
+    return (HPanelLaunch){
+        {hood ? drift : side*3.4f,up,-car.speed*.65f+(hood ? 3 : 0)},
+        hood ? (simd_float3){1,0,0} : (simd_float3){0,0,1},
+        hood ? 2*M_PI : side*M_PI/2
+    };
+}
+
+@interface HMetalPanelDebris : NSObject
+@property HVehicleMetalState *state;
+@property HVehiclePanel panel;
+@end
+@implementation HMetalPanelDebris
+@end
+
+@implementation HPanelDebris
+- (void)launchPanel:(HVehiclePanel)panel node:(SCNNode *)node car:(HCar *)car chassis:(SCNNode *)chassis parent:(SCNNode *)parent {
+    HPanelLaunch launch = PanelLaunch(panel,car);
+    [self launchNode:node chassis:chassis parent:parent velocity:launch.velocity spinAxis:launch.axis spinAngle:launch.angle];
+}
+- (void)launchMetalPanel:(HVehiclePanel)panel state:(HVehicleMetalState *)state car:(HCar *)car chassis:(simd_float4x4)chassis {
+    HPanelLaunch launch = PanelLaunch(panel,car);
+    HMetalPanelDebris *piece = [HMetalPanelDebris new];
+    piece.state = [state snapshotForDebris];
+    piece.panel = panel;
+    [self launchPayload:piece pivot:[state detachedPivot:panel] chassis:chassis
+               velocity:launch.velocity spinAxis:launch.axis spinAngle:launch.angle];
+}
+- (void)enumerateMetal:(void (^)(HVehicleMetalState *,HVehiclePanel,simd_float4x4,float))block {
+    [self enumeratePayloads:^(HMetalPanelDebris *piece, simd_float4x4 transform, float opacity) {
+        block(piece.state,piece.panel,transform,opacity);
+    }];
 }
 @end
 
@@ -29,7 +57,7 @@ static VehicleDamageImpact Hits(uint32_t damage, BOOL rear) {
     VehicleImpactStamps *_stamps;
     CGColorRef _tint;
     SCNMaterialProperty *_detail;
-    id _glass;
+    id _glass, _panels;
     NSMutableDictionary *_strips;
 }
 - (instancetype)initWithDamage:(uint32_t)damage model:(HCarModel *)model crown:(float)crown stamps:(VehicleImpactStamps *)stamps tint:(CGColorRef)tint {
@@ -80,7 +108,7 @@ static VehicleDamageImpact Hits(uint32_t damage, BOOL rear) {
         VehicleDamageStamp(_stamps.scrape,canvas,rect,levels[i]/7.0,chart,NO);
     }
 }
-- (SCNMaterialProperty *)panels:(CGImageRef)factory {
+- (id)panels:(CGImageRef)factory {
     CGContextRef canvas = VehicleDamageCanvas(256,512);
     for (int y = 0; y < 512; y += 256) CGContextDrawImage(canvas,CGRectMake(0,y,256,256),factory);
     for (int right = 0; right < 2; right++) {
@@ -102,10 +130,38 @@ static VehicleDamageImpact Hits(uint32_t damage, BOOL rear) {
     }
     [self end:canvas rear:NO chart:CGRectMake(0,160,128,96)];
     [self end:canvas rear:YES chart:CGRectMake(128,160,128,96)];
-    SCNMaterialProperty *map = [SCNMaterialProperty materialPropertyWithContents:CFBridgingRelease(CGBitmapContextCreateImage(canvas))];
-    map.mipFilter = SCNFilterModeLinear;
+    id map=CFBridgingRelease(CGBitmapContextCreateImage(canvas));
     CGContextRelease(canvas);
     return map;
+}
+
+- (id)metalDamageImageForSurface:(HVehicleMetalSurface)surface baseDetail:(id)detail {
+    if (surface==HVehicleMetalWindow) {
+        VehicleDamageImpact hit=Hits(_damage,YES);
+        int stress=MAX(MAX(HDamageHood(_damage),2*HDamageRoof(_damage)),MAX(hit.middle,MAX(hit.left,hit.right)));
+        if (stress<=2) return nil;
+        if (!_glass) _glass=[self screens];
+        return _glass;
+    }
+    if (!detail) return nil;
+    CGImageRef image=(__bridge CGImageRef)detail;
+    if (surface==HVehicleMetalBody) {
+        if (!_panels) _panels=[self panels:image];
+        return _panels;
+    }
+    if (surface!=HVehicleMetalFascia && surface!=HVehicleMetalTail) return nil;
+    BOOL rear=surface==HVehicleMetalTail;
+    NSString *key=rear?@"Vehicle:tail":@"Vehicle:fascia";
+    if (!_strips[key]) {
+        size_t width=CGImageGetWidth(image),height=CGImageGetHeight(image);
+        CGContextRef canvas=VehicleDamageCanvas(width,height);
+        CGRect chart=CGRectMake(0,0,width,height);
+        CGContextDrawImage(canvas,chart,image);
+        [self end:canvas rear:rear chart:chart];
+        _strips[key]=CFBridgingRelease(CGBitmapContextCreateImage(canvas));
+        CGContextRelease(canvas);
+    }
+    return _strips[key];
 }
 - (NSArray<SCNMaterial *> *)materialsFor:(SCNGeometry *)source {
     NSMutableArray *materials = [NSMutableArray array];
@@ -114,30 +170,19 @@ static VehicleDamageImpact Hits(uint32_t damage, BOOL rear) {
         if ([source.name isEqual:@"Vehicle:body"]) {
             if (!_detail) {
                 SCNMaterialProperty *factory = [base valueForKey:@"panelDetail"];
-                _detail = [self panels:(__bridge CGImageRef)factory.contents];
+                _detail=[SCNMaterialProperty materialPropertyWithContents:[self metalDamageImageForSurface:HVehicleMetalBody baseDetail:factory.contents]];
+                _detail.mipFilter=SCNFilterModeLinear;
             }
             material = [base copy];
             [material setValue:_detail forKey:@"panelDetail"];
         } else if ([source.name isEqual:@"Vehicle:window"]) {
-            VehicleDamageImpact hit = Hits(_damage,YES);
-            int stress = MAX(MAX(HDamageHood(_damage),2*HDamageRoof(_damage)),MAX(hit.middle,MAX(hit.left,hit.right)));
-            if (stress > 2) {
-                if (!_glass) _glass = [self screens];
+            if ([self metalDamageImageForSurface:HVehicleMetalWindow baseDetail:nil]) {
                 material = [base copy];
                 material.diffuse.contents = _glass;
                 material.diffuse.mipFilter = SCNFilterModeLinear;
             }
         } else if ([source.name isEqual:@"Vehicle:fascia"] || [source.name isEqual:@"Vehicle:tail"]) {
-            if (!_strips[source.name]) {
-                CGImageRef original = (__bridge CGImageRef)base.diffuse.contents;
-                size_t width = CGImageGetWidth(original), height = CGImageGetHeight(original);
-                CGContextRef canvas = VehicleDamageCanvas(width,height);
-                CGRect chart = CGRectMake(0,0,width,height);
-                CGContextDrawImage(canvas,chart,original);
-                [self end:canvas rear:[source.name isEqual:@"Vehicle:tail"] chart:chart];
-                _strips[source.name] = CFBridgingRelease(CGBitmapContextCreateImage(canvas));
-                CGContextRelease(canvas);
-            }
+            [self metalDamageImageForSurface:[source.name isEqual:@"Vehicle:tail"]?HVehicleMetalTail:HVehicleMetalFascia baseDetail:base.diffuse.contents];
             material = [base copy];
             material.diffuse.contents = _strips[source.name];
         }

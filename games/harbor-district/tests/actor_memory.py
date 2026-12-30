@@ -39,9 +39,19 @@ def summarize(case, receipt):
     actors = receipt["actors"]
     for group in ("cars", "people"):
         expected = case in (group, "both")
-        for field in ("mounted", "views", "meshNodes"):
+        fields = ("mounted", "views") if "meshNodes" not in actors[group] else ("mounted", "views", "meshNodes")
+        for field in fields:
             if bool(actors[group][field]) != expected:
                 raise ValueError(f"{case} has unexpected {group} {field}")
+    metal = receipt.get("cityMetal", {})
+    if "actorRenderer" in metal:
+        if metal["actorRenderer"] != "metal" or not metal.get("actorDraws", 0) or not metal.get("actorTriangles", 0):
+            raise ValueError(f"{case} did not submit native actors through Metal")
+        daylight = receipt.get("cityView", {}).get("castsShadow", False)
+        if bool(metal.get("vehicleCasters", 0)) != (daylight and case in ("cars", "both")):
+            raise ValueError(f"{case} has unexpected native vehicle casters")
+        if bool(metal.get("personCasters", 0)) != daylight:
+            raise ValueError(f"{case} has unexpected native person casters")
     rows = receipt["actorFrames"]
     if len(rows) != 120 or receipt["retainedOwners"] or any(
             len(row) != 6 or min(row[:3]) <= 0 or row[-1] <= 0 for row in rows):

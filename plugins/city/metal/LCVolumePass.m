@@ -12,7 +12,6 @@ static id<MTLRenderPipelineState> Program(id<MTLDevice> device,id<MTLLibrary> li
     if (fragment) p.fragmentFunction=[library newFunctionWithName:fragment];
     if ([fragment isEqual:@"resolveShadow"]) {
         p.colorAttachments[0].writeMask=MTLColorWriteMaskAll;
-        p.colorAttachments[3].writeMask=MTLColorWriteMaskRed;
     }
     NSError *error=nil;
     id<MTLRenderPipelineState> result=[device newRenderPipelineStateWithDescriptor:p error:&error];
@@ -58,9 +57,9 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
 
 @implementation LCVolumePass {
     id<MTLDevice> _device;
-    id<MTLTexture> _stencil,_shaded,_worldDepth,_actorDepth;
-    id<MTLRenderPipelineState> _volume,_leaves,_resolve,_restore;
-    id<MTLDepthStencilState> _mark,_people,_vehicles,_world,_cutout,_inShadow,_onActor;
+    id<MTLTexture> _stencil,_shaded,_worldDepth;
+    id<MTLRenderPipelineState> _volume,_leaves,_resolve;
+    id<MTLDepthStencilState> _mark,_people,_vehicles,_world,_cutout,_inShadow;
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library {
     if (!(self=[super init])) return nil;
@@ -68,7 +67,6 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
     _volume=Program(device,library,nil);
     _leaves=Program(device,library,@"leafCoverage");
     _resolve=Program(device,library,@"resolveShadow");
-    _restore=Program(device,library,@"restoreWorldDepth");
     MTLDepthStencilDescriptor *mark=[MTLDepthStencilDescriptor new];
     mark.depthCompareFunction=MTLCompareFunctionGreaterEqual;
     mark.depthWriteEnabled=YES;
@@ -81,13 +79,12 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
     _world=Crossings(device,0,NO);
     _cutout=Crossings(device,0,YES);
     _inShadow=Select(device,Count,NO);
-    _onActor=Select(device,LCShadowActor,YES);
     return self;
 }
 
 - (void)prepare:(MTLRenderPassDescriptor *)pass {
     id<MTLTexture> target=pass.colorAttachments[0].texture;
-    if (_coverage.width!=target.width || _coverage.height!=target.height) {
+    if (_stencil.width!=target.width || _stencil.height!=target.height) {
         MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatStencil8
             width:target.width height:target.height mipmapped:NO];
         d.usage=MTLTextureUsageRenderTarget;
@@ -97,13 +94,7 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
         _shaded=[_device newTextureWithDescriptor:d];
         d.pixelFormat=MTLPixelFormatR32Float;
         _worldDepth=[_device newTextureWithDescriptor:d];
-        d.pixelFormat=MTLPixelFormatR16Float;
-        _actorDepth=[_device newTextureWithDescriptor:d];
-        d.pixelFormat=MTLPixelFormatR8Unorm;
-        d.storageMode=MTLStorageModePrivate;
-        d.usage|=MTLTextureUsageShaderRead;
-        _coverage=[_device newTextureWithDescriptor:d];
-        if (!_stencil || !_shaded || !_worldDepth || !_actorDepth || !_coverage)
+        if (!_stencil || !_shaded || !_worldDepth)
             [NSException raise:@"CityShadows" format:@"Cannot allocate city render attachments"];
     }
     pass.stencilAttachment.texture=_stencil;
@@ -112,12 +103,10 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
     pass.stencilAttachment.clearStencil=0;
     pass.colorAttachments[1].texture=_shaded;
     pass.colorAttachments[2].texture=_worldDepth;
-    pass.colorAttachments[3].texture=_coverage;
-    pass.colorAttachments[4].texture=_actorDepth;
-    for (unsigned i=1;i<=4;i++) {
+    for (unsigned i=1;i<=2;i++) {
         pass.colorAttachments[i].loadAction=MTLLoadActionClear;
         pass.colorAttachments[i].clearColor=MTLClearColorMake(0,0,0,0);
-        pass.colorAttachments[i].storeAction=i==3 ? MTLStoreActionStore : MTLStoreActionDontCare;
+        pass.colorAttachments[i].storeAction=MTLStoreActionDontCare;
     }
 }
 
@@ -127,19 +116,21 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
 }
 
 - (void)beginLeaves:(id<MTLRenderCommandEncoder>)encoder frame:(const RCFrame *)frame {
+    [encoder setCullMode:MTLCullModeNone];
     [encoder setStencilReferenceValue:0];
     [encoder setDepthStencilState:_cutout];
     [encoder setRenderPipelineState:_leaves];
     [encoder setDepthClipMode:MTLDepthClipModeClamp];
     [encoder setVertexBytes:frame length:sizeof(*frame) atIndex:1];
     float x=1/frame->projection.columns[0].x,y=1/frame->projection.columns[1].y;
-    simd_float4 ray={2*x/_coverage.width,-2*y/_coverage.height,-x,y};
+    simd_float4 ray={2*x/_stencil.width,-2*y/_stencil.height,-x,y};
     [encoder setFragmentBytes:&ray length:sizeof(ray) atIndex:0];
     [encoder setFragmentBytes:frame length:sizeof(*frame) atIndex:1];
 }
 
 - (void)resolve:(id<MTLRenderCommandEncoder>)encoder actors:(LCActorVolumes *)actors
           world:(NSArray<RCSunVolume *> *)world clip:(simd_float4x4)clip extrusion:(simd_float4)extrusion {
+    [encoder setCullMode:MTLCullModeNone];
     [encoder setStencilReferenceValue:0];
     [encoder setRenderPipelineState:_volume];
     [encoder setDepthClipMode:MTLDepthClipModeClamp];
@@ -154,9 +145,6 @@ static id<MTLDepthStencilState> Select(id<MTLDevice> device,uint32_t mask,BOOL w
     [encoder setDepthClipMode:MTLDepthClipModeClip];
     [encoder setRenderPipelineState:_resolve];
     [encoder setDepthStencilState:_inShadow];
-    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-    [encoder setRenderPipelineState:_restore];
-    [encoder setDepthStencilState:_onActor];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 }
 @end

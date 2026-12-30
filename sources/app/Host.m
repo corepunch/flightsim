@@ -224,14 +224,19 @@
     BOOL _localControls;
 }
 
-// Every presentation creates exactly one simulation and one scene.
-- (BOOL)buildLocalMode:(Class)mode renderer:(id<SCNSceneRenderer>)renderer size:(CGSize)size polygon:(BOOL)polygon {
-    _refresh = [[SceneKitRefresh alloc] initWithRenderer:renderer size:size];
-    [_refresh buildLocalWorld];
-    NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
-    _refresh.worldScene.supportsWorldPass=[renderer isKindOfClass:SCNRenderer.class] &&
-        JSONBool(presentation,@"metalCity",NO);
-    if (_refresh.worldScene.supportsWorldPass) [_refresh updateViewSize:size drawableSize:CGSizeZero];
+- (BOOL)buildLocalMode:(Class)mode renderer:(id<SCNSceneRenderer>)renderer
+                device:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue
+                  size:(CGSize)size polygon:(BOOL)polygon {
+    if (renderer) {
+        _refresh=[[SceneKitRefresh alloc] initWithRenderer:renderer size:size];
+        [_refresh buildLocalWorld];
+    } else {
+        if (!device || !queue) return NO;
+        _refresh=[[SceneKitRefresh alloc] initWithDevice:device size:size];
+        [_refresh buildLocalWorldWithQueue:queue];
+        _refresh.worldScene.supportsWorldPass=YES;
+        [_refresh updateViewSize:size drawableSize:CGSizeZero];
+    }
 #if TARGET_OS_OSX
     if(polygon) {
         if(![mode instancesRespondToSelector:@selector(initWithPolygonRefresh:size:)])return NO;
@@ -240,7 +245,9 @@
 #endif
     _localMode = [[mode alloc] initWithRefresh:_refresh size:size];
     if (!_localMode) return NO;
-    renderer.scene = _refresh.scene; renderer.pointOfView = _refresh.cameraNode; _booted=YES;
+    renderer.scene=_refresh.scene;
+    renderer.pointOfView=_refresh.cameraNode;
+    _booted=YES;
     return YES;
 }
 #if TARGET_OS_OSX
@@ -255,11 +262,16 @@
 - (instancetype)initWithSurface:(DesktopFinalSurface *)surface controls:(DesktopControlsView *)controls input:(Input *)input {
     if(!(self=[super initWithView:nil input:input]))return nil;
     Class mode=[EngineRegistry.shared localGameMode:FSGame()];
-    if(![[self class] canUseFinalColorHUD] || ![self buildLocalMode:mode renderer:surface.worldRenderer size:surface.bounds.size polygon:surface.drawsTriangles]) return nil;
-    surface.worldScene=_refresh.worldScene;
-    if (_refresh.worldScene.supportsWorldPass) {
-        surface.depthStencilStorageMode=MTLStorageModePrivate;
-        surface.worldRenderer.usesReverseZ=YES;
+    if (![[self class] canUseFinalColorHUD]) return nil;
+    NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
+    BOOL deferred=JSONBool(presentation,@"metalCity",NO);
+    SCNRenderer *renderer=deferred ? nil : surface.worldRenderer;
+    if ((!deferred && !renderer) ||
+        ![self buildLocalMode:mode renderer:renderer device:surface.device queue:surface.commandQueue
+                         size:surface.bounds.size polygon:surface.drawsTriangles]) return nil;
+    surface.refresh=_refresh;
+    if (deferred) {
+        surface.clearDepth=0;
     }
     _directControls=controls; controls.input=input;
     _input.relativeMouseLook=[_localMode respondsToSelector:@selector(usesRelativeMouseLook)] && _localMode.usesRelativeMouseLook;
@@ -272,18 +284,19 @@
         controls.inputScreen=surface.hud;
     }
     __weak LocalHost *weakSelf=self; __weak DesktopFinalSurface *weakSurface=surface;
+    __weak SCNRenderer *weakRenderer=renderer;
     surface.advance=^(NSTimeInterval time, CGSize points, CGSize pixels) {
         LocalHost *host=weakSelf; DesktopFinalSurface *owner=weakSurface;
         if(!host||!owner)return;
         [host->_refresh updateViewSize:points drawableSize:pixels];
-        [host renderer:owner.worldRenderer updateAtTime:time]; // Same original frame clock and terrain-bake hook.
+        [host captureScreenshots:weakRenderer];
+        [host updateFrameAtTime:time];
+        [host->_refresh.worldScene bakeWithQueue:owner.commandQueue];
     };
     surface.didEncode=^(NSTimeInterval time) {
-        LocalHost *host=weakSelf; DesktopFinalSurface *owner=weakSurface;
-        if(host && owner)[host renderer:owner.worldRenderer didRenderScene:host->_refresh.scene atTime:time];
+        LocalHost *host=weakSelf;
+        if (host) [host->_renderTimings tick:CACurrentMediaTime()];
     };
-    // SCNRenderer has no independent timer or delegate; MTKView is the sole frame owner.
-    surface.worldRenderer.delegate=nil;
     return self;
 }
 #endif
@@ -305,7 +318,7 @@
             return self;
         }
 #endif
-        if (![self buildLocalMode:modeClass renderer:view size:view.bounds.size polygon:NO]) return nil;
+        if (![self buildLocalMode:modeClass renderer:view device:nil queue:nil size:view.bounds.size polygon:NO]) return nil;
 #if TARGET_OS_IOS
         [_input configureTouchLayout:_localMode.touchLayout];
 #endif
@@ -334,24 +347,26 @@
     if (!(self=[super initWithView:nil input:input])) return nil;
     Class mode=[EngineRegistry.shared localGameMode:FSGame()];
     if (!mode || [mode conformsToProtocol:@protocol(SceneGameMode)] ||
-        ![self buildLocalMode:mode renderer:surface.worldRenderer size:surface.bounds.size polygon:NO]) return nil;
+        ![self buildLocalMode:mode renderer:nil device:surface.device queue:surface.commandQueue
+                         size:surface.bounds.size polygon:NO]) return nil;
     _mobileSurface=surface;
-    surface.worldScene=_refresh.worldScene;
+    surface.refresh=_refresh;
 #if TARGET_OS_IOS
     [_input configureTouchLayout:_localMode.touchLayout];
 #endif
     surface.overlayScene=_localMode.overlay;
     surface.overlayView.delegate=self;
     __weak LocalHost *weakSelf=self;
-    __weak SCNRenderer *weakRenderer=surface.worldRenderer;
     surface.advance=^(NSTimeInterval time,CGSize points,CGSize pixels) {
         LocalHost *host=weakSelf;
         if (!host) return;
-        [SCNTransaction lock];
+        BOOL locksScene=host->_refresh.scene!=nil;
+        if (locksScene) [SCNTransaction lock];
         [host->_refresh updateViewSize:points drawableSize:pixels];
         [host updateFrameAtTime:time];
-        [SCNTransaction unlock];
-        [host->_refresh.worldScene bakeWithQueue:weakRenderer.commandQueue];
+        if (locksScene) [SCNTransaction unlock];
+        WorldScene *world=host->_refresh.worldScene;
+        [world bakeWithQueue:world.commandQueue];
     };
     return self;
 }

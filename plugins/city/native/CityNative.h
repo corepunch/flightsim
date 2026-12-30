@@ -213,6 +213,7 @@ enum { HCityHeadlightCount=2 };
 // Select the process-wide city budget before creating presentation assets.
 // Tools without a game manifest keep the full range unless explicitly overridden.
 float HCityConfigureView(NSDictionary * _Nullable presentation);
+@protocol LCActorSource;
 @protocol HCityPresentation <NSObject>
 @property(nonatomic,readonly) float nightLighting,viewDistance;
 // World-space direction of the current sun rays, or zero when shadows are off.
@@ -220,9 +221,12 @@ float HCityConfigureView(NSDictionary * _Nullable presentation);
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
 - (void)setHeadlightSockets:(const simd_float3 * _Nullable)points direction:(simd_float3)direction strength:(float)strength;
 // Borrow a contiguous array of LCShadePan for the duration of this update.
-- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time floorPans:(NSData *)pans;
+- (void)updateCamera:(nullable SCNNode *)camera viewport:(CGSize)size time:(float)time floorPans:(NSData *)pans;
+@optional
+- (void)setActorSource:(id<LCActorSource>)source;
+- (void)setStreetCamera:(simd_float4x4)eye verticalFOV:(float)degrees;
 @end
-id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
+id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene * _Nullable scene, SCNNode * _Nullable parent, WorldScene *worldScene, NSArray *gates);
 NSData * _Nullable HCityChartData(id<HCity> map);
 BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
                          void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));

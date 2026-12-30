@@ -1,13 +1,38 @@
 #import "SkeletalCharacterMotion.h"
+#import "../mesh/Mesh.h"
 #import <TargetConditionals.h>
 
 #import <SceneKit/SceneKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
+@interface SkeletalLocalDrawElement : NSObject
+@property(nonatomic,readonly) NSData *indices; // U16 triangle indices
+@property(nonatomic,readonly) NSUInteger indexCount;
+@property(nonatomic,readonly,nullable) id textureContents;
+@property(nonatomic,readonly) BOOL textured;
+@property(nonatomic,readonly) simd_float4 baseColor;
+@property(nonatomic,readonly) BOOL doubleSided;
+@property(nonatomic,readonly) BOOL alphaBlend;
+@end
+
+@interface SkeletalLocalDirectDrawData : NSObject
+@property(nonatomic,readonly) id<MTLBuffer> vertexBuffer; // float3 position, float3 normal; 24-byte stride
+@property(nonatomic,readonly) NSUInteger vertexCount;
+@property(nonatomic,readonly) NSData *staticVertexData; // interleaved float2 UV + color
+@property(nonatomic,readonly) NSUInteger staticVertexStride; // 12 for unorm8 RGBA, 24 for float4 RGBA
+@property(nonatomic,readonly) BOOL colorsAreUnorm8;
+@property(nonatomic,readonly) NSArray<SkeletalLocalDrawElement *> *elements;
+@property(nonatomic,readonly) NSData *worldPose;
+@property(nonatomic,readonly) double scale;
+@property(nonatomic,readonly) float supportY;
+@property(nonatomic,readonly) float placementY;
+@property(nonatomic,weak,readonly,nullable) id<MeshShadowPose> shadowPose;
+@end
+
 // Explicit owner-local preview backend. All data remains outside the game
 // bundle; the caller owns the authorized location, appearance family and
 // required semantic actions. No source game identity or game-world logic.
-@interface SkeletalLocalCharacter : NSObject
+@interface SkeletalLocalCharacter : NSObject <MeshShadowPose>
 @property(nonatomic,readonly,nullable) SCNNode *node;
 // Element-aligned draw slots. Equal recipes can reference the same mutable
 // material within this actor; no mutable material is shared across actors.
@@ -27,6 +52,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)applyRequest:(SkeletalMotionRequest)request deltaTime:(double)dt;
 - (NSDictionary *)animationReceipt;
 - (double)verticalMotionDuration:(NSString *)semantic;
+- (BOOL)beginDirectPresentation;
+- (void)selectDirectPresentation;
+- (nullable SkeletalLocalDirectDrawData *)directDrawData;
 @end
 
 @interface SkeletalLocalPack : NSObject

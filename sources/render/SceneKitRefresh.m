@@ -87,10 +87,15 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 }
 
 - (instancetype)initWithRenderer:(id<SCNSceneRenderer>)renderer size:(CGSize)size {
-    if ((self = [super init])) {
+    if ((self = [self initWithDevice:renderer.device ?: MTLCreateSystemDefaultDevice() size:size]))
         _renderer = renderer;
+    return self;
+}
+
+- (instancetype)initWithDevice:(id<MTLDevice>)device size:(CGSize)size {
+    if ((self = [super init])) {
         _size = size;
-        _device = renderer.device ?: MTLCreateSystemDefaultDevice();
+        _device = device;
         [RenderTextures useDevice:_device];
         _models = [NSMutableArray array];
         _handles = [NSMutableDictionary dictionary];
@@ -274,7 +279,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 - (SCNNode *)localWorld { return _world; }
 - (Effects *)localEffects { return _fx; }
 
-- (void)buildLocalWorld {
+- (void)prepareLocalSceneGraph {
     _scene = [SCNScene scene];
     _cameraNode = [self makeCamera:NO];
     _cameraNode.camera.zFar = 125;
@@ -282,9 +287,31 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     _world = [SCNNode node];
     _world.name = @"Local World";
     [_scene.rootNode addChildNode:_world];
-    _worldScene=[[WorldScene alloc] initWithParent:_world device:_device];
-    _worldScene.commandQueue = _renderer.commandQueue;
+    [_worldScene setSceneGraph:_scene camera:_cameraNode parent:_world];
     _fx = [[Effects alloc] initWithScene:_scene];
+}
+
+- (void)buildLocalWorld {
+    _worldScene=[[WorldScene alloc] initWithParent:nil device:_device];
+    _worldScene.commandQueue=_renderer.commandQueue;
+    [self prepareLocalSceneGraph];
+}
+
+- (void)buildLocalWorldWithQueue:(id<MTLCommandQueue>)queue {
+    _worldScene=[[WorldScene alloc] initWithParent:nil device:_device];
+    _worldScene.commandQueue=queue;
+    __weak SceneKitRefresh *owner=self;
+    [_worldScene setSceneGraphPreparation:^{
+        [owner prepareLocalSceneGraph];
+    } release:^{
+        SceneKitRefresh *refresh=owner;
+        if (!refresh) return;
+        [refresh->_worldScene setSceneGraph:nil camera:nil parent:nil];
+        refresh->_fx=nil;
+        refresh->_world=nil;
+        refresh->_cameraNode=nil;
+        refresh->_scene=nil;
+    }];
 }
 
 - (void)buildStudio {

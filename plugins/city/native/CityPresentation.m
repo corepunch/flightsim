@@ -25,8 +25,15 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     return [LCPaint colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
 }
 
+// Yaw around world Y followed by pitch around the local X axis.
+static simd_float3 LightAxis(float pitch,float yaw) {
+    return (simd_float3){sinf(yaw)*cosf(pitch),-sinf(pitch),cosf(yaw)*cosf(pitch)};
+}
+
 @implementation LCCityLighting {
     LCPaint *_dayFog;
+@protected
+    LCPaint *_fogTint;
     LCWeatherMode _weatherMode;
     LCSkyGrade _actualSky;
     LCCityMap *_city;
@@ -48,6 +55,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.background.contents=horizonColor;
     scene.fogColor=horizonColor;
     _dayFog=horizonColor;
+    if (!parent) return self;
     _ambient=CityLight(parent,SCNLightTypeAmbient,0xa3adb8,700);
     _ambient.name=@"CityMap:sky-ambient";
     SCNNode *sun = _sun=CityLight(parent,SCNLightTypeDirectional,0xfff7e6,1040);
@@ -77,15 +85,18 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     float ratio=self.viewDistance/525.f;
     _day.fogStart*=ratio;
     _day.fogEnd*=ratio;
-    _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);
-    _sun.light.intensity=_day.sun;_sun.light.color=ClockColor(_day.sunColor);
-    _sun.eulerAngles=SCNVector3Make(_day.sunPitch,_day.sunYaw,0);
+    if (_ambient) {
+        _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);
+        _sun.light.intensity=_day.sun;_sun.light.color=ClockColor(_day.sunColor);
+        _sun.eulerAngles=SCNVector3Make(_day.sunPitch,_day.sunYaw,0);
+        _fill.light.intensity=_day.fill;_fill.light.color=ClockColor(_day.fillColor);
+        _fill.eulerAngles=SCNVector3Make(-.35f,_day.fillYaw,0);
+    }
     BOOL clear=_weather.clouds==0&&_weather.haze==0;
-    _fill.light.intensity=_day.fill;_fill.light.color=ClockColor(_day.fillColor);
-    _fill.eulerAngles=SCNVector3Make(-.35f,_day.fillYaw,0);
     BOOL original=clear&&simd_distance_squared(requested.sky.scale,(simd_float3){1,1,1})<1e-8f&&simd_length_squared(requested.sky.horizonLift)<1e-8f;
     simd_float3 horizon=simd_mix(_horizonRGB,_overcastHorizonRGB,_weather.clouds);
-    _scene.fogColor=original?_dayFog:ClockColor(LCGradeSkyColor(requested.sky,horizon,1));
+    _fogTint=original?_dayFog:ClockColor(LCGradeSkyColor(requested.sky,horizon,1));
+    _scene.fogColor=_fogTint;
     _scene.fogStartDistance=_day.fogStart;_scene.fogEndDistance=_day.fogEnd;_scene.fogDensityExponent=_day.fogExponent;
     return YES;
 }
@@ -97,7 +108,8 @@ static LCPaint *ClockColor(simd_float3 rgb) {
 - (float)viewDistance { return LCCityViewDistance(); }
 
 - (simd_float3)shadowDirection {
-    return _day.sun>2 ? _sun.simdWorldFront : (simd_float3){0};
+    if (_day.sun<=2) return (simd_float3){0};
+    return -LightAxis(_day.sunPitch,_day.sunYaw);
 }
 
 @end
@@ -111,19 +123,15 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     LCMetalCity *_metal;
     LCMetalView _view;
     LCMetalLights *_localLights;
-    MeshShadow *_actorShadows;
-    __weak SCNNode *_actorLightParent;
-    NSMutableArray<SCNNode *> *_actorLights;
-    uint8_t _actorLightKinds[LCMetalStreetLightLimit];
+    float _verticalFOV;
     LCMetalLamp _headlights[LCMetalHeadlightCount];
 }
 
 - (instancetype)initWithCity:(LCCityMap *)city scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
-    if (!worldScene.supportsWorldPass || !(self=[super initWithCity:city scene:scene parent:parent skyTile:NULL]))
+    if (!worldScene.supportsWorldPass || !(self=[super initWithCity:city scene:nil parent:nil skyTile:NULL]))
         return nil;
-    // Only actors, lights and the camera use the scene graph on this
-    // surface. The city owns no scene node, material or geometry here.
+    _verticalFOV=57;
     NSURL *pack=[city.directory URLByAppendingPathComponent:@"metal" isDirectory:YES];
     if (![[NSFileManager defaultManager] fileExistsAtPath:pack.path]) {
         pack=[[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"city" isDirectory:YES]
@@ -135,23 +143,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     }
     _metal=[[LCMetalCity alloc] initWithDevice:worldScene.device directory:pack.path city:city gates:gates];
     if (!_metal) return nil;
-    MTLRenderPipelineDescriptor *layout=[MTLRenderPipelineDescriptor new];
-    LCCityAttachments(layout);
-    layout.colorAttachments[4].writeMask=MTLColorWriteMaskRed;
-    MeshShadow *casters=_actorShadows=[[MeshShadow alloc] initWithDevice:worldScene.device
-                                                                 library:_metal.library attachments:layout];
-    if (!casters) return nil;
     _localLights=[[LCMetalLights alloc] initWithCity:city];
-    _actorLightParent=parent;
-    __weak SCNNode *actors=parent;
-    _metal.actorShadows=^(id<MTLRenderCommandEncoder> encoder,LCActorVolumes *volumes,
-                          id<MTLTexture> coverage,const LCMetalView *view) {
-        [casters encodeRoot:actors encoder:encoder camera:view->eye projection:view->projection
-                   coverage:coverage sun:view->sunDirection sunlight:view->sun.xyz*view->fog.w
-                   distance:view->shadowDistance defaultReceiver:LCShadowActor
-                      visit:^uint32_t(SCNNode *node){ return [volumes addNode:node]; }];
-    };
-    scene.background.contents=nil;
     worldScene.renderer=self;
     _view.shadowDistance=LCCompactView(self.viewDistance) ? 42 : 84;
     [self updateClock:0 initial:YES];
@@ -170,12 +162,12 @@ static simd_float4 LinearColor(LCPaint *color,float intensity) {
 
 - (BOOL)updateClock:(float)time initial:(BOOL)initial {
     if (![super updateClock:time initial:initial]) return NO;
-    _view.ambient=LinearColor(_ambient.light.color,_day.ambient*.001f);
-    _view.sun=LinearColor(_sun.light.color,_day.sun*.001f);
-    _view.fill=LinearColor(_fill.light.color,_day.fill*.001f);
-    _view.sunDirection=-_sun.simdWorldFront;
-    _view.fillDirection=simd_make_float4(-_fill.simdWorldFront,0);
-    _view.fogColor=LinearColor(_scene.fogColor,1);
+    _view.ambient=LinearColor(ClockColor(_day.ambientColor),_day.ambient*.001f);
+    _view.sun=LinearColor(ClockColor(_day.sunColor),_day.sun*.001f);
+    _view.fill=LinearColor(ClockColor(_day.fillColor),_day.fill*.001f);
+    _view.sunDirection=LightAxis(_day.sunPitch,_day.sunYaw);
+    _view.fillDirection=simd_make_float4(LightAxis(-.35f,_day.fillYaw),0);
+    _view.fogColor=LinearColor(_fogTint,1);
     _view.fog=(simd_float4){_day.fogStart,_day.fogEnd,_day.fogExponent,self.shadowOpacity};
     _view.night=_day.street; _view.windows=_day.windows; _view.reflection=_day.reflection;
     _view.viewDistance=self.viewDistance;
@@ -198,57 +190,25 @@ static simd_float4 LinearColor(LCPaint *color,float intensity) {
         _headlights[i]=(LCMetalLamp){points[i],direction,850.f*strength,LCMetalLampHeadlight};
 }
 
-- (void)updateActorLights:(const LCMetalLampList *)list {
-    if (!_actorLights && list->count) _actorLights=[NSMutableArray arrayWithCapacity:LCMetalStreetLightLimit];
-    while (_actorLights.count<list->count) {
-        SCNNode *node=SCNNode.node;
-        node.name=@"CityMap:actor-local-light";
-        node.light=SCNLight.light;
-        node.light.castsShadow=NO;
-        node.light.categoryBitMask &= ~RenderCategoryBackground;
-        [_actorLightParent addChildNode:node];
-        [_actorLights addObject:node];
-    }
-    for (NSUInteger i=0;i<_actorLights.count;++i) {
-        SCNNode *node=_actorLights[i];
-        node.hidden=i>=list->count;
-        if (node.hidden) continue;
-        LCMetalLamp lamp=list->lamps[i];
-        if (_actorLightKinds[i]!=lamp.kind+1) {
-            _actorLightKinds[i]=lamp.kind+1;
-            LCMetalLampStyle style=LCMetalStyleForLamp(lamp.kind);
-            simd_float3 c=style.color;
-            SCNLight *light=node.light;
-            light.type=style.outer>0 ? SCNLightTypeSpot : SCNLightTypeOmni;
-            light.color=[LCPaint colorWithRed:c.x green:c.y blue:c.z alpha:1];
-            light.attenuationStartDistance=style.start;
-            light.attenuationEndDistance=style.end;
-            light.attenuationFalloffExponent=style.exponent;
-            if (style.outer>0) {
-                light.spotInnerAngle=style.inner;
-                light.spotOuterAngle=style.outer;
-            }
-        }
-        node.simdWorldPosition=lamp.point;
-        if (lamp.kind==LCMetalLampSpot)
-            node.simdWorldOrientation=simd_quaternion((simd_float3){0,0,-1},-lamp.direction);
-        node.light.intensity=lamp.intensity;
-    }
+- (void)setActorSource:(id<LCActorSource>)source { _metal.actorSource=source; }
+- (void)setStreetCamera:(simd_float4x4)eye verticalFOV:(float)degrees {
+    _view.eye=eye;
+    _verticalFOV=degrees;
 }
 
-- (void)encodeWorld:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass camera:(SCNNode *)camera {
-    SCNCamera *lens=camera.camera;
+- (void)encodeFrame:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)target bounds:(CGRect)bounds {
+    MTLRenderPassDescriptor *pass=[target copy];
+    pass.colorAttachments[0].loadAction=MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+    pass.depthAttachment.loadAction=MTLLoadActionClear;
+    pass.depthAttachment.storeAction=MTLStoreActionDontCare;
     id<MTLTexture> output=pass.colorAttachments[0].texture;
     float aspect=(float)output.width/output.height;
-    float half=tanf((float)lens.fieldOfView*((float)M_PI/360));
-    float y=lens.projectionDirection==SCNCameraProjectionDirectionVertical ? half : half/aspect;
-    float z=lens.zNear,f=lens.zFar;
+    float y=tanf(_verticalFOV*((float)M_PI/360));
+    float z=.1f,f=900.f;
     _view.projection=(simd_float4x4){.columns={{1/(y*aspect),0,0,0},{0,1/y,0,0},
         {0,0,z/(f-z),-1},{0,0,z*f/(f-z),0}}};
-    _view.eye=camera.simdWorldTransform;
     [_localLights updateEye:_view.eye.columns[3].xyz time:_view.clock strength:_view.night lamps:&_view.lamps];
-    [self updateActorLights:&_view.lamps];
-    if (_actorLights.count) [SCNTransaction flush];
     if (_headlights[0].intensity>0) {
         for (NSUInteger i=0;i<LCMetalHeadlightCount;++i) _view.lamps.lamps[_view.lamps.count++]=_headlights[i];
     }
@@ -262,14 +222,15 @@ static simd_float4 LinearColor(LCPaint *color,float intensity) {
     return @{@"vertices":@(s.vertices),@"indices":@(s.indices),@"geometry":@(s.geometry),
              @"heap":@(s.heaps),@"textures":@(s.textures),@"shadow":@(s.shadow),
              @"shadowTechnique":@"stencilVolumes",@"shadowMetres":@(_view.shadowDistance),
-             @"volumeBytes":@(s.volumeBytes),@"actorCoverageBytes":@(s.coverageBytes),
+             @"shadowOpacity":@(_view.fog.w),
+             @"volumeBytes":@(s.volumeBytes),
              @"buildingCasters":@(s.buildings),@"propCasters":@(s.props),
              @"cutoutVolumeTriangles":@(s.cutoutTriangles),
              @"personCasters":@(s.people),@"vehicleCasters":@(s.vehicles),
              @"personVolumeTriangles":@(s.personTriangles),@"vehicleVolumeTriangles":@(s.vehicleTriangles),
              @"draws":@(s.drawCalls),@"shadowDraws":@(s.shadowCalls),@"triangles":@(s.colorTriangles),
              @"shadowTriangles":@(s.shadowTriangles),@"terrain":@(s.terrain),@"detail":@(s.detail),
-             @"actorShadowDraws":@(_actorShadows.drawCalls),@"actorShadowTriangles":@(_actorShadows.triangles),
+             @"actorDraws":@(_metal.actorBatch.drawCalls),@"actorTriangles":@(_metal.actorBatch.triangles),@"actorRenderer":@"metal",
              @"vertexCount":@(s.vertexCount),@"indexCount":@(s.indexCount),@"colorTables":@(s.colorTables),
              @"targets":@(s.targets),@"textureCount":@(s.textureCount),@"programs":@(s.programs),
              @"drawList":@(s.drawList),@"uniforms":@(s.uniforms),@"worldIndex":@(s.indexFile)};

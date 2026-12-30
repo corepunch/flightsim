@@ -1,0 +1,19 @@
+// Shared by the native draw records and the cooked Metal program.
+enum {
+    LCActorUnlit=1u<<0,
+    LCActorDouble=1u<<1,
+    LCActorExposure=1u<<2,
+    LCActorChrome=1u<<3,
+    LCActorPaint=1u<<4,
+    LCActorGlass=1u<<5,
+    LCActorSkyVisibility=1u<<6,
+    LCActorDetail=1u<<7,
+    LCActorBadge=1u<<8,
+    LCActorWear=1u<<9,
+    LCActorFloatColors=1u<<10,
+    LCActorFrontLamp=1u<<11,
+    LCActorRearLamp=1u<<12,
+    LCActorShade=1u<<13,
+    LCActorPowered=1u<<14,
+    LCActorSkinned=1u<<15
+};

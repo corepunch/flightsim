@@ -395,6 +395,7 @@ typedef struct {
 // projects points and uploads to the GPU. `size` is used when it is not a
 // view.
 - (instancetype)initWithRenderer:(id<SCNSceneRenderer>)renderer size:(CGSize)size;
+- (instancetype)initWithDevice:(id<MTLDevice>)device size:(CGSize)size;
 
 // Load queue, instead of -buildWorld: a black studio with a neutral key and
 // fill light and no sky, for effect previews (--record-fx).
@@ -403,6 +404,8 @@ typedef struct {
 // A local game reuses the camera, effects renderer and SceneKit view without
 // creating the starfield, hundreds of flight bolts or a cockpit.
 - (void)buildLocalWorld;
+// Initializes the Metal frame owner. WorldScene creates its scene graph on demand.
+- (void)buildLocalWorldWithQueue:(id<MTLCommandQueue>)queue;
 // Explicit drawable owners pass points for layout and actual physical pixels for render targets.
 - (void)updateViewSize:(CGSize)points drawableSize:(CGSize)pixels;
 // Display-ready local BSP game: preserve existing scene/depth/stencil passes,

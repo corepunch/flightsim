@@ -49,11 +49,11 @@ vertex LeafRaster leafVolume(uint id [[vertex_id]],device const uchar *rows [[bu
     return out;
 }
 
-fragment void leafCoverage(LeafRaster in [[stage_in]],float world [[color(2)]],half actor [[color(4)]],
+fragment void leafCoverage(LeafRaster in [[stage_in]],float world [[color(2)]],
                            constant float4& ray [[buffer(0)]],constant Frame& frame [[buffer(1)]],
                            constant Material& mat [[buffer(2)]],texture2d<float> albedo [[texture(0)]],
                            sampler diffuseSampler [[sampler(0)]]) {
-    float z=actor>0 ? float(actor) : frame.projection[3].z/(world+frame.projection[2].z);
+    float z=frame.projection[3].z/(world+frame.projection[2].z);
     if (z>frame.sunDirection.w) discard_fragment();
     float4 p=float4((in.clip.xy*ray.xy+ray.zw)*z,-z,1);
     float3 tc=float3(dot(in.u,p),dot(in.v,p),1);
