@@ -83,6 +83,7 @@ typedef NS_ENUM(NSInteger, RaceFeedbackStyle) {
 // MARK: - ScreenTreeDelegate
 // Receives toolbar and menu choices from a screen tree.
 @protocol ScreenTreeDelegate<NSObject>
+- (void)showCredits;
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action;
 - (void)screen:(ScreenTreeView *)screen choose:(NSInteger)index of:(NSString *)identifier;
 @end
@@ -150,7 +151,11 @@ UIButton *RaceMakeButton(UIButtonType type);
 
 // MARK: - CreditsPill
 // Displays the current credit balance in a compact pill.
+#if TARGET_OS_TV
+@interface CreditsPill : RaceFocusButton
+#else
 @interface CreditsPill : UIView
+#endif
 + (CGFloat)width:(NSInteger)value;
 - (void)show:(NSInteger)value;
 @end

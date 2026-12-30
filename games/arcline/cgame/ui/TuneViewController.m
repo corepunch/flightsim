@@ -317,7 +317,11 @@
 @property(nonatomic, strong) ClassBadge *badge;
 @property(nonatomic, strong) UILabel *carName, *carLine, *comparison, *price, *availability;
 @property(nonatomic, strong) StatBars *stats;
+#if TARGET_OS_TV
+@property(nonatomic, strong) UIStackView *carButtons;
+#else
 @property(nonatomic, strong) PageDots *dots;
+#endif
 @property(nonatomic, copy) NSArray<NSValue *> *catalog;
 @end
 @implementation DealerViewController
@@ -338,7 +342,6 @@
                        align:NSTextAlignmentLeft];
     self.carLine = [UI caps:@"" size:10 color:UI.cyan];
     self.stats = [[StatBars alloc] initWithCompact:NO showsComparison:YES];
-    self.dots = [PageDots new];
     self.comparison = [UI body:@"" size:13 color:UI.faint];
     self.price = [UI label:@"" font:[UI digits:20 weight:UIFontWeightBold] color:UI.amber align:NSTextAlignmentLeft];
     self.availability = [UI body:@"" size:14 color:UI.faint];
@@ -355,16 +358,38 @@
     [info setCustomSpacing:14 afterView:self.availability];
     __weak typeof(self) weak = self;
     self.showroom.onIndexChange = ^(NSInteger i) { [weak showCar:i]; };
-    UIStackView *preview = [UI stack:@[ self.showroom, self.dots ]
+    NSMutableArray *designs = [NSMutableArray arrayWithCapacity:self.catalog.count];
+    for (NSInteger i = 0; i < (NSInteger)self.catalog.count; i++)
+        [designs addObject:DealerCarDesign([self carAt:i])];
+#if TARGET_OS_TV
+    // Native focus movement handles both Siri Remote swipes and directional presses.
+    self.carButtons = [UI stack:@[] axis:UILayoutConstraintAxisHorizontal spacing:6
+                      alignment:UIStackViewAlignmentFill];
+    self.carButtons.distribution = UIStackViewDistributionFillEqually;
+    [self.carButtons.heightAnchor constraintEqualToConstant:40].active = YES;
+    for (NSInteger i = 0; i < (NSInteger)designs.count; i++) {
+        CarDesign *design = designs[i];
+        GlowButton *button = [[GlowButton alloc] initWithTitle:@(i + 1).stringValue
+                                                         tint:UI.cyan filled:NO size:15];
+        button.accessibilityLabel = design.name;
+        button.onTap = ^{
+            DealerViewController *dealer = weak;
+            if (dealer.showroom.index != i) [dealer.showroom scrollTo:i animated:NO];
+            [dealer confirmBuy];
+        };
+        [self.carButtons addArrangedSubview:button];
+    }
+    UIView *pages = self.carButtons;
+#else
+    UIView *pages = self.dots = [PageDots new];
+#endif
+    UIStackView *preview = [UI stack:@[ self.showroom, pages ]
                                 axis:UILayoutConstraintAxisVertical
                              spacing:8
                            alignment:UIStackViewAlignmentFill];
     self.carName.adjustsFontSizeToFitWidth = YES;
     self.carName.minimumScaleFactor = 0.65;
-    [self show:@"shop" values:@{@"canBuy" : @NO} views:@{@"car" : preview, @"offer" : [UI scrollColumn:info centered:YES]}];
-    NSMutableArray *designs = [NSMutableArray array];
-    for (NSInteger i = 0; i < (NSInteger)self.catalog.count; i++)
-        [designs addObject:DealerCarDesign([self carAt:i])];
+    [self show:@"shop" values:@{@"available" : @NO} views:@{@"car" : preview, @"offer" : [UI scrollColumn:info centered:YES]}];
     [self.showroom setCars:designs selected:0];
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(changed)
@@ -380,6 +405,18 @@
     [super viewDidDisappear:animated];
     self.showroom.playing = NO;
 }
+#if TARGET_OS_TV
+- (NSArray<id<UIFocusEnvironment>> *)preferredFocusEnvironments {
+    NSArray *cars = self.carButtons.arrangedSubviews;
+    return cars.count ? @[cars[self.showroom.index]] : [super preferredFocusEnvironments];
+}
+- (void)didUpdateFocusInContext:(UIFocusUpdateContext *)context
+      withAnimationCoordinator:(UIFocusAnimationCoordinator *)coordinator {
+    [super didUpdateFocusInContext:context withAnimationCoordinator:coordinator];
+    NSUInteger index = [self.carButtons.arrangedSubviews indexOfObjectIdenticalTo:context.nextFocusedView];
+    if (index != NSNotFound) [self.showroom scrollTo:index animated:YES];
+}
+#endif
 - (void)changed {
     [self showCar:self.showroom.index];
 }
@@ -395,17 +432,29 @@
     CarDesign *current = self.profile.selectedCar.design;
     self.comparison.text = [@"Compared with " stringByAppendingString:current.name];
     [self.stats set:design.spec.ratings preview:nil comparison:current.spec.ratings tint:[UI color:design.primary] animated:YES];
+#if TARGET_OS_TV
+    NSArray<GlowButton *> *buttons = (NSArray *)self.carButtons.arrangedSubviews;
+    for (GlowButton *button in buttons) {
+        BOOL selected = button == buttons[i];
+        if (button.selected == selected) continue;
+        button.selected = selected;
+        [button restyleTint:UI.cyan filled:selected];
+    }
+#else
     [self.dots setCount:self.catalog.count current:i];
+#endif
     BOOL owned = [self.profile ownsBlueprint:car.blueprint];
     NSInteger remaining = self.profile.credits - DealerCarPrice(car);
     self.price.hidden = owned;
     self.price.text = EconomyCredits(DealerCarPrice(car));
     self.availability.text = owned ? @"In your garage" :
-        remaining < 0 ? [EconomyCredits(-remaining) stringByAppendingString:@" more needed"] :
+        remaining < 0 ? [EconomyCredits(-remaining) stringByAppendingString:@" more needed · Finish races to earn credits"] :
                         [EconomyCredits(remaining) stringByAppendingString:@" after purchase"];
     self.availability.textColor = owned ? UI.green : remaining < 0 ? UI.amber : UI.faint;
     NSMutableDictionary *values = [self.screen.values mutableCopy];
-    values[@"canBuy"] = @(!owned && remaining >= 0);
+    values[@"available"] = @(!owned);
+    values[@"offerTitle"] = remaining < 0 ? @"Earn credits" : @"Buy car";
+    values[@"offerIcon"] = remaining < 0 ? @"info" : @"confirm";
     self.screen.values = values;
 }
 - (void)screen:(ScreenTreeView *)screen perform:(NSString *)action {
@@ -418,7 +467,14 @@
     DealerCar car = [self carAt:index];
     CarDesign *design = DealerCarDesign(car);
     NSInteger price = DealerCarPrice(car);
-    if ([self.profile ownsBlueprint:car.blueprint] || self.profile.credits < price) return;
+    if ([self.profile ownsBlueprint:car.blueprint]) {
+        [Toast show:@"ALREADY IN YOUR GARAGE" in:self.view color:UI.green];
+        return;
+    }
+    if (self.profile.credits < price) {
+        [self showCredits];
+        return;
+    }
     __weak typeof(self) weak = self;
     SheetController *sheet = [SheetController
         confirmTitle:[NSString stringWithFormat:@"BUY %@?", design.name]

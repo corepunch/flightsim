@@ -1,0 +1,28 @@
+name: ArclineTVTests
+options:
+  bundleIdPrefix: com.corepunch.tests
+  deploymentTarget:
+    tvOS: "16.0"
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+  SWIFT_VERSION: "5.0"
+targets:
+  Host:
+    type: application
+    platform: tvOS
+    sources: [main.m]
+  MenuTests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [MenuTests.swift]
+    dependencies:
+      - target: Host
+    settings:
+      TEST_TARGET_NAME: Host
+schemes:
+  ArclineTVTests:
+    build:
+      targets:
+        Host: all
+    test:
+      targets: [MenuTests]
