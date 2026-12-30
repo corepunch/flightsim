@@ -138,6 +138,11 @@ Only the offline authoring tool evaluates JavaScript.
 
 ## Cars and street traffic
 
+Each door sweep filters nearby bodies once using their bounding circles.
+Approach steps recheck moving obstacles, and samples beyond the 4.5 m
+interaction radius use the full fleet. Both paths test the actual oriented
+body and street level.
+
 [CarPhysics](cgame/HPhysics.m) prepares an empty SceneKit world on a worker
 when the player reaches the door and starts the entry animation. The first
 local body request takes the ready world or builds one synchronously if

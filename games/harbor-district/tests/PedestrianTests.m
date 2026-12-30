@@ -5,6 +5,11 @@ static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p);
 
 static const float dt = 1.f/60;
 
+@interface HWorld (EntryTests)
+- (HCarClear)entryClearanceFor:(HCar *)car;
+- (BOOL)entryClear:(simd_float2)point excluding:(HCar *)car;
+@end
+
 @interface HCheckCrossing : NSObject <HSignal>
 @property(nonatomic) LCSignalCycle cycle;
 @end
@@ -478,6 +483,17 @@ static void CheckJump(NSArray<HCarTracks *> *tracks) {
 
     HCar *leftBlocker = Car(@"left-blocker",stance,0,1);
     HCar *rightBlocker = Car(@"right-blocker",rightStance,0,1);
+    leftBlocker.position=car.position+(simd_float2){9,0};
+    world.cars = @[car,leftBlocker];
+    HCarClear sweep=[world entryClearanceFor:car];
+    HCheck(sweep(stance) && !sweep(leftBlocker.position));
+    leftBlocker.position=stance;
+    sweep=[world entryClearanceFor:car];
+    HCheck(!sweep(stance));
+    for (int i=-12;i<=12;i++) {
+        simd_float2 p=car.position+(simd_float2){i*.5f,0};
+        HCheck(sweep(p)==[world entryClear:p excluding:car]);
+    }
     world.cars = @[other,car,leftBlocker,rightBlocker];
     Tick(world,(HarborInput){.interact=true});
     HCheck(!world.carTransition && [world.occupiedCar isEqual:car.identifier]);
