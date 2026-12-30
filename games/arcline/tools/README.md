@@ -121,7 +121,8 @@ uv run --python 3.12 games/arcline/tools/car-art/bake.py
 ```
 
 The exporter uses the native garage mesh builder. Paint and liveries retain
-UV0. xatlas unwraps UV1, stored as little-endian UNORM16 pairs per vertex.
+UV0. xatlas unwraps UV1, stored as little-endian UNORM16 pairs per vertex
+and compressed with raw DEFLATE. The manifest hashes decoded coordinates.
 Nine frame and wheel combinations use 256 px grayscale maps and 13 removable
 parts use 128 px maps. Each part occludes itself so swapping parts leaves no
 shadow from the old part. Wheels, decals and neighboring parts are excluded.

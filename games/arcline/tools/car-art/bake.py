@@ -13,6 +13,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import zlib
 
 import numpy as np
 from PIL import Image
@@ -124,18 +125,21 @@ def bake(src, dest, check):
         if not check:
             packed = charts(vertices, faces, size)
             pixels = illuminate(vertices[faces], packed[faces]/65535, size)
-            packed.tofile(coords)
+            # Foundation's Zlib algorithm consumes raw DEFLATE without a zlib wrapper.
+            stream = zlib.compressobj(level=9, wbits=-15)
+            coords.write_bytes(stream.compress(packed.tobytes()) + stream.flush())
             Image.fromarray(pixels).save(image, optimize=True)
         with Image.open(image) as page:
             if page.size != (size, size) or page.mode != 'L' or page.getextrema()[0] == page.getextrema()[1]:
                 raise ValueError(f'{key}: invalid occlusion map')
-        if coords.stat().st_size != len(vertices)*4:
+        raw = zlib.decompress(coords.read_bytes(), wbits=-15)
+        if len(raw) != len(vertices)*4:
             raise ValueError(f'{key}: invalid secondary UV count')
-        uv = np.fromfile(coords, '<u2').reshape(-1, 2).astype(np.int64)[faces]
+        uv = np.frombuffer(raw, '<u2').reshape(-1, 2).astype(np.int64)[faces]
         a, b = uv[:, 1]-uv[:, 0], uv[:, 2]-uv[:, 0]
         if np.any(a[:, 0]*b[:, 1] == b[:, 0]*a[:, 1]):
             raise ValueError(f'{key}: degenerate UV triangle')
-        shape.update(coords.read_bytes())
+        shape.update(raw)
         shape.update(image.read_bytes())
         hashes[key] = shape.hexdigest()
     if not files or files != {p.name for p in dest.iterdir() if not p.name.startswith('.')}:
