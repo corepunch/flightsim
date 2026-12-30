@@ -36,7 +36,7 @@ do
 done
 ```
 
-Omit the view names for a trace alone. The driver requires a visible procedural pose at every tick. It writes motion.csv at 60 Hz and one 640 × 960 MP4 per selected view at 30 fps. Cyan lines trace the leg joints. Green means flat plant, yellow means swing or pivot and the orange ring marks the landing target. Pink marks the projected body proxy and purple the weighted contact centre.
+Omit the view names for a trace alone. The driver requires a visible procedural pose at every tick. It writes motion.csv at 60 Hz and one 640 × 960 MP4 per selected view at 30 fps. Cyan lines trace the leg joints. Green indicates a flat shoe, blue a heel or toe pivot and yellow a free foot. The orange ring marks the landing target. Pink marks the projected body proxy and purple the weighted contact centre.
 
 | Course | Motion |
 | --- | --- |
@@ -50,17 +50,20 @@ The three terrain courses follow the same 8 m route at 0.9 m/s with pauses at bo
 
 ## Balance and contact
 
-The [solver](../client/Locomotion.m) estimates the load on each foot from confirmed contact and phase. A swinging foot accepts load after heel contact, with transfer complete at the opposite toe-off. During a settled stop both feet share the load. The weighted contact centre guides the pelvis laterally and fore-aft. The projected pelvis and torso proxy accounts for trunk lean. Neither quantity is a force measurement or a full rigid-body simulation.
+The [solver](../client/Locomotion.m) estimates the load on each foot from confirmed contact and phase. A swinging foot accepts load after heel contact, with transfer complete at the opposite toe-off. During a settled stop both feet share the load. The load guides lateral sway. The solver predicts where the pelvis will cross the interval between the rear toe and the leading heel, biases the transfer towards the higher foot and adjusts step time when a tread changes the landing. The projected pelvis and torso proxy accounts for trunk lean. Neither quantity is a force measurement or a full rigid-body simulation.
 
 The planner predicts the turning path through mid-stance, checks heel and forefoot support and repositions a shoe that straddles a break. On ascent the toe rises before advancing across the riser. On descent the heel clears the edge before lowering. The shoe rolls over measured outsole points. Leg reach at lift and landing shapes pelvic height, and the trailing heel rises during weight transfer. The solver limits upward speed and subtracts elevation already supplied by the root.
 
-The CSV records the world root height, estimated left load, projected balance point, weighted support point and pelvis offsets in metres. The drift columns accumulate horizontal travel of one skinned low point per shoe during uninterrupted flat plants. The mask and slip flag come from the solver. Terrain penetration and gap compare posed vertices with the exact terrain at their world positions. A zero mask alone cannot distinguish a toe pivot from an airborne character.
+The CSV records the world root height, estimated left load, projected balance point, weighted support point and pelvis offsets in metres. The drift columns accumulate horizontal travel of one skinned low point per shoe during uninterrupted flat plants. The solver reports the slip flag, flat locks in `planted_mask` and all supporting contacts in `support_mask`. Bit zero is left and bit one is right. The pivot columns use 0 for no pivot, 1 for heel and 2 for toe. The per-foot coordinates identify the active support point or the moving sole origin. Terrain penetration and gap compare posed vertices with the exact terrain at their world positions. Both shoes can be on the ground even when `planted_mask` is zero.
 
 ## Recorded checks
 
-Both patrol rigs retained support across 7,920 ticks at 60 Hz on the flat patrol, figure eight, stairs, ramp and platforms. No slip flags fired. Peak measured drift, penetration and gap were each below 0.01 mm on those paths. The synthetic checks also exercise stairs at 30 and 120 Hz with opposite lead legs.
+Both patrol rigs retained support across 7,920 ticks at 60 Hz on the flat patrol, figure eight, stairs, ramp and platforms. No slip flags fired. Peak measured drift, penetration and gap were each below 0.01 mm on those paths. The synthetic checks compare the lead-foot load and body projection on level and ±16% grades at 30, 60 and 120 Hz. Harbor’s native check follows heel and toe vertices on each rig at 1.05 m/s. It checks where the hips cross between the two touchdown points after 50 ms, then checks continuous knee and pelvis motion through the stop.
 
 ## Sources and implementation leads
+
+- [FIFA animation warping](https://www.gdcvault.com/play/1012342/Animation-Warping-for-Responsiveness-in) discusses adapting timing and direction. Here root motion comes from gameplay and step timing adjusts to measured acceleration and steering.
+- [Franz, Lyddon and Kram](https://pubmed.ncbi.nlm.nih.gov/22099148/) measured the distinct roles of both legs during double support on inclines. The grade response here is a kinematic approximation. Its coefficients are tuning choices.
 
 - [Sofia City](https://sofiacity.pages.dev/) credits [Mixamo, CMU, 100STYLE and Rocketbox](https://sofiacity.pages.dev/assets/credits.json). Its [published client](https://sofiacity.pages.dev/assets/main-BHNktYOn.js) combines sampled poses with heel and forefoot contacts, locked pivots, heel lift and pelvis adjustments. The credits leave the origin of the foot solver open.
 - [three-procedural-locomotion](https://github.com/PabloMesquida/three-procedural-locomotion) is a clip-free reference. Study its [weighted support and damped lateral shift](https://github.com/PabloMesquida/three-procedural-locomotion/blob/v0.12.0/src/body/BodyController.ts#L395-L418), [turn prediction](https://github.com/PabloMesquida/three-procedural-locomotion/blob/v0.12.0/src/locomotion/LocomotionController.ts#L2233-L2260) and [turn measurements](https://github.com/PabloMesquida/three-procedural-locomotion/blob/v0.12.0/tests/helpers/turnAnalysis.ts).

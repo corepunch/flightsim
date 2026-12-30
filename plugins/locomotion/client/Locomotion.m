@@ -200,12 +200,12 @@ LocomotionLegSolution LocomotionSolveLeg(simd_float3 hip, simd_float3 target,
 // MARK: - Biped foot gait
 
 static const simd_float3 Forward = {0, 0, 1};
-static const float RollEnd = .14f;
+// One step runs from the preceding load response to the next. Both
+// feet roll in contact between heel strike and the opposite toe-off.
 static const float LandStart = .86f;
-static const float ToePitch = .40f;
-static const float HeelPitch = -.12f;
-static const float FlatStart = .94f;
-static const float PushOffDuration = .30f; // fraction of one swing
+static const float HeelPitch = -.29f;
+static const float RiseWindow = .32f;
+static const float MaxRelease = .86f;
 
 LocomotionBipedConfig LocomotionBipedDefaults(void) {
     return (LocomotionBipedConfig){
@@ -244,29 +244,39 @@ static bool BipedSupport(const LocomotionBipedInput *input, const LocomotionBipe
     const simd_quatf heading = simd_quaternion(yaw, Up);
     // Leave room behind the heel for the tilted boot and lower leg when
     // descending past a riser. Keep the actual roll pivot on the shoe.
-    simd_float3 rear = leg.heel;
+    simd_float3 rear = leg.heel, front = leg.ball;
+    // The top of the toe cap sweeps past the tip on push-off. Reserve
+    // half the ankle height projected through the greatest release angle.
+    front.z += .5f * leg.ankleFromSole.y * sinf(MaxRelease);
     rear.z -= leg.ankleFromSole.y * tanf(-HeelPitch) + .01f;
     LocomotionSupport heel, ball;
     if (!SupportPoint(input, candidate + simd_act(heading, rear), yaw, &heel) ||
-        !SupportPoint(input, candidate + simd_act(heading, leg.ball), yaw, &ball)) return false;
+        !SupportPoint(input, candidate + simd_act(heading, front), yaw, &ball)) return false;
     simd_float3 normal = simd_normalize(heel.normal + ball.normal);
     if (simd_dot(heel.normal, ball.normal) < .94f) return false;
-    const float mismatch = simd_dot(ball.point - heel.point, normal) - (leg.ball.y - rear.y);
+    const float mismatch = simd_dot(ball.point - heel.point, normal) - (front.y - rear.y);
     if (fabsf(mismatch) > .035f || simd_dot(heel.normal,ball.normal) < .9999f) {
-        // A rigid sole cannot bridge a riser. Move it onto the nearer tread
-        // and validate both ends again before committing to the landing.
-        LocomotionSupport middle;
-        if (!SupportPoint(input, (heel.point + ball.point) * .5f, yaw, &middle)) return false;
+        // Locate the edge only when the probes disagree. Moving a fixed
+        // half-shoe here would overshoot a break that only grazes a toe.
+        simd_float3 a = heel.point, b = ball.point;
         const bool sameSlope = simd_dot(heel.normal,ball.normal) >= .9999f;
-        const bool nearHeel = sameSlope ? fabsf(middle.point.y - heel.point.y) < fabsf(middle.point.y - ball.point.y)
-            : simd_dot(middle.normal,heel.normal) > simd_dot(middle.normal,ball.normal);
-        const float side = nearHeel ? -1 : 1;
-        const simd_float3 shift = (ball.point - heel.point) * Ground * (.55f * side);
+        for (int j=0; j<4; ++j) {
+            LocomotionSupport sample;
+            if (!SupportPoint(input,.5f * (a + b),yaw,&sample)) return false;
+            const bool onRear = sameSlope ?
+                fabsf(simd_dot(sample.point - heel.point,heel.normal)) <
+                fabsf(simd_dot(sample.point - ball.point,ball.normal)) :
+                simd_dot(sample.normal,heel.normal) > simd_dot(sample.normal,ball.normal);
+            if (onRear) a = sample.point;
+            else b = sample.point;
+        }
+        const simd_float3 behind = (a - ball.point) * Ground, ahead = (b - heel.point) * Ground;
+        const simd_float3 shift = simd_length_squared(behind) < simd_length_squared(ahead) ? behind : ahead;
         if (!SupportPoint(input, heel.point + shift, yaw, &heel) ||
             !SupportPoint(input, ball.point + shift, yaw, &ball)) return false;
         normal = simd_normalize(heel.normal + ball.normal);
         if (simd_dot(heel.normal, ball.normal) < .94f ||
-            fabsf(simd_dot(ball.point - heel.point, normal) - (leg.ball.y - rear.y)) > .035f) return false;
+            fabsf(simd_dot(ball.point - heel.point, normal) - (front.y - rear.y)) > .035f) return false;
     }
     LocomotionSole frame = {
         .normal = normal,
@@ -274,7 +284,7 @@ static bool BipedSupport(const LocomotionBipedInput *input, const LocomotionBipe
         .planted = true,
     };
     frame.position = (heel.point - SoleOffset(frame, rear) +
-                      ball.point - SoleOffset(frame, leg.ball)) * .5f;
+                      ball.point - SoleOffset(frame, front)) * .5f;
     if (fabsf(frame.position.y - candidate.y) > config->maxStepHeight) return false;
     *sole = frame;
     return true;
@@ -299,11 +309,14 @@ static void ResetBiped(LocomotionBiped *state, const LocomotionBipedConfig *conf
     }
 }
 
-static float BipedSwingDuration(const LocomotionBipedConfig *config, float speed) {
-    return speed > .1f
-        ? Clamp(config->strideLength * (1 - config->stanceFraction) / speed,
-                config->swingDuration * .6f, config->swingDuration * 1.6f)
-        : config->swingDuration;
+// A stride is two complete steps, including the time on both feet.
+// At very low speed corrective steps still finish in bounded time.
+static float StepDuration(const LocomotionBipedConfig *config, float speed, float yawRate) {
+    if (speed <= .1f) return config->swingDuration;
+    const float straight = fminf(.5f * config->strideLength / speed,config->swingDuration * 2.9f);
+    // Let each foot face into a bend before the hips overtake it.
+    const float turn = straight * yawRate / fmaxf(.1f,config->turnLeadLimit);
+    return fmaxf(config->swingDuration * .75f,straight / sqrtf(1 + turn * turn));
 }
 
 static bool PlanBipedLanding(LocomotionBiped *state, const LocomotionBipedConfig *config,
@@ -315,12 +328,10 @@ static bool PlanBipedLanding(LocomotionBiped *state, const LocomotionBipedConfig
     const simd_quatf inverse = simd_inverse(heading);
     const simd_float3 velocity = state->speed > .06f ? state->velocity : (simd_float3){0};
     const simd_float3 predicted = state->position + velocity * duration;
-    // Even a short first swing has to support a full following step.
-    const float stanceTime = BipedSwingDuration(config,state->speed) *
-        config->stanceFraction / (1 - config->stanceFraction);
-    // Predict from heel contact. Planning from the end of the roll would
-    // overshoot the landing by the distance travelled during foot flattening.
-    const float leadTime = stanceTime * .5f - duration * (1 - LandStart);
+    // Place the next shoe half a step beyond the root at heel strike.
+    // The following toe-off occurs after the root passes between contacts.
+    const float step = state->stepping ? state->stepDuration : duration;
+    const float leadTime = .5f * StepDuration(config,state->speed,yawRate) - step * (1 - LandStart);
     simd_float3 lead = velocity * leadTime;
     if (fabsf(yawRate) > .01f && state->speed > .1f) {
         // Integrate forward velocity along the turn through mid-stance.
@@ -370,6 +381,50 @@ static float BipedSupportHorizon(const LocomotionBiped *state, const LocomotionB
     return (alongReach - along) / state->speed;
 }
 
+// The contact of a curved shoe moves along its underside as it rolls.
+// Hold the active vertex at its ground projection. With no calibration
+// the two supplied endpoints define a flat sole.
+static simd_float3 PivotOffset(const LocomotionBipedLeg *leg, simd_float2 vertical) {
+    if (leg->outsole[0].x >= leg->outsole[LocomotionOutsolePoints-1].x)
+        return vertical.x < 0 ? leg->ball : leg->heel;
+    simd_float2 point = leg->outsole[0];
+    float lowest = simd_dot(vertical,point);
+    for (int j=1; j<LocomotionOutsolePoints; ++j) {
+        const float h = simd_dot(vertical,leg->outsole[j]);
+        if (h < lowest) {
+            lowest = h;
+            point = leg->outsole[j];
+        }
+    }
+    return (simd_float3){0,point.y,point.x};
+}
+
+static LocomotionSole PivotSole(LocomotionSole sole, const LocomotionBipedLeg *leg, float angle) {
+    if (fabsf(angle) < .00001f) return sole;
+    const float s = sinf(angle), c = cosf(angle);
+    const simd_float3 pivot = PivotOffset(leg,(simd_float2){-s,c});
+    const simd_float3 up = sole.normal, forward = sole.forward;
+    sole.normal = c * up + s * forward;
+    sole.forward = c * forward - s * up;
+    sole.position += up * (s * pivot.z - c * pivot.y) + forward * ((1 - c) * pivot.z - s * pivot.y);
+    sole.planted = false;
+    sole.pivot = angle > 0 ? LocomotionToePivot : LocomotionHeelPivot;
+    return sole;
+}
+
+// The rear heel starts rising in terminal stance, even while the other
+// foot is airborne. Continue through double support without changing pivots.
+static float StanceRoll(const LocomotionBiped *state, float phase) {
+    if (!state->stepping) return state->pushOff;
+    const float u = fmaxf(0,1 - (1 - phase) / state->riseWindow);
+    return state->heelRise * u * u;
+}
+
+static float ReleaseRoll(const LocomotionBiped *state, float swing) {
+    const float end = state->pushOff * (1 + 2 * state->toeEnd / RiseWindow);
+    return simd_mix(state->pushOff, fminf(MaxRelease,end), swing / state->toeEnd);
+}
+
 // Maximum world elevation of the pelvis relative to its neutral bind height.
 // Estimate it at toe-off and again at heel strike to spread lowering across
 // the swing instead of forcing the entire descent in the last few frames.
@@ -381,21 +436,51 @@ static float ReachHeight(LocomotionBipedLeg leg, LocomotionSole sole, simd_float
     return ankle.y + sqrtf(fmaxf(0,radius*radius-span)) - leg.hip.y;
 }
 
+static float StrikePitch(const LocomotionBiped *state) {
+    // The approaching foot is already toe-up on an uphill plane.
+    return (HeelPitch + .48f * fmaxf(0,state->grade)) * fminf(1, state->heelRise / .36f);
+}
+
+static float MidTransfer(const LocomotionBiped *state) {
+    return .5f * (1 + state->toeEnd + LandStart);
+}
+
+static float TransferTarget(const LocomotionBiped *state, const LocomotionBipedConfig *config) {
+    const int foot = state->swingFoot;
+    const LocomotionSole rear = state->feet[1-foot].sole;
+    const simd_float3 toe = rear.position + SoleOffset(rear,config->legs[1-foot].ball);
+    const simd_float3 heel = state->landing.position + SoleOffset(state->landing,config->legs[foot].heel);
+    return simd_dot(.5f * (toe + heel) - state->position,simd_act(simd_quaternion(state->yaw,Up),Forward))
+        - config->pelvisPivot.z;
+}
+
 static void PlanElevation(LocomotionBiped *state, const LocomotionBipedConfig *config) {
     const int i = state->swingFoot;
     const simd_quatf heading = simd_quaternion(state->yaw,Up);
     const simd_float3 root = state->position;
-    const float remaining = fmaxf(0,LandStart-state->swing);
-    const simd_float3 future = root + (state->speed > .1f ? state->velocity * (state->stepDuration * remaining) : (simd_float3){0});
     const LocomotionBipedLeg leg = config->legs[i];
+    const LocomotionSole support = state->feet[1-i].sole;
+    const simd_float3 delta = state->landing.position - support.position;
+    state->grade = Clamp(delta.y / fmaxf(.25f,simd_length(delta * Ground)), -.32f, .32f);
     if (!state->retargeted) state->liftHeight = state->supportHeight;
-    state->landHeight = ReachHeight(leg,state->landing,future,heading) - .008f;
-}
-
-static float ToeEnd(const LocomotionBiped *state) {
-    // When double support has already rolled the boot, only finish the
-    // remaining rotation. Waiting a full roll here would extend the knee twice.
-    return RollEnd * (1 - fminf(state->pushOff / PushOffDuration,.95f));
+    const float forward = state->speed > .1f ? simd_dot(state->velocity,support.forward) : 0;
+    const float stride = simd_dot(delta,support.forward);
+    // A starting or turning step may have much less travel than a full
+    // step. Keep time for heel lift, reducing the angle for that shorter arc.
+    const float relative = Clamp(state->stepDuration / StepDuration(config,state->speed,0),.36f,1);
+    state->riseWindow = RiseWindow / relative;
+    state->heelRise = (.50f + .24f * state->grade) * sqrtf(relative) * Clamp(forward / .85f,0,1) *
+                      Smooth(Clamp(stride / .48f,0,1));
+    const float remaining = fmaxf(0,LandStart-state->swing);
+    const simd_float3 direction = simd_act(heading,Forward);
+    const simd_float3 travel = state->speed > .1f ? state->velocity * state->stepDuration : (simd_float3){0};
+    const float shift = state->heelRise > 0 ? Clamp(TransferTarget(state,config) -
+        simd_dot(travel,direction) * (MidTransfer(state) - state->swing) + .10f * state->grade,-.045f,.045f) : 0;
+    const simd_float3 future = root + travel * remaining + direction * shift;
+    const LocomotionSole heel = PivotSole(state->landing,&leg,StrikePitch(state));
+    const LocomotionBipedLeg rear = config->legs[1-i];
+    const LocomotionSole toe = PivotSole(support,&rear,StanceRoll(state,LandStart));
+    state->landHeight = fminf(ReachHeight(leg,heel,future,heading), ReachHeight(rear,toe,future,heading));
 }
 
 static bool BipedLanding(LocomotionBiped *state, const LocomotionBipedConfig *config,
@@ -409,8 +494,20 @@ static bool BipedLanding(LocomotionBiped *state, const LocomotionBipedConfig *co
     state->settling = true;
     state->retargeted = false;
     state->touchedDown = false;
-    state->retargetPhase = ToeEnd(state);
+    // stanceFraction includes two transfers per stride.
+    const float release = state->pushOff > 0 ? .035f / duration : .025f;
+    state->toeEnd = Clamp(2 * config->stanceFraction - 1 - (1 - LandStart), fminf(release,.18f), .18f);
+    state->retargetPhase = state->toeEnd;
     state->swing = 0;
+    // A shortened or extended tread changes when the hips will cross the
+    // support interval. Share this error between step timing and body sway.
+    const float forward = simd_dot(state->velocity,simd_act(simd_quaternion(state->yaw,Up),Forward));
+    if (forward > .35f && fabsf(yawRate) * duration < .2f) {
+        const float period = TransferTarget(state,config) / (forward * MidTransfer(state));
+        const float slack = .045f / forward;
+        const float error = period - duration;
+        state->stepDuration += Clamp(error - Clamp(error,-slack,slack),-.15f*duration,.15f*duration);
+    }
     PlanElevation(state, config);
     state->phase = .5f * foot;
     return true;
@@ -425,7 +522,7 @@ static bool SelectBipedFoot(LocomotionBiped *state, const LocomotionBipedConfig 
     const float enter = !state->settling ? config->stepTrigger : !walking ? config->settleDistance :
         fmaxf(config->stepTrigger, fminf(config->strideLength * config->stanceFraction * .5f, state->speed * .24f));
     const float turn = state->settling && !walking ? config->turnSettle : config->turnTrigger;
-    const float duration = BipedSwingDuration(config, state->speed);
+    const float duration = StepDuration(config, state->speed, yawRate);
     float error[LocomotionBipedFeet] = {0};
     float reachError[LocomotionBipedFeet] = {0};
     float horizon[LocomotionBipedFeet] = {duration, duration};
@@ -464,7 +561,10 @@ static bool SelectBipedFoot(LocomotionBiped *state, const LocomotionBipedConfig 
     // step must release the more extended leg, never the new support.
     if (mustTransfer && error[0] <= 1 && error[1] <= 1)
         foot = reachError[0] > reachError[1] ? 0 : 1;
-    if (error[foot] <= 1 && !mustTransfer) {
+    // Finish a push-off before a stop or reversal can select the just
+    // landed foot again. Dropping the raised heel would snap the knee.
+    if (state->pushOff > 0 && state->feet[1-state->nextFoot].sole.planted) foot = state->nextFoot;
+    if (error[foot] <= 1 && !mustTransfer && !(walking && state->pushOff > 0)) {
         if (!walking) state->settling = false;
         state->miss = !(state->feet[0].sole.planted && state->feet[1].sole.planted);
         return false;
@@ -481,51 +581,29 @@ static bool SelectBipedFoot(LocomotionBiped *state, const LocomotionBipedConfig 
     return !state->miss;
 }
 
-static LocomotionSole PivotSole(LocomotionSole sole, const LocomotionBipedLeg *leg, float angle) {
-    const simd_float3 pivot = angle > 0 ? leg->ball : leg->heel;
-    const simd_float3 up = sole.normal;
-    const simd_float3 pivotWorld = sole.position + SoleOffset(sole, pivot);
-    const simd_quatf pitch = simd_quaternion(angle, simd_cross(up, sole.forward));
-    sole.normal = simd_act(pitch, up);
-    sole.forward = simd_act(pitch, sole.forward);
-    sole.position = pivotWorld - SoleOffset(sole, pivot);
-    if (leg->outsole[0].x < leg->outsole[4].x) {
-        // Keep the lowest rotated point on the contact plane, even as the
-        // contact moves from the curved end of the shoe to its flat base.
-        const simd_float2 vertical = {simd_dot(up,sole.forward),simd_dot(up,sole.normal)};
-        float lowest = INFINITY;
-        for (int j=0; j<5; ++j) lowest = fminf(lowest,simd_dot(vertical,leg->outsole[j]));
-        sole.position += up * (pivot.z * vertical.x - lowest);
-    }
-    sole.planted = false;
-    return sole;
-}
-
-static float ToeRoll(const LocomotionBiped *state, float swing) {
-    const float start = fminf(state->pushOff / PushOffDuration,1);
-    return ToePitch * simd_mix(start,1.f,swing / ToeEnd(state));
-}
-
 static LocomotionSole SwingSole(const LocomotionBiped *state, const LocomotionBipedConfig *config) {
     const LocomotionBipedFoot foot = state->feet[state->swingFoot];
     const LocomotionBipedLeg leg = config->legs[state->swingFoot];
-    if (state->swing <= ToeEnd(state))
-        return PivotSole(foot.sole, &leg, ToeRoll(state,state->swing));
-    if (state->swing >= FlatStart) return state->landing;
-    if (state->swing >= LandStart)
-        return PivotSole(state->landing, &leg, HeelPitch * Smooth((FlatStart - state->swing) / (FlatStart - LandStart)));
-    const bool continuing = state->retargetPhase > ToeEnd(state);
-    const LocomotionSole from = continuing ? state->swingOrigin : PivotSole(foot.sole, &leg, ToePitch);
-    const LocomotionSole to = PivotSole(state->landing, &leg, HeelPitch);
+    if (state->swing <= state->toeEnd)
+        return PivotSole(foot.sole, &leg, ReleaseRoll(state,state->swing));
+    if (state->swing >= LandStart) {
+        const float remaining = (1 - state->swing) / (1 - LandStart);
+        return PivotSole(state->landing,&leg,StrikePitch(state) * remaining);
+    }
+    const bool continuing = state->retargetPhase > state->toeEnd;
+    const LocomotionSole from = continuing ? state->swingOrigin : PivotSole(foot.sole, &leg, ReleaseRoll(state,state->toeEnd));
+    const LocomotionSole to = PivotSole(state->landing, &leg, StrikePitch(state));
     const float t = (state->swing - state->retargetPhase) / (LandStart - state->retargetPhase);
     // Clear the leading edge before moving the toe across it. On descent
     // reverse the sequence so the heel passes the edge before lowering.
-    const float rise = state->landing.position.y - foot.sole.position.y;
-    const float ledge = Clamp((fabsf(rise) - .025f) / .070f, 0, 1);
+    const simd_float3 path = state->landing.position - foot.sole.position;
+    const bool plane = simd_dot(foot.sole.normal,state->landing.normal) > .9999f &&
+        fabsf(simd_dot(path,foot.sole.normal)) < .002f;
+    const float rise = path.y;
+    const float ledge = plane ? 0 : Clamp((fabsf(rise) - .025f) / .070f, 0, 1);
     const float hold = .32f * ledge;
-    const float advance = t + .45f * t * (1 - t) * (1 - ledge);
-    const float ease = Smooth(Clamp((advance - (rise > 0 ? hold : 0)) / (1 - hold), 0, 1));
-    const float lift = Smooth(Clamp((advance - (rise < 0 ? 2 * hold : 0)) / (1 - 2 * hold), 0, 1));
+    const float ease = Smooth(Clamp((t - (rise > 0 ? hold : 0)) / (1 - hold), 0, 1));
+    const float lift = Smooth(Clamp((t - (rise < 0 ? 2 * hold : 0)) / (1 - 2 * hold), 0, 1));
     // Peak clearance early, leaving more time to extend the knee before
     // touch-down. Keep the full clearance arc when crossing a ledge.
     const float u = t + .60f * t * (1 - t) * (1 - ledge);
@@ -536,10 +614,29 @@ static LocomotionSole SwingSole(const LocomotionBiped *state, const LocomotionBi
     const simd_float3 heading = simd_act(simd_quaternion(startYaw + HeadingDelta(endYaw, startYaw) * ease, Up), Forward);
     const float clearance = config->swingHeight * (continuing ? .35f : .65f + .35f * ledge);
     const simd_float3 tangent = continuing ? state->swingTangent * (t * (1 - t) * (1 - t)) : (simd_float3){0};
-    return (LocomotionSole){
+    LocomotionSole sole = {
         .position = simd_mix(from.position, to.position, ease) + tangent + Up * (clearance * arc * arc + rise * (lift - ease)),
         .normal = normal, .forward = simd_normalize(Orthogonal(heading, normal)),
     };
+    if (plane) {
+        // Carry the angular velocity of the pushing ankle into early swing.
+        // On one plane, clearance belongs to the lowest part of the rotating
+        // shoe. Interpolating two pitched origins alone adds a second lift.
+        const float fade = (1-t)*(1-t);
+        const float curl = continuing ? 0 : state->pushOff * 3.8f * t * fade * fade;
+        const simd_float3 up = foot.sole.normal;
+        const simd_float3 forward = sole.forward;
+        sole.forward = forward * cosf(curl) - normal * sinf(curl);
+        sole.normal = normal * cosf(curl) + forward * sinf(curl);
+        const simd_float2 vertical = {simd_dot(up,sole.forward),simd_dot(up,sole.normal)};
+        const simd_float3 low = PivotOffset(&leg,vertical);
+        const float gap = simd_dot(up,sole.position - foot.sole.position + SoleOffset(sole,low));
+        const float height = .34f * config->swingHeight * arc * arc;
+        // A redirected swing starts above the surface with its incoming
+        // tangent. Keep that path unless the toe would cross the plane.
+        sole.position += up * (continuing ? fmaxf(0,.35f * height - gap) : height - gap);
+    }
+    return sole;
 }
 
 static void RetargetBiped(LocomotionBiped *state, const LocomotionBipedConfig *config,
@@ -548,13 +645,13 @@ static void RetargetBiped(LocomotionBiped *state, const LocomotionBipedConfig *c
     const int foot = state->swingFoot;
     const LocomotionSole origin = SwingSole(state, config);
     const float timeLeft = state->stepDuration * (1 - state->swing);
-    const bool airborne = state->swing > ToeEnd(state);
+    const bool airborne = state->swing > state->toeEnd;
     // Take the tangent of the actual clearance curve, including ledge timing.
     // Retargeting occurs at most once on a stop or reversal.
     simd_float3 tangent = {0};
     if (airborne) {
         const float phase = state->swing;
-        const float delta = fminf(.002f, phase - ToeEnd(state));
+        const float delta = fminf(.002f, phase - state->toeEnd);
         state->swing -= delta;
         tangent = (origin.position - SwingSole(state,config).position) / delta;
         state->swing = phase;
@@ -585,9 +682,8 @@ static void AdvanceBipedSwing(LocomotionBiped *state, const LocomotionBipedConfi
             state->touchedDown = true;
         }
     }
-    if (state->touchedDown && state->swing >= FlatStart)
-        state->pushOff = state->speed > .1f ? state->swing - FlatStart : 0;
     if (state->swing == 1) {
+        state->pushOff = StanceRoll(state,state->swing);
         state->feet[foot].sole = state->landing;
         state->feet[foot].sole.planted = state->touchedDown;
         state->stepping = false;
@@ -595,82 +691,71 @@ static void AdvanceBipedSwing(LocomotionBiped *state, const LocomotionBipedConfi
     }
 }
 
-// The contact centre moves from heel to sole to toe. A swing target
-// carries no load until its heel is within the touchdown tolerance.
-static simd_float3 SupportCentre(const LocomotionBiped *state, const LocomotionBipedConfig *config) {
-    simd_float3 points[] = {state->feet[0].sole.position, state->feet[1].sole.position};
-    if (state->stepping) {
-        const int i = state->swingFoot;
-        if (state->touchedDown) {
-            float heel = fmaxf(0,(FlatStart - state->swing) / (FlatStart - LandStart));
-            points[i] = state->landing.position + heel * SoleOffset(state->landing, config->legs[i].heel);
-        } else if (state->swing < ToeEnd(state)) {
-            points[i] += SoleOffset(state->feet[i].sole, config->legs[i].ball) * (state->swing / ToeEnd(state));
-        }
-    }
-    return simd_mix(points[1], points[0], state->leftLoad);
-}
-
+// The weight-bearing point and the body projection generally differ
+// during walking. Move the body through the support interval, rather than
+// attaching it to whichever foot currently carries the larger load.
 static void AdvanceBalance(LocomotionBiped *state, const LocomotionBipedConfig *config, float dt) {
-    const bool transferring = !state->stepping && state->settling && state->speed > .1f && state->touchedDown;
-    float target = .5f;
-    if (transferring) {
-        // Keep loading the leading leg through double support. Roll the
-        // trailing shoe immediately instead of waiting for the next swing.
-        target = state->nextFoot == 0 ? 0 : 1;
-        state->pushOff = fminf(.36f,state->pushOff + dt / state->stepDuration);
-    } else if (state->stepping) {
-        const float stance = state->swingFoot == 0 ? 0 : 1;
-        target = state->touchedDown ? 1 - stance : stance;
-    } else if (!state->feet[0].sole.planted || !state->feet[1].sole.planted) {
-        target = state->feet[0].sole.planted ? 1 : 0;
-    }
-    if (!transferring && !state->stepping && state->pushOff > 0)
-        state->pushOff = fmaxf(0,state->pushOff - dt / state->stepDuration);
-    // Rate-limit the transfer during double support, completing it by toe-off.
-    float rate = 1.f / fmaxf(.04f, state->stepDuration * (1 - LandStart + RollEnd));
-    state->leftLoad += Clamp(target - state->leftLoad, -rate * dt, rate * dt);
-    if (state->stepping && !state->touchedDown && state->swing >= ToeEnd(state)) state->leftLoad = target;
-    const simd_float3 centre = SupportCentre(state, config);
-    const simd_float3 offset = simd_act(simd_quaternion(-state->yaw, Up), centre - state->position);
+    const int foot = state->swingFoot;
+    const LocomotionSole rear = state->feet[1-foot].sole;
+    const float t = state->swing;
+    const LocomotionSole front = state->stepping && t > state->toeEnd ? state->landing : state->feet[foot].sole;
     const float k = 1 - expf(-dt * 14);
+    if (state->stepping) {
+        float load = 0;
+        if (state->touchedDown) {
+            float u = Clamp((t - LandStart) / (1 - LandStart + state->toeEnd),0,1);
+            // Shift the transfer towards the higher tread, retaining full
+            // single support outside the heel-to-toe overlap.
+            u += state->grade * u * (1 - u);
+            load = Smooth(u);
+        } else if (t <= state->toeEnd) {
+            // Complete the previous transfer by the instant of toe-off.
+            const float remaining = (state->toeEnd - t) * state->stepDuration;
+            const float prior = foot == 0 ? state->leftLoad : 1 - state->leftLoad;
+            load = prior * remaining / (remaining + dt);
+        }
+        state->leftLoad = foot == 0 ? load : 1 - load;
+    } else {
+        const float target = !front.planted || !rear.planted ? (state->feet[0].sole.planted ? 1 : 0) :
+            state->speed > .1f && state->touchedDown ? (foot == 0 ? 1 : 0) : .5f;
+        const float rate = dt / .10f;
+        state->leftLoad += Clamp(target - state->leftLoad,-rate,rate);
+        state->pushOff = fmaxf(0,state->pushOff - dt * 4);
+    }
+    const float frontLoad = foot == 0 ? state->leftLoad : 1 - state->leftLoad;
+    const simd_float3 centre = simd_mix(rear.position, front.position, frontLoad);
+    const simd_quatf inverse = simd_quaternion(-state->yaw,Up);
+    const simd_float3 offset = simd_act(inverse,centre - state->position);
+    const simd_float3 velocity = simd_act(inverse,state->velocity);
     const float width = fmaxf(.04f, fabsf(config->legs[0].sole.x - config->legs[1].sole.x) * .5f);
     const float shift = config->pelvisSway * Clamp(offset.x / width, -1.3f, 1.3f);
     state->lateralShift += (shift - state->lateralShift) * k;
-    const float forward = simd_dot(state->velocity, simd_act(simd_quaternion(state->yaw, Up), Forward));
-    state->forwardShift += (Clamp(offset.z * .13f + forward * .015f, -.045f, .045f) - state->forwardShift) * k;
-    // Lead contact slightly. Filter across double support, replanning and stops
-    // so the torso keeps its momentum when the planted feet are stationary.
-    const float stride = Clamp(forward / 1.05f, -1.24f, 1.24f);
+    float forward = .13f * offset.z;
+    if (state->stepping && state->heelRise > 0) {
+        const float midTime = (MidTransfer(state) - t) * state->stepDuration;
+        forward = TransferTarget(state,config) - velocity.z * midTime + .10f * state->grade;
+    }
+    state->forwardShift += (Clamp(forward,-.045f,.045f) - state->forwardShift) * k;
+    const float stride = Clamp(velocity.z / 1.05f,-1.24f,1.24f);
     state->strideSwing += (stride * cosf(2 * Pi * state->phase + .66f) - state->strideSwing) * k;
-    // Retain the reachable height during push-off. As the trailing foot
-    // releases, the loaded leg extends at a bounded speed instead of popping.
+
+    // Rise over the supporting leg, then lower to the reachable height of
+    // the incoming heel. The final IK bounds use the rolled ankles.
     float limit = centre.y;
-    if (transferring) {
-        // The leading knee absorbs the initial transfer. Recover only as
-        // the trailing heel rises, keeping the height continuous at toe-off.
-        const float recover = config->pelvisBob * Smooth(state->pushOff / .36f);
-        limit = fminf(state->landHeight + recover,limit);
-    } else if (state->stepping) {
-        const float t = state->swing;
-        const float mid = state->feet[1-state->swingFoot].sole.position.y;
-        const float rise = Smooth(Clamp(t / .50f, 0, 1));
-        const float lower = Smooth(Clamp((t - .26f) / .68f, 0, 1));
+    if (state->stepping) {
+        const float rise = Smooth(Clamp(t / .42f,0,1));
+        const float lower = Smooth(Clamp((t - .36f) / .60f,0,1));
         const float flat = fminf(state->liftHeight,state->landHeight);
-        const float apex = fminf(mid - .014f,flat + 1.65f * config->pelvisBob + fabsf(mid - state->landing.position.y));
+        const float apex = fminf(rear.position.y - .008f,flat + 1.65f * config->pelvisBob +
+                                 fabsf(rear.position.y - state->landing.position.y));
         const float path = simd_mix(state->liftHeight,apex,rise);
-        limit = fminf(limit,simd_mix(path,fminf(state->landHeight,path),lower));
+        limit = simd_mix(path,fminf(state->landHeight,path),lower);
     }
     const float legLength = config->legs[0].upperLength + config->legs[0].lowerLength;
-    const float extend = legLength * Clamp(state->speed, .65f, 1.65f);
-    if (state->stepping && state->swing < FlatStart) {
-        const int support = 1 - state->swingFoot;
-        limit = fminf(limit,ReachHeight(config->legs[support],state->feet[support].sole,
-                                      state->position,simd_quaternion(state->yaw,Up)));
-    }
-    state->supportHeight = fminf(limit, state->supportHeight + dt * extend);
-    float rise = state->stepping ? state->landing.position.y - state->feet[1-state->swingFoot].sole.position.y : 0;
-    state->trunkLean += (Clamp(rise * .75f, -.045f, .12f) - state->trunkLean) * k;
+    const float extend = legLength * Clamp(state->speed,.40f,1.65f);
+    state->supportHeight = fminf(limit,state->supportHeight + dt * extend);
+    const float lean = state->stepping ? Clamp(state->grade * .48f,-.08f,.15f) : 0;
+    state->trunkLean += (lean - state->trunkLean) * k;
 }
 
 void LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig *config,
@@ -700,10 +785,18 @@ void LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig 
     state->speed = simd_length(velocity);
     const bool reversed = simd_dot(state->velocity, velocity) < 0;
     if (reversed) state->velocity = velocity;
-    if (reversed || (priorSpeed > .1f && state->speed <= .1f)) {
+    const float yawRate = turn / input->dt;
+    const bool stop = priorSpeed > .1f && state->speed <= .1f;
+    // Warp the remaining time on acceleration and when steering tightens.
+    // The stance anchor stays fixed. Only the free foot can be redirected.
+    const float period = StepDuration(config,state->speed,yawRate);
+    const bool faster = state->stepping && state->speed > .1f && period < state->stepDuration * .86f;
+    if (faster) state->stepDuration = period;
+    if (reversed || stop || faster) {
         LocomotionBipedInput at = *input;
         at.position = state->position;
-        RetargetBiped(state, config, &at, turn / input->dt);
+        if (faster) state->velocity = velocity;
+        RetargetBiped(state, config, &at, yawRate);
     }
     float elapsed = 0;
     bool failed = false;
@@ -724,7 +817,7 @@ void LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig 
         if (!state->stepping && !failed) {
             LocomotionBipedInput at = *input;
             at.position = state->position;
-            if (!SelectBipedFoot(state, config, &at, velocity, turn / input->dt)) failed = state->miss;
+            if (!SelectBipedFoot(state, config, &at, velocity, yawRate)) failed = state->miss;
         }
         AdvanceBalance(state, config, seconds);
     }
@@ -749,14 +842,11 @@ LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
         .phase = state->phase, .speed = state->speed, .valid = true, .slip = state->miss,
     };
     const simd_quatf heading = simd_quaternion(state->yaw, Up);
-    const bool settled = state->touchedDown && state->swing >= FlatStart;
-    const int support = settled ? state->swingFoot : 1 - state->swingFoot;
+    const int support = state->touchedDown ? state->swingFoot : 1 - state->swingFoot;
     const simd_float3 sway = simd_act(heading, (simd_float3){state->lateralShift, 0, state->forwardShift});
     pose.leftLoad = state->leftLoad;
     pose.trunkLean = state->trunkLean;
-    pose.supportPoint = SupportCentre(state, config);
-    pose.balancePoint = state->position + sway + simd_act(heading, Forward) * (.22f * state->trunkLean);
-    pose.balancePoint.y = pose.supportPoint.y;
+
     pose.pelvisYaw = config->pelvisYaw * state->strideSwing;
     const simd_quatf pelvis = simd_quaternion(pose.pelvisYaw, Up);
     simd_float3 hips[LocomotionBipedFeet], ankles[LocomotionBipedFeet];
@@ -774,8 +864,15 @@ LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
         const LocomotionBipedLeg leg = config->legs[i];
         LocomotionSole sole = state->feet[i].sole;
         if (state->stepping && state->swingFoot == i) sole = SwingSole(state,config);
-        else if (settled && i != support && state->pushOff > 0)
-            sole = PivotSole(sole,&leg,ToeRoll(state,0));
+        else if (i != state->swingFoot && StanceRoll(state,state->swing) > 0)
+            sole = PivotSole(sole,&leg,StanceRoll(state,state->swing));
+        pose.contacts[i] = sole.position;
+        if (sole.pivot) {
+            const simd_float3 normal = state->stepping && i == state->swingFoot && state->swing >= LandStart
+                ? state->landing.normal : state->feet[i].sole.normal;
+            const simd_float2 vertical = {simd_dot(normal,sole.forward),simd_dot(normal,sole.normal)};
+            pose.contacts[i] += SoleOffset(sole,PivotOffset(&leg,vertical));
+        }
         pose.soles[i] = sole;
         const simd_float3 localHip = config->pelvisPivot + simd_act(pelvis, leg.hip - config->pelvisPivot);
         hips[i] = state->position + simd_act(heading, localHip) + sway;
@@ -789,9 +886,11 @@ LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
             ? -INFINITY : sqrtf(maxReach * maxReach - spanSquared) - offset.y;
         // Preserve the swing target as it rolls onto the heel, provided the
         // weight-bearing leg can stay planted at that pelvis height.
-        low = fmaxf(low, minimum);
-        high = fminf(high, maximum);
-        if (i == support && sole.planted) {
+        if (LocomotionSoleSupported(sole)) {
+            low = fmaxf(low, minimum);
+            high = fminf(high, maximum);
+        }
+        if (i == support && LocomotionSoleSupported(sole)) {
             supportLow = fmaxf(supportLow, minimum);
             supportHigh = fminf(supportHigh, maximum);
         }
@@ -804,14 +903,32 @@ LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
     pose.pelvisOffset = sway + Up * height;
     for (int i = 0; i < LocomotionBipedFeet; ++i) {
         const LocomotionBipedLeg leg = config->legs[i];
-        const LocomotionLegSolution solution = LocomotionSolveLeg(hips[i] + Up * height, ankles[i],
+        const simd_float3 hip = hips[i] + Up * height;
+        if (!LocomotionSoleSupported(pose.soles[i])) {
+            // An airborne foot has no authority to pull the pelvis down.
+            // Shorten an overextended swing while retaining knee flexion.
+            const simd_float3 offset = ankles[i] - hip;
+            const float length = leg.upperLength + leg.lowerLength - .004f;
+            if (simd_length_squared(offset) > length * length) {
+                const simd_float3 correction = simd_normalize(offset) * length - offset;
+                pose.soles[i].position += correction;
+                ankles[i] += correction;
+            }
+        }
+        const LocomotionLegSolution solution = LocomotionSolveLeg(hip, ankles[i],
             leg.upperLength, leg.lowerLength, simd_act(heading, leg.bend), state->feet[i].bend);
         pose.legs[i] = solution.pose;
         if (!solution.reached) {
-            pose.slip |= pose.soles[i].planted;
+            pose.slip |= LocomotionSoleSupported(pose.soles[i]);
+            pose.soles[i].pivot = LocomotionNoPivot;
             pose.soles[i].planted = false;
             pose.soles[i].position += solution.pose.foot - ankles[i];
         }
+        if (!LocomotionSoleSupported(pose.soles[i])) pose.contacts[i] = pose.soles[i].position;
     }
+    pose.supportPoint = simd_mix(pose.contacts[1],pose.contacts[0],pose.leftLoad);
+    pose.balancePoint = state->position + sway +
+        simd_act(heading,config->pelvisPivot + Forward * (.22f * state->trunkLean));
+    pose.balancePoint.y = pose.supportPoint.y;
     return pose;
 }

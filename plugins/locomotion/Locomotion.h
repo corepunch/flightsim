@@ -129,13 +129,14 @@ LocomotionLegSolution LocomotionSolveLeg(simd_float3 hip, simd_float3 target,
 
 // MARK: - Biped foot gait
 
-enum { LocomotionBipedFeet = 2 };
+enum { LocomotionBipedFeet = 2, LocomotionOutsolePoints = 6 };
+enum { LocomotionNoPivot, LocomotionHeelPivot, LocomotionToePivot };
 
 typedef struct {
     simd_float3 hip, sole, ankleFromSole, bend;
     simd_float3 heel, ball;
     // Optional (forward, up) outline relative to sole. Zero for a flat foot.
-    simd_float2 outsole[5];
+    simd_float2 outsole[LocomotionOutsolePoints];
     float upperLength, lowerLength;
 } LocomotionBipedLeg;
 
@@ -167,8 +168,14 @@ typedef struct {
 
 typedef struct {
     simd_float3 position, normal, forward;
+    // A flat lock fixes the whole shoe. A rolling shoe fixes only its pivot.
     bool planted;
+    uint8_t pivot;
 } LocomotionSole;
+
+static inline bool LocomotionSoleSupported(LocomotionSole sole) {
+    return sole.planted || sole.pivot != LocomotionNoPivot;
+}
 
 typedef struct {
     LocomotionSole sole;
@@ -182,7 +189,8 @@ typedef struct {
     uint64_t supportID, contactSequence;
     float yaw, swing, phase, speed, stepDuration, retargetPhase;
     float leftLoad, lateralShift, forwardShift, supportHeight, trunkLean;
-    float liftHeight, landHeight, pushOff, strideSwing;
+    float liftHeight, landHeight, strideSwing;
+    float pushOff, heelRise, riseWindow, toeEnd, grade;
     uint8_t swingFoot, nextFoot, contactFoot, probes;
     bool initialized, stepping, settling, miss, retargeted, touchedDown;
 } LocomotionBiped;
@@ -192,11 +200,16 @@ typedef struct {
     LocomotionLegPose legs[LocomotionBipedFeet];
     simd_float3 pelvisOffset;
     // World-space load centre and ground projection of the torso/pelvis proxy.
+    simd_float3 contacts[LocomotionBipedFeet];
     simd_float3 supportPoint, balancePoint;
     float leftLoad, trunkLean;
     float phase, speed, pelvisYaw;
     bool valid, slip;
 } LocomotionBipedPose;
+
+static inline unsigned LocomotionBipedSupportMask(const LocomotionBipedPose *pose) {
+    return LocomotionSoleSupported(pose->soles[0]) | (LocomotionSoleSupported(pose->soles[1]) << 1);
+}
 
 // Start with zeroed state and distinct left [0] and right [1] rig offsets relative
 // to the resolved root with +Z forward. Inputs and outputs are in Y-up metres.

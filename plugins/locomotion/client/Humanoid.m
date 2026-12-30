@@ -123,7 +123,7 @@ bool LocomotionHumanoidInitialize(LocomotionHumanoid *humanoid, LocomotionHumano
         };
         legLength += (upper + lower) * .5f;
     }
-    config.strideLength = 1.36f * legLength;
+    config.strideLength = 1.52f * legLength;
     *humanoid = (LocomotionHumanoid){.config = config, .joints = joints,
                                      .jointCount = jointCount, .floorY = floorY};
     return true;

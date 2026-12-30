@@ -109,7 +109,7 @@ static bool QueryFloor(void *context, simd_float3 candidate, float yaw,
 
 static void CheckBipedPose(LocomotionBipedPose pose, LocomotionBipedPose previous,
                            const LocomotionBipedConfig *config) {
-    assert(pose.valid && (pose.soles[0].planted || pose.soles[1].planted) && !pose.slip);
+    assert(pose.valid && LocomotionBipedSupportMask(&pose) && !pose.slip);
     for (int i = 0; i < LocomotionBipedFeet; ++i) {
         const LocomotionLegPose leg = pose.legs[i];
         assert(fabsf(simd_distance(leg.hip, leg.knee) - config->legs[i].upperLength) < .001f);
@@ -230,6 +230,65 @@ static void CheckStrideDistance(void) {
     assert(fabsf((state.contactSequence - start) - expected) < 1.5f);
 }
 
+static bool QueryGrade(void *context, simd_float3 point, float yaw,
+                       uint64_t id, LocomotionSupport *support) {
+    (void)yaw;
+    const float grade = *(const float *)context;
+    point.y = grade * point.z;
+    *support = (LocomotionSupport){.point=point, .normal={0,1,-grade}, .id=id};
+    return true;
+}
+
+// Compare the same phase on three constant grades. Check the physical
+// contacts even while neither entire sole is flat on the surface.
+static simd_float2 CheckTransfer(float grade, int rate, int lead) {
+    LocomotionBipedConfig config = BipedFixture();
+    config.strideLength = 1.2f;
+    LocomotionBiped state = {.nextFoot=lead};
+    LocomotionBipedInput input = {.grounded=true,.dt=1.f/rate,.query=QueryGrade,.context=&grade};
+    LocomotionBipedPose previous = {0};
+    simd_float2 sum = {0};
+    int samples = 0, events = 0;
+    for (int tick=0; tick<6*rate; ++tick) {
+        input.position.z = 1.05f * tick / rate;
+        input.position.y = grade * input.position.z;
+        LocomotionBipedAdvance(&state,&config,&input);
+        const LocomotionBipedPose pose = LocomotionBipedEvaluate(&state,&config);
+        assert(pose.valid && !pose.slip && LocomotionBipedSupportMask(&pose));
+        for (int i=0; i<2; ++i) {
+            if (!LocomotionSoleSupported(pose.soles[i])) continue;
+            const simd_float3 p = pose.contacts[i];
+            assert(fabsf(p.y - grade * p.z)<.0001f);
+            if (pose.soles[i].pivot && previous.soles[i].pivot==pose.soles[i].pivot)
+                assert(simd_distance(p,previous.contacts[i])<.0001f);
+        }
+        if (tick>rate && pose.soles[state.swingFoot].pivot==LocomotionHeelPivot) {
+            const int front = state.swingFoot, back = 1-front;
+            assert(pose.soles[back].pivot==LocomotionToePivot);
+            if (previous.soles[front].pivot!=LocomotionHeelPivot) ++events;
+            const float rear = pose.contacts[back].z;
+            const float span = pose.contacts[front].z-rear;
+            const float fraction = (pose.balancePoint.z-rear)/span;
+            assert(span>.25f && fraction>0 && fraction<1);
+            const float load = front==0 ? pose.leftLoad : 1-pose.leftLoad;
+            sum += (simd_float2){fraction,load};
+            ++samples;
+        }
+        previous = pose;
+    }
+    assert(events>=7 && samples>=events);
+    return sum / samples;
+}
+
+static void CheckGradeResponse(int rate, int lead) {
+    simd_float2 flat = CheckTransfer(0,rate,lead);
+    simd_float2 up = CheckTransfer(.16f,rate,lead);
+    simd_float2 down = CheckTransfer(-.16f,rate,lead);
+    assert(flat.x>.35f && flat.x<.6f);
+    assert(up.x>flat.x+.025f && down.x<flat.x-.025f);
+    assert(up.y>flat.y && down.y<flat.y);
+}
+
 static void CheckTerrainBalance(const char *course, int rate, int lead) {
     LocomotionBipedConfig config = BipedFixture();
     config.strideLength = 1.15f;
@@ -245,13 +304,13 @@ static void CheckTerrainBalance(const char *course, int rate, int lead) {
         input.dt = 1.f/rate;
         LocomotionBipedAdvance(&state,&config,&input);
         const LocomotionBipedPose pose = LocomotionBipedEvaluate(&state,&config);
-        assert(pose.valid && !pose.slip && (pose.soles[0].planted || pose.soles[1].planted));
+        assert(pose.valid && !pose.slip && LocomotionBipedSupportMask(&pose));
         assert(pose.leftLoad>=0 && pose.leftLoad<=1);
         assert(isfinite(simd_length(pose.supportPoint-pose.balancePoint)));
         if (state.stepping && state.swing>.2f && state.swing<.8f) {
             const int stance = 1-state.swingFoot;
             assert(pose.leftLoad == (stance==0 ? 1 : 0));
-            assert(simd_distance(pose.supportPoint,pose.soles[stance].position)<.0001f);
+            assert(simd_distance(pose.supportPoint,pose.contacts[stance])<.0001f);
             if (pose.supportPoint.y>.1f && pose.pelvisOffset.z*(stance ? 1 : -1)>.005f) loaded[stance] = true;
         }
         const float elevation = input.position.y+pose.pelvisOffset.y;
@@ -270,6 +329,9 @@ int main(void) {
     CheckPairedGait();
     CheckAnalyticLeg();
     CheckStrideDistance();
+    CheckGradeResponse(30,0);
+    CheckGradeResponse(60,1);
+    CheckGradeResponse(120,0);
     CheckTerrainBalance("stairs",30,0);
     CheckTerrainBalance("stairs",120,1);
     CheckTerrainBalance("ramp",60,0);

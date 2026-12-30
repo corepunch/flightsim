@@ -564,13 +564,13 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
             uint16_t *dst = indices.mutableBytes;
             // Keep the low points for shallow and steep rolls on each side.
             // A boot's most distant vertex is often above its contact patch.
-            const float slopes[] = {-.17f, -.13f, -.01f, .01f, .5f};
+            const float slopes[SkeletalOutsolePoints] = {-.35f, -.13f, -.01f, .01f, .35f, 1.3f};
             for (int side=0; side<2; ++side)
-                for (int j=0; j<5; ++j) _bindSupport.outsole[side][j].y = INFINITY;
+                for (int j=0; j<SkeletalOutsolePoints; ++j) _bindSupport.outsole[side][j].y = INFINITY;
             for (NSUInteger i=support.firstIndex; i!=NSNotFound; i=[support indexGreaterThanIndex:i]) {
                 *dst++ = (uint16_t)i;
                 const float *v = (const float *)positions.bytes + 3*i;
-                for (int j=0; j<5; ++j) {
+                for (int j=0; j<SkeletalOutsolePoints; ++j) {
                     simd_float2 *contact = &_bindSupport.outsole[v[0]<0][j];
                     if (v[1]-slopes[j]*v[2] < contact->y-slopes[j]*contact->x)
                         *contact = (simd_float2){v[2],v[1]};
