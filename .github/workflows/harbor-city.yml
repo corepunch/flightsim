@@ -75,7 +75,7 @@ jobs:
           make -j "$jobs" all GAME=harbor-district
           make -f tools/review/PresentationChecks.mk check-presentation
           # Hosted runners use the tracked cast metadata and synthetic animation fixtures.
-          make -j "$jobs" -f games/harbor-district/tests/Checks.mk geometry pedestrian-traffic checkpoint roof-equipment window-repairs industrial-facades plan-residency audio-policy character-actions character-animation-core check-city-texture-registry check-city-road-material-recipes
+          make -j "$jobs" -f games/harbor-district/tests/Checks.mk metal-vertex metal-shadow geometry pedestrian-traffic checkpoint roof-equipment window-repairs industrial-facades plan-residency audio-policy character-actions character-animation-core check-city-texture-registry check-city-road-material-recipes
           # Independent native city owners and source variants: run in serial.
           make -f games/harbor-district/tests/Checks.mk survey-ownership
           # Every actual native traffic/walk point and controller, including the compact walk owner.
@@ -169,6 +169,8 @@ jobs:
               "$checks" "$group"
             done
             HARBOR_FIXED_HOUR=12 "$checks" simulation
+            python3 -B plugins/city/tools/metal/stage.py build/HarborChecks/Display build/CityMetal macosx games/harbor-district
+            export display_resources="$PWD/build/HarborChecks/Display"
             make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk shadow_review_args=--fixture-actors shadow-stability
             if [[ "${{ contains(github.event.head_commit.message, '[harbor-shadow-afternoon]') }}" == true ]]; then
               make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk shadow_review_args=--fixture-actors shadow-stability-afternoon
@@ -201,10 +203,11 @@ jobs:
           set -o pipefail
           receipt="$RUNNER_TEMP/harbor-startup"
           mkdir -p "$receipt"
+          GAME=harbor-district ./build.sh
           for launch in 1 2 3; do
             echo "Cold Harbor launch $launch"
-            make -j 4 -f games/harbor-district/tests/Checks.mk first-frame-memory
-            cp build/HarborChecks/Startup/resident-stages.plist "$receipt/launch-$launch.plist"
+            make -j 4 -f games/harbor-district/tests/Checks.mk first-display-memory
+            cp build/HarborChecks/DisplayStartup/resident-stages.plist "$receipt/launch-$launch.plist"
             plutil -p "$receipt/launch-$launch.plist"
           done
           python3 - "$receipt" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
@@ -214,6 +217,7 @@ jobs:
           assert len(files) == 3
           launches = [plistlib.loads(path.read_bytes()) for path in files]
           for launch in launches:
+              assert launch["cityRenderer"] == "metal" and launch["cityMetal"]["shadowTechnique"] == "stencilVolumes"
               assert launch["scenario"] == {"width": 1280, "height": 768, "cars": 330, "npcs": 121}, launch["scenario"]
           print("### Harbor native first-frame residency")
           print()
@@ -246,6 +250,7 @@ jobs:
         run: |
           build/HarborChecks/checks --check-metal
           make -f plugins/Checks.mk world-probe
+          export display_resources="$PWD/build/HarborChecks/Display"
           make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk grand-meridian-review
           if [[ "${{ contains(github.event.head_commit.message, '[harbor-st-elian]') }}" == true ]]; then
             make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk st-elian-review

@@ -1,6 +1,6 @@
 #import "Mesh.h"
 
-typedef struct { simd_float4x4 lightModel; } MeshShadowUniform;
+typedef struct { simd_float4x4 clip; } MeshShadowUniform;
 
 // Use the original Blinn lighting, including SceneKit's spot cones and
 // attenuation. Subtract the occluded part of the directional light before
@@ -8,33 +8,22 @@ typedef struct { simd_float4x4 lightModel; } MeshShadowUniform;
 static NSString *const Body = @"#pragma body\n";
 static NSString *const ActorSun =
     @"#pragma arguments\n"
-    "depth2d<float> actorShadow;\n"
+    "texture2d<float> actorCoverage;\n"
     "float4x4 actorClip;\n"
     "#pragma body\n"
     "{\n"
-    "float3 ray = -normalize(float3(actorClip[0].z,actorClip[1].z,actorClip[2].z));\n"
-    "float direct = max(0.f,dot(_surface.normal,ray));\n"
-    "float3 sunlight=float3(actorClip[1].w,actorClip[2].w,actorClip[3].w);\n"
-    "float visibility=1.f;\n"
-    "if (sunlight.x>0 && direct>0.f) {\n"
-    "    float3 pos=(actorClip*float4(_surface.position,1.f)).xyz;\n"
-    "    float2 tc=pos.xy*float2(.5f,-.5f)+.5f;\n"
-    "    if (all(tc>=0.f) && all(tc<=1.f) && pos.z>0.f && pos.z<1.f) {\n"
-    "        constexpr sampler cmp(coord::normalized,address::clamp_to_edge,filter::linear,compare_func::less_equal);\n"
-    "        float cover=0.f;\n"
-    "        for(int i=0;i<8;i++){\n"
-    "            float a=float(i)*.78539816f;\n"
-    "            float r=(i&1) ? .8660254f : .5f;\n"
-    "            float2 d=float2(cos(a),sin(a))*(r*actorClip[0].w/float(actorShadow.get_width()));\n"
-    "            cover+=actorShadow.sample_compare(cmp,tc+d,pos.z-.00004f);\n"
-    "        }\n"
-    "        visibility=cover*.125f;\n"
-    "    }\n"
-    "}\n"
-    "if (visibility<1.f) {\n"
+    "float3 ray=(scn_frame.viewTransform*float4(actorClip[1].xyz,0.f)).xyz;\n"
+    "float direct=max(0.f,dot(_surface.normal,ray));\n"
+    "float3 sunlight=actorClip[2].xyz;\n"
+    "float depth=-_surface.position.z;\n"
+    "float range=actorClip[1].w;\n"
+    "if (sunlight.x>0.f && direct>0.f && depth>0.f && depth<range) {\n"
+    "    float2 tc=_surface.position.xy*(actorClip[0].xy/depth)+.5f;\n"
+    "    constexpr sampler pixel(coord::normalized,address::clamp_to_edge,filter::nearest);\n"
+    "    float cover=actorCoverage.sample(pixel,tc).r*(1.f-smoothstep(.9f*range,range,depth));\n"
     "    float highlight=saturate(dot(_surface.normal,normalize(ray+_surface.view)));\n"
     "    float3 sun=_surface.diffuse.rgb*direct+_surface.specular.rgb*pow(highlight,_surface.shininess);\n"
-    "    _output.color.rgb=max(float3(0.f),_output.color.rgb-sun*sunlight*(1.f-visibility)*_output.color.a);\n"
+    "    _output.color.rgb=max(float3(0.f),_output.color.rgb-sun*sunlight*cover*_output.color.a);\n"
     "}\n"
     "}\n";
 
@@ -43,21 +32,21 @@ static NSString *const ActorSun =
     NSHashTable<SCNMaterial *> *_receivers;
     SCNMaterialProperty *_sun;
     NSValue *_clip;
-    BOOL _publish;
+    BOOL _publish,_unlit;
     NSMutableDictionary<NSString *, NSString *> *_finishes;
     NSMapTable<NSArray *, id<MTLBuffer>> *_skinIndices;
     id<MTLRenderPipelineState> _pipeline;
     NSMapTable<SCNGeometrySource *, id<MTLBuffer>> *_positionBuffers;
     NSMapTable<SCNGeometryElement *, id<MTLBuffer>> *_indexBuffers;
 }
-- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library {
+- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library
+                   attachments:(MTLRenderPipelineDescriptor *)d {
     if (!device || !library || !(self=[super init])) return nil;
     _device=device;
     _receivers=NSHashTable.weakObjectsHashTable;
     _finishes=[NSMutableDictionary dictionary];
-    MTLRenderPipelineDescriptor *d=[MTLRenderPipelineDescriptor new];
-    d.vertexFunction=[library newFunctionWithName:@"meshShadowVertex"];
-    d.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
+    d.vertexFunction=[library newFunctionWithName:@"meshReceiverDepth"];
+    d.fragmentFunction=[library newFunctionWithName:@"meshReceiverDistance"];
     NSError *error=nil;
     _pipeline=[device newRenderPipelineStateWithDescriptor:d error:&error];
     if (!_pipeline) { NSLog(@"Mesh shadow pipeline: %@",error); return nil; }
@@ -124,7 +113,7 @@ static NSString *const ActorSun =
 }
 - (void)dealloc {
     for (SCNMaterial *m in _receivers) {
-        if ([m valueForKey:@"actorShadow"]!=_sun) continue;
+        if ([m valueForKey:@"actorCoverage"]!=_sun) continue;
         NSMutableDictionary *mods=m.shaderModifiers.mutableCopy;
         NSString *current=mods[SCNShaderModifierEntryPointFragment];
         if ([current hasPrefix:ActorSun]) {
@@ -133,7 +122,7 @@ static NSString *const ActorSun =
             else [mods removeObjectForKey:SCNShaderModifierEntryPointFragment];
             m.shaderModifiers=mods;
         }
-        [m setValue:nil forKey:@"actorShadow"];
+        [m setValue:nil forKey:@"actorCoverage"];
         [m setValue:nil forKey:@"actorClip"];
     }
 }
@@ -158,34 +147,37 @@ static NSString *const ActorSun =
         mods[SCNShaderModifierEntryPointFragment]=shader;
         m.shaderModifiers=mods;
     }
-    [m setValue:_sun forKey:@"actorShadow"];
+    [m setValue:_sun forKey:@"actorCoverage"];
     [m setValue:_clip forKey:@"actorClip"];
     [_receivers addObject:m];
     _publish=YES;
 }
 - (void)encodeRoot:(SCNNode *)actorRoot encoder:(id<MTLRenderCommandEncoder>)encoder
-             light:(simd_float4x4)light camera:(simd_float4x4)camera
-               map:(id<MTLTexture>)map sunlight:(simd_float3)sunlight radius:(float)radius {
+            camera:(simd_float4x4)camera projection:(simd_float4x4)projection
+          coverage:(id<MTLTexture>)coverage sun:(simd_float3)sun sunlight:(simd_float3)sunlight
+          distance:(float)distance defaultReceiver:(uint32_t)receiver
+             visit:(uint32_t (^)(SCNNode *))visit {
     _drawCalls=_triangles=0;
     BOOL lit=simd_any(sunlight>0);
-    if (!actorRoot || !encoder || !_pipeline || (!lit && !_receivers.count)) return;
-    if (!_sun) _sun=[SCNMaterialProperty materialPropertyWithContents:map];
-    simd_float4x4 viewToLight=simd_mul(light,camera);
-    // Orthographic xyz are affine. The fourth row carries radius in
-    // sun-map texels and linear sun radiance scaled by shadow opacity.
-    viewToLight.columns[0].w=radius;
-    viewToLight.columns[1].w=sunlight.x;
-    viewToLight.columns[2].w=sunlight.y;
-    viewToLight.columns[3].w=sunlight.z;
-    NSValue *clip=[NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(viewToLight)];
-    _publish=![_clip isEqual:clip];
-    if (_publish) {
+    if (!actorRoot || (!lit && (!_sun || (_unlit && _sun.contents==coverage)))) return;
+    _unlit=!lit;
+    _publish=NO;
+    if (!_sun) _sun=[SCNMaterialProperty materialPropertyWithContents:coverage];
+    if (_sun.contents!=coverage) { _sun.contents=coverage; _publish=YES; }
+    // A single screen-space coverage byte survives the stencil pass. Sample
+    // it at the visible actor fragment, without projecting into light space.
+    simd_float4x4 view=simd_inverse(camera);
+    simd_float4x4 lighting={.columns={{projection.columns[0].x*.5f,-projection.columns[1].y*.5f,0,0},
+        simd_make_float4(sun,distance),simd_make_float4(sunlight,0),{0,0,0,1}}};
+    NSValue *clip=[NSValue valueWithSCNMatrix4:SCNMatrix4FromMat4(lighting)];
+    if (![_clip isEqual:clip]) {
+        _publish=YES;
         _clip=clip;
         for (SCNMaterial *m in _receivers) [m setValue:_clip forKey:@"actorClip"];
     }
     if (lit) {
         [encoder setRenderPipelineState:_pipeline];
-        [self draw:actorRoot light:light eye:camera.columns[3].xyz encoder:encoder];
+        [self draw:actorRoot view:simd_mul(projection,view) eye:camera.columns[3].xyz encoder:encoder receiver:receiver visit:visit];
     }
     // Publish the receiver transform for this same scene draw. Otherwise the
     // first frame has no city shadows and a moving camera lags by a frame.
@@ -205,16 +197,16 @@ static NSString *const ActorSun =
     }
     return selected;
 }
-// The directional projection is orthographic. Transform a box by its
-// center and absolute extents in light space, including Metal's [0,1] Z.
-static BOOL ShadowIntersects(SCNGeometry *g,simd_float4x4 clip) {
+// Homogeneous camera-frustum test. A caster outside the camera can still
+// shade the street, so this rejects only its receiver depth submission.
+static BOOL ReceiverIntersects(SCNGeometry *g,simd_float4x4 clip) {
     SCNVector3 lo,hi;
     if (![g getBoundingBoxMin:&lo max:&hi]) return YES;
     simd_float3 a=SCNVector3ToFloat3(lo),b=SCNVector3ToFloat3(hi);
-    simd_float3 c=simd_mul(clip,simd_make_float4((a+b)*.5f,1)).xyz;
+    simd_float4 c=simd_mul(clip,simd_make_float4((a+b)*.5f,1));
     simd_float3 e=(b-a)*.5f;
-    simd_float3 r=simd_abs(clip.columns[0].xyz)*e.x+simd_abs(clip.columns[1].xyz)*e.y+simd_abs(clip.columns[2].xyz)*e.z;
-    return !simd_any(c-r>1) && !simd_any(c+r<(simd_float3){-1,-1,0});
+    simd_float4 r=simd_abs(clip.columns[0])*e.x+simd_abs(clip.columns[1])*e.y+simd_abs(clip.columns[2])*e.z;
+    return c.z+r.z>=0 && c.z-r.z<=c.w+r.w && !simd_any(simd_abs(c.xy)-r.xy>c.w+r.w);
 }
 
 - (void)drawGeometry:(SCNGeometry *)g clip:(simd_float4x4)clip encoder:(id<MTLRenderCommandEncoder>)encoder {
@@ -241,7 +233,7 @@ static BOOL ShadowIntersects(SCNGeometry *g,simd_float4x4 clip) {
     for (NSUInteger i=0;i<g.geometryElementCount;i++) {
         SCNMaterial *m=materials.count ? materials[i%materials.count] : nil;
         // Glass, decals and costume overlays receive lighting but do not
-        // close the entire window or panel in the opaque depth map.
+        // close the entire window or panel in the receiver surface.
         if (m && (!m.writesToDepthBuffer || m.transparency<=0)) continue;
         SCNGeometryElement *e=[g geometryElementAtIndex:i];
         id<MTLBuffer> indices=[self indices:e];
@@ -258,13 +250,18 @@ static BOOL ShadowIntersects(SCNGeometry *g,simd_float4x4 clip) {
         _triangles+=count;
     }
 }
-- (void)draw:(SCNNode *)node light:(simd_float4x4)light eye:(simd_float3)eye encoder:(id<MTLRenderCommandEncoder>)encoder {
+- (void)draw:(SCNNode *)node view:(simd_float4x4)view eye:(simd_float3)eye
+     encoder:(id<MTLRenderCommandEncoder>)encoder receiver:(uint32_t)receiver visit:(uint32_t (^)(SCNNode *))visit {
     if (node.hidden || node.opacity<=0) return;
+    receiver=visit(node) ?: receiver;
     if (node.geometry && node.castsShadow) {
         SCNGeometry *g=[self geometryForNode:node eye:eye];
-        simd_float4x4 clip=simd_mul(light,node.simdWorldTransform);
-        if (g && ShadowIntersects(g,clip)) [self drawGeometry:g clip:clip encoder:encoder];
+        simd_float4x4 clip=simd_mul(view,node.simdWorldTransform);
+        if (g && ReceiverIntersects(g,clip)) {
+            [encoder setStencilReferenceValue:receiver];
+            [self drawGeometry:g clip:clip encoder:encoder];
+        }
     }
-    for (SCNNode *child in node.childNodes) [self draw:child light:light eye:eye encoder:encoder];
+    for (SCNNode *child in node.childNodes) [self draw:child view:view eye:eye encoder:encoder receiver:receiver visit:visit];
 }
 @end

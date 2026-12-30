@@ -28,9 +28,11 @@ static void VerifyScene(HRenderer *view,float hour,LCWeatherState weather) {
     SCNNode *sun=ReviewNodes(root,@"CityMap:sun").firstObject,*ambient=ReviewNodes(root,@"CityMap:sky-ambient").firstObject,*fill=ReviewNodes(root,@"CityMap:sky-fill").firstObject;
     ReviewRequire(sun&&ambient&&fill,@"Production light rig absent");
     ReviewRequire(fabs(sun.light.intensity-expected.sun)<.5&&fabs(ambient.light.intensity-expected.ambient)<.5&&fabs(fill.light.intensity-expected.fill)<.5,@"Installed weather and production light intensity differ");
-    ReviewRequire(fabs(sun.light.shadowRadius-f.shadowRadius)<.01&&fabs([(NSColor *)sun.light.shadowColor alphaComponent]-f.shadowOpacity)<.015,@"Wrong weather shadow radius/opacity");
+    LCCityLighting *lighting=[view valueForKey:@"district"];
+    ReviewRequire(fabs(lighting.shadowOpacity-(expected.sun>2 ? f.shadowOpacity : 0))<.001,
+                  @"Wrong weather opacity for the city volumes");
     ReviewRequire(fabs(scene.fogStartDistance-expected.fogStart)<.5&&fabs(scene.fogEndDistance-expected.fogEnd)<.5&&fabs(scene.fogDensityExponent-expected.fogExponent)<.015,@"Wrong installed weather fog distances/exponent");
-    ReviewRequire(sun.light.castsShadow==(expected.sun>2),@"Sun shadow/clock policy changed");
+    ReviewRequire(!sun.light.castsShadow && (simd_length_squared(lighting.shadowDirection)>0)==(expected.sun>2),@"Sun shadow/clock policy changed");
     ReviewSkyTexture(scene);
     printf("PASS production tile/light/fog settings at hour %.2f cloud %.2f haze %.2f; sun %.0f fog %.1f..%.1f\n",hour,weather.clouds,weather.haze,sun.light.intensity,scene.fogStartDistance,scene.fogEndDistance);fflush(stdout);
 }
@@ -46,7 +48,7 @@ static void VerifyActualCycle(HRenderer *view) {
     const float clock[]={0,240,420,720,420,0,0};
     simd_float3 clear=0;
     for(NSUInteger i=0;i<sizeof(clock)/sizeof(*clock);i++)@autoreleasepool {
-        [district updateCamera:view.camera viewport:(CGSize){1280,720} time:clock[i] vehicles:@[]];
+        [district updateCamera:view.camera viewport:(CGSize){1280,720} time:clock[i] floorPans:NSData.data];
         if (i==6) [NSThread sleepForTimeInterval:.20];
         VerifyScene(view,12,LCWeatherAt(clock[i],LCWeatherCycle));
         simd_float3 actual=ReviewNativeHorizon(renderer,view.scene,view.camera,1+i*.35);

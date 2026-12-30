@@ -32,42 +32,35 @@ prepare-public-interior-review:
 	@cp $(game)/game.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/game.json
 	@cp $(game)/strings/en.json $(root)/Reviews/GrandMeridianReview/games/harbor-district/strings/en.json
 
-.PHONY: first-frame-memory
-# Keep shipping optimization flags in their own object tree, including
-# the Buildings archive. Review objects otherwise use the diagnostic build.
-first-frame-memory:
-	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
-	@HARBOR_FIXED_HOUR=12 $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/Startup --startup
-
-# Keep the historical scene-overlay measurement independently reproducible.
+# Production city display measurements and optional frame capture.
 display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
-.PHONY: first-display-memory first-compact-display-memory display-cycle-memory actor-memory actor-comparison actor-frames display-interior-memory
+.PHONY: first-display-memory first-compact-display-memory display-cycle-memory actor-memory actor-frames display-interior-memory
 display_map = $(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)
 display_hud = $(display_resources)/shaders/TriangleHUD.metallib
 display_review = $(display_root)/Reviews/GrandMeridianReview
-# Link the game pack once. Frame readback is opt-in and never shares a
-# process with a cost sample. The reference keeps its original depth target.
-define prepare_display
-	@test -s "$(display_hud)" && test -s "$(display_resources)/city/$(notdir $(display_map))/City.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
-	@$(MAKE) -f $(tests)/Checks.mk root=$(display_root) startup_release=1 empty_models=$(empty_models) prepare-public-interior-review
-	@ln -shfn "$(display_resources)/city" "$(display_review)/city"
+define link_city
+	@test -s "$(display_resources)/city/$(notdir $(display_map))/City.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
+	@ln -shfn "$(abspath $(display_resources))/city" "$(1)/city"
 endef
-actor-memory actor-comparison actor-frames: display_root = $(root)/ActorStudy/Optimized
-actor-memory actor-comparison actor-frames: empty_models = 1
-actor-memory actor-comparison:
+# Link the game pack once. Frame readback is opt-in and never shares a
+# process with a cost sample.
+define prepare_display
+	@test -s "$(display_hud)" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
+	@$(MAKE) -f $(tests)/Checks.mk root=$(display_root) startup_release=1 empty_models=$(empty_models) prepare-public-interior-review
+	$(call link_city,$(display_review))
+endef
+actor-memory actor-frames: display_root = $(root)/ActorStudy/Optimized
+actor-memory actor-frames: empty_models = 1
+actor-memory:
 	$(prepare_display)
 	@python3 -B $(tests)/actor_memory.py --review $(display_review)/review \
 	    --map "$(display_map)" --hud "$(display_hud)" --output $(root)/ActorStudy/results/game \
-	    --rounds $(or $(actor_rounds),4) $(if $(filter actor-comparison,$@),--compare)
+	    --rounds $(or $(actor_rounds),4)
 actor-frames:
 	$(prepare_display)
-	@for arm in scene metal; do \
-	    HARBOR_FIXED_HOUR=$(or $(hour),12) HARBOR_FIXED_WEATHER=$(or $(weather),clear) \
-	    HARBOR_DISPLAY_REFERENCE=$$([ "$$arm" = scene ] && echo 1 || echo 0) HARBOR_DISPLAY_LIBRARY="$(display_hud)" \
-	    $(display_review)/review "$(display_map)" $(root)/ActorStudy/frames/$$arm --actor-frames || exit 1; \
-	done
-	@python3 -B $(tests)/actor_frames.py $(root)/ActorStudy/frames/scene $(root)/ActorStudy/frames/metal \
-	    $(root)/ActorStudy/frames/comparison.json
+	@HARBOR_FIXED_HOUR=$(or $(hour),12) HARBOR_FIXED_WEATHER=$(or $(weather),clear) \
+	    HARBOR_DISPLAY_LIBRARY="$(display_hud)" \
+	    $(display_review)/review "$(display_map)" $(root)/ActorStudy/frames/production --actor-frames
 
 first-compact-display-memory:
 	@CITY_VIEW_METRES=100 $(MAKE) -f $(tests)/Checks.mk root=$(root) first-display-memory
@@ -80,11 +73,10 @@ first-display-memory display-cycle-memory display-interior-memory:
 	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_hud)" \
 	    $(display_review)/review "$(display_map)" $(display_run)
 
-grand-meridian-review: prepare-public-interior-review
-	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
-
-st-elian-review: prepare-public-interior-review
-	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=st-elian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/StElian
+grand-meridian-review st-elian-review: display_root = $(root)
+grand-meridian-review st-elian-review: prepare-public-interior-review
+	$(call link_city,$(display_review))
+	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=$(patsubst %-review,%,$@) $(display_review)/review "$(display_map)" $(root)/$(if $(filter grand-meridian-review,$@),GrandMeridian,StElian)
 
 # Opt-in actual city startup parity, with a byte-equivalent state trace.
 .PHONY: review-session-startup
@@ -118,20 +110,21 @@ facades:
 
 # Render the real city's lamp with and without that caster on the identical frame.
 .PHONY: shadow-stability
+shadow_review_dir = $(root)/Reviews/ShadowStabilityReview
+define prepare_shadow_review
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(shadow_review_dir)/review
+	$(call link_city,$(shadow_review_dir))
+endef
 shadow-stability:
-	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(root)/Reviews/ShadowStabilityReview/review
-	@for hour in 10 12 14; do HARBOR_FIXED_HOUR=$$hour HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(shadow_review_args) || exit $$?; done
+	$(prepare_shadow_review)
+	@for hour in 10 12 14; do HARBOR_FIXED_HOUR=$$hour HARBOR_FIXED_WEATHER=clear $(shadow_review_dir)/review "$(display_map)" $(shadow_review_args) || exit $$?; done
 
 # Additional independently testable oblique physical receiver at 15:00.
-# The historical follow-camera route was not a valid illuminated witness
-# at this angle in both original and reduced map tests; never lower its
-# contrast gate. This diagnostic keeps the other real site and tests the
-# original full-size reference and current production size independently.
+# Keep its original camera route and contrast gate in the production pass.
 .PHONY: shadow-stability-afternoon
 shadow-stability-afternoon:
-	@$(MAKE) -f $(tests)/Checks.mk root=$(root) review=ShadowStabilityReview $(root)/Reviews/ShadowStabilityReview/review
-	@HARBOR_FIXED_HOUR=15 HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(shadow_review_args) --oblique-only --baseline-2560
-	@HARBOR_FIXED_HOUR=15 HARBOR_FIXED_WEATHER=clear $(root)/Reviews/ShadowStabilityReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(shadow_review_args) --oblique-only
+	$(prepare_shadow_review)
+	@HARBOR_FIXED_HOUR=15 HARBOR_FIXED_WEATHER=clear $(shadow_review_dir)/review "$(display_map)" $(shadow_review_args) --oblique-only
 
 # Explicit private service test; the real cooked map must have yardService.
 .PHONY: delivery-kernel delivery-world
@@ -235,12 +228,13 @@ $(build)/walk-access: $(tests)/WalkAccessTest.c $(game)/cgame/HWalkEdge.h
 
 $(build)/toolchain: FORCE
 	@mkdir -p $(@D)
-	@{ echo "empty_models=$(empty_models)" && clang --version 2>&1 && xcrun --show-sdk-path; } > $@.tmp
-	@if cmp -s $@.tmp $@; then rm $@.tmp; else mv $@.tmp $@; fi
+	@set -e; tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' EXIT; \
+	{ echo "empty_models=$(empty_models) startup_release=$(startup_release)" && clang --version 2>&1 && xcrun --show-sdk-path; } > "$$tmp"; \
+	if ! cmp -s "$$tmp" "$@"; then mv "$$tmp" "$@"; fi
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m plugins/city/native/CityPresentation.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) $(if $(filter plugins/city/native/CityPresentation.m,$<),-DLC_CITY_AUTHORING=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
@@ -310,6 +304,20 @@ survey-ownership: $(build)/survey-ownership
 $(build)/survey-ownership: $(build)/$(city)/tests/SurveyOwnershipReview.o $(call objects,$(city_src) sources/shared/FileSystem.m) $(build)/libLibertyBuildings.a
 	@clang $(frameworks) $^ -o $@
 -include $(build)/$(city)/tests/SurveyOwnershipReview.d
+
+# Focused Metal actor shadow and packed vertex reviews.
+.PHONY: metal-shadow metal-vertex
+metal-shadow: $(build)/metal-shadow
+	@$<
+metal-vertex: $(build)/metal-vertex
+	@$<
+metal_shadow_review := $(call objects,$(city)/tests/MetalShadowReview.m $(city)/metal/LCShadow.m)
+metal_vertex_review := $(call objects,$(city)/tests/MetalVertexReview.m $(city)/metal/RCVertex.m)
+-include $(metal_shadow_review:.o=.d) $(metal_vertex_review:.o=.d)
+$(build)/metal-shadow: $(metal_shadow_review) $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+$(build)/metal-vertex: $(metal_vertex_review)
+	@clang $(frameworks) $^ -o $@
 
 # Shared neutral Mesh/SceneKit adapter, exact cooked source index semantics.
 .PHONY: compact-mesh building-vertex

@@ -73,7 +73,8 @@ int main(int argc,const char **argv) { @autoreleasepool {
     SCNNode *root=SCNNode.node;
     WorldScene *worldScene=[[WorldScene alloc] initWithParent:root device:device];
     worldScene.commandQueue=queue;
-    id<HCityPresentation> presentation=HCityPresentationCreate(city,scene,root,worldScene,survey.gates);
+    LCCityAuthoring *presentation=[[LCCityAuthoring alloc] initWithCity:city parent:root scene:scene
+                                                               worldScene:worldScene gates:survey.gates];
     LCCityScenery *scenery=(LCCityScenery *)worldScene.renderer;
     ReviewRequire(scenery && presentation,@"Cannot build Harbor city");
     // Populate model templates. The motion table supplies live transforms.
@@ -82,7 +83,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     camera.camera=SCNCamera.camera;
     camera.camera.fieldOfView=57; camera.camera.zNear=.1; camera.camera.zFar=900;
     camera.simdPosition=(simd_float3){0,2,0};
-    [presentation updateCamera:camera viewport:(CGSize){1280,768} time:0 vehicles:@[]];
+    [presentation updateCamera:camera viewport:(CGSize){1280,768} time:0 floorPans:NSData.data];
     RCCatalog *catalog=[RCCatalog new];
     catalog->materials=[[RCCookMaterials alloc] initWithDevice:device queue:queue directory:directory];
     catalog->records=[NSMutableData data];

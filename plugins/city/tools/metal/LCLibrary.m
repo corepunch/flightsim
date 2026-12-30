@@ -21,7 +21,7 @@ static NSString *Body(NSString *source,NSMutableArray *maps,NSMutableArray *valu
             NSString *type=tokens.firstObject,*name=tokens.lastObject;
             if ([type hasPrefix:@"texture"]) {
                 if ([maps containsObject:name]) continue;
-                [declarations appendFormat:@", %@ [[texture(%lu)]]",decl,(unsigned long)maps.count+2];
+                [declarations appendFormat:@", %@ [[texture(%lu)]]",decl,(unsigned long)maps.count+1];
                 [maps addObject:name];
             } else {
                 if ([values containsObject:name]) continue;
@@ -79,15 +79,14 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
 
 + (NSData *)writeLibrarySource:(NSString *)path materials:(NSArray<NSDictionary *> *)materials {
     NSString *base=[NSString stringWithContentsOfFile:@"plugins/city/metal/City.metal" encoding:NSUTF8StringEncoding error:NULL];
-    NSString *cutout=[NSString stringWithContentsOfFile:@"plugins/city/metal/Cutout.metal" encoding:NSUTF8StringEncoding error:NULL];
     NSString *packed=[NSString stringWithContentsOfFile:@"plugins/city/metal/Packed.metal" encoding:NSUTF8StringEncoding error:NULL];
-    if (!base.length || !cutout.length || !packed.length) [NSException raise:@"CityMaterial" format:@"Missing offline Metal template"];
+    if (!base.length || !packed.length) [NSException raise:@"CityMaterial" format:@"Missing offline Metal template"];
 
     NSRange rasterStart=RCShaderMarker(base,@"struct Raster {",0);
     NSRange rasterClose=RCShaderMarker(base,@"};",NSMaxRange(rasterStart));
-    NSRange vertexStart=RCShaderMarker(base,@"#ifdef RC_DIRECT",NSMaxRange(rasterClose));
-    NSRange helperStart=RCShaderMarker(base,@"static float sunVisibility",NSMaxRange(vertexStart));
-    NSRange pixelStart=RCShaderMarker(base,@"fragment float4 cityPixel",NSMaxRange(helperStart));
+    NSRange vertexStart=RCShaderMarker(base,@"vertex Raster cityVertex",NSMaxRange(rasterClose));
+    NSRange helperStart=RCShaderMarker(base,@"struct CityPixel {",NSMaxRange(vertexStart));
+    NSRange pixelStart=RCShaderMarker(base,@"fragment CityPixel cityPixel",NSMaxRange(helperStart));
     NSString *common=[base substringToIndex:rasterStart.location];
     NSString *rasterTemplate=[base substringWithRange:NSMakeRange(rasterStart.location,NSMaxRange(rasterClose)-rasterStart.location)];
     NSString *declarations=[base substringWithRange:NSMakeRange(NSMaxRange(rasterClose),vertexStart.location-NSMaxRange(rasterClose))];
@@ -96,9 +95,10 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
     NSString *pixelTemplate=[base substringFromIndex:pixelStart.location];
 
     NSMutableArray<NSDictionary *> *vertices=[NSMutableArray array],*pixels=[NSMutableArray array];
-    NSMutableArray<NSString *> *rasters=[NSMutableArray array],*cutouts=[NSMutableArray array];
+    NSMutableArray<NSString *> *rasters=[NSMutableArray array];
     NSMutableData *data=[NSMutableData dataWithLength:materials.count*sizeof(RCPFunctions)];
     RCPFunctions *records=data.mutableBytes;
+    NSString *coverage=nil;
     for (NSUInteger i=0;i<materials.count;i++) {
         NSDictionary *recipe=materials[i],*mods=recipe[@"stages"] ?: @{};
         NSMutableString *textures=[NSMutableString string],*bindings=[NSMutableString string],*varyings=[NSMutableString string];
@@ -106,17 +106,20 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
         NSString *bodies[4]; NSArray *stages=@[@"geometry",@"surface",@"lighting",@"fragment"];
         for(NSUInteger j=0;j<4;j++) {
             bodies[j]=Body(mods[stages[j]],maps,values,textures,bindings,varyings);
-            if(!bodies[j].length && j==2) bodies[j]=@"_lightingContribution.diffuse+=saturate(dot(_surface.normal,_light.direction))*_light.intensity.rgb*(k==0 ? shade : 1.f);";
+            if(!bodies[j].length && j==2) bodies[j]=@"_lightingContribution.diffuse+=saturate(dot(_surface.normal,_light.direction))*_light.intensity.rgb;";
         }
         NSNumber *raster=@(InternStage(rasters,varyings));
         uint16_t vi=InternStage(vertices,@{@"geometry":bodies[0],@"raster":raster});
         uint16_t pi=InternStage(pixels,@{@"raster":raster,@"surface":bodies[1],@"lighting":bodies[2],
             @"fragment":bodies[3],@"textures":textures,@"bindings":bindings});
-        uint16_t ci=[bodies[3] containsString:@"discard_fragment"] ? InternStage(cutouts,bodies[3]) : UINT16_MAX;
-        records[i]=(RCPFunctions){vi,pi,ci};
+        if ([recipe[@"alphaTest"] boolValue]) {
+            ReviewRequire(!coverage || [coverage isEqual:bodies[3]],@"Incompatible city cutout coverage");
+            coverage=bodies[3];
+        }
+        records[i]=(RCPFunctions){vi,pi};
     }
 
-    NSMutableString *out=[NSMutableString stringWithFormat:@"#define RC_DIRECT 1\n%@\n%@\n",packed,common];
+    NSMutableString *out=[NSMutableString stringWithFormat:@"%@\n%@\n",packed,common];
     for (NSUInteger i=0;i<rasters.count;i++) {
         NSString *name=[NSString stringWithFormat:@"Raster%lu",(unsigned long)i];
         NSString *body=ReplaceToken(rasterTemplate,@"Raster",name);
@@ -128,6 +131,10 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
     ReviewRequire(lights.length>0,@"Missing city light program");
     [out appendString:lights];
     [out appendString:helpers];
+    NSString *leaf=[NSString stringWithContentsOfFile:@"plugins/city/metal/Leaf.metal"
+                                             encoding:NSUTF8StringEncoding error:NULL];
+    ReviewRequire(leaf.length>0,@"Missing foliage volume program");
+    [out appendString:[leaf stringByReplacingOccurrencesOfString:@"// @coverage" withString:coverage ?: @""]];
     for(NSUInteger vi=0;vi<vertices.count;vi++) {
         NSString *source=ReplaceToken(vertexTemplate,@"Raster",[NSString stringWithFormat:@"Raster%@",vertices[vi][@"raster"]]);
         source=ReplaceToken(source,@"cityVertex",[NSString stringWithFormat:@"cityVertex%lu",(unsigned long)vi]);
@@ -142,15 +149,6 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
         source=[source stringByReplacingOccurrencesOfString:@"// @fragment" withString:entry[@"fragment"]];
         source=[source stringByReplacingOccurrencesOfString:@"/* @maps */" withString:entry[@"textures"]];
         source=[source stringByReplacingOccurrencesOfString:@"// @uniforms" withString:entry[@"bindings"]];
-        [out appendFormat:@"\n%@\n",source];
-    }
-    NSUInteger split=RCShaderMarker(cutout,@"fragment void cutoutPixel",0).location;
-    NSString *cutoutVertex=[cutout substringToIndex:split];
-    [out appendFormat:@"\n%@\n",cutoutVertex];
-    NSString *cutoutPixel=[cutout substringFromIndex:split];
-    for(NSUInteger ci=0;ci<cutouts.count;ci++) {
-        NSString *source=ReplaceToken(cutoutPixel,@"cutoutPixel",[NSString stringWithFormat:@"cutoutPixel%lu",(unsigned long)ci]);
-        source=[source stringByReplacingOccurrencesOfString:@"// @fragment" withString:cutouts[ci]];
         [out appendFormat:@"\n%@\n",source];
     }
     NSError *error=nil;

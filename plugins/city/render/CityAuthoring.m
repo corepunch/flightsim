@@ -102,7 +102,7 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTL
     }
 }
 
-@implementation LCSceneReference {
+@implementation LCCityAuthoring {
     LCCityScenery *_scenery;
     LCElevatedRail *_rail;
     NSArray<LCCityGarage *> *_garages;
@@ -110,9 +110,9 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTL
     LCStreetLighting *_streetLighting;
 }
 - (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent scene:(SCNScene *)scene
-                  worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates
-                        tile:(NSURL *)tile horizon:(simd_float3)horizon overcast:(simd_float3)overcast {
-    if (!(self=[super init])) return nil;
+                  worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
+    NSURL *tile=nil;
+    if (!(self=[super initWithCity:city scene:scene parent:parent skyTile:&tile])) return nil;
     LCCityPresentationResources *resources=PresentationResources(city,worldScene.device);
     if (!resources) return nil;
     if (HReviewSkip(HReviewCity) || HReviewSkip(HReviewSky)) {
@@ -122,17 +122,9 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTL
         NSError *skyError=nil;
         _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
         if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
-        [_tileSky setClearHorizon:horizon overcastHorizon:overcast];
+        [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
         [parent addChildNode:_tileSky.node];
     }
-    // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
-    // Keep that architecture readable rather than making it opaque haze. Fully
-    // converge to the horizon before the nearest absent 100 m streaming cell
-    // (sqrt(29)*100 ≈ 538 m from an eye anywhere inside the central tile).
-    // One stable world-space range for walking, driving and looking around.
-    scene.fogStartDistance = 115;
-    scene.fogEndDistance = 525;
-    scene.fogDensityExponent = 2.4;
     _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
     worldScene.renderer = _scenery;
     if (HReviewSkip(HReviewCity) || HReviewSkip(HReviewHouses)) {
@@ -164,21 +156,31 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTL
     if (!_scenery) return nil;
     if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps))
         _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
+    [self updateClock:0 initial:YES];
     return self;
 }
 - (LCElevatedRail *)motionRail { return _rail; }
 - (NSArray<LCCityGarage *> *)motionGarages { return _garages; }
-- (void)updateDay:(LCDayState)day clouds:(float)clouds {
-    [_tileSky setColorScale:day.sky.scale horizonLift:day.sky.horizonLift cloudCover:clouds];
-    [_scenery.signals setFogStart:day.fogStart end:day.fogEnd exponent:day.fogExponent];
-    [_scenery updateNight:day.street reflection:day.reflection windows:day.windows];
+- (BOOL)updateClock:(float)time initial:(BOOL)initial {
+    if (![super updateClock:time initial:initial]) return NO;
+    [_tileSky setColorScale:_day.sky.scale horizonLift:_day.sky.horizonLift cloudCover:_weather.clouds];
+    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
+    [_scenery updateNight:_day.street reflection:_day.reflection windows:_day.windows];
+    return YES;
 }
-- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time
-                pans:(NSData *)pans street:(float)street {
+- (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom {
+    LCRailClearance *clearance=_rail.cameraClearance;
+    return clearance ? [clearance fit:focus boom:boom] : boom;
+}
+- (void)setHeadlightSockets:(const simd_float3 *)points direction:(simd_float3)direction strength:(float)strength {
+    // The cooker only produces static scenery and motion data.
+}
+- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time floorPans:(NSData *)pans {
+    [self updateClock:time initial:NO];
     [_scenery.vehicleOcclusion update:pans];
     [_tileSky trackCamera:camera];
     simd_float3 eye = camera.simdPosition;
-    [_streetLighting updateEye:eye time:time strength:street];
+    [_streetLighting updateEye:eye time:time strength:_day.street];
     for (LCCityGarage *garage in _garages) [garage updateEye:eye];
     [_rail update:time eye:eye.xz];
     [_scenery updateSignals:time];

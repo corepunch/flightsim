@@ -870,14 +870,10 @@ static SCNMaterial *ArchitectureFinish(NSArray<SCNMaterial *> *slots, NSInteger 
 }
 
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover) {
-    return LCCityPaletteWithNightWindows(city,landCover,YES);
-}
-
-LCMaterialSlots *LCCityPaletteWithNightWindows(LCCityMap *city,id landCover,BOOL includeWindowMasks) {
     LCCityFinishes *library=[LCCityFinishes new];
     library.city=city;
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
-    library.masks=[[LCNightWindowMasks alloc] initWithDevice:device illuminated:includeWindowMasks];
+    library.masks=[[LCNightWindowMasks alloc] initWithDevice:device];
 #if TARGET_OS_OSX
     library.photos=[[LCPhotoBlocks alloc] initWithDevice:device roots:city.roots];
 #endif

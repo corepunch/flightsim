@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 // material within this actor; no mutable material is shared across actors.
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materials;
 @property(nonatomic,readonly) int footContacts;
+// Character-local scene-space joints (metres, +Y up), matching the skinned mesh and including actor scale.
+@property(nonatomic,readonly) NSArray<NSString *> *posedJointNames;
+- (BOOL)copyPosedJointPositions:(simd_float3 *)positions capacity:(NSUInteger)capacity;
 // Authored height in metres, including any requested uniform scale.
 @property(nonatomic,readonly) double height;
 // Retire an obsolete visual while retaining the exact logical pose/timeline.

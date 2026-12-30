@@ -122,7 +122,8 @@ static void CheckCharacterVisibility(HWorld *world, HRenderer *view) {
     SCNNode *root = [view.scene.rootNode childNodeWithName:@"Harbor:pedestrian:player" recursively:YES];
     SCNNode *mesh = root.childNodes.firstObject;
     SCNNode *sun = [view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
-    HCheck(mesh && sun.light.castsShadow);
+    id<HCityPresentation> district=[view valueForKey:@"district"];
+    HCheck(mesh && sun && !sun.light.castsShadow && simd_length_squared(district.shadowDirection)>.99f);
     simd_float3 center = root.simdWorldPosition + (simd_float3){0,.9f,0};
     simd_float3 ray = sun.simdWorldFront;
     simd_float3 forward = simd_normalize((simd_float3){ray.x,0,ray.z});

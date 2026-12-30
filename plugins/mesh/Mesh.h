@@ -12,6 +12,37 @@ NS_ASSUME_NONNULL_BEGIN
 
 // MARK: - Directional shadows of scene actors
 
+// Vertices are actor-local metres. Only the mounted node owns the attachment.
+// A pose provider already owns its node, so keep the back-reference weak.
+@protocol MeshShadowPose <NSObject>
+@property(nonatomic,readonly) NSArray<NSString *> *posedJointNames;
+- (BOOL)copyPosedJointPositions:(simd_float3 *)positions capacity:(NSUInteger)capacity;
+@end
+static inline void MeshSetShadowPose(SCNNode *node,id _Nullable provider) {
+    if (!provider) {
+        objc_setAssociatedObject(node,@selector(mesh_shadowPose),nil,OBJC_ASSOCIATION_COPY_NONATOMIC);
+        return;
+    }
+    __weak id weakProvider=provider;
+    id (^read)(void)=^{return weakProvider;};
+    objc_setAssociatedObject(node,@selector(mesh_shadowPose),read,OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+static inline id<MeshShadowPose> _Nullable MeshShadowPoseForNode(SCNNode *node) {
+    id (^read)(void)=objc_getAssociatedObject(node,@selector(mesh_shadowPose));
+    return read ? read() : nil;
+}
+// Shared model-space float3 positions and UInt16 triangle triples.
+static inline void MeshSetShadowHull(SCNNode *node,NSData * _Nullable positions,NSData * _Nullable faces) {
+    objc_setAssociatedObject(node,@selector(mesh_shadowPositions),positions,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(node,@selector(mesh_shadowFaces),faces,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static inline NSData * _Nullable MeshShadowPositions(SCNNode *node) {
+    return objc_getAssociatedObject(node,@selector(mesh_shadowPositions));
+}
+static inline NSData * _Nullable MeshShadowFaces(SCNNode *node) {
+    return objc_getAssociatedObject(node,@selector(mesh_shadowFaces));
+}
+
 // Shared, public association for immutable or externally updated vertex data
 // owned by a geometry producer. Using a selector as the key keeps the key
 // identical across plugin images without another linked registry object.
@@ -37,10 +68,13 @@ static inline NSUInteger MeshSharedVertexStride(SCNGeometry *geometry) {
 
 @interface MeshShadow : NSObject
 @property(nonatomic,readonly) NSUInteger drawCalls,triangles;
-- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library;
+- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library
+                   attachments:(MTLRenderPipelineDescriptor *)layout;
 - (void)encodeRoot:(SCNNode *)actorRoot encoder:(id<MTLRenderCommandEncoder>)encoder
-             light:(simd_float4x4)light camera:(simd_float4x4)camera
-               map:(id<MTLTexture>)map sunlight:(simd_float3)sunlight radius:(float)radius;
+            camera:(simd_float4x4)camera projection:(simd_float4x4)projection
+          coverage:(id<MTLTexture>)coverage sun:(simd_float3)sun sunlight:(simd_float3)sunlight
+          distance:(float)distance defaultReceiver:(uint32_t)receiver
+             visit:(uint32_t (^)(SCNNode *))visit;
 @end
 
 // MARK: - Opaque constant surfaces

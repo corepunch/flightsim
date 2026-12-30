@@ -1,7 +1,6 @@
 #import "CityCook.h"
 #import <CommonCrypto/CommonDigest.h>
 
-#ifndef RC_DIRECT
 static NSArray *RCVector(simd_float4 v) { return @[@(v.x),@(v.y),@(v.z),@(v.w)]; }
 static simd_float4 RCArgument(id value) {
     if ([value isKindOfClass:NSNumber.class]) return (simd_float4){[value floatValue],0,0,0};
@@ -256,11 +255,9 @@ static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger ref
             .depth=[r[@"depth"] unsignedShortValue],.arrayLength=[r[@"arrayLength"] unsignedShortValue],
             .format=[r[@"format"] unsignedShortValue],.type=[r[@"type"] unsignedCharValue],
             .mips=[r[@"mips"] unsignedCharValue],.block=[r[@"block"] unsignedCharValue],.bytes=[r[@"bytes"] unsignedCharValue]};
-#ifdef LC_METAL_COOK
         NSArray *roles=_sources[textures.length/sizeof(t)][@"roles"];
         if ([roles containsObject:@"floorPans"]) t.role=RCFloorPans;
         if ([roles containsObject:@"windowMask"] && roles.count==1) t.role=RCWindowMask;
-#endif
         [textures appendBytes:&t length:sizeof(t)];
     }
     const RCPTexture *tex=textures.bytes;
@@ -278,7 +275,7 @@ static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger ref
             [maps appendBytes:&ident length:sizeof(ident)];
         }
         RCUniforms u=MaterialUniforms(r);
-        RCPPipeline p={.functions=shaders[i],.blend=[r[@"blend"] boolValue]};
+        RCPPipeline p={.functions=shaders[i],.blend=[r[@"blend"] boolValue],.writesDepth=[r[@"writesDepth"] boolValue]};
         RCPSampler s={.wrapS=[r[@"wrapS"] unsignedCharValue],.wrapT=[r[@"wrapT"] unsignedCharValue],
             .mip=[r[@"mip"] boolValue],.anisotropy=MIN(16,MAX(1,[r[@"anisotropy"] unsignedIntegerValue]))};
         uint16_t sampler=InternRecord(samplers,&s,sizeof(s));
@@ -290,7 +287,7 @@ static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger ref
             .flags=cull|([r[@"stages"][@"geometry"] containsString:@"_geometry.position"] ? RCPDisplaced : 0)|
                    ([[[r[@"stages"] allValues] componentsJoinedByString:@"\n"] containsString:@"discard_fragment"] ? RCPDiscard : 0)|
                    (p.blend ? RCPBlend : 0)|([r[@"alphaTest"] boolValue] ? RCPCutout : 0)|
-                   ([r[@"writesDepth"] boolValue] ? RCPWritesDepth : 0),
+                   (p.writesDepth ? RCPWritesDepth : 0),
             .mipLimit=MipLimit(r,u,tex[[ids[0] unsignedShortValue]],[references countForObject:ids[0]])};
         [materials appendBytes:&m length:sizeof(m)];
     }
@@ -321,4 +318,3 @@ static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger ref
     if(!plist || ![plist writeToFile:[_directory stringByAppendingPathComponent:@"materials.plist"] options:NSDataWritingAtomic error:&error] || ![_blob writeToFile:[_directory stringByAppendingPathComponent:@"textures.bin"] options:NSDataWritingAtomic error:&error]) [NSException raise:@"CityMaterial" format:@"Could not write material pack: %@",error.localizedDescription];
 }
 @end
-#endif

@@ -209,17 +209,7 @@ NS_ASSUME_NONNULL_END
 @class SCNNode, SCNScene, WorldScene;
 @protocol MTLDevice, MTLTexture;
 NS_ASSUME_NONNULL_BEGIN
-typedef LCShadePan HShadow;  // compatibility for the standalone route author
 enum { HCityHeadlightCount=2 };
-static inline NSValue *HVehicleShadow(simd_float4x4 pose,simd_float3 center,simd_float2 extent) {
-    HShadow shadow = {pose,center,extent};
-    return [NSValue valueWithBytes:&shadow objCType:@encode(char[sizeof(HShadow)])];
-}
-static inline HShadow HShadowValue(NSValue *value) {
-    HShadow shadow;
-    [value getValue:&shadow size:sizeof(shadow)];
-    return shadow;
-}
 // Select the process-wide city budget before creating presentation assets.
 // Tools without a game manifest keep the full range unless explicitly overridden.
 float HCityConfigureView(NSDictionary * _Nullable presentation);
@@ -231,7 +221,6 @@ float HCityConfigureView(NSDictionary * _Nullable presentation);
 - (void)setHeadlightSockets:(const simd_float3 * _Nullable)points direction:(simd_float3)direction strength:(float)strength;
 // Borrow a contiguous array of LCShadePan for the duration of this update.
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time floorPans:(NSData *)pans;
-- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end
 id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
 NSData * _Nullable HCityChartData(id<HCity> map);

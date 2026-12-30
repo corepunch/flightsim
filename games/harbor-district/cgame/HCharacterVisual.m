@@ -1,6 +1,7 @@
 #import "HCharacterVisual.h"
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
+#import "../../../plugins/mesh/Mesh.h"
 #import "SkeletalSceneMotion.h"
 
 NSURL *HCharacterPackURL(void) {
@@ -70,6 +71,7 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 - (void)configureNode {
     _character.node.name = @"Harbor:character:external";
     _character.node.simdOrientation = SkeletalModelFacing((simd_float2){0,-1});
+    MeshSetShadowPose(_character.node, _character);
 }
 - (int)footContacts { return _character.footContacts; }
 - (float)presentationHeight { return (float)_character.height; }

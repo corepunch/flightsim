@@ -55,7 +55,7 @@ The curved [street lamp](../scener/prefabs/street/lamp.blk) uses six sides
 around the mast and elbow and four in the [distant model](../scener/prefabs/street/lamp-far.blk).
 The cap, post and arm share a finish. Both levels keep the 3.89 m height,
 ground contact and the lens centre at (0, 3.645, 1.10) m. These two meshes
-supply both the visible lamp and its shadow in the Metal route.
+supply both the visible lamp and its shadow in the game’s Metal renderer.
 All ten lamps keep their lens centres within 1 mm across the switch.
 The other nine use six sides around each mast up close and four at distance.
 The long arms keep the opening between the support and the tie rod.

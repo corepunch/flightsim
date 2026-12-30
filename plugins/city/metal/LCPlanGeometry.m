@@ -70,6 +70,31 @@ static void ExtendBounds(LCMesh *mesh,simd_float3 *low,simd_float3 *high) {
     }
 }
 
+static NSArray<RCShadowMesh *> *PlanShadowMeshes(LCRegionalBuilding *plan,LCMesh *balconies) {
+    NSMutableArray<RCShadowMesh *> *meshes=[NSMutableArray arrayWithCapacity:1];
+    [meshes addObject:[RCShadowMesh prism:plan.outline.bytes count:plan.outline.length/sizeof(simd_float2)
+                                    roof:plan.roof.bytes count:plan.roof.length/sizeof(uint16_t)
+                                     top:plan.top bottom:plan.bottom]];
+    const float *rows=balconies.vertices.bytes;
+    for (LCMeshGroup *group in balconies.groups) {
+        Check(group.indices.length%(30*sizeof(uint32_t))==0,@"Unexpected balcony slab topology");
+        const uint32_t *indices=group.indices.bytes;
+        for (NSUInteger i=0;i<group.indices.length/sizeof(uint32_t);i+=30) {
+            const float *top=rows+LCMeshStride/sizeof(float)*indices[i];
+            const float *under=rows+LCMeshStride/sizeof(float)*indices[i+6];
+            Check(top[4]>.99f && under[4]<-.99f,@"Missing balcony slab faces");
+            simd_float2 corners[4];
+            for (NSUInteger j=0;j<4;j++) {
+                const float *v=rows+LCMeshStride/sizeof(float)*indices[i+(j==3 ? 5 : j)];
+                corners[j]=(simd_float2){v[0],v[2]};
+            }
+            static const uint16_t roof[]={0,1,2,0,2,3};
+            [meshes addObject:[RCShadowMesh prism:corners count:4 roof:roof count:6 top:top[1] bottom:under[1]]];
+        }
+    }
+    return meshes;
+}
+
 @implementation RCPlanGeometry {
     LCCityMap *_city;
     NSData *_streets,*_housing,*_balconies;
@@ -97,8 +122,31 @@ static void ExtendBounds(LCMesh *mesh,simd_float3 *low,simd_float3 *high) {
            [materials canDeferPalette:_balconies];
 }
 
+- (NSArray<RCShadowMesh *> *)shadowMeshesForItem:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level {
+    if (item->layer!=RCPBuilding || !item->castsShadow) return @[];
+    NSError *error=nil;
+    NSArray<LCRegionalBuilding *> *plans=[_decoded objectForKey:@(cell)];
+    if (!plans) {
+        plans=[_city.architecture residentPlansForKey:cell error:&error];
+        Check(plans!=nil,error.localizedDescription ?: @"Missing house plans");
+        [_decoded setObject:plans forKey:@(cell)];
+    }
+    Check(item->building<plans.count, @"Invalid house plan index");
+    LCRegionalBuilding *plan=plans[item->building];
+    LCBuildingOutput *geometry=LCBuildingGenerateWithFacadeStyle(@[plan],@[@(level)],
+        [_city damageForKey:cell],_city.garages,_facadeStyle);
+    return PlanShadowMeshes(plan,geometry.balconies);
+}
+
 - (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
           allocate:(void *(^)(NSUInteger size))allocate {
+    [self generate:item cell:cell level:level shadows:nil allocate:allocate];
+}
+
+- (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
+         shadows:(NSArray<RCShadowMesh *> * __autoreleasing *)shadows
+        allocate:(void *(^)(NSUInteger size))allocate {
+    if (shadows) *shadows=@[];
     NSError *error=nil;
     if (item->layer!=RCPBuilding) {
         LCMesh *mesh=[_city terrainMesh:cell detail:item->layer==RCPRoad error:&error];
@@ -113,7 +161,9 @@ static void ExtendBounds(LCMesh *mesh,simd_float3 *low,simd_float3 *high) {
         [_decoded setObject:plans forKey:@(cell)];
     }
     Check(item->building<plans.count,@"Invalid house plan index");
-    LCBuildingOutput *geometry=LCBuildingGenerateWithFacadeStyle(@[plans[item->building]],@[@(level)],[_city damageForKey:cell],_city.garages,_facadeStyle);
+    LCRegionalBuilding *plan=plans[item->building];
+    LCBuildingOutput *geometry=LCBuildingGenerateWithFacadeStyle(@[plan],@[@(level)],[_city damageForKey:cell],_city.garages,_facadeStyle);
+    if (shadows && item->castsShadow) *shadows=PlanShadowMeshes(plan,geometry.balconies);
     LCMesh *pieces[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
     // All parts meeting along a facade edge need the same rounding grid.
     simd_float3 low=(simd_float3)INFINITY,high=-low;

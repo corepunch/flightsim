@@ -23,18 +23,23 @@ supplies the building meshes and textures. Both plugins link without startup hoo
    rigid meshes and texture mip levels on demand. A visibility pass can defer
    hidden buildings. Color occlusion never removes a required sun caster.
    Releasing a mesh leaves simulation and collision data intact.
-4. The shadow pass shares the current skinned vertex buffers and vehicle
-   poses with [MeshShadow](../mesh/MeshShadow.m). The city encodes color and
-   depth before the actor scene loads them. The sky, signals, garage doors,
-   rail, glass, contact shading and local lighting use Metal data directly.
+4. [LCShadow](metal/LCShadow.m) closes building shells, balcony slabs and
+   rigid silhouettes along the light direction. [LCActorVolumes](metal/LCActorVolumes.m)
+   poses a shared topology for each rig and reuses a hull per vehicle model.
+   [LCVolumePass](metal/LCVolumePass.m) counts depth failures and selects
+   the lit or shaded surface on the GPU. Ambient light, local lights, emission
+   and fog are preserved. [MeshShadow](../mesh/MeshShadow.m) uses the current
+   actor vertices to locate receivers. The scene pass loads restored world
+   depth and reads one R8 coverage value per visible actor pixel.
 
 [stage.py](tools/metal/stage.py) builds the offline authoring executable on
 macOS and compiles the Metal library for the target SDK. The map pack in
 `city/<map>/` contains the world index, reusable geometry, plan palettes,
 material and texture tables, motion and signal records, and `City.metallib`.
 No runtime shader compilation or SceneKit mesh conversion is needed for the
-city. The separate [reference adapter](render/CityReference.m) is available
-to native reviews and the cooker. See the [matched game comparison](../../games/harbor-district/tests/actor_memory.py).
+city. The [authoring adapter](render/CityAuthoring.m) serves the cooker
+and offline scene inspections. [Actor measurements](../../games/harbor-district/tests/actor_memory.py)
+always use the game's Metal world pass. Compare revisions in separate Git checkouts.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the
@@ -102,10 +107,10 @@ exclusive bin boundaries. Use a fresh process for footprint comparisons;
 the probe instantiates no SceneKit renderer or GPU scene. Its memory
 numbers are not whole-game memory.
 
-### SceneKit reference demand-window review
+### Offline checks for cell loading
 
-Run the native City renderer without a presenting GPU, using the same cooked
-map and packaged game assets in both fresh release-optimization processes:
+Check the authoring tool's cell selection without a presenting GPU. Use
+the same cooked map and packaged assets in each optimized process.
 
 ```sh
 make -f plugins/city/tests/StreamingWindowReview.mk check \
@@ -116,10 +121,8 @@ The review checks every cell demand mask, makes a distant camera jump and
 returns, follows the actual first surveyed through road (735 coordinates),
 checks base/detail attachment and pending work at every cell transition, and
 compares the settled SceneKit geometry/material/transform and independent
-physical contact digests. It reports sampled physical footprint and idle,
-road and cell-transition update times, not GPU frame rate. Run the same
-probe against the previous source and map, in serial fresh processes, before
-attributing a difference to streaming rather than host memory pressure.
+physical contact digests. Its footprint and update timings describe the
+offline builder. Measure gameplay through the Metal display checks above.
 
 ### Runtime collision polygons
 
@@ -208,8 +211,7 @@ only when visible. No cube conversion, additional sky bitmap or asynchronous
 photo-grade worker remains. Horizon colors, cloudy tint and day/night grade
 are typed shader uniforms and follow the same synchronous fog/light state.
 The sky belongs to the engine background category; the sun excludes only
-that reserved category (no regular caster/receiver is removed). Sun map
-size and the existing dynamic shadow-stability policy are unchanged.
+that reserved category. Sky pixels have no receiver depth.
 
 ## Tools and checks
 

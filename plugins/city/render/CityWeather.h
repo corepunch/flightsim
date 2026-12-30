@@ -54,14 +54,13 @@ static inline float LCWeatherDelta(LCWeatherState a,LCWeatherState b) {
 // coastal haze limits the far view but does not erase nearby blocks.
 // A real night remains dark, with its original lamp/window timing.
 typedef struct {
-    float ambient,sun,fill,reflection,fogStart,fogEnd,fogExponent,shadowRadius,shadowOpacity;
+    float ambient,sun,fill,reflection,fogStart,fogEnd,fogExponent,shadowOpacity;
 } LCWeatherFactors;
 static inline LCWeatherFactors LCWeatherFactorsAt(LCWeatherState state,float daylight) {
     float c=LCWeatherUnit(state.clouds),h=LCWeatherUnit(state.haze),d=LCWeatherUnit(daylight);
     return (LCWeatherFactors){
         1+d*(.17f*c+.05f*h),1-.80f*c-.12f*h,1+d*(.18f*c+.08f*h),
         1-.18f*c-.08f*h,1-.17f*c-.43f*h,1-.17f*c-.47f*h,1-.06f*c-.18f*h,
-        // Filter radii are in sun-map texels; cloud/haze still soften the sun.
-        .65f+1.54f*c+.74f*h,.95f-.38f*c-.10f*h
+        .95f-.38f*c-.10f*h
     };
 }

@@ -102,7 +102,9 @@ preview disables card shadows because it lacks the game mask.
 [The render review](../../tests/FoliageReview.m) projects a real frond
 onto a wall and tests both the shaded midrib and clear corners. Check
 the Shade, Reverse and Shrubs views for gaps, dark inner branches and
-exposed tips. The sun map filters detail smaller than a shadow texel.
+exposed tips. The Metal volume pass projects each card along sunlight
+and samples the same diffuse alpha at the visible receiver. The extrusion
+ends just below the lowest streamed terrain.
 
 ### Rendering references
 
@@ -118,8 +120,8 @@ exposed tips. The sun map filters detail smaller than a shadow texel.
   Its dynamic tree shadow option is a mod feature.
 - [Adrian Courrèges’ GTA V frame analysis](https://www.adriancourreges.com/blog/2015/11/02/gta-v-graphics-study/)
   identifies foliage in the render buffers, shows stippling during LOD
-  transitions and describes four sun shadow cascades. Harbor retains its
-  single shared sun map and distance thresholds.
+  transitions and describes four sun shadow cascades. Harbor uses stencil volumes
+  within the directional light range.
 
 ## Placement
 

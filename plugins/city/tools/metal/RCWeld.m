@@ -1,6 +1,5 @@
 #import "CityCook.h"
 
-#ifndef RC_DIRECT
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -173,4 +172,3 @@ NSData *RCWeld(NSData *data) {
     free(compactVertices);
     return result;
 }
-#endif

@@ -95,8 +95,9 @@ ownership checks. The V4 native visual/physical route proof and final official f
 **Do not ship yet solely on that lifecycle/visual pass.** One screenshot-mode
 native process measured physical footprint 763.627 MB exterior → 695.846 MB
 interior → 1,008.355 MB rebuilt exterior, despite actual owner release. The
-same-input `--resident` and `--resident-reset` diagnostic route uses completed
-real Metal draws and reused targets, without snapshots/readback; it distinguishes
+historical V3 measurements used completed draws and reused targets without
+readback. Today's `display-interior-memory` check runs the shipped world
+pass through entry and exit. It distinguishes
 actual process footprint, Metal device allocations, malloc live/allocated,
 attached source identities and retained renderer cache. Both exact V3 runs
 passed all movement/weak owner checks and identical 42,933-byte state. The same

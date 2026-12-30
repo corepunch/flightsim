@@ -300,14 +300,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
-#if defined(RC_COOK) && !defined(LC_METAL_COOK)
-    // A snapshot freezes time at the survey's starting hour. The live
-    // renderer keeps the complete palette through day/night transitions.
-    LCDayState day=LCCityDayState([city hourAtSimulationTime:0]);
-    LCMaterialSlots *materials=LCCityPaletteWithNightWindows(city,landCover,day.windows>0);
-#else
     LCMaterialSlots *materials=LCCityPalette(city,landCover);
-#endif
     _palette = materials;
     _buildingPalette = LCBuildingLightPalette(_palette,city);
     // Keep the CPU-pickable control until native hit, shadow and image
@@ -514,11 +507,6 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             model=[_streetProps geometryNamed:name];
         }
         SCNNode *node = [SCNNode nodeWithGeometry:model];
-#ifdef RC_COOK
-        // Preserve the source role before the route pack interns and shares geometry.
-        if (kind==LCFixtureLamp || kind==LCFixturePierLight) node.name=@"CityMap:lamp";
-        else if (!tree) node.name=@"CityMap:street-prop";
-#endif
         node.simdPosition = fixture.position;
         node.eulerAngles = SCNVector3Make(0,fixture.yaw,0);
         float s = fixture.scale;
@@ -587,7 +575,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _hasLastEye = NO;
 }
 
-#ifdef RC_COOK
+#ifdef LC_METAL_COOK
 // Only the model library and fixture placements need a scene adapter.
 // Terrain and housing use the same native plans as the game.
 - (NSArray *)rcStreetPalette { return _streetPalette; }
