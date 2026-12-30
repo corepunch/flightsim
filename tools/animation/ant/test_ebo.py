@@ -5,9 +5,9 @@ import struct
 from types import SimpleNamespace
 import unittest
 
-from ebo import Bank, Clip, PlayerRig, _components, _mix
+from ebo import Bank, Clip, PlayerRig, PlantCurves, PLANT_CURVES, operator_stack, plant_settings, _components, _mix
 from pose import IDENTITY, multiply, rotate
-from preview import binding, NBA_REVIEW, nba_stream
+from preview import binding, encode, leg_length, NBA_REVIEW, nba_stream
 
 
 def body(name, size):
@@ -64,6 +64,27 @@ class EboTests(unittest.TestCase):
             self.assertGreater(abs(frame["Hips.q"][3]), .99999)
         self.assertEqual(_mix(IDENTITY, (0., 0., 0., -1.), .5), IDENTITY)
         self.assertEqual(set(next(Clip(*example(), "step", joints={"Hips"}).frames())), {"Hips.q", "Hips.t"})
+
+    def test_packed_plant_curves_and_operator_parameters(self):
+        bank = body("Footplantpre_Left", 512)
+        bank.assets.update(Footplantpre_Right=192, Footplantpost_Left=256, Footplantpost_Right=320)
+        for offset in (160, 224):
+            struct.pack_into(">4f", bank.data, offset, .5, .25, .125, 3.)
+        for offset in (288, 352):
+            struct.pack_into(">f", bank.data, offset, 12.)
+        ref = {s+p: ((0, y, 0), IDENTITY) for s in ("Left", "Right")
+               for p, y in (("Foot", .375), ("ToeBase", .125))}
+        plant = PlantCurves(plant_settings(bank), ref, 2.)
+        self.assertEqual(struct.unpack("<3f", plant.header(30)), (.0625, .0625, 1.875))
+        samples = dict(zip(PLANT_CURVES, [.25, -.0001, .5, .125, .375, .25, .125, .5]))
+        self.assertEqual(struct.unpack("<hHhHhHhH", plant.pack(samples, 30)),
+                         (-512, 0, 1536, 1920, 0, 3840, 0, 7680))
+        for bad in (float("nan"), 100.):
+            with self.assertRaises(ValueError):
+                plant.pack({**samples, "RightToeBase.vel": bad}, 30)
+        struct.pack_into(">f", bank.data, 352, 8.)
+        with self.assertRaises(ValueError):
+            plant_settings(bank)
 
     def test_fractional_clock_and_terminal_pose(self):
         bank, rig = example()
@@ -123,9 +144,80 @@ class ReferenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         path = Path(os.environ["NBALIVE08"])
-        cls.rig = PlayerRig(Bank(path, "common"))
+        cls.common = Bank(path, "common")
+        cls.rig = PlayerRig(cls.common)
         cls.loco = Bank(path, "newlocomotion")
         cls.entrance = Bank(path, "createplayer")
+
+    def test_foot_plant_operator_stack(self):
+        stack = list(operator_stack(self.common, self.rig))
+        self.assertEqual(len(stack), 34)
+        names = [name for name, _, _ in stack]
+        self.assertEqual(names[28], "HumanIK")
+        for i, side in enumerate(("Left", "Right")):
+            pre, ptr, before = stack[17+i]
+            post, target, after = stack[29+i]
+            self.assertEqual((pre, post), ("Footplantpre_"+side, "Footplantpost_"+side))
+            self.assertEqual((ptr, target), (self.common.assets[pre], self.common.assets[post]))
+            self.assertEqual(names[19+i], "ContactPoint_"+side+"Foot")
+            self.assertEqual((len(before), len(after)), (19, 12))
+            for j, (patch, joint, effector) in enumerate((("Foot", "Foot", "Ankle"), ("Toe", "ToeBase", "Foot"))):
+                key = side+patch
+                signal = side+joint
+                flag = "Is"+key+"Planted"
+                self.assertEqual(before[j*7:j*7+7], (flag, signal+".vel", signal+".height", key+"Weight",
+                                 key+"Plant", "Character_Ctrl_"+side+effector+"Effector", key+"DeltaTranslate"))
+                self.assertEqual(after[j*5:j*5+5], (flag, "Prev"+flag, "GlobalMatrix."+signal,
+                                 key+"Plant", key+"Weight"))
+            self.assertIn("FootIKReachModifier", before)
+            self.assertIn("DeltaTime", after)
+        pre, post = plant_settings(self.common)
+        for actual, expected in zip(pre+post, (.432, .172, .1, 3., 12.)):
+            self.assertAlmostEqual(actual, expected)
+
+    def test_plant_stream_preserves_motion_and_adds_one_marker_set(self):
+        mapping = binding(bare_hands=True)
+        chain = self.rig.chain(n for n, _ in mapping.values())
+        reference = self.rig.evaluate(chain, {})
+        plant = PlantCurves(plant_settings(self.common), reference, leg_length(reference))
+        name = NBA_REVIEW[0][0]
+        clip = Clip(self.loco, self.rig, name, joints={n for n, _ in chain}, extra=PLANT_CURVES)
+        raw = encode(self.rig, reference, clip, 2, mapping, stop=6)
+        ik = encode(self.rig, reference, clip, 2, mapping, stop=6, plant=plant)
+        stride = 20 + 8*len(set(mapping.values()))
+        pos = len(raw)-7*stride
+        self.assertEqual(raw[:pos], ik[:pos])
+        self.assertEqual(ik[pos:pos+12], plant.header(30))
+        self.assertEqual(len(ik)-len(raw), 12+7*16)
+        for i, sample in enumerate(clip.frames(0, 6)):
+            a, b = pos+i*stride, pos+12+i*(stride+16)
+            self.assertEqual(raw[a:a+stride], ik[b:b+stride])
+            self.assertEqual(ik[b+stride:b+stride+16], plant.pack(sample, 30))
+
+    def test_marker_clock(self):
+        # Compare displacement over a full source interval, at the same
+        # instant in the render stream, against both alternative clocks.
+        chain = self.rig.chain(["LeftToeBase", "RightToeBase"])
+        length = leg_length(self.rig.evaluate(chain, {}))
+        error = [0., 0., 0.]
+        count = 0
+        for name, _, start, stop in NBA_REVIEW:
+            bank = self.loco if name in self.loco.assets else self.entrance
+            clip = Clip(bank, self.rig, name, joints={n for n, _ in chain}, extra=PLANT_CURVES)
+            step = round(1/clip.rate)
+            self.assertEqual(step, 2)
+            frames = [(self.rig.evaluate(chain, s), s) for s in clip.frames(start, stop)]
+            for j in range(step, len(frames)-step, step):
+                pose, sample = frames[j]
+                for key in PLANT_CURVES[1::2]:
+                    joint = key[:-4]
+                    for k, other in enumerate((j+step, j-step, j+1)):
+                        d = math.dist(pose[joint][0], frames[other][0][joint][0])
+                        error[k] += ((d-sample[key])/length)**2
+                    count += 1
+        self.assertEqual(count, 1560)
+        self.assertLess(math.sqrt(error[0]/count), .004)
+        self.assertLess(error[0]*10, min(error[1:]))
 
     def test_complete_body_bank(self):
         joints = {n for n, _ in self.rig.chain(m for m, _ in binding(bare_hands=True).values())}
