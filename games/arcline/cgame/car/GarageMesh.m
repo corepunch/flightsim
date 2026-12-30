@@ -150,13 +150,15 @@ static const float ExhaustClearance = .50f;
 static float HoodHalfWidth(GarageDimensions *size) {
     return fmaxf(.374f, size.bodyWidth * .47f);
 }
-// The light bezels and the beam origins share the same points on the fenders.
+// One datum for the leading edge, light lenses and their beam origins.
+static float HeadlightHeight(float radius) {
+    return .445f + (radius - .34f) * 1.16f;
+}
 static NSArray<NSValue *> *FrontLights(GarageDimensions *size) {
-    float inner = HoodHalfWidth(size);
-    float span = FenderWidth(size) - inner;
-    float x = inner + span * .55f, y = size.frontRadius * 2 - .195f;
-    float z = -size.axle - size.frontRadius - .138f;
-    simd_float3 blade = P(span * .69, .031, .016);
+    float inner = HoodHalfWidth(size), span = FenderWidth(size) - inner;
+    float x = inner + span * .56f, y = HeadlightHeight(size.frontRadius);
+    float z = -size.axle - size.frontRadius - .143f;
+    simd_float3 blade = P(span * .475, .024, .016);
     return @[ BoxLight(P(-x, y, z), blade), BoxLight(P(x, y, z), blade) ];
 }
 static NSArray<NSValue *> *Nozzles(CarPart part) {
@@ -187,10 +189,50 @@ static NSArray<NSValue *> *Shoulder(float side, float z, float inner, float oute
               B(x + span, base, z) ];
 }
 
+// The front wheel cover rolls down at the outer edge. A thin nose bridges a
+// recessed brake duct instead of carrying the full arch height to the ground.
+static NSArray<NSValue *> *FrontArch(float side, float z, float inner, float outer,
+                                     float base, float crown) {
+    float span = outer - inner, depth = crown - base;
+    return @[ B(side*inner, base, z), B(side*inner, base + depth*.43, z),
+              B(side*(inner + span*.34), crown - depth*.12, z),
+              B(side*(inner + span*.66), crown, z),
+              B(side*(inner + span*.89), crown - depth*.11, z),
+              B(side*outer, base + depth*.41, z), B(side*outer, base, z) ];
+}
+
+static void FrontDuct(CarMeshShell *shell, float side, float z, float inner, float outer, float lamp) {
+    float span = outer - inner;
+    float toe = side*(inner + span*.865f), brow = side*(inner + span*.818f);
+    // Fold the inner side of the wheel cover down onto the central nose.
+    [shell loft:CarMeshSlotPaint rings:@[
+        Shoulder(side, z-.066, inner-.058, inner+span*.281, .298, lamp+.023, .063),
+        Shoulder(side, z+.012, inner-.079, inner+span*.298, .279, lamp+.086, .071),
+        Shoulder(side, z+.103, inner-.094, inner+span*.183, .306, lamp+.115, .063)
+    ] endCap:nil];
+    [shell slab:CarMeshSlotMetal rootA:P(side*inner, .156, z-.041)
+          rootB:P(side*inner, lamp-.012, z-.041)
+           tipA:P(toe, .18, z-.01) tipB:P(brow, lamp-.008, z-.01) thickness:P(0, 0, .021)];
+    [shell slab:CarMeshSlotPaint rootA:P(toe, .143, z-.047)
+          rootB:P(side*(outer-.042), .143, z+.007)
+           tipA:P(brow, lamp, z-.064) tipB:P(side*(outer-.055), lamp+.008, z+.007)
+      thickness:P(side*.033, 0, 0)];
+    [shell slab:CarMeshSlotAccent rootA:P(side*inner, .149, z-.106)
+          rootB:P(side*inner, .149, z+.014) tipA:P(toe, .135, z-.094)
+           tipB:P(side*(outer-.012), .135, z+.01) thickness:P(0, .03, 0)];
+    for (int i = 0; i < 2; i++) {
+        float y = .186f + (lamp-.20f)*(.29f + .27f*i);
+        [shell slab:CarMeshSlotAccent rootA:P(side*(inner+span*.245), y, z-.064)
+              rootB:P(side*(inner+span*.245), y, z-.028)
+               tipA:P(toe*.956, y+.026, z-.052) tipB:P(toe*.956, y+.026, z-.006)
+          thickness:P(0, .011, 0)];
+    }
+}
+
 static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassis) {
     float a = size.axle, x = size.track, width = size.tyreWidth * .5f;
     float outer = FenderWidth(size), inner = HoodHalfWidth(size);
-    float waist = chassis == CarPartSprint ? .081f : chassis == CarPartVector ? .18f : .039f;
+    float waist = chassis == CarPartSprint ? .159f : chassis == CarPartVector ? .235f : .042f;
     float sill = size.deckHeight;
     for (int side = -1; side <= 1; side += 2) {
         NSMutableArray *rings = [NSMutableArray array];
@@ -198,16 +240,43 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
             float r = end > 0 ? size.rearRadius : size.frontRadius;
             float z = end * a, h = 2 * r + .112f;
             float opening = end < 0 ? inner : ExhaustClearance;
+            float lamp = HeadlightHeight(r);
+            if (end < 0) {
+                float lip = z - r - .062f, span = outer - opening;
+                [rings addObject:FrontArch(side, lip-.067, opening+span*.071, outer-span*.176,
+                                           lamp-.043, lamp+.046)];
+                FrontDuct(shell, side, lip, opening, outer, lamp);
+            }
+            simd_float3 previous = {0};
             for (int i = -5; i <= 5; i++) {
-                float t = i / 5.f;
+                float t = i / 5.f, station = z + t*(r+.062f);
                 float arch = r * (1 + sqrtf(fmaxf(0, 1 - t*t))) + .035f;
-                float crown = h - .18f * t*t + .035f * t;
-                [rings addObject:Shoulder(side, z + t*(r+.062f), opening, outer - .024f*t*t,
-                                          arch, crown, fminf(.16f, (crown - arch)*.66f))];
+                if (end < 0) {
+                    float tip = fmaxf(0, -t);
+                    float fall = tip*tip*(2*r+.082f - lamp-.11f);
+                    float crown = fmaxf(arch+.044f, 2*r+.082f - fall - .112f*fmaxf(0, t)*t);
+                    float inset = (outer-opening)*.074f*tip*tip;
+                    [rings addObject:FrontArch(side, station, opening-.028f, outer-inset, arch, crown)];
+                } else {
+                    float crown = h - .18f * t*t + .035f * t;
+                    [rings addObject:Shoulder(side, station, opening, outer - .024f*t*t,
+                                              arch, crown, fminf(.16f, (crown - arch)*.66f))];
+                }
+                // Follow the inner hem down to the tub. The opposite wheel must
+                // stay behind its wheel well even when viewed across the bonnet.
+                simd_float3 hem = UNBOX([rings.lastObject firstObject]);
+                if (i > -5) {
+                    simd_float3 foot = P(hem.x, .299, hem.z);
+                    simd_float3 priorFoot = P(previous.x, .299, previous.z);
+                    [shell quad:CarMeshSlotPaint a:previous b:hem c:foot d:priorFoot
+                              from:P(side*x, .30, z)];
+                }
+                previous = hem;
             }
             if (end < 0) {
-                [rings addObject:Shoulder(side, -.29f*a, inner, outer - waist, .22, sill + .165, .115)];
-                [rings addObject:Shoulder(side, .14f*a, inner, outer - waist, .20, sill + .18, .076)];
+                float hip = chassis == CarPartAtlas ? .23f : chassis == CarPartVector ? .157f : .132f;
+                [rings addObject:Shoulder(side, -.29f*a, inner, outer - waist, .22, sill + hip, .105)];
+                [rings addObject:Shoulder(side, .14f*a, inner, outer - waist, .20, sill + hip+.029, .076)];
                 continue;
             }
             float lip = z + r + .062f, span = outer - opening;
@@ -246,35 +315,31 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
                    tipA:P(side*(belt+.046), sill-.015, rear*.11+dz)
                    tipB:P(side*(belt+.046), sill-.015, rear*.16+dz) thickness:P(.014, 0, 0)];
         }
-        // Continue each arch down into the bumper instead of ending at the axle line.
-        for (int end = -1; end <= 1; end += 2) {
-            float radius = end < 0 ? f : r, lip = end*(a + radius + .062f);
-            float opening = end < 0 ? inner : ExhaustClearance;
-            float top = 2*radius - (end < 0 ? .12f : .07f);
-            [shell loft:CarMeshSlotPaint rings:@[
-                Shoulder(side, lip - end*.022, opening, outer-.043, .162, radius+.059, .05),
-                Shoulder(side, lip + end*.005, opening, outer-.064, .165, top, .042),
-                Shoulder(side, lip + end*.062, opening, outer-.148, .214, top-.065, .04)
-            ] endCap:nil];
-            // The dark lower return folds under the sill and carries the cooling slats.
-            [shell slab:CarMeshSlotAccent rootA:P(side*opening, .156, lip+end*.074)
-                  rootB:P(side*opening, .156, lip-end*.018)
-                   tipA:P(side*(outer-.088), .146, lip+end*.079)
-                   tipB:P(side*(outer-.043), .146, lip-end*.019) thickness:P(0, .043, 0)];
-            float vent = side*(opening+(outer-opening)*.64f);
-            float ventWidth = (outer-opening)*.42f;
-            [shell box:CarMeshSlotMetal centre:P(vent, .318, lip+end*.059)
-                  size:P(ventWidth, .133, .034)];
-            for (int j = -1; j <= 1; j += 2)
-                [shell box:CarMeshSlotAccent centre:P(vent, .319+j*.025, lip+end*.078)
-                      size:P(ventWidth*.95, .014, .016)];
-        }
+        float lip = a + r + .062f;
+        float top = 2*r - .07f;
+        [shell loft:CarMeshSlotPaint rings:@[
+            Shoulder(side, lip - .022, ExhaustClearance, outer-.043, .162, r+.059, .05),
+            Shoulder(side, lip + .005, ExhaustClearance, outer-.064, .165, top, .042),
+            Shoulder(side, lip + .062, ExhaustClearance, outer-.148, .214, top-.065, .04)
+        ] endCap:nil];
+        // The dark lower return folds under the sill and carries the cooling slats.
+        [shell slab:CarMeshSlotAccent rootA:P(side*ExhaustClearance, .156, lip+.074)
+              rootB:P(side*ExhaustClearance, .156, lip-.018)
+               tipA:P(side*(outer-.088), .146, lip+.079)
+               tipB:P(side*(outer-.043), .146, lip-.019) thickness:P(0, .043, 0)];
+        float vent = side*(ExhaustClearance+(outer-ExhaustClearance)*.64f);
+        float ventWidth = (outer-ExhaustClearance)*.42f;
+        [shell box:CarMeshSlotMetal centre:P(vent, .318, lip+.059)
+              size:P(ventWidth, .133, .034)];
+        for (int j = -1; j <= 1; j += 2)
+            [shell box:CarMeshSlotAccent centre:P(vent, .319+j*.025, lip+.078)
+                  size:P(ventWidth*.95, .014, .016)];
     }
     for (NSValue *v in FrontLights(size)) {
         CarMeshHeadlightMount light;
         [v getValue:&light size:sizeof(light)];
         [shell box:CarMeshSlotAccent centre:light.centre + P(0, 0, .020)
-              size:P(light.size.x+.082, .098, .036)];
+              size:P(light.size.x+.055, .066, .036)];
         [shell box:CarMeshSlotGlow centre:light.centre size:light.size];
     }
     float tail = a + size.rearRadius + .09f;
@@ -286,6 +351,31 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
               size:P(outer*1.73, .021, .051)];
 }
 
+// Station positions are fractions of the chassis length from centre to the
+// bumper mount. Roof rise is in metres above the wheel-dependent belt line.
+typedef struct {
+    float screen, header, pillar, back;
+    float rise, width, rail, camber;
+} CabinProfile;
+
+static CabinProfile CabinFor(CarPart chassis, CarPart wheel) {
+    switch (chassis) {
+    case CarPartSprint:
+        // A short, forward cockpit. The small slicks leave room for deeper glass.
+        if (wheel == CarPartSlick)
+            return (CabinProfile){-.79f, -.268f, .059f, .612f, .467f, .98f, .48f, .083f};
+        return (CabinProfile){-.77f, -.242f, .018f, .64f, .395f, .91f, .46f, .087f};
+    case CarPartAtlas:
+        // Upright touring coupe with a long roof and a short rear window.
+        return (CabinProfile){-.601f, -.214f, .418f, .711f, .535f, .96f, .742f, .024f};
+    default:
+        // Long bonnet and a narrow, rearward wedge between the wheel housings.
+        if (wheel == CarPartWideTrack)
+            return (CabinProfile){-.48f, .109f, .303f, .714f, .348f, .728f, .531f, .027f};
+        return (CabinProfile){-.55f, .061f, .325f, .775f, .391f, .84f, .58f, .034f};
+    }
+}
+
 static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, CarMeshMarkings *markings,
                   simd_float3 ink, GaragePaint paint) {
     AeroBody(shell, size, part);
@@ -293,14 +383,16 @@ static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, Car
     PANEL(shell, CarMeshSlotMetal, 0, 0.91f, S(-end - 0.05, w * 0.61, 0.25, 0.39),
           S(-end * 0.64, w, 0.24, 0.41), S(end * 0.67, w, 0.24, 0.41), S(end + 0.05, w * 0.62, 0.25, 0.39));
     // A continuous cowl bridges the inner edges of the fenders and carries the windscreen.
-    float belt = fmaxf(h+.18f, size.frontRadius*2-.005f);
-    float cabin = size.track - size.tyreWidth*.5f - .035f;
-    float rise = part == CarPartAtlas ? .465f : part == CarPartVector ? .404f : .353f;
-    float roof = belt + rise;
+    CabinProfile profile = CabinFor(part, size.wheelPart);
+    float belt = fmaxf(h+.169f, size.frontRadius*2-.033f);
+    float cowl = size.track - size.tyreWidth*.5f - .035f;
+    float cabin = cowl * profile.width;
+    float rise = profile.rise, roof = belt + rise;
+    float start = end*profile.screen;
     NSArray *hood = PANEL(shell, CarMeshSlotPaint, 0, .74,
-          S(-end-.17, w*.86, .30, fmaxf(h+.026f, belt-.164f)), S(-end*.73, cabin, .33, belt-.022),
-          S(-end*.34, cabin, .32, belt+.022), S(end*.42, cabin, .31, belt+.016),
-          S(end, cabin*.84, .33, h+.014));
+          S(-end-.219, w*.895, .286, .506), S(start-.042, cowl, .33, belt-.022),
+          S(start+.27, cowl, .32, belt+.022), S(end*.42, cowl, .31, belt+.016),
+          S(end, cowl*.84, .33, h+.014));
     if (markings) {
         CarMeshFace bonnet = CarMeshFaceRoof(hood[0], hood[1]);
         [shell decal:[NSString stringWithFormat:@"%ld", (long)markings.number]
@@ -309,15 +401,16 @@ static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, Car
               height:fminf(.211f, bonnet.length*.55f) maxWidth:bonnet.rise*.8f];
     }
     // Keep roof rails, A-pillars, windscreen and side glazing on one continuous skin.
-    float start = -end * .72f, rake = part == CarPartAtlas ? -.137f : -.064f;
-    float rear = part == CarPartSprint ? .219f : .275f;
+    float header = end*profile.header, pillar = end*profile.pillar, back = end*profile.back;
+    float camber = profile.camber;
     Station sections[] = {
-        S(start, cabin*.86, belt-.095, belt+.013),
-        S(end*rake-.098, cabin, belt-.055, roof-.025),
-        S(end*rake, cabin, belt-.051, roof),
-        S(end*rear, cabin*.96, belt-.038, roof-.023),
-        S(end*rear+.142, cabin*.94, belt-.038, roof-.072),
-        S(end*.76, cabin*.76, h-.022, h+.16)
+        S(start, cabin*.84, belt-.092, belt+.025),
+        S(start*.42 + header*.58, cabin*.97, belt-.067, belt+rise*.57+camber*.61),
+        S(header, cabin, belt-.055, roof-camber*.61),
+        S((header+pillar)*.5, cabin, belt-.049, roof),
+        S(pillar, cabin*.972, belt-.04, roof-camber*.52),
+        S(pillar + (back-pillar)*.23, cabin*.94, belt-.04, roof-.083),
+        S(back, cabin*.74, h-.022, h+.16)
     };
     simd_float2 (^glassUV)(simd_float3, simd_float3, simd_float3) =
         ^simd_float2(simd_float3 p, simd_float3 n, simd_float3 c) {
@@ -328,17 +421,20 @@ static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, Car
     for (NSUInteger i = 0; i < count; i++) {
         Station c = sections[i];
         float half = c.width, z = c.z, low = c.bottom, top = c.top;
-        float rail = half * (part == CarPartAtlas ? .67f : .57f);
+        float rail = half * profile.rail;
+        float radius = fminf(camber, (top-low)*.31f);
         simd_float3 ring[] = {
-            P(-half,low,z), P(-half,low+.049,z), P(-rail-.065,top-.034,z), P(-rail,top,z),
-            P(rail,top,z), P(rail+.065,top-.034,z), P(half,low+.049,z), P(half,low,z)
+            P(-half,low,z), P(-half,low+.049,z), P(-rail-radius,top-radius,z), P(-rail,top,z),
+            P(rail,top,z), P(rail+radius,top-radius,z), P(half,low+.049,z), P(half,low,z)
         };
         if (i) {
             simd_float3 inside = P(0, (top+low+last[0].y+last[3].y)*.25f, (z+last[0].z)*.5f);
             for (int j = 0; j < 8; j++) {
                 int next = (j+1)%8;
-                BOOL sideGlass = (j == 1 || j == 5) && i <= 3;
-                BOOL window = (j == 3 && (i == 1 || i == count-1)) || sideGlass;
+                BOOL sideGlass = (j == 1 || j == 5) && i <= 4;
+                BOOL windscreen = i <= 2 && j == 3;
+                BOOL wrap = part == CarPartSprint && i <= 4 && (j == 2 || j == 4);
+                BOOL window = windscreen || wrap || (j == 3 && i == count-1) || sideGlass;
                 if (window) shell.mapping = glassUV;
                 [shell quad:window ? CarMeshSlotGlass : CarMeshSlotPaint a:last[j] b:last[next]
                           c:ring[next] d:ring[j] from:inside];
@@ -353,9 +449,19 @@ static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, Car
         }
         memcpy(last, ring, sizeof(ring));
     }
+    // A black rear quarter pillar breaks up the long side window of the touring body.
+    if (part == CarPartAtlas) {
+        float z = header + (pillar-header)*.718f;
+        for (int side = -1; side <= 1; side += 2) {
+            float foot = side*cabin*.998f, head = side*(cabin*profile.rail + camber);
+            [shell slab:CarMeshSlotAccent rootA:P(foot, belt, z)
+                  rootB:P(foot, belt, z+.054) tipA:P(head, roof-.031, z-.113)
+                   tipB:P(head, roof-.031, z-.056) thickness:P(.021, 0, 0)];
+        }
+    }
     // Mirrors project past the glass on short stalks, within the width of the fenders.
     for (int side = -1; side <= 1; side += 2) {
-        float z = -.29f*end, y = belt+.11f, x = cabin+.126f;
+        float z = start*.42f + header*.58f, y = belt+.11f, x = cowl+.111f;
         [shell slab:CarMeshSlotAccent rootA:P(side*(cabin-.10), belt, z)
               rootB:P(side*(cabin-.10), belt, z+.061) tipA:P(side*x, y, z-.04)
                tipB:P(side*x, y, z+.047) thickness:P(0, .021, 0)];
@@ -372,11 +478,38 @@ static NSArray<NSValue *> *LipSection(float x, float y, float front, float back,
 // Bumper stations are measured in fractions of the fitted track width. The lateral
 // taper keeps the corners behind the centre of the nose and clears both wheel wells.
 static void Front(CarPart part, CarMeshShell *shell) {
-    BOOL fork = part == CarPartFork, plow = part == CarPartPlow;
-    float reach = fork ? .87f : plow ? .72f : .40f;
-    float tip = fork ? .58f : plow ? .65f : .455f;
-    float height = plow ? .405f : .337f;
-    float edge = fork ? .92f : plow ? .89f : .72f;
+    if (part == CarPartFork) {
+        // Two separate prow tips flank a recessed centre inlet. The common
+        // lower blade bridges the opening and seats the optional dive planes.
+        [shell loft:CarMeshSlotAccent rings:@[
+            LipSection(-.89, .159, -.628, -.344, .019),
+            LipSection(0, .151, -.822, -.173, .033),
+            LipSection(.89, .159, -.628, -.344, .019)
+        ] endCap:nil];
+        [shell box:CarMeshSlotMetal centre:P(0, .256, -.612) size:P(.896, .197, .112)];
+        PANEL(shell, CarMeshSlotPaint, 0, .75, S(-.684, .41, .306, .363),
+              S(-.45, .59, .277, .431), S(-.185, .432, .317, .518));
+        for (int side = -1; side <= 1; side += 2) {
+            [shell loft:CarMeshSlotPaint rings:@[
+                Shoulder(side, -.87, .412, .53, .163, .247, .03),
+                Shoulder(side, -.792, .314, .734, .155, .337, .049),
+                Shoulder(side, -.606, .369, .892, .147, .39, .061),
+                Shoulder(side, -.361, .339, .829, .16, .43, .052),
+                Shoulder(side, -.209, .269, .492, .21, .463, .033)
+            ] endCap:nil];
+            [shell slab:CarMeshSlotAccent rootA:P(side*.35, .172, -.748)
+                  rootB:P(side*.368, .172, -.557) tipA:P(side*.377, .334, -.683)
+                   tipB:P(side*.402, .334, -.528) thickness:P(.026, 0, 0)];
+        }
+        for (int i = 0; i < 2; i++)
+            [shell box:CarMeshSlotAccent centre:P(0, .218+i*.045, -.672) size:P(.671, .012, .018)];
+        return;
+    }
+    BOOL plow = part == CarPartPlow;
+    float reach = plow ? .72f : .40f;
+    float tip = plow ? .691f : .357f;
+    float height = plow ? .393f : .34f;
+    float edge = plow ? .892f : .633f;
     // The intake is recessed behind a continuous brow. The lower lip follows the
     // same sweep so that the two corner pieces close against the fenders.
     float swept = reach * .69f;
@@ -385,7 +518,7 @@ static void Front(CarPart part, CarMeshShell *shell) {
     PANEL(shell, CarMeshSlotPaint, 0, .76,
           S(-reach, tip, height-.076, height+.01),
           S(-swept, edge, height-.053, height+.075),
-          S(-reach*.46, .624, height-.027, .506), S(-.052, .38, .32, .565));
+          S(-reach*.46, plow ? .648 : .453, height-.027, .513), S(-.052, .38, .32, .554));
     [shell loft:CarMeshSlotAccent rings:@[
         LipSection(-edge, .146, -swept, -reach*.36, .017),
         LipSection(0, .15, -reach, -.09, .028),
@@ -395,7 +528,7 @@ static void Front(CarPart part, CarMeshShell *shell) {
         [shell loft:CarMeshSlotPaint rings:@[
             Shoulder(side, -reach+.012, tip*.78, tip, .141, height-.022, .027),
             Shoulder(side, -swept, tip*.87, edge, .147, height+.038, .046),
-            Shoulder(side, -reach*.41, tip*.73, edge*(fork || plow ? 1.f : .80f), .158, height+.082, .039)
+            Shoulder(side, -reach*.41, tip*.73, edge*(plow ? 1.f : .80f), .158, height+.082, .039)
         ] endCap:nil];
     }
     for (int i = 0; i < 2; i++)
@@ -431,6 +564,21 @@ static void Rear(CarPart part, CarMeshShell *shell) {
         [shell box:CarMeshSlotMetal centre:P(side*span*.705, .422, aft)
               size:P(span*.216, .048, .018)];
     }
+    if (twin) {
+        // Swept outboard fins stay clear of both the wing pylons and the jet plume.
+        for (int side = -1; side <= 1; side += 2)
+            [shell slab:CarMeshSlotPaint rootA:P(side*.817, .569, .342)
+                  rootB:P(side*.767, .427, aft-.016)
+                   tipA:P(side*.858, .796, .708)
+                   tipB:P(side*.827, .732, aft-.005) thickness:P(.032, 0, 0)];
+    } else {
+        // A low trailing lip wraps the corners of the flight deck.
+        for (int side = -1; side <= 1; side += 2)
+            [shell slab:CarMeshSlotAccent rootA:P(side*.48, .476, aft-.075)
+                  rootB:P(side*.48, .509, aft+.008)
+                   tipA:P(side*.833, .459, aft-.079)
+                   tipB:P(side*.833, .497, aft+.011) thickness:P(0, .028, 0)];
+    }
     Pads(shell, AddonMount(part), .548f);
 }
 static void Splitter(CarPart part, CarMeshShell *shell) {
@@ -463,8 +611,8 @@ static void Wing(CarPart part, CarMeshShell *shell, CarMeshMarkings *markings, G
         [shell slab:CarMeshSlotMetal
                 rootA:P(side * .548, .03, -0.07)
                 rootB:P(side * .548, .03, 0.08)
-                 tipA:P(side * 0.71, high, 0.06)
-                 tipB:P(side * 0.71, high, 0.24)
+                 tipA:P(side * 0.71, high + .044, 0.06)
+                 tipB:P(side * 0.71, high + .048, 0.24)
             thickness:P(0.046, 0, 0)];
         [shell slab:CarMeshSlotAccent rootA:P(side * span * .89, high - .115, -.07)
               rootB:P(side * span * .89, high - .115, .29)
