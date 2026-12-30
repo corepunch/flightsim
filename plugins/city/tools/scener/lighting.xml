@@ -1,25 +1,23 @@
 <library>
-  <!-- All profiles are in centimetres. The maintenance door faces the sidewalk.
-       Each long shaft has a middle ring for the visibility bake. -->
+  <!-- All profiles are in centimetres. Distant tubes use four sides. -->
   <define name="road-mast">
     <group>
-      <shape id="base" closed="0" v="13 0 13 9 10 14 9.6 73 8.3 80"/>
+      <shape id="base" closed="0" v="13 0 13 9 8.3 80"/>
       <lathe name="iron_turnedFoot" color="0.215 0.247 0.265" shape="base" segments="6"/>
-      <box name="iron_service" color="0.215 0.247 0.265" pos="0 42 -9.8" size="9 26 1.8"/>
-      <shape id="shaft" closed="0" v="8.3 80 7 405 5.6 718 7.5 721 7.5 734 0 737"/>
+      <shape id="shaft" closed="0" v="8.3 80 5.6 734 0 737"/>
       <lathe name="steel_turnedMast" color="0.57 0.604 0.629" shape="shaft" segments="6"/>
     </group>
   </define>
   <define name="road-mast-far">
     <group>
       <shape id="base" closed="0" v="13 0 8.3 80"/>
-      <lathe name="iron_turnedFoot" color="0.215 0.247 0.265" shape="base" segments="5"/>
-      <shape id="shaft" closed="0" v="8.3 80 7 405 5.8 735 0 737"/>
-      <lathe name="steel_turnedMast" color="0.57 0.604 0.629" shape="shaft" segments="5"/>
+      <lathe name="iron_turnedFoot" color="0.215 0.247 0.265" shape="base" segments="4"/>
+      <shape id="shaft" closed="0" v="8.3 80 5.8 735 0 737"/>
+      <lathe name="steel_turnedMast" color="0.57 0.604 0.629" shape="shaft" segments="4"/>
     </group>
   </define>
 
-  <!-- Raked arm from the lower clamp to a level spigot at 7.5 m.
+  <!-- Raked arm from the shaft to a level spigot at 7.5 m.
        The tie rod and the arm leave a triangular opening against the sky. -->
   <define name="outreach">
     <param name="sides"/>
@@ -32,19 +30,14 @@
       <lathe name="steel_turnedTie" color="0.57 0.604 0.629" shape="tie" pos="0 727 0" rot="80.85 0 0" segments="4"/>
     </group>
   </define>
-  <define name="sleeve">
-    <group>
-      <shape id="band" closed="0" v="8.2 677 8.2 691 5.8 694"/>
-      <lathe name="iron_turnedClamp" color="0.215 0.247 0.265" shape="band" segments="6"/>
-    </group>
-  </define>
+  <!-- Correct the Z radius of a six-sided section for its flat faces. -->
   <define name="cobra">
-    <param name="sides"/>
+    <param name="sides"/><param name="depthScale"/>
     <group pos="0 750 244">
       <shape id="shell" closed="0" v="0 -5 19 -5 19 -1 14 8 0 11"/>
-      <lathe name="iron_turnedHousing" color="0.215 0.247 0.265" shape="shell" segments="${sides}" scale="1 1 2.3"/>
+      <lathe name="iron_turnedHousing" color="0.215 0.247 0.265" shape="shell" segments="${sides}" scale="1 1 {2.3*${depthScale}}"/>
       <shape id="lens" closed="0" v="0 -13 10 -11 15 -5"/>
-      <lathe name="cream_turnedSmoothOptic" color="0.877 0.849 0.768" shape="lens" pos="0 0 10" scale="1 1 1.8" segments="${sides}"/>
+      <lathe name="cream_turnedSmoothOptic" color="0.877 0.849 0.768" shape="lens" pos="0 0 10" scale="1 1 {1.8*${depthScale}}" segments="${sides}"/>
     </group>
   </define>
 
@@ -64,35 +57,33 @@
     </group>
   </define>
   <define name="cutoff">
-    <param name="sides"/><param name="drop"/>
+    <param name="sides"/><param name="drop"/><param name="depthScale"/>
     <group pos="0 750 240">
       <shape id="cover" closed="0" v="0 -6 21 -6 20 4 13 10 0 10"/>
-      <lathe name="iron_turnedCover" color="0.215 0.247 0.265" shape="cover" scale="1 1 1.72" segments="${sides}"/>
+      <lathe name="iron_turnedCover" color="0.215 0.247 0.265" shape="cover" scale="1 1 {1.72*${depthScale}}" segments="${sides}"/>
       <shape id="diffuser" closed="0" v="0 -${drop} 13 -${drop} 17 0"/>
-      <lathe name="cream_turnedGlass" color="0.877 0.849 0.768" pos="0 -6 4" shape="diffuser" scale="1 1 1.54" segments="${sides}"/>
+      <lathe name="cream_turnedGlass" color="0.877 0.849 0.768" pos="0 -6 4" shape="diffuser" scale="1 1 {1.54*${depthScale}}" segments="${sides}"/>
     </group>
   </define>
 
   <!-- Pedestrian lanterns share a painted standard and a flared socket. -->
   <define name="standard">
     <group>
-      <shape id="column" closed="0" v="13 0 13 9 10 14 9.6 61 6.7 70 5.8 229 4.8 394 13 403 13 410"/>
-      <lathe name="iron_turnedColumn" color="0.215 0.247 0.265" shape="column" segments="8"/>
-      <shape id="ring" closed="0" v="9 57 11 59 11 63 8 65"/>
-      <lathe name="steel_turnedRing" color="0.57 0.604 0.629" shape="ring" segments="6"/>
+      <shape id="column" closed="0" v="13 0 13 9 8 70 4.8 394 13 403 13 410"/>
+      <lathe name="iron_turnedColumn" color="0.215 0.247 0.265" shape="column" segments="6"/>
     </group>
   </define>
   <define name="standard-far">
     <group>
-      <shape id="column" closed="0" v="13 0 7 70 6 229 5 394 13 410"/>
-      <lathe name="iron_turnedColumn" color="0.215 0.247 0.265" shape="column" segments="5"/>
+      <shape id="column" closed="0" v="13 0 7 70 5 394 13 410"/>
+      <lathe name="iron_turnedColumn" color="0.215 0.247 0.265" shape="column" segments="4"/>
     </group>
   </define>
   <define name="lantern">
     <param name="sides"/><param name="globe"/><param name="roof"/>
     <group>
       <shape id="globe" closed="0" v="${globe}"/>
-      <lathe name="cream_turnedGlobe" color="0.877 0.849 0.768" shape="globe" segments="${sides}"/>
+      <lathe name="cream_turnedSmoothMetricGlobe" color="0.877 0.849 0.768" shape="globe" segments="${sides}"/>
       <shape id="roof" closed="0" v="${roof}"/>
       <lathe name="iron_turnedRoof" color="0.215 0.247 0.265" shape="roof" segments="${sides}"/>
     </group>

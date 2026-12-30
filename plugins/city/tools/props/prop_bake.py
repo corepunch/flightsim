@@ -89,7 +89,19 @@ def charts(tool, vertices, parts, level):
         part=parts[chart] if chart>0 else projected[chart]
         sheet=part[0].partition('_')[2].startswith(('sheet','faceted'))
         check_chart(batch,sheet=sheet)
-        yield level,part,batch
+        if part[0].endswith('_turnedStaves'):
+            # Only the outward strips of the turned shell are boarded.
+            # Leave the floor, lip and inside on the original smooth finish.
+            wall,plain = [],[]
+            for tri,wear in batch:
+                x,_,z,nx,_,nz = tri[0][:6]
+                (wall if x*nx+z*nz>0 else plain).append((tri,wear))
+            if plain:
+                yield level,part,plain
+            if wall:
+                yield level,(part[0].split('_')[0]+'Slats_wall',part[1]),wall
+        else:
+            yield level,part,batch
 
 
 def type_labels(groups,titles,maps,size):
@@ -155,9 +167,10 @@ def compile_baker(folder):
 
 # Stable HPR5 material slots, in the same order as StreetPropRenderer.
 MATERIALS = ('wood1','wood2','wood_dark','fabric','leather','iron','steel','black',
-             'brass','post','cream','enamel','gold','red','blue','coating','glass','books','signs','jacquard')
+             'brass','post','cream','enamel','gold','red','blue','coating','glass','books','signs','jacquard',
+             'enamelSlats','walnutSlats')
 DENSITY = 160
-SMALL = {'black','brass','cream','glass','post'}
+SMALL = {'black','brass','cream','glass','post','enamelSlats','walnutSlats'}
 
 
 def tile_size(material):
@@ -181,6 +194,12 @@ def tile_vertices(batch,material,part):
     # Preserve hinges across hard edges and mirror neither text nor grain.
     turn = False
     du,dv = 0.,0.
+    if material in ('enamelSlats','walnutSlats'):
+        # Four boards per repeat. Lock the seam at each corner across the
+        # taper and both LODs, even when the lathe measures a different arc.
+        perimeter = max(p[13] for tri,_ in batch for p in tri)
+        scale = DENSITY/tile_size(material)
+        return [tuple((*p[:6],4*p[13]/perimeter,p[1]*scale) for p in tri) for tri,_ in batch]
     if material.startswith('wood'):
         a,b = max(((v,tri[i-1]) for tri,_ in batch for i,v in enumerate(tri)),
                   key=lambda pair:abs(pair[0][6]-pair[1][6])/max(dist(pair[0][:3],pair[1][:3]),1e-8))
@@ -192,12 +211,6 @@ def tile_vertices(batch,material,part):
         y,z = center(1),center(2)
         du,dv = (y*2.7+z*1.6)%1, (z*3.1-y*1.9)%1
         turn = abs(a[14]-b[14])>abs(a[13]-b[13])
-    if part[0] in ('walnut_stave','enamel_stave'):
-        # Offset each whole stave on the same tile. Identical wear at the
-        # same height on all sixteen panels looks like a painted stripe.
-        points = [p for tri,_ in batch for p in tri]
-        x,z = ((min(p[i] for p in points)+max(p[i] for p in points))*.5 for i in (0,2))
-        du,dv = (3*x+2*z)%1,(2*x-3*z)%1
     scale = DENSITY/tile_size(material)
     def vertex(p):
         u,v = p[13:]
@@ -353,12 +366,10 @@ def slat_samples(triangles,axis):
 
 
 def samples(part,triangles,level,name):
-    if part[0] in ('walnut_stave','enamel_stave','steel_hoodStay','enamel_trestle'):
-        # Keep the solid boxes as blockers. The leg ends touch the ground
-        # and tabletop. The stave backs sit inside the liner.
+    if part[0] in ('steel_hoodStay','enamel_trestle'):
+        # The ends are embedded in their supports. Keep them as AO blockers.
         for tri in triangles:
-            x,_,z,nx,ny,nz = tri[0][:6]
-            if abs(ny)<.99 and (not part[0].endswith('_stave') or x*nx+z*nz>0):
+            if abs(tri[0][4])<.99:
                 yield tri
         return
     if part[0] in ('oak_seat','oak_back','walnut_seat','enamel_seat','enamel_back','oak_rack'):
@@ -444,7 +455,7 @@ class Level:
             nx,ny,nz = face[0][3:6]
             # Broad flat faces can be bright at all four corners but
             # occluded behind hardware. Avoid thin strips and curved shells.
-            broad = (not self.recessed and material!='fabric' and not part[0].endswith('_stave') and batch[0][0][0][12]>0
+            broad = (not self.recessed and material!='fabric' and batch[0][0][0][12]>0
                      and all(p[3:6]==face[0][3:6] for p in face)
                      and dist(cross(sub(face[1][:3],face[0][:3]),sub(face[2][:3],face[0][:3])),(0,0,0))>.04)
             if (broad or

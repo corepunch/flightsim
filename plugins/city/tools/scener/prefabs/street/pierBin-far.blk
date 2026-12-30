@@ -1,5 +1,4 @@
 <prefab up="y" front="+z">
   <include src="../../bins.xml"/>
-  <basket-far metal="iron" paint="0.215 0.247 0.265"/>
-  <staves finish="walnut" paint="0.455 0.291 0.197"/>
+  <basket profile="22 0 26.2 68 18.5 68 18.5 20 0 20" metal="iron" paint="0.215 0.247 0.265" finish="walnut" wallPaint="0.455 0.291 0.197"/>
 </prefab>

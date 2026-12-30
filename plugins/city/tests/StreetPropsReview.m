@@ -76,7 +76,7 @@ static void CheckBake(SCNGeometry *mesh, NSMutableDictionary *finishes) {
         low=fminf(low,v);high=fmaxf(high,v);
     }
     NSCAssert(low<high,@"Missing vertex occlusion");
-    NSSet *small = [NSSet setWithArray:@[@"black",@"brass",@"cream",@"lampLens",@"glass",@"post"]];
+    NSSet *small = [NSSet setWithArray:@[@"black",@"brass",@"cream",@"lampLens",@"glass",@"post",@"enamelSlats",@"walnutSlats"]];
     for (NSInteger i=0; i<mesh.geometryElementCount; i++) {
         SCNMaterial *m = mesh.materials[i];
         NSString *name = m.name;
