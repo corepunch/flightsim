@@ -53,16 +53,16 @@ struct Asphalt {
 // the waterline. The shallow ridges of aggregate break through the film first.
 Asphalt pavement(texture2d<half> detail, float2 metres, float rough) {
     float2 grit=float2(detail.sample(stone,metres*.32f).rg)-.5f;
-    float2 pores=float2(detail.sample(stone,metres*.036f).rg)-.5f;
+    float2 pores=float2(detail.sample(stone,metres*.023f).rg)-.5f;
     float grain=grit.x+.18f*pores.x;
-    float basin=pores.y+.26f*grit.y-.105f*grain+(.52f-rough)*.78f;
-    return {grain,smoothstep(-.025f,.21f,basin),float2(grit.y+.4f*pores.x,pores.x+.6f*grit.x)};
+    float basin=pores.y+.20f*grit.y-.065f*grain+(.52f-rough)*.48f;
+    return {grain,smoothstep(.055f,.17f,basin),float2(grit.y+.4f*pores.x,pores.x+.6f*grit.x)};
 }
 // Dry bitumen has a faint sheen. In rain the hollows fill first, while
 // the roof keeps the tunnel deck dry through the portal transition.
 float wetness(Asphalt road, float rain, half shelter) {
     float exposure=rain*(1-float(shelter));
-    return mix(.075f*road.water,.28f+.72f*road.water,exposure);
+    return road.water*exposure;
 }
 vertex float4 trackShadow(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
                           constant Frame &f [[buffer(1)]]) {
@@ -102,6 +102,10 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
         float wet=wetness(road,f.atmosphere.z,in.shelter)*coverage;
         albedo*=max(.25f,1+road.grain*(.82f-.47f*wet)*coverage)*(1-.36f*wet);
         rough=mix(rough,.12f,wet);
+        // Scattered light on the aggregate between pools. Retain the dark
+        // tyre paths and let the existing lights illuminate the paint.
+        float grazing=1-saturate(dot(n,v));
+        albedo*=1+.12f*grazing*coverage*(1-wet);
     }
     float glossy=pow(saturate(dot(n,halfVector)),mix(110.f,9.f,rough));
     float3 result=albedo*(f.radiance.w+illumination)+float3(e.rgb)*material.x;
@@ -151,7 +155,9 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     float3 r=reflect(normalize(p),n);
     float wet=wetness(road,f.atmosphere.z,in.shelter);
     float grazing=1-saturate(incidence);
-    float strength=mix(.085f,.64f,wet)*(.52f+.48f*grazing*grazing)*
+    // Only the water film has a sharp reflection. A short ray suffices
+    // for the dim, broad glints from nearby lamps on exposed aggregate.
+    float strength=mix(.031f,.69f,wet)*(.49f+.51f*grazing*grazing)*
                    coverage*(1-smoothstep(35.f,68.f,distance));
     float2 offset=road.ripple*mix(float2(.010f,.039f),float2(.004f,.015f),wet);
     float reach=min(64.f,distance*4.5f);
@@ -162,7 +168,8 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     float lo=0;
     half3 hit=0;
     float confidence=0;
-    for (uint i=1;i<=14;++i) {
+    uint steps=wet>.02f ? 14 : 7;
+    for (uint i=1;i<=steps;++i) {
         float hi=float(i*(i+3))/238.f;
         float2 uv=start+dir*hi;
         if (any(uv<=0) || any(uv>=1)) break;
@@ -192,7 +199,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     }
     // Beyond the short trace, reproject the distant skyline. Reject nearby
     // silhouettes and fade smoothly to the same panorama that lit the road.
-    float environment=(1-confidence)*(1-float(in.shelter))*.52f;
+    float environment=(1-confidence)*wet*.68f;
     half3 radiance=hit*half(confidence);
     if (environment>0) {
         float3 ray=(float4(r,0)*f.view).xyz;
@@ -235,7 +242,13 @@ fragment half4 trackHighlights(Screen in [[stage_in]], constant Frame &f [[buffe
         float luminous=smoothstep(.33f,.92f,float(max(hot.r,max(hot.g,hot.b))));
         occlusion=.55f*(1-luminous)*(1-visibility)*(1-smoothstep(.86f,1.f,edge));
     }
-    return half4(bright*.042h,half(occlusion));
+    // Resolve rain haze once against the final depth, including cars and the
+    // skyline. Keep the chase camera and nearby road outside the mist.
+    float haze=max(0.f,z-18.f)*.0085f;
+    half mist=half(f.atmosphere.z*.73f*haze*haze/(1+haze*haze));
+    half3 air=weatherSky(half3(f.horizon.rgb),1)*.84h+half3(.048h,.062h,.08h);
+    half3 light=mix(bright*.042h,air,mist);
+    return half4(light,mix(half(occlusion),1.h,mist));
 }
 fragment half4 trackComposite(Screen in [[stage_in]], texture2d<half> reflections [[texture(0)]]) {
     float2 d=1.f/float2(reflections.get_width(),reflections.get_height());
