@@ -8,7 +8,23 @@ Harbor’s two patrol rigs now stand, turn, walk and stop without sampling anima
 
 The [team’s animation references](https://docs.google.com/document/d/1_i_VsEaLOJelM0E-sPA9MqIhfzmyAiybQtkoDf2VHls/edit) compare Sofia City, Volta and Ride Around SF. The first implementation uses separate stance and swing, corrective steps at low speed and a reach limit. The Harbor check tracks the accumulated XZ travel of a skinned shoe vertex during each uninterrupted flat plant and measures minimum support height separately. It excludes pivot and swing intervals from the drift measurement.
 
-Run `make -f plugins/Checks.mk locomotion` for synthetic support, cadence and IK tests. Run `games/harbor-district/tests/check.sh character-actions character-animation` with the pinned local cast and Metal for both patrol rigs and CPU/direct parity. The following design includes later milestones.
+Run `make -f plugins/Checks.mk locomotion` for state transitions, sync, masks, support, cadence and IK tests. Run `games/harbor-district/tests/check.sh character-actions character-animation` with the pinned local cast and Metal for both patrol rigs and CPU/direct parity. The following design includes later milestones.
+
+## Ground controller
+
+[EA's account of ANT in MMA](https://mcvuk.com/development-news/ea-diaries-how-we-built-mma/) describes layering controllers and state machines and applying contact corrections. The [shared flow evaluator](client/Flow.m) and [humanoid controller](client/Controller.m) implement that general approach with original data. Both patrol rigs use the same graph. No CBA reader, external motion, or EA runtime is linked to the game.
+
+`LocomotionHumanoidAdvance` consumes the resolved root once per simulation advance. The biped reports a skipped sample, reset or normal update. Reset clears stale turn and blend state. The graph processes ordered required/blocked signals and follows immediate routing nodes (conduits) with a bounded cycle check. A new transition blends from the current mixture. A change of state never resets the feet.
+
+| State | Entry and exit | Pose |
+| --- | --- | --- |
+| Idle | Enter once the feet have settled | Breathing and relaxed arms |
+| Starting | Travel begins. The first new heel contact selects walking | Lean into the approach |
+| Walking | Continue until travel stops | Counter-rotation and opposing arm swing |
+| Braking | Travel or a pivot ends. A new request can interrupt | Recover against the approach direction while the feet settle |
+| Turning | Rotate in place. Continued translation selects a moving state | Shift the arms and lead with the head |
+
+Toe release and heel strike remap the active step to arm and torso timing. A separate masked turn layer distributes rotation between the spine, chest and level head, including through walking turns. Pose evaluation runs only when needed. The lower-body solve retains the contact anchors. The paired-foot planner used by the spider has independent state and never enters this graph.
 
 ## Evidence and scope
 

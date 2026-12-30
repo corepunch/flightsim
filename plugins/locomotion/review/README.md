@@ -38,6 +38,8 @@ done
 
 Omit the view names for a trace alone. The driver requires a visible procedural pose at every tick. It writes motion.csv at 60 Hz and one 640 × 960 MP4 per selected view at 30 fps. Cyan lines trace the leg joints. Green indicates a flat shoe, blue a heel or toe pivot and yellow a free foot. The orange ring marks the landing target. Pink marks the projected body proxy and purple the weighted contact centre.
 
+The trace includes the active `motion_node` (0 idle, 1 starting, 2 walking, 3 braking, 4 turning), its current `motion_weight` and the contact-synchronized `step_phase`. A braking node can outlast the movement command while the trailing foot settles. The weight describes the controller blend. `left_load` estimates actual support sharing between shoes.
+
 | Course | Motion |
 | --- | --- |
 | patrol | Idle for 2 s, walk at 1.4 m/s, stop at 4.6 s, turn 90° at 5.9 s, return at 7 s, walk again at 7.6 s and stop at 8.9 s. |

@@ -72,6 +72,31 @@ float LocomotionSoleHeight(const float *positions, const uint16_t *soles, size_t
 // the contact weight so flight stays airborne; soles never sink below the plane.
 float LocomotionSoleOffset(float soleHeight, double contactWeight, double scale);
 
+// MARK: - Motion controllers
+
+// Each node owns an ordered span of edges. A conduit routes immediately and
+// never becomes the playing node. Masks can include destination entry tests.
+enum { LocomotionFlowMaxNodes = 64 };
+typedef struct { uint16_t first; uint8_t count; bool conduit; } LocomotionFlowNode;
+typedef struct { uint32_t required, blocked; uint8_t target; } LocomotionTransition;
+typedef struct {
+    const LocomotionFlowNode *nodes;
+    const LocomotionTransition *transitions;
+    uint16_t transitionCount;
+    uint8_t nodeCount;
+} LocomotionFlow;
+
+// No enabled route leaves the current node playing.
+uint8_t LocomotionFlowSelect(const LocomotionFlow *flow, uint8_t current, uint32_t signals);
+// Both tracks have count ordered markers including 0 and 1. Coincident
+// markers are allowed. Returns NaN on an invalid track or phase.
+float LocomotionSyncPhase(float phase, const float *source, const float *target, uint8_t count);
+// Blend scalar pose channels (for example local angles about known axes).
+// Weight and per-channel mask are in [0,1]. Apply layers in stack order.
+typedef enum { LocomotionOverride, LocomotionAdditive } LocomotionBlendMode;
+void LocomotionBlendLayer(float *pose, const float *values, const float *mask,
+                          uint16_t count, float weight, LocomotionBlendMode mode);
+
 // MARK: - Waypoints
 
 typedef struct { float seconds; bool arrived; } LocomotionStep;
@@ -216,8 +241,10 @@ static inline unsigned LocomotionBipedSupportMask(const LocomotionBipedPose *pos
 // A grounded input with no query explicitly supplies a plane at position.y.
 // Phase is in [0, 1), with the left step starting at 0 and the right at .5.
 LocomotionBipedConfig LocomotionBipedDefaults(void);
-void LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig *config,
-                           const LocomotionBipedInput *input);
+extern const float LocomotionHeelStrike;
+typedef enum { LocomotionSkipped, LocomotionReset, LocomotionAdvanced } LocomotionUpdate;
+LocomotionUpdate LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                                         const LocomotionBipedInput *input);
 LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
                                            const LocomotionBipedConfig *config);
 
@@ -235,16 +262,32 @@ typedef struct {
     float floorY;
 } LocomotionHumanoid;
 
+enum {
+    LocomotionIdle, LocomotionStarting, LocomotionWalking, LocomotionBraking,
+    LocomotionTurning, LocomotionMotionCount
+};
+typedef struct {
+    LocomotionBiped gait;
+    double breathingSeconds;
+    simd_float2 direction;
+    float weights[LocomotionMotionCount], from[LocomotionMotionCount];
+    float elapsed, turn, stepPhase;
+    uint8_t node;
+} LocomotionHumanoidMotion;
+
 // Rigid T-pose with +X left, +Y up, +Z forward and left limb at index zero.
 // Matrices are a packed array of simd_double4x4 values in parent-first order.
 bool LocomotionHumanoidInitialize(LocomotionHumanoid *humanoid, LocomotionHumanoidJoints joints,
                                   const void *bindWorld, const int16_t *parents,
                                   uint16_t jointCount, float floorY);
 
+// Advance contacts and controller signals even when the pose is culled.
+void LocomotionHumanoidAdvance(LocomotionHumanoidMotion *motion, const LocomotionBipedConfig *config,
+                              const LocomotionBipedInput *input);
 // The output uses the actor's model frame, with Y zero at the support floor.
 // Output storage must be distinct from bindWorld. Neither buffer requires alignment.
 bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *bindWorld,
-                                const int16_t *parents, const LocomotionBiped *state,
-                                double breathingSeconds, void *posedWorld);
+                                const int16_t *parents, const LocomotionHumanoidMotion *motion,
+                                void *posedWorld);
 
 #endif

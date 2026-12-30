@@ -180,43 +180,63 @@ static void LegPose(const LocomotionHumanoid *humanoid, const void *bindWorld,
 // Neither hand follows a corrected ankle or a terrain-dependent knee angle.
 typedef struct {
     simd_double3x3 spine, chest;
-    double pitch, drop, flex;
+    double pitch, drop, flex, swing, gaze;
 } BodyPose;
 
-static BodyPose WalkingPose(const LocomotionBiped *state, const LocomotionBipedPose *pose,
-                            simd_double3 velocity, double seconds) {
+static BodyPose WalkingPose(const LocomotionHumanoidMotion *controller, const LocomotionBipedPose *pose,
+                            simd_double3x3 modelFromWorld) {
+    const LocomotionBiped *state = &controller->gait;
+    const simd_double3 velocity = simd_mul(modelFromWorld, Double3(state->velocity));
     const double motion = fmin(1.25, simd_length(velocity) / 1.05);
-    const double breath = sin(Turn * .25 * seconds) * (.009 - .006 * motion);
+    const double breath = sin(Turn * .25 * controller->breathingSeconds) * (.009 - .006 * motion);
+    // Apply the push and braking reaction only above the hips. Direction
+    // belongs to the last approach, even if the actor has already stopped.
+    const float *weights = controller->weights;
+    const double step = controller->stepPhase, accent = 4 * step * (1 - step);
+    const double drive = (.07 + .05 * accent) * weights[LocomotionStarting] -
+                         .085 * weights[LocomotionBraking];
+    const simd_float2 direction = controller->direction;
+    const simd_double3 reaction = simd_mul(modelFromWorld, (simd_double3){direction.x, 0, direction.y}) * drive;
+    const double turn = controller->turn, pivot = weights[LocomotionTurning];
     // Flex slightly under load and straighten as the body crosses stance.
     const double load = 2 * state->strideSwing * state->strideSwing - .8 * motion * motion;
-    const double lean = pose->trunkLean + .026 * load + .055 * fmax(0, velocity.z - 1.05);
-    const double bank = -.024 * fmax(-1.5, fmin(1.5, velocity.x)) + .46 * state->lateralShift;
-    // Spread counter-rotation along the spine. Keep the head level while
-    // the shoulders lead the opposite hip.
+    const double lean = pose->trunkLean + .026 * load + .055 * fmax(0, velocity.z - 1.05) + reaction.z;
+    const double bank = -.024 * fmax(-1.5, fmin(1.5, velocity.x)) + .46 * state->lateralShift - reaction.x;
+    // The eyes lead the shoulders through a turn. In a straight walk the
+    // shoulders counter-rotate against the pelvis with each step.
     const double twist = -.088 * state->strideSwing - pose->pelvisYaw;
+    enum { Bank, SpineYaw, ChestYaw, HeadYaw, Channels };
+    float angles[Channels] = {bank, .45 * twist, .55 * twist, 0};
+    // A turn is an independent layer while walking or pivoting in place.
+    // The mask distributes the lead across the spine, chest and level head.
+    static const float mask[Channels] = {1, .45f, .55f, 1};
+    const float lead[Channels] = {-.055 * turn * motion, .14 * turn, .14 * turn, .28 * turn};
+    LocomotionBlendLayer(angles, lead, mask, Channels, 1, LocomotionAdditive);
     return (BodyPose){
-        .spine = simd_mul(Rotation(bank, Forward),
-            simd_mul(Rotation(.45 * twist, Up), Rotation(lean + breath, AxisX))),
-        .chest = simd_mul(Rotation(.55 * twist, Up), Rotation(-.45 * lean, AxisX)),
+        .spine = simd_mul(Rotation(angles[Bank], Forward),
+            simd_mul(Rotation(angles[SpineYaw], Up), Rotation(lean + breath, AxisX))),
+        .chest = simd_mul(Rotation(angles[ChestYaw], Up), Rotation(-.45 * lean, AxisX)),
         .pitch = .035 - .008 * motion,
-        .drop = 1.425 - .046 * motion,
-        .flex = -.25 - .15 * motion,
+        .drop = 1.425 - .046 * motion - .075 * pivot,
+        .flex = -.25 - .15 * motion - .10 * pivot,
+        .swing = state->strideSwing + .32 * pivot * turn * (.5 + .5 * accent),
+        .gaze = angles[HeadYaw],
     };
 }
 
 bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *bindWorld,
-                                const int16_t *parents, const LocomotionBiped *state,
-                                double breathingSeconds, void *posedWorld) {
-    if (!humanoid || !humanoid->jointCount || !bindWorld || !parents || !state ||
-        !posedWorld || bindWorld == posedWorld || !isfinite(breathingSeconds)) return false;
+                                const int16_t *parents, const LocomotionHumanoidMotion *motion,
+                                void *posedWorld) {
+    if (!humanoid || !humanoid->jointCount || !bindWorld || !parents || !motion ||
+        !posedWorld || bindWorld == posedWorld || !isfinite(motion->breathingSeconds)) return false;
+    const LocomotionBiped *state = &motion->gait;
     const LocomotionBipedPose pose = LocomotionBipedEvaluate(state, &humanoid->config);
     if (!pose.valid) return false;
 
     const LocomotionHumanoidJoints joints = humanoid->joints;
     const simd_double3x3 modelFromWorld = Rotation(-state->yaw, Up);
     const simd_double3 pelvisOffset = simd_mul(modelFromWorld, Double3(pose.pelvisOffset));
-    const simd_double3 velocity = simd_mul(modelFromWorld, Double3(state->velocity));
-    const BodyPose body = WalkingPose(state, &pose, velocity, breathingSeconds);
+    const BodyPose body = WalkingPose(motion, &pose, modelFromWorld);
     simd_double4x4 legs[LocomotionBipedFeet][3];
     for (int side = 0; side < LocomotionBipedFeet; ++side)
         LegPose(humanoid, bindWorld, state, &pose, modelFromWorld, side, legs[side]);
@@ -240,12 +260,12 @@ bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *
         }
         if (joint == joints.spine) basis = simd_mul(body.spine, basis);
         if (joint == joints.chest) basis = simd_mul(body.chest, basis);
-        if (joint == joints.head) basis = bindBasis;
+        if (joint == joints.head) basis = simd_mul(Rotation(body.gaze, Up), bindBasis);
 
         simd_double4x4 model = Transform(basis, position);
         for (int side = 0; side < LocomotionBipedFeet; ++side) {
             const double sign = side == 0 ? 1 : -1;
-            const double wave = sign * state->strideSwing;
+            const double wave = sign * body.swing;
             const double armPitch = body.pitch - .29 * wave;
             const double armDrop = -sign * (body.drop + .068 * wave);
             if (joint == joints.upperArm[side]) {

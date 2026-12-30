@@ -8,6 +8,33 @@ static void CheckTiming(void) {
     assert(rate == 1.5f);
 }
 
+static void CheckFlow(void) {
+    const LocomotionFlowNode nodes[] = {{0,2,false}, {2,2,true}, {4,1,true}, {0,0,false}, {0,0,false}};
+    const LocomotionTransition edges[] = {{1,2,1}, {4,0,3}, {0,0,2}, {8,0,4}, {0,0,1}};
+    const LocomotionFlow flow = {nodes, edges, 5, 5};
+    assert(LocomotionFlowSelect(&flow, 0, 0) == 0);
+    assert(LocomotionFlowSelect(&flow, 0, 1) == 0); // Closed conduit loop
+    assert(LocomotionFlowSelect(&flow, 0, 5) == 3); // Fall through a dead end
+    assert(LocomotionFlowSelect(&flow, 0, 13) == 4); // First match wins
+    assert(LocomotionFlowSelect(&flow, 0, 15) == 3);
+    assert(LocomotionFlowSelect(&flow, 3, 15) == 3);
+
+    const float a[] = {0,.2f,.2f,.6f,1}, b[] = {0,.1f,.3f,.5f,1};
+    assert(LocomotionSyncPhase(.2f,a,b,5) == .3f);
+    assert(fabsf(LocomotionSyncPhase(.4f,a,b,5)-.4f) < .00001f);
+    assert(LocomotionSyncPhase(.2f,b,a,5) == .2f);
+    assert(LocomotionSyncPhase(0,a,b,5) == 0 && LocomotionSyncPhase(1,a,b,5) == 1);
+    assert(isnan(LocomotionSyncPhase(-1,a,b,5)) && isnan(LocomotionSyncPhase(NAN,a,b,5)));
+    assert(isnan(LocomotionSyncPhase(.1f,a,(float[]){0,.3f,.2f,.9f,1},5)));
+
+    float pose[] = {2,2,2};
+    const float values[] = {4,4,4}, mask[] = {0,.5f,1};
+    LocomotionBlendLayer(pose,values,mask,3,.5f,LocomotionOverride);
+    assert(pose[0] == 2 && pose[1] == 2.5f && pose[2] == 3);
+    LocomotionBlendLayer(pose,values,mask,3,1,LocomotionAdditive);
+    assert(pose[0] == 2 && pose[1] == 4.5f && pose[2] == 7);
+}
+
 static void CheckWaypoints(void) {
     simd_float3 point = {0}, corner = {2,0,0}, end = {2,1,0};
     float budget = 1.25f;
@@ -91,6 +118,38 @@ static LocomotionBipedConfig BipedFixture(void) {
     config.pelvisPivot = (simd_float3){0, .99f, 0};
     config.pelvisYaw = .045f;
     return config;
+}
+
+static void CheckController(int rate) {
+    const LocomotionBipedConfig config = BipedFixture();
+    LocomotionHumanoidMotion motion = {0};
+    LocomotionBipedInput input = {.grounded=true, .dt=1.f/rate};
+    LocomotionHumanoidAdvance(&motion,&config,&input);
+    assert(motion.node == LocomotionIdle && motion.weights[LocomotionIdle] == 1);
+    for (int i=0; i<rate*4; ++i) {
+        if (i<rate) input.position.z += input.dt;
+        if (i>=2*rate && i<3*rate) input.yaw += input.dt * 2;
+        LocomotionHumanoidAdvance(&motion,&config,&input);
+        float weight = 0;
+        for (int j=0; j<LocomotionMotionCount; ++j) weight += motion.weights[j];
+        assert(fabsf(weight-1) < .00001f && motion.stepPhase >= 0 && motion.stepPhase <= 1);
+        if (i<rate) assert(motion.node == (motion.gait.contactSequence ? LocomotionWalking : LocomotionStarting));
+        if (i==rate) assert(motion.node == LocomotionBraking && motion.direction.y > .99f);
+        if (i==2*rate-1) assert(motion.node == LocomotionIdle);
+        if (i>=2*rate && i<3*rate) assert(motion.node == LocomotionTurning && motion.turn > 0);
+    }
+    assert(motion.node == LocomotionIdle && motion.weights[LocomotionIdle] == 1);
+    // Interrupt a blend on the next frame, keeping the in-flight mixture.
+    input.position.x += input.dt;
+    LocomotionHumanoidAdvance(&motion,&config,&input);
+    const float prior = motion.weights[LocomotionStarting];
+    input.yaw -= input.dt;
+    LocomotionHumanoidAdvance(&motion,&config,&input);
+    assert(motion.node == LocomotionTurning && motion.from[LocomotionStarting] == prior);
+    assert(motion.weights[LocomotionStarting] > 0 && motion.weights[LocomotionStarting] < prior);
+    input.position.x += 10;
+    LocomotionHumanoidAdvance(&motion,&config,&input);
+    assert(motion.weights[LocomotionIdle] == 1 && motion.turn == 0 && motion.stepPhase == 0);
 }
 
 typedef struct { int calls; uint64_t id; float height; } FixtureFloor;
@@ -325,6 +384,10 @@ static void CheckTerrainBalance(const char *course, int rate, int lead) {
 
 int main(void) {
     CheckTiming();
+    CheckFlow();
+    CheckController(30);
+    CheckController(60);
+    CheckController(120);
     CheckWaypoints();
     CheckPairedGait();
     CheckAnalyticLeg();

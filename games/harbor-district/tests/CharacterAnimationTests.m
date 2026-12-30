@@ -465,7 +465,14 @@ static simd_float3 Vertex(SCNGeometrySource *source, NSUInteger index) {
     return (simd_float3){point[0],point[1],point[2]};
 }
 
-static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, float speed) {
+static simd_double4x4 JointMatrix(NSData *pose, NSUInteger index) {
+    simd_double4x4 joint;
+    HCheck(index < pose.length / sizeof(joint));
+    memcpy(&joint, (const uint8_t *)pose.bytes + index * sizeof(joint), sizeof(joint));
+    return joint;
+}
+
+static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, float speed, NSUInteger head) {
     id<HCharacterVisual> actor = [library characterWithIdentity:role appearance:role clothVariant:0];
     HCheck(actor.node && [actor.animationReceipt[@"procedural"] boolValue]);
     HPerson *person = [[HPerson alloc] initWithID:role position:(simd_float2){35,70} yaw:0 appearance:@"player"];
@@ -474,6 +481,7 @@ static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, fl
     simd_float2 previous[2] = {0};
     unsigned lastMask = 0;
     int steps = 0, turns = 0;
+    unsigned motionNodes = 0;
     NSData *idle = nil;
     for (int tick=0; tick<=126; ++tick) @autoreleasepool {
         person.speed = tick>=12 && tick<51 ? speed : 0;
@@ -483,9 +491,23 @@ static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, fl
         HCheck([actor playAction:action identity:role player:YES deltaTime:1.f/30]);
         NSDictionary *receipt = actor.animationReceipt;
         HCheck([receipt[@"procedural"] boolValue] && ![receipt[@"transitioning"] boolValue]);
+        const unsigned node = [receipt[@"motionNode"] unsignedIntValue];
+        HCheck(node < LocomotionMotionCount);
+        motionNodes |= 1u << node;
+        const double blend = [receipt[@"motionWeight"] doubleValue], phase = [receipt[@"stepPhase"] doubleValue];
+        HCheck(blend >= 0 && blend <= 1 && phase >= 0 && phase <= 1);
+        if (tick<12 || tick==77 || tick==126) HCheck(node==LocomotionIdle);
+        if (tick>=78 && tick<93) HCheck(node==LocomotionTurning);
         HCheck([receipt[@"semantic"] isEqual:person.speed ? @"walk" : @"idle"]);
         if (!tick) idle = receipt[@"worldPose"];
         if (tick==10) HCheck(![idle isEqual:receipt[@"worldPose"]]);
+        if (tick==89 || tick==126) {
+            // Read the evaluated head rotation, independently of controller weights.
+            simd_double4x4 rest = JointMatrix(idle,head), now = JointMatrix(receipt[@"worldPose"],head);
+            double lead = 0;
+            for (int i=0; i<3; ++i) lead += now.columns[i].x * rest.columns[i].z;
+            HCheck(tick==89 ? lead < -.18 : fabs(lead) < .001);
+        }
         unsigned mask = [receipt[@"plantedMask"] unsignedIntValue];
         LocomotionBipedPose gait;
         simd_float3 landing;
@@ -520,19 +542,18 @@ static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, fl
     fprintf(stderr,"%s %.1f m/s: %d walk/stop and %d turn contacts, max drift %.2f mm, penetration %.2f mm\n",
             role.UTF8String,speed,steps,turns,1000*worst,1000*penetration);
     HCheck(steps>=3 && turns>=2 && worst<.005f && penetration<.005f);
+    HCheck(motionNodes == (1u << LocomotionMotionCount)-1);
     person.speed = 4;
     HCheck([actor playAction:HCharacterActionForActor(person) identity:role player:YES deltaTime:.1f]);
     HCheck(![actor.animationReceipt[@"procedural"] boolValue]);
     person.speed = 0;
     HCheck([actor playAction:HCharacterActionForActor(person) identity:role player:YES deltaTime:.2f]);
     HCheck([actor.animationReceipt[@"procedural"] boolValue] && !actor.footContacts);
+    HCheck([actor.animationReceipt[@"motionNode"] unsignedIntValue] == LocomotionIdle);
 }
 
 static double JointForward(NSData *pose, NSUInteger index) {
-    simd_double4x4 joint;
-    HCheck(index < pose.length / sizeof(joint));
-    memcpy(&joint, (const uint8_t *)pose.bytes + index * sizeof(joint), sizeof(joint));
-    return joint.columns[3].z;
+    return JointMatrix(pose,index).columns[3].z;
 }
 
 // Follow the same shoe vertices throughout a walk. A low vertex somewhere
@@ -663,8 +684,9 @@ void HCheckCharacterAnimation(void) {
     for (NSString *role in @[@"patrol-male", @"patrol-female"]) {
         SkeletalLocalCharacter *rig = [rigs characterForAppearance:role variant:0 identity:role presented:NO];
         CheckPatrolTransfer(library, role, rig.posedJointNames);
-        CheckPatrolGait(library, role, 1.4f);
-        CheckPatrolGait(library, role, 2.4f);
+        const NSUInteger head = [rig.posedJointNames indexOfObject:@"Head"];
+        CheckPatrolGait(library, role, 1.4f, head);
+        CheckPatrolGait(library, role, 2.4f, head);
     }
     id<HCharacterVisual> player = [library characterWithIdentity:@"animation-player" appearance:@"player" clothVariant:0];
     HCheck(player && player.node && player.presentationHeight > 0);
