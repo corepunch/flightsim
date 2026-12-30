@@ -63,6 +63,14 @@
       "exclude": [],
       "provenance": {"fallback": "Original Arcline signage art; see resources/texture-sets/ts_meridian_signs/README.md for provenance."}
     },
+    "ts_race_surfaces": {
+      "kind": "surface-library",
+      "source": "resources/texture-sets/ts_race_surfaces",
+      "mount": "RaceSurfaces",
+      "include": ["asphalt.png", "ember.png", "cryo.png", "acid.png", "trim.png"],
+      "exclude": [],
+      "provenance": {"fallback": "Original ImageGen road and edge art. See resources/texture-sets/ts_race_surfaces/README.md."}
+    },
     "ts_people_civilian": {
       "kind": "character-sources",
       "recipe": "people-atlas.json",

@@ -20,7 +20,7 @@ class TextureSets(unittest.TestCase):
         for g, expected in {
             'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky'},
             'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
-            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels','ts_meridian_facades','ts_meridian_signs'}
+            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels','ts_meridian_facades','ts_meridian_signs','ts_race_surfaces'}
         }.items():
             self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
         self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
@@ -40,6 +40,16 @@ class TextureSets(unittest.TestCase):
         from PIL import Image
         assets = ts.files(self.catalog['ts_meridian_facades'])
         self.assertEqual(set(assets), {'indigo.png', 'bronze.png', 'service.png'})
+        for path in assets.values():
+            with Image.open(path) as image:
+                self.assertEqual((image.size, image.mode), ((256, 256), 'RGB'))
+                image.verify()
+
+    def test_race_surfaces(self):
+        from PIL import Image
+        assets = ts.files(self.catalog['ts_race_surfaces'])
+        self.assertEqual(set(assets), {'asphalt.png', 'ember.png', 'cryo.png', 'acid.png', 'trim.png'})
+        self.assertEqual(len({digest(p) for p in assets.values()}), len(assets))
         for path in assets.values():
             with Image.open(path) as image:
                 self.assertEqual((image.size, image.mode), ((256, 256), 'RGB'))

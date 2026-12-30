@@ -295,22 +295,22 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     }
     return mesh;
 }
-+ (TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path {
++ (TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path surfaces:(TrackSurfaceBaker *)surfaces {
     TrackTheme theme = path.definition.theme;
     uint64_t seed = path.definition.seed;
     if (slot < CourseWallSlot) {
-        return [ProceduralTextures deck:(DeckPattern)slot theme:theme seed:seed + slot];
+        return [surfaces deck:(DeckPattern)slot apron:slot == DeckPatternStart];
     }
     if (slot < CourseGutterSlot) {
         WallPattern pattern = (WallPattern)(slot - CourseWallSlot);
         NSString *label = pattern == WallPatternLabel
             ? [NSString stringWithFormat:@"%@  //  MAGLOCK ZONE", path.definition.name.uppercaseString]
             : @"";
-        return [ProceduralTextures wall:pattern theme:theme seed:seed + 40 + (uint64_t)pattern label:label];
+        return [surfaces wall:pattern label:label];
     }
     switch (slot) {
     case CourseGutterSlot:
-        return theme.compactSurfaces ? [ProceduralTextures kerbTheme:theme] : nil;
+        return theme.compactSurfaces ? [surfaces kerb] : nil;
     case CourseHullSlot:
         return CourseHullTexture(theme, seed);
     case CourseBellySlot:
@@ -320,7 +320,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     case CourseTunnelLightSlot:
         return [ProceduralTextures tunnelLightTheme:theme seed:seed + 63];
     case CourseApronBoostSlot:
-        return [ProceduralTextures apronBoostTheme:theme seed:seed + DeckPatternBoost];
+        return [surfaces deck:DeckPatternBoost apron:YES];
     default:
         return nil;
     }
@@ -330,6 +330,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     TrackTheme theme = path.definition.theme;
     static NSString *const names[] = {@"hull", @"belly", @"tunnel-wall", @"tunnel-light", @"apron-boost"};
     static const CGFloat glows[] = {1, 1.6, 2.2, 3.2, 3.2};
+    TrackSurfaceBaker *surfaces = [[TrackSurfaceBaker alloc] initWithTrack:path.definition];
     SCNGeometry *geometry = [mesh geometryWithMaterialForSlot:^SCNMaterial *(NSInteger slot) {
         if (slot == CourseGutterSlot && !theme.compactSurfaces) {
             SCNMaterial *gutter = [SCNMaterial material];
@@ -354,7 +355,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
             name = names[slot - CourseHullSlot];
             glow = glows[slot - CourseHullSlot];
         }
-        SCNMaterial *material = [[self courseTexture:slot path:path] materialName:name
+        SCNMaterial *material = [[self courseTexture:slot path:path surfaces:surfaces] materialName:name
                                                                          tile:simd_make_float2(1, 1)
                                                                          glow:glow];
         if (slot < CourseWallSlot || slot == CourseApronBoostSlot) ReflectRails(material, theme);

@@ -126,6 +126,8 @@ typedef struct {
 @property(nonatomic, copy, nullable) NSData *enclosures;
 // Authored TracksideSpan[] replaces the ambient city. Nil keeps the generated skyline and ground.
 @property(nonatomic, copy, nullable) NSData *tracksideSpans;
+// Optional 256-square road tile with a sibling trim.png for kerbs and walls.
+@property(nonatomic, copy, nullable) NSString *asphaltImage;
 // Optional bundle-relative PNGs for the two upper walls and the service base, in that order.
 @property(nonatomic, copy, nullable) NSArray<NSString *> *facadeImages;
 // Optional bundle directory with boards, sponsors, gantry and digit atlases.
