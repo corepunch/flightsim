@@ -739,9 +739,26 @@ static int HSeatCompare(const void *a,const void *b) {
     // entering the fog. Story and parked cars keep their simulation state.
     float limit=_district.viewDistance+20;
     NSArray<HCar *> *fleet=HReviewSkip(HReviewCars) ? nil : world.cars;
+    HCar *lampDriver=world.currentCar;
+    HCarModel *incoming=nil;
+    float soonest=.25f;
     for (HCar *car in fleet) {
         float reach=car.flow?fminf(205,limit):limit;
-        if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
+        simd_float2 offset=car.position-eye.xz;
+        float distance2=simd_length_squared(offset);
+        if (distance2>=reach*reach && car!=lampDriver) {
+            // Predict the next moving car crossing the streaming boundary.
+            // Do not mount it or change its visibility until the real crossing.
+            if (_native && car.flow && distance2<(reach+8)*(reach+8)) {
+                float distance=sqrtf(distance2);
+                float approach=-simd_dot(offset,HForward(car.yaw))*car.speed/distance;
+                if (approach>0 && distance-reach<soonest*approach) {
+                    soonest=(distance-reach)/approach;
+                    incoming=car.model;
+                }
+            }
+            continue;
+        }
         [cars addObject:car];
         [carIDs addObject:car.identifier];
     }
@@ -751,7 +768,6 @@ static int HSeatCompare(const void *a,const void *b) {
         [_vehicles removeObjectForKey:identifier];
     }
     [_debris update:dt];
-    HCar *lampDriver=world.currentCar;
     if (!_floorPans) _floorPans=[NSMutableData data];
     _floorPans.length=cars.count*sizeof(LCShadePan);
     LCShadePan *pans=_floorPans.mutableBytes;
@@ -787,6 +803,7 @@ static int HSeatCompare(const void *a,const void *b) {
             pans[panCount++]=(LCShadePan){vehicle.bodyPose,floor.center,floor.extent};
         }
     }
+    if (_native) [_vehicleArt prefetchMetal:incoming];
     _floorPans.length=panCount*sizeof(LCShadePan);
     [_district updateCamera:_camera viewport:viewport time:world.elapsed floorPans:_floorPans];
     HCharacterFrame frame = CharacterFrame(_streetCamera,fov,viewport,_district.shadowDirection,dt);

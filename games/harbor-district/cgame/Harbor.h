@@ -745,6 +745,7 @@ FOUNDATION_EXPORT id _Nullable HVehicleTransitSignImage(NSString *text, BOOL sid
 - (void)applyNightLighting:(float)amount;
 - (HVehicleArt *)required:(HCarModel *)model;
 - (HVehicleArt *)requiredMetal:(HCarModel *)model;
+- (void)prefetchMetal:(nullable HCarModel *)model;
 - (nullable HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error;
 @end
 
