@@ -13,7 +13,12 @@ NS_ASSUME_NONNULL_BEGIN
 // MARK: - Track World
 
 // The circuit and its surrounding city attach as one replaceable world.
-@interface RaceTrackWorld : NSObject <WorldRenderer>
+@protocol TrackWorldRenderer <WorldRenderer>
+@property(nonatomic, readonly, nullable) SCNMaterial *startSignal;
+@end
+
+@interface RaceTrackWorld : NSObject <TrackWorldRenderer>
+@property(nonatomic, readonly, nullable) SCNMaterial *startSignal;
 @property(nonatomic, readonly) SCNNode *node;
 - (instancetype)initWithTrack:(TrackPath *)track;
 @end
@@ -71,7 +76,7 @@ typedef struct {
 
 // Builds the city around a sampled track.
 @interface CityScenery : NSObject
-+ (SCNNode *)buildPath:(TrackPath *)path lampPairs:(nullable NSMutableData *)pairs;
++ (SCNNode *)buildPath:(TrackPath *)path lampPairs:(nullable NSMutableData *)pairs startSignal:(nullable SCNMaterial *)signal;
 @end
 
 // MARK: - Stencil shadows
@@ -90,7 +95,7 @@ static const MTLPixelFormat TrackShadowFormat = MTLPixelFormatDepth32Float_Stenc
 
 // MARK: - Metal course
 // The native course and its resolve share depth with the scene-managed racers.
-@protocol TrackCourseRenderer <WorldRenderer>
+@protocol TrackCourseRenderer <TrackWorldRenderer>
 - (void)registerHull:(MeshShadowHull *)hull node:(SCNNode *)node;
 - (void)beginRaceWithRain:(float)intensity;
 - (void)advanceRain:(float)dt track:(TrackPath *)track sections:(const TrackSection *)sections distance:(float)s;

@@ -10,7 +10,8 @@
     if ((self=[super init])) {
         _node=[SCNNode node];
         [_node addChildNode:[TrackMeshBuilder sceneryNodeForPath:track]];
-        [_node addChildNode:[CityScenery buildPath:track lampPairs:nil]];
+        if (track.definition.signDirectory) _startSignal = [SCNMaterial material];
+        [_node addChildNode:[CityScenery buildPath:track lampPairs:nil startSignal:_startSignal]];
     }
     return self;
 }

@@ -1,1 +1,1 @@
-{"title":"Arcline","mode":"local","presentation":{"metalWorld":true},"packages":["vehicle","mesh","procedural","tracks","capture"],"locales":["en"],"platforms":["ios","tvos"],"textureSets":["ts_vehicle_wheels","ts_meridian_facades"]}
+{"title":"Arcline","mode":"local","presentation":{"metalWorld":true},"packages":["vehicle","mesh","procedural","tracks","capture"],"locales":["en"],"platforms":["ios","tvos"],"textureSets":["ts_vehicle_wheels","ts_meridian_facades","ts_meridian_signs"]}

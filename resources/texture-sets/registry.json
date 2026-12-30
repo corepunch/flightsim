@@ -55,6 +55,14 @@
       "exclude": [],
       "provenance": {"fallback": "Original Arcline facade art; see resources/texture-sets/ts_meridian_facades/README.md for provenance."}
     },
+    "ts_meridian_signs": {
+      "kind": "surface-library",
+      "source": "resources/texture-sets/ts_meridian_signs",
+      "mount": "MeridianSigns",
+      "include": ["boards.png", "sponsors.png", "gantry.png", "digits.png"],
+      "exclude": [],
+      "provenance": {"fallback": "Original Arcline signage art; see resources/texture-sets/ts_meridian_signs/README.md for provenance."}
+    },
     "ts_people_civilian": {
       "kind": "character-sources",
       "recipe": "people-atlas.json",
