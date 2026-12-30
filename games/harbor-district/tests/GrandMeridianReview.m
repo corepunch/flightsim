@@ -10,6 +10,10 @@
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
 #import "../../../plugins/mesh/MeshPickableAttributes.h"
+#import "../../../sources/render/ReviewModels.h"
+#import "SkeletalLocalCharacterPack.h"
+#import <CommonCrypto/CommonDigest.h>
+#import <mach/mach.h>
 
 #define Field(out,expr) do { __auto_type field=(expr); [out appendBytes:&field length:sizeof(field)]; } while(0)
 static void String(NSMutableData *out,NSString *string) {
@@ -126,24 +130,26 @@ static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientD
     HCheck(ReviewPass.colorAttachments[0].texture&&ReviewPass.depthAttachment.texture);
     ResidentStages=[NSMutableDictionary dictionary];
 }
+static double CompleteFrame(HSession *session,SCNRenderer *renderer) {
+    id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
+    [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
+               commandBuffer:commands passDescriptor:ReviewPass];
+    if(DisplayHUD){
+        id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
+        HCheck(!renderer.overlaySKScene && !session.hud && [session.hudController isKindOfClass:HPolygonHUD.class]);
+        HCheck([DisplayHUD encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:output]);
+        HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
+    }
+    [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
+    return (commands.GPUEndTime-commands.GPUStartTime)*1000;
+}
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
     // Same native SceneKit device, real command-buffer draws, reused targets,
     // explicit completion. No snapshot, image readback, conversion or PNG.
     BOOL firstView=StartupMode && !ResidentStages[@"01-first-completed-frame"];
     if (firstView) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
-        @autoreleasepool {
-            id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
-            [renderer renderAtTime:session.world.elapsed viewport:CGRectMake(0,0,ReviewSize.width,ReviewSize.height)
-                       commandBuffer:commands passDescriptor:ReviewPass];
-            if(DisplayHUD){
-                id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
-                HCheck(!renderer.overlaySKScene && !session.hud && [session.hudController isKindOfClass:HPolygonHUD.class]);
-                HCheck([DisplayHUD encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:output]);
-                HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
-            }
-            [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
-        }
+        @autoreleasepool { CompleteFrame(session,renderer); }
         if (firstView && !frame) SampleStartup(@"01-first-completed-frame");
     }
     if (StartupMode) SampleStartup(name);
@@ -340,6 +346,134 @@ static void CheckIndoorCamera(ReviewedWorldScene *world,SCNNode *cam,NSUInteger 
     HCheck(world.delivered>earlier && world.lastProvider==world.renderer);
     HCheck(CGSizeEqualToSize(world.lastViewport,ReviewSize) && simd_distance(world.lastEye,cam.simdWorldPosition)<1e-5f);
 }
+
+// MARK: - Actor presentation cost
+
+// Keep the census outside all measured frames. Accessing SceneKit materials
+// or looking up model trees may instantiate otherwise lazy objects.
+static NSDictionary *ActorCensus(NSDictionary *views,BOOL vehicles) {
+    NSHashTable *geometry=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    NSHashTable *materials=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    __block NSUInteger nodes=0,meshNodes=0;
+    NSUInteger mounted=0,near=0;
+    for (id view in views.allValues) @autoreleasepool {
+        SCNNode *root=[view valueForKey:@"root"];
+        if (vehicles) {
+            if (![view valueForKey:@"mounted"]) continue;
+            SCNNode *detail=[root childNodeWithName:@"Vehicle:near" recursively:NO];
+            HCheck(detail);
+            near+=!detail.hidden;
+        } else if (![[view valueForKey:@"hasRig"] boolValue]) continue;
+        mounted++;
+        [root enumerateHierarchyUsingBlock:^(SCNNode *node,BOOL *stop) {
+            nodes++;
+            if (!node.geometry) return;
+            meshNodes++;
+            [geometry addObject:node.geometry];
+            for (SCNMaterial *material in node.geometry.materials) [materials addObject:material];
+        }];
+    }
+    return @{@"views":@(views.count),@"mounted":@(mounted),@"near":@(near),@"nodes":@(nodes),
+             @"meshNodes":@(meshNodes),@"geometries":@(geometry.count),@"materials":@(materials.count)};
+}
+
+static NSData *ActorDigest(NSData *data) {
+    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes,(CC_LONG)data.length,hash);
+    return [NSData dataWithBytes:hash length:sizeof(hash)];
+}
+
+// Measure common cast ownership in a separate process. Even a player-only
+// scene uses the validated profiles and animation library.
+static void CharacterLibraryCost(NSURL *out) {
+    HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
+    ResidentStages=[NSMutableDictionary dictionary];
+    ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
+    ReviewDevice=MTLCreateSystemDefaultDevice();
+    ReviewQueue=[ReviewDevice newCommandQueue];
+    HCheck(ReviewQueue);
+    SampleStartup(@"before");
+    __weak HCharacterVisualLibrary *owner;
+    @autoreleasepool {
+        HCharacterVisualLibrary *library;
+        @autoreleasepool {
+            NSError *error=nil;
+            library=[[HCharacterVisualLibrary alloc] initWithError:&error];
+            HCheck(library && !error);
+        }
+        owner=library;
+        SampleStartup(@"loaded");
+        @autoreleasepool { HCheck([library prepareForCommandQueue:ReviewQueue]); }
+        SampleStartup(@"prepared");
+        SkeletalLocalPack *pack=[library valueForKey:@"pack"];
+        ResidentStages[@"influenceBytes"]=@(pack.retainedSkinInfluenceBytes);
+        ResidentStages[@"manifestSHA256"]=HCharacterRoster.shared.manifestSHA256;
+    }
+    HCheck(!owner);
+    SampleStartup(@"released");
+    SaveResidentStages();
+}
+
+static void ActorTurn(HSession *session,SCNRenderer *renderer) {
+    enum { frames=120 };
+    struct { uint64_t phys,heap,metal; double tick,drawGPU,frame; } samples[frames];
+    simd_float4x4 camera[frames];
+    HRenderer *active=[session valueForKey:@"renderer"];
+    HWorld *world=session.world;
+    NSDictionary *seats=[active valueForKey:@"occupants"];
+    NSUInteger peakSeats=seats.count;
+    @autoreleasepool { ResidentStages[@"initialState"]=ActorDigest(Trace(world)); }
+    float yaw=world.cameraYaw;
+    // Relative look is real input. Keep traffic, pedestrians, the player
+    // and HUD ticking while turning back to the original heading.
+    for (int i=0;i<frames;i++) {
+        double start=CACurrentMediaTime();
+        @autoreleasepool {
+            [session tick:1.f/60 input:(HarborInput){.lookDelta={2*M_PI/frames,0}} viewport:ReviewSize];
+            [SCNTransaction flush];
+            samples[i].tick=(CACurrentMediaTime()-start)*1000;
+            samples[i].drawGPU=CompleteFrame(session,renderer);
+        }
+        samples[i].frame=(CACurrentMediaTime()-start)*1000;
+        HReviewMemory memory=HReviewProcessMemory();
+        samples[i].phys=memory.physical;
+        samples[i].heap=memory.live;
+        samples[i].metal=ReviewDevice.currentAllocatedSize;
+        camera[i]=active.camera.simdTransform;
+        peakSeats=MAX(peakSeats,seats.count);
+    }
+    HCheck(fabsf(HShortAngle(world.cameraYaw-yaw))<.001f);
+    SampleStartup(@"turn-360");
+    task_vm_info_data_t vm={0};
+    mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+    HCheck(task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS && count>=TASK_VM_INFO_REV3_COUNT);
+    ResidentStages[@"highWaterBytes"]=@(vm.ledger_phys_footprint_peak);
+    ResidentStages[@"finalState"]=ActorDigest(Trace(world));
+    ResidentStages[@"cameraPath"]=ActorDigest([NSData dataWithBytes:camera length:sizeof(camera)]);
+    NSMutableArray *series=[NSMutableArray arrayWithCapacity:frames];
+    for (int i=0;i<frames;i++) {
+        [series addObject:@[@(samples[i].phys),@(samples[i].heap),@(samples[i].metal),
+                            @(samples[i].tick),@(samples[i].drawGPU),@(samples[i].frame)]];
+    }
+    ResidentStages[@"actorFrames"]=series;
+    NSDictionary *vehicles=[active valueForKey:@"vehicles"];
+    NSUInteger traffic=0,moving=0;
+    for (HCar *car in world.cars) if (vehicles[car.identifier]) {
+        traffic+=car.flow!=nil;
+        moving+=fabsf(car.speed)>.01f;
+    }
+    NSDictionary *cars=ActorCensus(vehicles,YES);
+    NSDictionary *people=ActorCensus([active valueForKey:@"people"],NO);
+    NSDictionary *occupants=ActorCensus(seats,NO);
+    HCheck([cars[@"mounted"] unsignedIntegerValue]==vehicles.count);
+    HCheck(!HReviewSkip(HReviewCars) || !vehicles.count);
+    HCheck(!HReviewSkip(HReviewPeople) || ![people[@"views"] unsignedIntegerValue]);
+    HCheck(!HReviewSkip(HReviewPeople) || !peakSeats);
+    ResidentStages[@"actors"]=@{@"cars":cars,@"people":people,@"occupants":occupants,
+                                @"traffic":@(traffic),@"moving":@(moving),@"peakOccupants":@(peakSeats)};
+    ResidentStages[@"device"]=ReviewDevice.name;
+}
+
 static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autoreleasepool {
     if(argc==4){
         ResidentMode=YES;
@@ -429,17 +563,22 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         ResidentStages[@"scenario"]=@{@"width":@(ReviewSize.width),@"height":@(ReviewSize.height),
                                       @"cars":@(w.cars.count),@"npcs":@(w.npcs.count)};
         if (owners) {
-            // Same spawn and frozen simulation as the first draw. Keep the
-            // original camera transform for the exact return at 360 degrees.
-            HCheck(w.cars.count==330 && w.npcs.count==121 && [ResidentStages[@"cityView"][@"castsShadow"] boolValue]);
-            simd_float4x4 initial=cam.simdTransform;
-            for (int step=1;step<=4;step++) @autoreleasepool {
-                simd_float4x4 pose=initial;
-                if (step<4) pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(step*(float)M_PI_2,(simd_float3){0,1,0})));
-                NSString *stage=[NSString stringWithFormat:@"turn-%d",90*step];
-                ShotAtPose(session,presentation,renderer,out,stage,&pose);
-                HCheck(simd_equal(cam.simdTransform.columns[3],initial.columns[3]));
-                HCheck(simd_distance(cam.simdTransform.columns[2],pose.columns[2])<1e-5f);
+            HCheck([ResidentStages[@"cityView"][@"castsShadow"] boolValue]);
+            if (!strcmp(argv[3],"--actor-cost")) {
+                @autoreleasepool { ActorTurn(session,renderer); }
+            } else {
+                // Same spawn and frozen simulation as the first draw. Keep the
+                // original camera transform for the exact return at 360 degrees.
+                HCheck(w.cars.count==330 && w.npcs.count==121);
+                simd_float4x4 initial=cam.simdTransform;
+                for (int step=1;step<=4;step++) @autoreleasepool {
+                    simd_float4x4 pose=initial;
+                    if (step<4) pose=simd_mul(initial,simd_matrix4x4(simd_quaternion(step*(float)M_PI_2,(simd_float3){0,1,0})));
+                    NSString *stage=[NSString stringWithFormat:@"turn-%d",90*step];
+                    ShotAtPose(session,presentation,renderer,out,stage,&pose);
+                    HCheck(simd_equal(cam.simdTransform.columns[3],initial.columns[3]));
+                    HCheck(simd_distance(cam.simdTransform.columns[2],pose.columns[2])<1e-5f);
+                }
             }
             for (id object in @[session,w,scene,renderer,presentation,presentation.renderer,
                                 [session valueForKey:@"renderer"],session.characterLibrary])
@@ -585,8 +724,10 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
 int main(int argc,char **argv){@autoreleasepool {
     HCheck(argc==3||argc==4);HTestAcquireReviewSlot();FSSetGame(@"HarborDistrict");BSPRegister(EngineRegistry.shared);
     NSURL *out=[NSURL fileURLWithPath:@(argv[2]) isDirectory:YES];
-    if (argc!=4 || strcmp(argv[3],"--display-cycle")) return ReviewMap(argc,argv,out,nil);
-    for (int cycle=1;cycle<=2;cycle++) @autoreleasepool {
+    if (argc==4 && !strcmp(argv[3],"--character-library")) { CharacterLibraryCost(out);return 0; }
+    BOOL actors=argc==4 && !strcmp(argv[3],"--actor-cost");
+    if (!actors && (argc!=4 || strcmp(argv[3],"--display-cycle"))) return ReviewMap(argc,argv,out,nil);
+    for (int cycle=1;cycle<=(actors?1:2);cycle++) @autoreleasepool {
         NSHashTable *owners=[NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory|NSPointerFunctionsObjectPointerPersonality];
         NSURL *folder=[out URLByAppendingPathComponent:[NSString stringWithFormat:@"cycle-%d",cycle] isDirectory:YES];
         int result=ReviewMap(argc,argv,folder,owners);

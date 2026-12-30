@@ -557,8 +557,11 @@ static int HSeatCompare(const void *a,const void *b) {
     simd_float3 eye = _camera.simdPosition;
     NSMutableArray<HPerson *> *actors = [NSMutableArray array];
     NSMutableSet<NSString *> *actorIDs = [NSMutableSet set];
-    NSMutableDictionary<NSString *,HPerson *> *active=[NSMutableDictionary dictionaryWithCapacity:world.npcs.count];
-    for (HPerson *actor in world.npcs) {
+    // Review omissions affect presentation only. The player, world simulation,
+    // traffic and camera still advance on the same input in every run.
+    NSArray<HPerson *> *population=HReviewSkip(HReviewPeople) ? nil : world.npcs;
+    NSMutableDictionary<NSString *,HPerson *> *active=[NSMutableDictionary dictionaryWithCapacity:population.count];
+    for (HPerson *actor in population) {
         active[actor.identifier]=actor;
         if (simd_distance_squared(eye.xz, actor.position) >= 80 * 80) continue;
         [actors addObject:actor];
@@ -577,7 +580,8 @@ static int HSeatCompare(const void *a,const void *b) {
     // Keep a margin for the footprint of coaches and for motion before
     // entering the fog. Story and parked cars keep their simulation state.
     float limit=_district.viewDistance+20;
-    for (HCar *car in world.cars) {
+    NSArray<HCar *> *fleet=HReviewSkip(HReviewCars) ? nil : world.cars;
+    for (HCar *car in fleet) {
         float reach=car.flow?fminf(205,limit):limit;
         if (simd_distance_squared(eye.xz,car.position)>=reach*reach && car!=world.currentCar)continue;
         [cars addObject:car];
@@ -622,7 +626,8 @@ static int HSeatCompare(const void *a,const void *b) {
             [_offscreenPeople[identifier] apply:actor at:NULL frame:&frame];
     }
     HCarPose *civilianExit=world.civilianExitPose;
-    [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye frame:&frame];
+    if (!HReviewSkip(HReviewPeople))
+        [self updateCivilianOccupants:cars walkingIDs:actorIDs exitPose:civilianExit eye:eye frame:&frame];
     // The existing vehicle catalogue fits one actual front passenger seat.
     // Mission riders are real HPerson instances, rather than the lightweight
     // ambient occupancy records. Keep their existing model across boarding,

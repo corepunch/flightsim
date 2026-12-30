@@ -448,6 +448,27 @@ The two `resident-stages.plist` files under
 and after teardown. The console prints decimal MB. Physical footprint,
 live heap and Metal allocation counters overlap.
 
+Run `make -j3 -f games/harbor-district/tests/Checks.mk actor-memory` for the
+[actor cost comparison](tests/actor_memory.py). Each round launches four
+optimized processes with the same player, simulation, outdoor scene,
+shadows and triangle HUD. The review-only `HARBOR_OMIT` mask selects which
+car and non-player models to mount. Civilian seat occupants need both
+groups. The receipt includes their peak count so a busy crossing can be
+distinguished from a purely on-foot sample. Each process completes twelve
+warm-up frames, advances the game for 120 ticks while turning 360 degrees,
+then checks that the session and renderers are released. The runner compares
+the camera path and initial and final world traces and checks mounted models.
+
+The results in `build/HarborChecks/ActorStudy/results/game/actors.json`
+include a separate cold load of the shared character library, which the
+player also needs. The default four rounds balance the order of the four
+cases. Set `actor_rounds=8` for two blocks. Compare the median paired
+differences in sampled peak footprint, live heap and device allocations
+separately. Frame time includes the tick and GPU completion. Draw GPU time
+covers the SceneKit and HUD command buffer. Character skinning runs on an
+earlier command buffer. The node census runs after the measured frames and
+includes hidden levels of detail.
+
 In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
 keeps a spatial index of shared construction patterns. Each 16-byte run
 records the pattern, first sample, step and count for up to 16 placements.
