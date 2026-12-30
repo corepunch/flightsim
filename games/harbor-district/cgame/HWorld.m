@@ -1591,17 +1591,41 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     return !_gradeTraffic || fabsf([_city surface:car.position from:car.travelHeight]-self.playerBase)<=2.25f;
 }
 
-- (BOOL)entryClear:(simd_float2)point excluding:(HCar *)car {
-    if (![self clear:point radius:.38f]) return NO;
-    for (HCar *other in _fleet) {
-        if (other == car || [other bodyDistanceTo:point]>=.38f) continue;
+static const float HEntryReach=4.5f, HEntryRadius=.38f;
+
+- (BOOL)entryClear:(simd_float2)point excluding:(HCar *)car cars:(NSArray<HCar *> *)cars {
+    if (![self clear:point radius:HEntryRadius]) return NO;
+    for (HCar *other in cars) {
+        if (other == car || [other bodyDistanceTo:point]>=HEntryRadius) continue;
         if ([self carSharesPlayerLevel:other]) return NO;
     }
     return YES;
 }
 
+- (BOOL)entryClear:(simd_float2)point excluding:(HCar *)car {
+    return [self entryClear:point excluding:car cars:_fleet];
+}
+
+// Rebuild for each synchronous door sweep. A vehicle's circumscribed
+// circle covers every yaw. Longer walks still check the entire fleet.
+- (HCarClear)entryClearanceFor:(HCar *)car {
+    simd_float2 center=car.position;
+    NSMutableArray<HCar *> *nearby=nil;
+    for (HCar *other in _fleet) {
+        if (other==car) continue;
+        float reach=HEntryReach+HEntryRadius+simd_length(other.model.halfSize);
+        if (simd_distance_squared(center,other.position)>reach*reach) continue;
+        if (!nearby) nearby=[NSMutableArray array];
+        [nearby addObject:other];
+    }
+    return ^BOOL(simd_float2 point) {
+        BOOL local=simd_distance_squared(center,point)<=HEntryReach*HEntryReach;
+        return [self entryClear:point excluding:car cars:local ? nearby : self->_fleet];
+    };
+}
+
 - (BOOL)entryDoorClear:(HCarTransition *)transition car:(HCar *)car {
-    HCarClear free=^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
+    HCarClear free=[self entryClearanceFor:car];
     for (HCarTracks *track in _tracks[car.model.identifier]) {
         if (track.side!=transition.side) continue;
         return [track doorClearOn:car free:free] && free([car worldPoint:track.stance]);
@@ -1640,8 +1664,9 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     simd_float2 point;
     if(goal && goal.unsignedIntegerValue<stops.count && HPoint(stops[goal.integerValue][@"point"],&point))destination=HBox(point);
     else destination=car.patrol.route.lastObject;
+    HCarClear clear=[self entryClearanceFor:car];
     HCarClear free=^BOOL(simd_float2 p) {
-        return simd_distance(self->_player.position,p)>=.72f && [self entryClear:p excluding:car];
+        return simd_distance(self->_player.position,p)>=.72f && clear(p);
     };
     for(HCarTracks *track in _tracks[car.model.identifier]) {
         simd_float2 stance=[car worldPoint:track.stance];
@@ -1702,7 +1727,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     HCar *car = self.currentCar;
     if (car) {
         if (fabsf(car.speed) >= 2.8f) { [self notice:@"harbor.notice.slow_down_before_exit"]; return; }
-        HCarClear free = ^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
+        HCarClear free=[self entryClearanceFor:car];
         for (HCarTracks *track in _tracks[car.model.identifier]) {
             if (![track doorClearOn:car free:free] || !free([car worldPoint:track.stance])) continue;
             car.speed = 0;
@@ -1717,7 +1742,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
         [missionPerson react:HReactionTalking];
         [self advance:@"talk" actor:missionPerson.identifier seen:nil];return;
     }
-    float nearest = 4.5f,civilianDistance=4.5f;
+    float nearest=HEntryReach,civilianDistance=HEntryReach;
     HCar *civilian=nil;
     for (HCar *candidate in _fleet) {
         if (candidate.bus || candidate==_delivery.owner) continue; // public service boarding is not the sedan door take
@@ -1732,7 +1757,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     // offering an occupied civilian vehicle.
     if(!car && civilian){[self requestCivilianCar:civilian];return;}
     if (!car) { [self notice:@"harbor.notice.move_closer_to_contact"]; return; }
-    HCarClear free = ^BOOL(simd_float2 point) { return [self entryClear:point excluding:car]; };
+    HCarClear free=[self entryClearanceFor:car];
     float shortest = INFINITY;
     for (HCarTracks *track in _tracks[car.model.identifier]) {
         if (![track doorClearOn:car free:free]) continue;
