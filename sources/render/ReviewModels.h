@@ -45,12 +45,6 @@ static inline unsigned HReviewMask(void) {
     static unsigned mask;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        const char *legacy=getenv("HARBOR_EMPTY_MODELS");
-        if (legacy && !strcmp(legacy,"1")) {
-            mask=HReviewCity | HReviewActors;
-            if (!getenv("HARBOR_EMPTY_KEEP_HUD")) mask|=HReviewHUD;
-        } else if (legacy && !strcmp(legacy,"city")) mask=HReviewCity;
-        else if (legacy && !strcmp(legacy,"actors")) mask=HReviewActors;
         static const struct { const char *name;unsigned bit; } groups[]={
             {"city",HReviewCity},{"actors",HReviewActors},{"hud",HReviewHUD},
             {"houses",HReviewHouses},{"roads",HReviewRoads},{"ground",HReviewGround},
