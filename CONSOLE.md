@@ -67,7 +67,7 @@ Flags: **archive** persists in the user's defaults, **cheat** needs
 | `r_pixelRatio` | 2 | archive | iOS: 3D pixels per view point, capped at the display's native scale; 0 uses native. HUD and text stay native |
 | `r_hudPixelRatio` | 2 | archive | iOS: HUD and menu pixels per view point, capped at the display's native scale; 0 uses native. On a 3x phone, 2 saves about 30 MiB of frame buffers at the cost of slightly softer HUD text |
 | `r_textureSize` | 512 | archive | Maximum edge of a 3D texture, in pixels (128–4096); 0 uses the source size. Textures live on the GPU only. Restart after changing |
-| `r_shadowSize` | 512 iOS, 1024 macOS | archive | Sun shadow map edge in pixels (256–2048), 4 bytes a pixel; restart after changing |
+| `r_shadowSize` | 512 iOS, 1024 macOS | archive | Terrain sun shadow map edge in pixels (256–2048), 4 bytes a pixel; restart after changing. Space flights use stencil volumes and ignore this size |
 | `r_terrainGrid` | 96 iOS, 128 macOS | archive | Cells per edge of each procedural terrain ring, a multiple of 4 from 16 to 252; applies on the next level |
 | `r_terrainTrees` | 64 iOS, 96 macOS | archive | Tree slots per edge of the near procedural tree ring (5 m apart, ray-cast trees), up to 256; the three far rings (5, 10 and 20 m apart, one triangle a tree) have twice as many; 0 draws none; applies on the next level |
 | `r_terrainFixed` | 0 | — | Use fixed ground maps and cutout tree cards for the terrain comparison; applies on the next level |

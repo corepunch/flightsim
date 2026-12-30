@@ -63,6 +63,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     id<FlightSkyRenderer> _sky, _nextSky;
     FlightEnvironment *_environment, *_nextEnvironment;
     SCNNode *_sunLight, *_dust, *_nextDust, *_world;
+    FlightShadowPass *_shadows;
     Effects *_fx;
     Cockpit *_cockpit;
     SCNNode *_boltNodes[REF_MAX_BOLTS];
@@ -255,18 +256,22 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     SCNLight *sun = [SCNLight light];
     sun.type = SCNLightTypeDirectional;
     sun.color = [SKColor colorWithRed:1.0 green:0.94 blue:0.86 alpha:1];
-    sun.castsShadow = YES;
     NSInteger shadowSize = MAX(256, MIN(2048, _shadowSize.integer));
     sun.shadowMapSize = CGSizeMake(shadowSize, shadowSize);
     sun.shadowSampleCount = 8;
     sun.shadowRadius = 2;
     sun.orthographicScale = 40;
     sun.zNear = 1;
+    // Terrain keeps this map. Space extrudes hull volumes the same distance.
     sun.zFar = 600;
     sun.shadowColor = [SKColor colorWithWhite:0 alpha:0.85];
     _sunLight = [SCNNode node];
     _sunLight.light = sun;
     [_scene.rootNode addChildNode:_sunLight];
+    _shadows = [[FlightShadowPass alloc] initWithDevice:_device];
+    _shadows.extrusion = sun.zFar;
+    if (_shadows.available) [_scene.rootNode addChildNode:_shadows.node];
+    [self setShadowVolumes:YES];
 
     [self buildCommon:NO];
 
@@ -484,8 +489,20 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         _dust = nil;
     }
     _postPending = NO;
+    [self setShadowVolumes:_environment == nil];
     [self applyPost];
     _playerShown = NO;
+}
+
+// Space uses stencil volumes. A terrain level keeps the directional shadow map.
+- (void)setShadowVolumes:(BOOL)enabled {
+    BOOL on = enabled && _shadows.available;
+    _shadows.active = on;
+    if (!_sunLight) return;
+    _sunLight.light.castsShadow = !on;
+    CGFloat white = 0, alpha = 0.85;
+    [_sunLight.light.shadowColor getWhite:&white alpha:&alpha];
+    _shadows.litScale = (float)MIN(MAX((1.0 - alpha) + alpha * white, 0.0), 1.0);
 }
 
 // Whether a space sky made now should write scene-linear light: the post-process
@@ -508,11 +525,13 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     if (space) settings = (PostSettings){ .hdr = YES, .bloom = MAX(0, _spaceBloom.value), .bloomKnee = 1.0f };
     if (grade) settings = (PostSettings){ .bloom = MAX(0, _bloom.value), .bloomKnee = 0.8f,
                                         .vignette = MIN(1, MAX(0, _vignette.value)), .grade = 1 };
+    NSDictionary *shadowScene = _shadows.active ? _shadows.sceneTechnique : nil;
     SCNTechnique *technique = nil;
     if (space || grade) {
         NSURL *shaders = [[NSBundle.mainBundle URLForResource:@"Post" withExtension:@"metal" subdirectory:@"shaders"] URLByDeletingLastPathComponent];
-        technique = [PostProcess techniqueWithDevice:_device shaderDirectory:shaders settings:settings];
+        technique = [PostProcess techniqueWithDevice:_device shaderDirectory:shaders settings:settings sceneTechnique:shadowScene];
     }
+    if (!technique && shadowScene) technique = [SCNTechnique techniqueWithDictionary:shadowScene];
     if (technique || target.technique) target.technique = technique;
 }
 
@@ -540,6 +559,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         _scene.fogStartDistance = 0;
         _scene.fogEndDistance = 0;
         [self applySky:_sky dust:nil];
+        [self setShadowVolumes:YES];
         [self applyPost];
     }
     for (int i = 0; i < REF_MAX_BOLTS; i++) _boltNodes[i].hidden = YES;
@@ -709,6 +729,10 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
         _sunLight.light.intensity = _environment ? 2600 * _environment.presentation.sunStrength : 1550;
         _sunLight.simdPosition = c.focus + self.sunDirection * 250.0f;
         [_sunLight simdLookAt:c.focus];
+    }
+    if (_shadows.active) {
+        _shadows.sunDirection = self.sunDirection;
+        [_shadows placeWithCamera:_cameraNode];
     }
     if (_sky) _sky.node.simdPosition = c.origin;
     if (_dust) [_sky updateDust:_dust cameraPosition:c.origin velocity:c.velocity];

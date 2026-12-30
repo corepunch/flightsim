@@ -18,6 +18,7 @@
 #import "App.h"
 
 static int failures;
+extern BOOL FlightShadowVolumesPass(void);
 
 // data/<directory>/<name>.json on the search path (the game's folder) as a dictionary.
 static NSDictionary *DefinitionJSON(NSString *directory, NSString *name) {
@@ -2426,6 +2427,7 @@ int main(void) {
         FSSetGame(@"KestrelFrontier");
         CheckInputButtonEdges();
         CheckHUDInterpreter();
+        CHECK(FlightShadowVolumesPass());
         CheckStoreReceipt();
         CheckProgressSaves();
         CheckShop();

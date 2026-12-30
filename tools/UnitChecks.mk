@@ -7,10 +7,12 @@ RULES := tools/UnitChecks.mk
 TOOLCHAIN := $(OUT)/toolchain
 PCH := $(OUT)/Foundation.pch
 FLAGS := -fobjc-arc -Wall -Wno-unused-function -mmacosx-version-min=13.0 \
-         -Iplugins/bsp -Iplugins/event-actions -Isources/world $(addprefix -Isources/,app input shared common net mission story collision shop)
+         -Iplugins/bsp -Iplugins/event-actions -Isources/world -Isources/render -Isources/refresh \
+         $(addprefix -Isources/,app input shared common net mission story collision shop)
 CORE_DIRS := plugins/event-actions/game sources/world plugins/bsp/render sources/shared sources/common sources/mission sources/story sources/shop
 CORE_OBJC := tools/UnitChecks.m \
              plugins/bsp/BSP.m $(wildcard $(addsuffix /*.m,$(CORE_DIRS))) sources/app/StoreReceipt.m \
+             sources/render/FlightShadow.m \
              $(addprefix sources/net/,NetMsg.m NetProtocol.m NetChannel.m NetTransport.m) sources/collision/HullPartTrace.m
 CORE_C := $(wildcard sources/shared/*.c)
 BREACH_RULES := games/signal-breach/game/BreachTactics.m plugins/grid/game/Grid.m

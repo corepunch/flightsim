@@ -382,6 +382,25 @@ typedef struct {
                    terrainSettings:(FlightTerrainSettings)settings;
 @end
 
+// MARK: - Flight shadow volumes
+
+// Space flights extrude hull silhouettes into the scene depth buffer. The pass
+// is idle on terrain, which keeps the directional shadow map.
+@interface FlightShadowPass : NSObject <SCNNodeRendererDelegate>
+@property (nonatomic, readonly) SCNNode *node;
+@property (nonatomic, readonly) BOOL available;
+@property (nonatomic) BOOL active;
+@property (nonatomic) simd_float3 sunDirection;
+@property (nonatomic) float extrusion;
+@property (nonatomic) float litScale;
+- (instancetype)initWithDevice:(id<MTLDevice>)device;
+- (void)placeWithCamera:(SCNNode *)camera;
+// Nil while the pass is idle, so the scene keeps its ordinary depth target.
+- (NSDictionary *)sceneTechnique;
+@end
+// Headless topology check. Prints the failing case and returns NO.
+BOOL FlightShadowVolumesPass(void);
+
 // MARK: - SceneKitRefresh
 
 // The Refresh backend on SceneKit: one SCNScene holding the sky, sun, camera,

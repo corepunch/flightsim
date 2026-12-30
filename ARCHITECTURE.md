@@ -222,7 +222,9 @@ renders the streamed outdoor world, moving infrastructure and actors as a
 complete Metal frame. The same renderer supplies HUD-free photos.
 [LCVolumePass](plugins/city/metal/LCVolumePass.m) resolves directional shadows
 with depth-fail stencil volumes from building plans, mounted props, posed
-characters and vehicle hulls. The platform host then composites the HUD.
+characters and vehicle hulls. Space flights cast hull shadows with
+[FlightShadowPass](sources/render/FlightShadow.m) inside the SceneKit frame.
+The platform host then composites the HUD.
 A public interior loads its BSP and prepares a SceneKit graph for indoor
 actors, then releases that graph on return to the street. The simulation and
 renderer share the immutable survey. The
@@ -534,8 +536,15 @@ written several times brighter than white, bloom in proportion, and the final pa
 rolls the sum off into the display range, leaving everything below its shoulder (lit
 hulls, the nebula) as it would look drawn straight to the screen. A light that goes
 behind a hull stops blooming because the bloom is made from the frame; nothing reads
-the depth buffer back. On terrain levels the scene stays display-ready and the final
-pass also grades the frame (lifted blacks, eased saturation,
+the depth buffer back. In space, [FlightShadowPass](sources/render/FlightShadow.m)
+turns the directional shadow map off and extrudes ship and capital silhouettes
+into that scene depth buffer. The near cap is the lit hull, shifted a centimetre
+along the light ray, and the far cap stops at the map's old 600 m reach. A
+stencil test keeps the lit fraction of the directional light's shadow colour.
+The pass runs after opaque hulls and before dust, exhaust and bloom. Terrain
+levels keep the shadow map, because hills and trees still need it. On terrain
+levels the scene stays display-ready and the final pass also grades the frame
+(lifted blacks, eased saturation,
 warm highlights, a vignette, a trace of colour fringing), after Ace Combat's look
 ([POST-REFERENCES.md](POST-REFERENCES.md)). The terrain and tree shaders still tone
 map their own output, so the grade works on a display-ready frame. With a
