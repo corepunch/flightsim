@@ -47,6 +47,7 @@ extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 
 @interface ProceduralTextures (TrackTextures)
 + (TextureSet *)deck:(DeckPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed;
++ (TextureSet *)kerbTheme:(TrackTheme)theme;
 + (TextureSet *)apronBoostTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)wall:(WallPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed label:(NSString *)label;
 + (TextureSet *)hullTheme:(TrackTheme)theme seed:(uint64_t)seed;

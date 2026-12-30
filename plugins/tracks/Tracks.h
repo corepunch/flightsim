@@ -80,6 +80,7 @@ typedef struct {
     CGFloat fogStart, fogEnd;
     simd_float3 neonA, neonB, paint, metal, hull, window;
     float rust;
+    BOOL compactSurfaces; // Independent kerb tile and compact road, wall and facade maps.
     simd_float3 sunColor;
     CGFloat sunIntensity;
     simd_float2 sunAngles;

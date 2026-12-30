@@ -32,6 +32,25 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
     assert(TrackRainBands(path, weather, -1, bands) == 0);
     free(weather);
     PathSample start = [path sampleAt:0], wrap = [path sampleAt:path.stepCount];
+    // A render-only surface choice cannot change the path or its race sections.
+    TrackTheme compact = definition.theme;
+    compact.compactSurfaces = YES;
+    definition = [definition copy];
+    definition.theme = compact;
+    TrackPath *alternate = [[TrackPath alloc] initWithDefinition:[definition copy] spacing:2];
+    assert(alternate.definition.theme.compactSurfaces && !path.definition.theme.compactSurfaces);
+    assert(alternate.stepCount == path.stepCount && alternate.totalLength == path.totalLength);
+    NSData *other = TrackSectionsPlan(alternate);
+    const TrackSection *second = other.bytes;
+    for (NSInteger i = 0; i < path.sectionCount; i++) {
+        assert(plan[i].deck == second[i].deck && plan[i].wall == second[i].wall);
+        assert(plan[i].hasEnclosure == second[i].hasEnclosure);
+    }
+    for (NSInteger i = 0; i < path.stepCount; i++) {
+        PathSample a = path.samples[i], b = alternate.samples[i];
+        assert(simd_equal(a.position, b.position) && simd_equal(a.right, b.right));
+        assert(simd_equal(a.up, b.up) && a.halfWidth == b.halfWidth);
+    }
     assert(simd_equal(start.position, wrap.position));
     assert(simd_distance([path frameAt:path.totalLength].position, start.position) < .01f);
 }

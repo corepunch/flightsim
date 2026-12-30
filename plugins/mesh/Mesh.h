@@ -274,6 +274,8 @@ SCNGeometry * _Nullable MeshWheelGeometry(float radius, float width, int count, 
     vOffset:(float)vOffset;
 - (void)smoothNormalsCreaseCosine:(float)creaseCosine;
 - (SCNGeometry *)collisionGeometry;
+// Resolve only slots with indices. Return nil to omit a group.
+- (SCNGeometry *)geometryWithMaterialForSlot:(SCNMaterial *_Nullable (^)(NSInteger slot))resolve;
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials skipping:(NSSet<NSNumber *> *)skipping;
 // Bind a shared precomputed UV stream in place of building another per-instance copy.
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials

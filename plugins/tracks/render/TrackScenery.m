@@ -108,7 +108,8 @@ static void Observatory(MeshBuilder *mesh, simd_float3 o, simd_float3x3 b, simd_
 
 // Three luminous abstract emblems share an atlas and a draw call.
 static SCNMaterial *DisplayMaterial(TrackTheme theme) {
-    UIImage *atlas = [ProceduralTextures imageWidth:768 height:512 shade:^simd_float3(float u, float v) {
+    NSInteger tileWidth = theme.compactSurfaces ? 128 : 256;
+    UIImage *atlas = [ProceduralTextures imageWidth:3 * tileWidth height:2 * tileWidth shade:^simd_float3(float u, float v) {
         float tile = u * 3, x = tile - floorf(tile) - .5f, y = 2*v - 1;
         float radius = hypotf(x, y+.14f);
         float signal;

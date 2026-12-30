@@ -278,7 +278,7 @@ int main(void) {
         CheckInterleavedSources();
         CheckIndexPacking();
         CheckIndexOwnership();
-        MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:2 colors:YES secondUV:YES];
+        MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:3 colors:YES secondUV:YES];
         assert(mesh.isEmpty);
         [mesh box:0 origin:simd_make_float3(1, 2, 3) basis:matrix_identity_float3x3
              size:simd_make_float3(2, 4, 6) color:simd_make_float3(1, 0, 0)
@@ -297,6 +297,17 @@ int main(void) {
         assert(simd_equal(uvs[16], simd_make_float2(0, 0)));
 
         SCNMaterial *sides = [SCNMaterial material], *roof = [SCNMaterial material];
+        // The third slot has no faces. Its texture recipe must never run.
+        __block NSInteger resolved = 0;
+        SCNGeometry *all = [mesh geometryWithMaterialForSlot:^SCNMaterial *(NSInteger slot) {
+            assert(slot == resolved);
+            resolved++;
+            return slot == 0 ? sides : roof;
+        }];
+        assert(resolved == 2 && all.geometryElementCount == 2);
+        assert(all.materials.firstObject == sides && all.materials.lastObject == roof);
+        assert([all geometryElementAtIndex:0].primitiveCount == 8);
+        assert([all geometryElementAtIndex:1].primitiveCount == 2);
         SCNGeometry *visible = [mesh geometryMaterials:@[sides, roof] skipping:[NSSet setWithObject:@0]];
         assert(visible.geometryElementCount == 1 && visible.materials.firstObject == roof);
         assert([visible geometryElementAtIndex:0].primitiveCount == 2);

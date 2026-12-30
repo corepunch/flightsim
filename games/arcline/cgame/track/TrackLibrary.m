@@ -5,7 +5,9 @@
     static NSArray *a;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        TrackTheme *themes = (TrackTheme *)TrackThemeAll().bytes;
+        TrackTheme themes[4];
+        [TrackThemeAll() getBytes:themes length:sizeof(themes)];
+        themes[0].compactSurfaces = YES;
         uint64_t seeds[] = {11, 23, 37, 53};
         const float halfWidths[] = {10, 10, 8.25f, 10};
         NSString *names[] = {@"Neon Meridian", @"Ember Skyway", @"Cryo Loop", @"Acid Spire"};

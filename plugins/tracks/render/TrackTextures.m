@@ -41,7 +41,9 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         asphaltNoise = [[Noise2D alloc] initWithSeed:37];
     });
     simd_float3 asphaltColor = V3(.198f, .209f, .226f) + theme.hull * .075f;
-    float aa = .003f;
+    BOOL compact = theme.compactSurfaces;
+    NSInteger size = compact ? 256 : 512;
+    float aa = compact ? 1.f / size : .003f;
     simd_float3 dark = V3(.035f, .037f, .04f), white = V3(.88f, .88f, .88f), cream = V3(.86f, .83f, .74f);
     NSString *code = [NSString stringWithFormat:@"%02d", (int)(seed % 89) + 7];
     TextMask *label = nil;
@@ -57,8 +59,7 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
                          : [NSString stringWithFormat:@"SECTOR %@  AG-7", code];
         label = [[TextMask alloc] initWithText:text height:96 tracking:.12];
     }
-    // Keep the small deck stencils and narrow kerb lights legible across the road.
-    return [ProceduralTextures bakeWidth:512 height:512 bump:0 shade:^Texel(float u, float v) {
+    return [ProceduralTextures bakeWidth:size height:size bump:0 shade:^Texel(float u, float v) {
         simd_float2 pm = V2(u * 16, v * 16);
         float x = u * 2 - 1;
         float streak = [asphaltNoise noise:u * 64 y:v * 2 period:2],
@@ -125,7 +126,21 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
             float tone = mix(.87f, 1.67f, check);
             t.albedo *= mix(1, tone, mask * (.78f + .22f * wear));
         }
-        if (pattern != DeckPatternHazard && e < 1.2f) {
+        if (compact) {
+            // Inlaid lane seams, darker wheel paths and recessed fasteners.
+            // The kerb and drain belong to the independently tiled edge.
+            float ax = fabsf(x);
+            float jointU = TextureBand(ax - .72f, .009f, .005f);
+            float rail = TextureBand(ax - .742f, .006f, .005f);
+            float stud = TextureBand(TextureFract(v * 4) - .5f, .027f, .012f);
+            float rubberTrack = TextureBand(fabsf(ax - .41f) - .081f, .044f, .034f);
+            t.albedo *= 1.f - .58f * jointU - .22f * rubberTrack * wet;
+            t.albedo += V3(.13f, .16f, .19f) * rail * (.5f + wear * .5f);
+            float marker = TextureBand(ax - .78f, .014f, .006f) * stud;
+            TexelPaint(&t, cream, marker);
+            t.emission += theme.window * marker * .33f;
+            t.rough = mix(t.rough, .58f, jointU);
+        } else if (pattern != DeckPatternHazard && e < 1.2f) {
             if (theme.edge == TrackThemeEdgeSawtooth) {
                 float tooth = 1 - fabsf(TextureFract(v * 4) * 2 - 1),
                       tri = 1 - smoothstep(-.03f, .03f, e - tooth * .95f);
@@ -219,13 +234,40 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         return t;
     }];
 }
+// One 1.6 m wide strip. U starts at the asphalt and ends at the barrier.
+// The bevel, paint and channel are all coplanar with the collision deck.
+static TextureSet *TrackKerb(TrackTheme theme) {
+    return [ProceduralTextures bakeWidth:64 height:128 bump:0 shade:^Texel(float u, float v) {
+        Texel t = TexelMake();
+        float slab = TextureFract(v * 2);
+        float grain = cosf(u * 119.f + 3.f * sinf(v * 44.f)) * .038f;
+        float panel = TextureBox(u - .49f, slab - .5f, .284f, .484f, .009f);
+        float lip = TextureBand(u - .19f, .013f, .008f) + TextureBand(u - .795f, .013f, .008f);
+        float groove = TextureBand(TextureFract(v * 16) - .5f, .27f, .07f);
+        float drain = TextureBand(u - .90f, .061f, .012f) * groove;
+        float diagonal = TextureFract(v + .105f * (u - .49f));
+        simd_float3 paint = diagonal < .5f ? theme.neonB : V3(.86f, .84f, .75f);
+        float stripe = TextureBand(u - .096f, .034f, .009f);
+        float rivet = TextureBox(fabsf(u - .49f) - .229f, fabsf(slab - .5f) - .42f, .017f, .017f, .009f);
+        t.albedo = theme.metal * (.26f + grain + .56f * lip);
+        t.albedo = simd_mix(t.albedo, paint * (.91f + grain - .12f * groove), V3(panel, panel, panel));
+        t.albedo *= 1.f - .88f * (drain + rivet);
+        t.metal = .68f - .46f * panel;
+        t.rough = .39f + .18f * panel + .25f * drain;
+        TexelGlow(&t, theme.neonA, stripe);
+        t.emission += theme.neonA * .085f * TextureBand(u - .096f, .065f, .048f);
+        return t;
+    }];
+}
 static TextureSet *TrackWall(WallPattern pattern, TrackTheme theme, uint64_t seed, NSString *label) {
     TextMask *letters =
         pattern == WallPatternLabel ? [[TextMask alloc] initWithText:label height:96 tracking:.12] : nil;
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     simd_float3 dark = V3(.04f, .042f, .046f), cream = V3(.86f, .83f, .74f);
-    NSInteger length = pattern == WallPatternLabel ? 512 : 256;
-    return [ProceduralTextures bakeWidth:128 height:length bump:2.5f shade:^Texel(float u, float v) {
+    // Wall text spans an eight-metre panel. Keep its long axis legible.
+    NSInteger w = theme.compactSurfaces ? 64 : 128;
+    NSInteger h = letters ? 512 : 256;
+    return [ProceduralTextures bakeWidth:w height:h bump:2.5f shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u * .125f, v, 4);
         Plate p = Plates(u, v, 1, 4, V2(40, 16), .05f, NO, n);
         Texel t = TexelMake();
@@ -333,7 +375,8 @@ static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t s
     simd_float3 cladding = variant == 0 ? simd_mix(theme.hull, V3(.43f, .41f, .39f), V3(.56f, .56f, .56f))
                            : variant == 1 ? theme.hull * .99f
                                           : simd_mix(theme.hull, V3(.36f, .39f, .42f), V3(.52f, .52f, .52f));
-    return [ProceduralTextures bakeWidth:512 height:512 bump:1.5f shade:^Texel(float u, float v) {
+    NSInteger size = theme.compactSurfaces ? 256 : 512;
+    return [ProceduralTextures bakeWidth:size height:size bump:1.5f shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u, v, 4);
         Texel t = TexelMake();
         NSInteger col = (NSInteger)floorf(u * columns), row = (NSInteger)floorf(v * floors);
@@ -370,14 +413,31 @@ static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t s
         float blind = (h & 64) ? .82f + .18f * TextureBand(TextureFract(lv * 5) - .5f, .21f, .10f) : 1;
         t.albedo = simd_mix(t.albedo, glass * (.85f + lv * .44f), V3(window, window, window));
         t.rough = mix(t.rough, .22f, window);
-        float lobby = row % 6 == 1 ? 1 : 0;
         float gradient = smoothstep(.16f, .97f, lv);
         float mullion = TextureBand(lu - .50f, .027f, .017f);
         float partition = (h & 256) ? 1 - .65f*mullion : 1;
-        float signage = lobby * TextureBand(lv - .13f, .045f, .018f) * TextureBand(lu - .5f, .46f, .03f);
-        float penthouse = window * lit * blind * partition * (.62f + .58f*gradient);
-        t.emission = lamp * penthouse * (1 - transom * .51f) + theme.neonA * signage * .51f;
         t.albedo += window * theme.skyHorizon * (.27f + gradient * .39f);
+        if (theme.compactSurfaces) {
+            // Light contiguous suites and mechanical floors, leaving dark bays
+            // between them. The world-space tile still spans 48 metres.
+            NSInteger suite = [n hash:col / 4 + variant * 17 y:row];
+            float occupied = (suite & 7) < 3 ? 1 : .16f;
+            simd_float3 warm = V3(1.f, .61f, .30f), cool = V3(.38f, .77f, 1.f);
+            simd_float3 light = (suite & 16) ? warm : cool;
+            float floorLight = occupied * (.38f + .30f * lit + .26f * gradient) * blind * partition;
+            float lintel = TextureBand(lv - .84f, .036f, .032f) * window;
+            float spine = col % 5 == 0 ? TextureBand(lu - .10f, .079f, .046f) : 0;
+            float mechanical = (row % 8 == 0) ? 1 : 0;
+            t.albedo *= 1.f - .24f * mechanical + .29f * spine;
+            t.emission = light * window * floorLight * (1 - .44f * transom) * (1 - .78f * mechanical)
+                       + theme.neonA * lintel * mechanical * .84f
+                       + theme.neonB * spine * mechanical * .38f;
+        } else {
+            float lobby = row % 6 == 1 ? 1 : 0;
+            float signage = lobby * TextureBand(lv - .13f, .045f, .018f) * TextureBand(lu - .5f, .46f, .03f);
+            float penthouse = window * lit * blind * partition * (.62f + .58f*gradient);
+            t.emission = lamp * penthouse * (1 - transom * .51f) + theme.neonA * signage * .51f;
+        }
         t.height -= window * .55f;
         return t;
     }];
@@ -554,6 +614,9 @@ static TextureSet *TunnelLight(TrackTheme theme, uint64_t seed) {
 @implementation ProceduralTextures (TrackTextures)
 + (TextureSet *)deck:(DeckPattern)p theme:(TrackTheme)t seed:(uint64_t)s {
     return TrackDeck(p, t, s, p == DeckPatternStart);
+}
++ (TextureSet *)kerbTheme:(TrackTheme)theme {
+    return TrackKerb(theme);
 }
 + (TextureSet *)apronBoostTheme:(TrackTheme)t seed:(uint64_t)s {
     return TrackDeck(DeckPatternBoost, t, s, YES);
