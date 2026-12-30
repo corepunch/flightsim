@@ -19,6 +19,7 @@ RESOURCES = GAME / "packaging/apple"
 STAGE = GAME.parents[1] / "tools/flight-packs.sh"
 STAMP = Path(__file__).resolve().parents[3] / "tools" / "stamp-bundle.py"
 TEXTURE_SETS = Path(__file__).resolve().parents[3] / "tools" / "art" / "texture_sets.py"
+TRACK_METAL = Path(__file__).resolve().parents[3] / "plugins" / "tracks" / "render" / "Track.metal"
 
 
 def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None:
@@ -53,6 +54,20 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         subprocess.run(["zsh", str(STAGE), "Arcline", str(GAME), str(game)], check=True)
         subprocess.run(["python3", str(TEXTURE_SETS), "stage", stage, "Arcline"], check=True)
         shutil.copy2(executable, stage / "Racing")
+        shaders = stage / "shaders"
+        shaders.mkdir()
+        air = Path(work) / "Track.air"
+        metallib = Path(work) / "Track.metallib"
+        os_name = "tvos" if tv else "ios"
+        target = f"air64-apple-{os_name}{minimum}" + ("-simulator" if sdk.endswith("simulator") else "")
+        subprocess.run([
+            "xcrun", "--sdk", sdk, "metal", "-std=metal3.0", "-target", target, "-c",
+            str(TRACK_METAL), "-o", str(air),
+        ], check=True)
+        subprocess.run([
+            "xcrun", "--sdk", sdk, "metallib", str(air), "-o", str(metallib),
+        ], check=True)
+        shutil.copy2(metallib, shaders / "Track.metallib")
         shutil.copy2(RESOURCES / "PrivacyInfo.xcprivacy", stage / "PrivacyInfo.xcprivacy")
         icons = Path(work) / "AppIcon-Info.plist"
         target_devices = ["--target-device", "tv"] if tv else ["--target-device", "iphone", "--target-device", "ipad"]

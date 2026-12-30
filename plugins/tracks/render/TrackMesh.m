@@ -34,6 +34,10 @@ typedef struct {
     ProfilePoint a, b;
     PieceKind kind;
 } Piece;
+enum {
+    BasePieceCount = 12,
+    EnclosurePieceCount = 14,
+};
 static ProfilePoint P(float s, float o, float y) {
     return (ProfilePoint){s, o, y};
 }
@@ -60,20 +64,19 @@ static void EnclosureRings(EnclosureKind kind, ProfilePoint inner[8], ProfilePoi
     outer[6] = P(-1, -wo, -.4f);
     outer[7] = P(-1, -1.7f, -.4f);
 }
-static NSInteger BuildEnclosurePieces(EnclosureKind kind, Piece *out) {
+static void BuildEnclosurePieces(EnclosureKind kind, Piece *out) {
     ProfilePoint a[8], b[8];
     EnclosureRings(kind, a, b);
     PieceKind k[7] = {PieceHull,        PieceTunnelWall, PieceTunnelLight, PieceTunnelWall,
                       PieceTunnelLight, PieceTunnelWall, PieceHull};
     for (int i = 0; i < 7; i++) out[i] = (Piece){a[i], a[i + 1], k[i]};
     for (int i = 0; i < 7; i++) out[i + 7] = (Piece){b[i + 1], b[i], PieceHull};
-    return 14;
 }
-static Piece BaseProfile[12];
+static Piece BaseProfile[BasePieceCount];
 static dispatch_once_t profileOnce;
 static void InitProfile(void) {
     dispatch_once(&profileOnce, ^{
-        ProfilePoint p[12] = {P(-1, 0, 0), P(1, 0, 0), P(1, .4f, 0),
+        ProfilePoint p[BasePieceCount] = {P(-1, 0, 0), P(1, 0, 0), P(1, .4f, 0),
                               P(1, TrackRailInnerOffset, TrackRailHeight),
                               P(1, TrackRailOuterOffset, TrackRailHeight),
                               P(1, TrackMeshBuilderShoulder, -.4f),
@@ -81,9 +84,9 @@ static void InitProfile(void) {
                               P(-1, -TrackMeshBuilderShoulder, -.4f),
                               P(-1, -TrackRailOuterOffset, TrackRailHeight),
                               P(-1, -TrackRailInnerOffset, TrackRailHeight), P(-1, -.4f, 0)};
-        PieceKind k[12] = {PieceDeck,  PieceGutter, PieceWallRight, PieceHull, PieceHull,     PieceHull,
+        PieceKind k[BasePieceCount] = {PieceDeck,  PieceGutter, PieceWallRight, PieceHull, PieceHull,     PieceHull,
                            PieceBelly, PieceHull,   PieceHull,      PieceHull, PieceWallLeft, PieceGutter};
-        for (int i = 0; i < 12; i++) BaseProfile[i] = (Piece){p[i], p[(i + 1) % 12], k[i]};
+        for (int i = 0; i < BasePieceCount; i++) BaseProfile[i] = (Piece){p[i], p[(i + 1) % BasePieceCount], k[i]};
     });
 }
 static simd_float3 Make3(float x, float y, float z) {
@@ -121,11 +124,13 @@ static void ReflectRails(SCNMaterial *deck, TrackTheme theme) {
     [deck setValue:[NSValue valueWithSCNVector3:SCNVector3FromFloat3(theme.neonA)] forKey:@"railLight"];
 }
 
+static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
+    return [ProceduralTextures hullTheme:theme seed:seed + 60];
+}
+
 @implementation TrackMeshBuilder
-+ (SCNMaterial *)hullMaterialTheme:(TrackTheme)t seed:(uint64_t)s {
-    return [[ProceduralTextures hullTheme:t seed:s + 60] materialName:@"hull"
-                                                                 tile:simd_make_float2(1, 1)
-                                                                 glow:1];
++ (SCNMaterial *)hullMaterialTheme:(TrackTheme)theme seed:(uint64_t)seed {
+    return [CourseHullTexture(theme, seed) materialName:@"hull" tile:simd_make_float2(1, 1) glow:1];
 }
 + (SCNMaterial *)neon:(simd_float3)c intensity:(CGFloat)i {
     SCNMaterial *m = [SCNMaterial material];
@@ -141,37 +146,25 @@ static void ReflectRails(SCNMaterial *deck, TrackTheme theme) {
     [root childNodeWithName:@"trackMesh" recursively:NO].physicsBody = [self collisionBodyForPath:path category:category collidesWith:mask];
     return root;
 }
-+ (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
++ (MeshBuilder *)courseMesh:(TrackPath *)path {
     InitProfile();
-    TrackTheme theme = path.definition.theme;
-    uint64_t seed = path.definition.seed;
     NSData *sectionData = TrackSectionsPlan(path);
     const TrackSection *sections = sectionData.bytes;
     NSInteger per = TrackPathSectionSamples;
-    NSMutableData *allPieces = [NSMutableData data];
-    NSInteger *starts = calloc((size_t)path.sectionCount + 1, sizeof(NSInteger));
+    Piece slice[BasePieceCount + EnclosurePieceCount];
+    memcpy(slice, BaseProfile, sizeof(BaseProfile));
+    uint32_t rows[2][2 * (BasePieceCount + EnclosurePieceCount)];
+    uint32_t *prev = rows[0], *cur = rows[1];
+    MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:CourseSlotCount colors:NO secondUV:NO];
     for (NSInteger si = 0; si < path.sectionCount; si++) {
-        starts[si] = (NSInteger)(allPieces.length / sizeof(Piece));
-        [allPieces appendBytes:BaseProfile length:sizeof(BaseProfile)];
+        NSInteger pc = BasePieceCount;
         if (sections[si].hasEnclosure) {
-            Piece ep[14];
-            BuildEnclosurePieces(sections[si].enclosure, ep);
-            [allPieces appendBytes:ep length:sizeof(ep)];
+            BuildEnclosurePieces(sections[si].enclosure, slice + BasePieceCount);
+            pc += EnclosurePieceCount;
         }
-    }
-    starts[path.sectionCount] = (NSInteger)(allPieces.length / sizeof(Piece));
-    Piece *pieces = allPieces.mutableBytes;
-    NSInteger gutter = 8 + 4, hull = gutter + 1, belly = gutter + 2, twall = gutter + 3, tlight = gutter + 4;
-    NSInteger apronBoost = tlight + 1;
-    MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:apronBoost + 1 colors:NO secondUV:NO];
-    for (NSInteger si = 0; si < path.sectionCount; si++) {
-        NSInteger pc = starts[si + 1] - starts[si];
-        Piece *slice = pieces + starts[si];
-        uint32_t *prev = calloc((size_t)pc * 2, sizeof(uint32_t));
         for (NSInteger row = 0; row <= per; row++) {
             PathSample s = [path sampleAt:si * per + row];
             float v = (float)row / (float)per;
-            uint32_t *cur = calloc((size_t)pc * 2, sizeof(uint32_t));
             for (NSInteger pi = 0; pi < pc; pi++) {
                 Piece q = slice[pi];
                 simd_float2 a = ProfilePos(q.a, s.halfWidth), b = ProfilePos(q.b, s.halfWidth), d = b - a;
@@ -220,35 +213,35 @@ static void ReflectRails(SCNMaterial *deck, TrackTheme theme) {
                         // without changing the race section or hiding an active boost pad.
                         slot = sections[si].deck;
                         if (si == 0 || si >= path.sectionCount - 3)
-                            slot = slot == DeckPatternBoost ? apronBoost : DeckPatternStart;
+                            slot = slot == DeckPatternBoost ? CourseApronBoostSlot : DeckPatternStart;
                         break;
                     case PieceWallRight:
                     case PieceWallLeft:
-                        slot = 8 + sections[si].wall;
+                        slot = CourseWallSlot + sections[si].wall;
                         break;
                     case PieceGutter:
-                        slot = gutter;
+                        slot = CourseGutterSlot;
                         break;
                     case PieceHull:
-                        slot = hull;
+                        slot = CourseHullSlot;
                         break;
                     case PieceBelly:
-                        slot = belly;
+                        slot = CourseBellySlot;
                         break;
                     case PieceTunnelWall:
-                        slot = twall;
+                        slot = CourseTunnelWallSlot;
                         break;
                     case PieceTunnelLight:
-                        slot = tlight;
+                        slot = CourseTunnelLightSlot;
                         break;
                     }
                     [mesh quad:slot a:prev[pi * 2] b:prev[pi * 2 + 1] c:cur[pi * 2 + 1] d:cur[pi * 2]];
                 }
             }
-            free(prev);
+            uint32_t *next = prev;
             prev = cur;
+            cur = next;
         }
-        free(prev);
         if (sections[si].hasEnclosure) {
             for (int exit = 0; exit <= 1; exit++)
                 if (exit ? sections[si].portalOut : sections[si].portalIn) {
@@ -266,59 +259,77 @@ static void ReflectRails(SCNMaterial *deck, TrackTheme theme) {
                                  o0 = AddV(mesh, s.position + s.right * q2.x + s.up * q2.y, normal, q2 / 8),
                                  o1 = AddV(mesh, s.position + s.right * q3.x + s.up * q3.y, normal, q3 / 8);
                         if (exit)
-                            [mesh quad:hull a:i0 b:i1 c:o1 d:o0];
+                            [mesh quad:CourseHullSlot a:i0 b:i1 c:o1 d:o0];
                         else
-                            [mesh quad:hull a:i0 b:o0 c:o1 d:i1];
+                            [mesh quad:CourseHullSlot a:i0 b:o0 c:o1 d:i1];
                     }
                 }
         }
     }
-    free(starts);
-    NSMutableArray *materials = [NSMutableArray array];
-    for (NSNumber *x in DeckPatternAllCases()) {
-        NSInteger p = x.integerValue;
-        [materials addObject:[[ProceduralTextures deck:(DeckPattern)p theme:theme seed:seed + (uint64_t)p]
-                                 materialName:[NSString stringWithFormat:@"deck-%ld", (long)p]
-                                         tile:simd_make_float2(1, 1)
-                                         glow:3.2]];
+    return mesh;
+}
++ (TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path {
+    TrackTheme theme = path.definition.theme;
+    uint64_t seed = path.definition.seed;
+    if (slot < CourseWallSlot) {
+        return [ProceduralTextures deck:(DeckPattern)slot theme:theme seed:seed + slot];
     }
-    for (NSNumber *x in WallPatternAllCases()) {
-        NSInteger p = x.integerValue;
-        NSString *label =
-            [NSString stringWithFormat:@"%@  //  MAGLOCK ZONE", path.definition.name.uppercaseString];
-        [materials addObject:[[ProceduralTextures wall:(WallPattern)p
-                                                 theme:theme
-                                                  seed:seed + 40 + (uint64_t)p
-                                                 label:label]
-                                 materialName:[NSString stringWithFormat:@"wall-%ld", (long)p]
-                                         tile:simd_make_float2(1, 1)
-                                         glow:1]];
+    if (slot < CourseGutterSlot) {
+        WallPattern pattern = (WallPattern)(slot - CourseWallSlot);
+        NSString *label = pattern == WallPatternLabel
+            ? [NSString stringWithFormat:@"%@  //  MAGLOCK ZONE", path.definition.name.uppercaseString]
+            : @"";
+        return [ProceduralTextures wall:pattern theme:theme seed:seed + 40 + (uint64_t)pattern label:label];
     }
-    SCNMaterial *gut = [SCNMaterial material];
-    gut.lightingModelName = SCNLightingModelPhysicallyBased;
-    gut.diffuse.contents = [UIColor colorWithWhite:.62 alpha:1];
-    gut.roughness.contents = @.6;
-    gut.metalness.contents = @0;
-    [materials addObject:gut];
-    [materials addObject:[self hullMaterialTheme:theme seed:seed]];
-    [materials addObject:[[ProceduralTextures bellyTheme:theme
-                                                    seed:seed + 61] materialName:@"belly"
-                                                                            tile:simd_make_float2(1, 1)
-                                                                            glow:1.6]];
-    [materials addObject:[[ProceduralTextures tunnelWallTheme:theme
-                                                         seed:seed + 62] materialName:@"tunnel-wall"
-                                                                                 tile:simd_make_float2(1, 1)
-                                                                                 glow:2.2]];
-    [materials addObject:[[ProceduralTextures tunnelLightTheme:theme
-                                                          seed:seed + 63] materialName:@"tunnel-light"
-                                                                                  tile:simd_make_float2(1, 1)
-                                                                                  glow:3.2]];
-    [materials addObject:[[ProceduralTextures apronBoostTheme:theme seed:seed + DeckPatternBoost]
-                             materialName:@"apron-boost"
-                                     tile:simd_make_float2(1, 1)
-                                     glow:3.2]];
-    for (NSNumber *pattern in DeckPatternAllCases()) ReflectRails(materials[pattern.integerValue], theme);
-    ReflectRails(materials[apronBoost], theme);
+    switch (slot) {
+    case CourseHullSlot:
+        return CourseHullTexture(theme, seed);
+    case CourseBellySlot:
+        return [ProceduralTextures bellyTheme:theme seed:seed + 61];
+    case CourseTunnelWallSlot:
+        return [ProceduralTextures tunnelWallTheme:theme seed:seed + 62];
+    case CourseTunnelLightSlot:
+        return [ProceduralTextures tunnelLightTheme:theme seed:seed + 63];
+    case CourseApronBoostSlot:
+        return [ProceduralTextures apronBoostTheme:theme seed:seed + DeckPatternBoost];
+    default:
+        return nil;
+    }
+}
++ (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
+    MeshBuilder *mesh = [self courseMesh:path];
+    TrackTheme theme = path.definition.theme;
+    NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:CourseSlotCount];
+    static NSString *const names[] = {@"hull", @"belly", @"tunnel-wall", @"tunnel-light", @"apron-boost"};
+    static const CGFloat glows[] = {1, 1.6, 2.2, 3.2, 3.2};
+    for (NSUInteger slot = 0; slot < CourseSlotCount; slot++) {
+        if (slot == CourseGutterSlot) {
+            SCNMaterial *gutter = [SCNMaterial material];
+            gutter.lightingModelName = SCNLightingModelPhysicallyBased;
+            gutter.diffuse.contents = [UIColor colorWithWhite:.62 alpha:1];
+            gutter.roughness.contents = @.6;
+            gutter.metalness.contents = @0;
+            [materials addObject:gutter];
+            continue;
+        }
+        NSString *name;
+        CGFloat glow;
+        if (slot < CourseWallSlot) {
+            name = [NSString stringWithFormat:@"deck-%lu", (unsigned long)slot];
+            glow = 3.2;
+        } else if (slot < CourseGutterSlot) {
+            name = [NSString stringWithFormat:@"wall-%lu", (unsigned long)(slot - CourseWallSlot)];
+            glow = 1;
+        } else {
+            name = names[slot - CourseHullSlot];
+            glow = glows[slot - CourseHullSlot];
+        }
+        SCNMaterial *material = [[self courseTexture:slot path:path] materialName:name
+                                                                         tile:simd_make_float2(1, 1)
+                                                                         glow:glow];
+        if (slot < CourseWallSlot || slot == CourseApronBoostSlot) ReflectRails(material, theme);
+        [materials addObject:material];
+    }
     SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
     node.name = @"trackMesh";
     node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;

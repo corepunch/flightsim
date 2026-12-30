@@ -13,6 +13,12 @@
 }
 
 - (instancetype)initWithGameView:(GameView *)view {
+    return [self initWithGameView:view surface:nil];
+}
+- (instancetype)initWithMobileSurface:(MobileGameSurface *)surface {
+    return [self initWithGameView:nil surface:surface];
+}
+- (instancetype)initWithGameView:(GameView *)view surface:(MobileGameSurface *)surface {
     if ((self = [super init])) {
         if ([TrackVideoRecorder runFromLaunchArguments]) {
             _root = [UIViewController new];
@@ -20,6 +26,7 @@
             _audio = RaceGameAudio.shared;
             _menu = [[MenuNavigationController alloc] initWithRootViewController:[MenuViewController new]];
             _menu.gameView = view;
+            _menu.surface = surface;
             _root = _menu;
         }
     }

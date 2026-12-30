@@ -42,6 +42,18 @@ class BundleContract(unittest.TestCase):
                         if argv[:2] == ["python3", str(package_ios.STAMP)]:
                             stamped.append(argv[2:])
                             return
+                        if argv[:4] == ["xcrun", "--sdk", sdk, "metal"]:
+                            target = "air64-apple-" + ("tvos" if tv else "ios") + "16.0"
+                            if sdk.endswith("simulator"):
+                                target += "-simulator"
+                            self.assertEqual(argv[4:9], ["-std=metal3.0", "-target", target, "-c",
+                                                         str(package_ios.TRACK_METAL)])
+                            Path(argv[argv.index("-o") + 1]).write_bytes(b"AIR")
+                            return
+                        if argv[:4] == ["xcrun", "--sdk", sdk, "metallib"]:
+                            self.assertEqual(argv[4], str(Path(argv[argv.index("-o") + 1]).with_suffix(".air")))
+                            Path(argv[argv.index("-o") + 1]).write_bytes(b"METALLIB")
+                            return
                         self.assertEqual(argv[:4], ["xcrun", "--sdk", sdk, "actool"])
                         self.assertEqual(argv[argv.index("--platform") + 1], sdk)
                         self.assertEqual(argv.count("--target-device"), 1 if tv else 2)
@@ -88,6 +100,8 @@ class BundleContract(unittest.TestCase):
                     self.assertNotIn(b"$(", (app / "Info.plist").read_bytes())
                     self.assertTrue((app / "Racing").stat().st_mode & 0o111)
                     self.assertTrue((app / "Assets.car").is_file())
+                    self.assertEqual((app / "shaders/Track.metallib").read_bytes(), b"METALLIB")
+                    self.assertFalse((app / "shaders/Track.metal").exists())
                     self.assertTrue((app / "games/arcline/audio/music-race-apex.mp3").stat().st_size)
                     self.assertTrue((app / "games/arcline/story/MaraVoss.jpg").stat().st_size)
                     self.assertTrue((app / "games/arcline/ui/skin.json").stat().st_size)

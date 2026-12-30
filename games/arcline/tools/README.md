@@ -12,6 +12,20 @@ drive-through per circuit instead of starting the game (`-recordStillsOnly YES` 
 Use `-recordTracks 0` to capture a single circuit. Add `-recordShowroom YES` in stills
 mode to include two views of the selected car.
 
+## Live course rendering
+
+The iOS and tvOS packager compiles `plugins/tracks/render/Track.metal` for
+the selected OS and simulator or device target. In a live race, look for
+`Metal circuit ready` in the log. The offline recorder uses the scene path.
+
+Use `-autostart YES -driver rival -track 0 -car 0 -profileWorld YES`
+for a 120-frame sample after 30 warmup frames. Launch the same build with
+`-trackSSR NO` to isolate the reflection pass or with `-legacyTrack YES`
+to compare the SceneKit course on the same display surface. Keep display
+size and route fixed. Update and encoding time includes drawable waits.
+The GPU interval covers the display command buffer. A zero timed count
+means timestamps were unavailable. Use a device to measure shipping performance.
+
 ## Handling checks
 
 Physical sticks map to a speed-independent steering request; touch and keyboard

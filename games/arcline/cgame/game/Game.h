@@ -159,6 +159,7 @@ BOOL GameSceneDebugDriverFromString(NSString *string, GameSceneDebugDriver *driv
 @property(nonatomic, readonly) HUDState *hud;
 - (NSArray<RaceEvent *> *)drainEvents;
 - (instancetype)initWithConfig:(RaceConfig *)config;
+- (instancetype)initWithConfig:(RaceConfig *)config commandQueue:(nullable id<MTLCommandQueue>)queue;
 - (instancetype)initWithDefinition:(TrackDefinition *)definition audio:(BOOL)audio;
 - (void)advanceFrame:(float)dt;
 - (void)restart;

@@ -58,7 +58,8 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
                          : [NSString stringWithFormat:@"SECTOR %@  AG-7", code];
         label = [[TextMask alloc] initWithText:text height:96 tracking:.12];
     }
-    return [ProceduralTextures bakeWidth:1024 height:1024 bump:0 shade:^Texel(float u, float v) {
+    // Keep the small deck stencils and narrow kerb lights legible across the road.
+    return [ProceduralTextures bakeWidth:512 height:512 bump:0 shade:^Texel(float u, float v) {
         simd_float2 pm = V2(u * 16, v * 16);
         float x = u * 2 - 1;
         float streak = [asphaltNoise noise:u * 64 y:v * 2 period:2],
@@ -205,7 +206,8 @@ static TextureSet *TrackWall(WallPattern pattern, TrackTheme theme, uint64_t see
         pattern == WallPatternLabel ? [[TextMask alloc] initWithText:label height:96 tracking:.12] : nil;
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     simd_float3 dark = V3(.04f, .042f, .046f), cream = V3(.86f, .83f, .74f);
-    return [ProceduralTextures bakeWidth:128 height:1024 bump:2.5f shade:^Texel(float u, float v) {
+    NSInteger length = pattern == WallPatternLabel ? 512 : 256;
+    return [ProceduralTextures bakeWidth:128 height:length bump:2.5f shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u * .125f, v, 4);
         Plate p = Plates(u, v, 1, 4, V2(40, 16), .05f, NO, n);
         Texel t = TexelMake();
@@ -270,7 +272,7 @@ static TextureSet *HullTexture(TrackTheme theme, uint64_t seed) {
 }
 static TextureSet *BellyTexture(TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-    return [ProceduralTextures bakeWidth:256 height:512 bump:2.5f shade:^Texel(float u, float v) {
+    return [ProceduralTextures bakeWidth:256 height:256 bump:2.5f shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u, v, 2);
         Plate p = Plates(u, v, 2, 2, V2(6, 8), .06f, NO, n);
         Texel t = TexelMake();
@@ -489,7 +491,7 @@ static UIImage *Sky(TrackTheme theme, uint64_t seed) {
 static TextureSet *TunnelWall(TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     simd_float3 dark = V3(.03f, .032f, .036f);
-    return [ProceduralTextures bakeWidth:512 height:1024 bump:3 shade:^Texel(float u, float v) {
+    return [ProceduralTextures bakeWidth:256 height:512 bump:3 shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u, v, 4);
         Plate p = Plates(u, v, 4, 4, V2(8, 16), .05f, YES, n);
         Texel t = TexelMake();
@@ -517,7 +519,7 @@ static TextureSet *TunnelWall(TrackTheme theme, uint64_t seed) {
 static TextureSet *TunnelLight(TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     simd_float3 warm = simd_mix(theme.window, V3(1, 1, 1), V3(.3f, .3f, .3f));
-    return [ProceduralTextures bakeWidth:64 height:512 bump:2.5f shade:^Texel(float u, float v) {
+    return [ProceduralTextures bakeWidth:64 height:256 bump:2.5f shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u * .25f, v, 4);
         Texel t = TexelMake();
         t.albedo = theme.hull * .7f * m.tone;
