@@ -15,6 +15,7 @@
     uint64_t vertexBytes,indexBytes;
 }
 - (uint32_t)mesh:(SCNGeometry *)geometry label:(NSString *)label;
+- (uint32_t)store:(NSData *)data;
 @end
 @implementation RCCatalog
 - (uint32_t)mesh:(SCNGeometry *)geometry label:(NSString *)label {
@@ -26,7 +27,11 @@
         if (!material.name.length) [self->materials labelMaterial:index source:geometry.name ?: label];
         return index;
     });
-    data=RCWeld(data);
+    uint32_t mesh=[self store:RCWeld(data)];
+    [known setObject:@(mesh) forKey:geometry];
+    return mesh;
+}
+- (uint32_t)store:(NSData *)data {
     ReviewRequire(data.length>=sizeof(RCPMeshHeader) && data.length<=UINT32_MAX,@"Invalid cooked mesh");
     unsigned char hash[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256(data.bytes,(CC_LONG)data.length,hash);
@@ -42,7 +47,6 @@
         vertexBytes+=(uint64_t)info.header.vertices*info.header.stride;
         indexBytes+=info.header.indexBytes;
     }
-    [known setObject:index forKey:geometry];
     return index.unsignedIntValue;
 }
 @end
@@ -98,7 +102,9 @@ int main(int argc,const char **argv) { @autoreleasepool {
     camera.camera=SCNCamera.camera;
     camera.camera.fieldOfView=57; camera.camera.zNear=.1; camera.camera.zFar=900;
     camera.simdPosition=(simd_float3){0,2,0};
-    [presentation updateCamera:camera viewport:(CGSize){SCWidth,SCHeight} time:0 vehicles:@[]];
+    NSString *street=NSProcessInfo.processInfo.environment[@"CITY_PARKED_CARS"];
+    NSArray *pans=street ? RCParkedCars(root,city,directory,street) : @[];
+    [presentation updateCamera:camera viewport:(CGSize){SCWidth,SCHeight} time:0 vehicles:pans];
     RCCatalog *catalog=[RCCatalog new];
     catalog->materials=[[RCCookMaterials alloc] initWithDevice:device queue:queue directory:directory];
     catalog->records=[NSMutableData data];
@@ -121,6 +127,8 @@ int main(int argc,const char **argv) { @autoreleasepool {
             while (named && !named.name.length) named=named.parentNode;
             item.mesh=[catalog mesh:node.geometry label:named.name];
             item.castsShadow=node.castsShadow;
+            if ([node.name isEqual:@"CityMap:lamp"]) item.shadowKind=RCLamp;
+            if ([node.name isEqual:@"CityMap:street-prop"]) item.shadowKind=RCStreetProp;
             for (SCNLevelOfDetail *lod in node.geometry.levelsOfDetail) {
                 if (lod.worldSpaceDistance<=0) continue;
                 ReviewRequire(!item.distance,@"Unexpected nested model LOD");
@@ -137,6 +145,18 @@ int main(int argc,const char **argv) { @autoreleasepool {
         slice->count++;
         [instances appendBytes:&item length:sizeof(item)];
     });
+    if (getenv("CITY_WALKER")) @autoreleasepool {
+        RCWalkCook(directory,city,^uint32_t(SCNGeometry *geometry){
+            // Leave indices in skin order. Welding a bind pose can join
+            // points which have different weights once the actor moves.
+            NSData *data=RCPackGeometry(geometry,^uint32_t(SCNMaterial *m){
+                return [catalog->materials materialID:m];
+            });
+            uint32_t slot=(uint32_t)(catalog->records.length/sizeof(RCPMeshInfo));
+            ReviewRequire([catalog store:data]==slot,@"Walker needs a unique writable slot");
+            return slot;
+        });
+    }
     uint64_t fileBytes=catalog->stream.offsetInFile;
     [catalog->stream closeFile];
     [catalog->materials finish];

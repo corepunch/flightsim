@@ -60,7 +60,39 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
     }
 }
 
+// MARK: - Directional shadow experiment
+static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float3 sun,RCVolumeUpload upload) {
+    RCShadowBatch *batch=[[RCShadowBatch alloc] initWithSun:sun];
+    [batch add:[RCShadowMesh prism:plan.outline.bytes count:plan.outline.length/sizeof(simd_float2)
+                            roof:plan.roof.bytes count:plan.roof.length/2 top:plan.top bottom:plan.bottom]
+        transform:matrix_identity_float4x4];
+    uint32_t slabs=0;
+    // LCBalcony emits LCLedgeAO's top, underside, front and two ends.
+    // Read the indexed top quad, since the mesh may have welded vertices.
+    const float *rows=balconies.vertices.bytes;
+    for (LCMeshGroup *group in balconies.groups) {
+        Check(group.indices.length%(30*sizeof(uint32_t))==0,@"Unexpected balcony slab topology");
+        const uint32_t *idx=group.indices.bytes;
+        for (NSUInteger i=0;i<group.indices.length/4;i+=30) {
+            const float *top=rows+8*idx[i],*under=rows+8*idx[i+6];
+            Check(top[4]>.99f && under[4]<-.99f,@"Missing balcony slab faces");
+            simd_float2 corners[4];
+            for (int j=0;j<4;j++) {
+                const float *v=rows+8*idx[i+(j==3 ? 5 : j)];
+                corners[j]=(simd_float2){v[0],v[2]};
+            }
+            const uint16_t cap[]={0,1,2,0,2,3};
+            [batch add:[RCShadowMesh prism:corners count:4 roof:cap count:6 top:top[1] bottom:under[1]]
+                transform:matrix_identity_float4x4];
+            slabs++;
+        }
+    }
+    upload(batch,slabs);
+}
+
+// MARK: - Plan generation
 @implementation RCPlanGeometry {
+    simd_float3 _sun;
     LCTerrainPlan *_terrain;
     LCRegionalPlans *_plans;
     NSArray *_garages;
@@ -87,6 +119,7 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
     NSData *ground=[NSData dataWithContentsOfFile:[map stringByAppendingPathComponent:@"terrain.plan"]
                                            options:NSDataReadingMappedAlways error:&error];
     Check(ground!=nil,error.localizedDescription);
+    _sun=world->sunWorld.columns[2].xyz;
     _terrain=[[LCTerrainPlan alloc] initWithData:ground error:&error];
     Check(_terrain!=nil,error.localizedDescription);
     NSData *plans=[NSData dataWithContentsOfFile:[map stringByAppendingPathComponent:@"buildings.plan"]
@@ -104,7 +137,7 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
 }
 
 - (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
-          timing:(RCJobTiming *)timing allocate:(void *(^)(NSUInteger size))allocate {
+          timing:(RCJobTiming *)timing volume:(RCVolumeUpload)volume allocate:(void *(^)(NSUInteger size))allocate {
     NSError *error=nil;
     if (item->layer!=RCPBuilding) {
         if (timing) timing->decoded=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -124,6 +157,7 @@ static void Upload(LCMesh *mesh,NSData *palette,BOOL shell,simd_float3 low,simd_
     if (timing) timing->decoded=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     LCBuildingOutput *geometry=LCBuildingGenerateWithFacadeStyle(@[plans[item->building]],@[@(level)],nil,_garages,_facadeStyle);
     if (timing) timing->built=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (volume) BuildingVolume(plans[item->building],geometry.balconies,_sun,volume);
     LCMesh *pieces[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
     // All parts meeting along a facade edge need the same rounding grid.
     simd_float3 low=(simd_float3)INFINITY,high=-low;

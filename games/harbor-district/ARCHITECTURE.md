@@ -831,6 +831,20 @@ streaming counts, frame timings and memory over repeated trips. The
 [`textures` target](../../plugins/city/tests/route/texture_report.py) audits
 per-frame Metal residency, mip levels, uploads and duplicate texture data.
 A saved native run can verify all 121 frame hashes independently of timings.
+The optional [building shadow comparison](../../plugins/city/tests/route/README.md#building-shadows-on-apple-gpus)
+uses the same Metal route for a sun map and stencil volumes on Apple GPUs.
+The [parked-car test](../../plugins/city/tests/route/README.md#parked-cars)
+isolates sedan body shadows in ten matched street views.
+The [street furniture test](../../plugins/city/tests/route/README.md#street-furniture)
+adds instanced lamp and prop shadows. Buildings, balcony slabs, sedans
+and props share the [silhouette builder](../../plugins/city/tests/route/RCShadow.m).
+The headless `shadow-tests` target checks volume closure on the survey.
+The [walking character comparison](../../plugins/city/tests/route/README.md#walking-character)
+drives the visible skin and a closed shadow proxy from the same Harbor
+walk pose. This private review fixture requires the pinned local pack.
+The [crowd comparison](../../plugins/city/tests/route/README.md#crowd-shadows)
+replays up to 24 independent pedestrians in one stencil draw and measures
+their shadow cost with two fixed cameras.
 The [memory probe](../../plugins/city/tests/route/memory.py) records macOS
 footprint, live heap and Metal resource ownership through startup, motion
 and teardown. The native library uses offline Metal shaders and a typed

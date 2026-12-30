@@ -38,6 +38,7 @@ enum { UploadWindow=128*1024 };
     const RCPMaterial *_materials;
     const uint16_t *_maps;
     RCMipDemand *_demand;
+    BOOL _volumes;
     RCProgram *__strong *_pipelines;
     id<MTLSamplerState> __strong *_samplers;
     id<MTLTexture> __strong *_textures;
@@ -55,11 +56,12 @@ enum { UploadWindow=128*1024 };
     free(_demand); free(_life); free(_scratch);
 }
 
-- (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory {
+- (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory volumes:(BOOL)volumes {
     if (!(self=[super init])) return nil;
     _device=device;
     NSError *error=nil;
-    NSURL *url=[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"City.metallib"]];
+    _volumes=volumes;
+    NSURL *url=[NSURL fileURLWithPath:[directory stringByAppendingPathComponent:volumes ? @"Volumes.metallib" : @"City.metallib"]];
     _library=[device newLibraryWithURL:url error:&error];
     MaterialCheck(_library!=nil,error.localizedDescription ?: @"Missing city shader library");
     _source=[NSFileHandle fileHandleForReadingFromURL:
@@ -217,6 +219,10 @@ enum { UploadWindow=128*1024 };
         color.destinationRGBBlendFactor=color.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
     }
     NSError *error=nil;
+    if (_volumes) {
+        d.stencilAttachmentPixelFormat=MTLPixelFormatStencil8;
+        d.colorAttachments[1]=color;
+    }
     RCProgram *program=[RCProgram new];
     program->pipeline=[_device newRenderPipelineStateWithDescriptor:d error:&error];
     MaterialCheck(program->pipeline!=nil,error.localizedDescription ?: @"Missing color pipeline");

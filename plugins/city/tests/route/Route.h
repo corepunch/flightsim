@@ -15,6 +15,11 @@
 enum { SCIRouteFrames=120, SCITurnFrames=40, SCIShotCount=6 };
 static const int SCIShots[SCIShotCount]={0,10,20,30,70,100};
 typedef struct { simd_float3 eye,target; } SCPose;
+enum { RCWalkFrames=148,RCWalkFPS=30,RCWalkLimit=24 };
+typedef struct {
+    float x,z,step,phase,ground[RCWalkFrames];
+    uint32_t skin;
+} RCWalkPath;
 static inline SCPose SCIView(int frame) {
     // Turn at the central avenue, cross the next cell and return to origin.
     float yaw=frame<SCITurnFrames ? frame*(float)M_PI/20.f : 0;
@@ -64,6 +69,7 @@ enum { RCPWideUV=1, RCPWhite=2, RCPHalfColor=4, RCPFloatColor=8, RCPByteColor=16
 enum { RCPGlobal=0,RCPBase=1,RCPDetail=2,RCPBuilding=3,RCPGround=4,RCPRoad=5 };
 
 // MARK: - Local city pack, native little-endian layout
+enum { RCNoProp=0,RCLamp=1,RCStreetProp=2 };
 enum { RCPMagic=0x52435032 };
 typedef struct {
     uint32_t magic,columns,rows,sky;
@@ -86,7 +92,7 @@ typedef struct {
     };
     uint32_t mesh,farMesh;
     float distance;
-    uint16_t building;
+    union { uint16_t building,shadowKind; };
     uint8_t layer,castsShadow;
 } RCPItem;
 static inline simd_float3 RCPVector(const float *p) {return (simd_float3){p[0],p[1],p[2]};}
@@ -138,10 +144,36 @@ typedef struct {
     uint32_t item,cell;
     uint8_t layer,level;
 } RCJobTiming;
+// MARK: - Directional light interactions
+typedef struct { uint16_t a,b,c; } RCFace;
+typedef id<MTLBuffer> (^RCShadowAllocate)(NSUInteger);
+@interface RCShadowMesh : NSObject
+@property(nonatomic,readonly) NSUInteger volumeCapacity;
+- (void)updatePositions:(const simd_float3 *)points count:(NSUInteger)n;
++ (instancetype)points:(const simd_float3 *)points count:(NSUInteger)n
+                 faces:(const RCFace *)faces count:(NSUInteger)m closed:(BOOL)closed;
++ (instancetype)packed:(const RCPMeshHeader *)mesh bytes:(NSUInteger)bytes;
++ (instancetype)prism:(const simd_float2 *)xz count:(NSUInteger)n roof:(const uint16_t *)roof
+                count:(NSUInteger)indices top:(float)top bottom:(float)bottom;
+@end
+@interface RCSunVolume : NSObject
+@property(nonatomic,readonly) NSUInteger bytes,triangles,sideTriangles;
+- (void)draw:(id<MTLRenderCommandEncoder>)encoder instances:(NSUInteger)instances;
+@end
+@interface RCShadowBatch : NSObject
+- (void)reset;
+- (instancetype)initWithSun:(simd_float3)sun;
+- (void)add:(RCShadowMesh *)mesh transform:(simd_float4x4)transform;
+- (BOOL)isClosed;
+- (RCSunVolume *)upload:(RCShadowAllocate)allocate;
+@end
+typedef void (^RCVolumeUpload)(RCShadowBatch *batch,uint32_t slabs);
+
+// MARK: - Procedural items
 @interface RCPlanGeometry : NSObject
 - (instancetype)initWithDirectory:(NSString *)directory map:(NSString *)map world:(const RCPWorld *)world;
 - (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
-          timing:(RCJobTiming *)timing allocate:(void *(^)(NSUInteger size))allocate;
+          timing:(RCJobTiming *)timing volume:(RCVolumeUpload)volume allocate:(void *(^)(NSUInteger size))allocate;
 @end
 uint8_t RCPlanLevel(uint8_t previous,float distance);
 typedef struct {
@@ -149,9 +181,40 @@ typedef struct {
     uint64_t geometry,heapUsed,skyIndices,shadow,uniforms,drawList,modelBytes;
     uint64_t vertexCount,indexCount,colorTables;
     uint64_t colorTriangles,shadowTriangles;
-    uint32_t terrain,detail,entered,exited,programs,textureCount,drawCalls,shadowCalls;
+    uint32_t terrain,detail,entered,exited,programs,textureCount,drawCalls,shadowCalls,slabs;
 } RCPStats;
+RCSunVolume *RCParkedVolume(NSData *poses,simd_float3 sun,RCShadowAllocate allocate);
+// MARK: - Walking character comparison
+@interface RCWalkerProxy : NSObject
+@property(nonatomic,readonly) RCShadowMesh *mesh;
+- (instancetype)initWithJointNames:(NSArray<NSString *> *)names;
+- (void)pose:(const simd_float3 *)joints;
+@end
+typedef struct {
+    simd_float4x4 model;
+    RCPMeshHeader *header;
+    uint32_t mesh,offset;
+} RCWalkDraw;
+@interface RCWalker : NSObject
+@property(nonatomic,readonly) NSUInteger count;
+@property(nonatomic,readonly) const RCWalkDraw *draws;
+@property(nonatomic,readonly) id<MTLBuffer> streams;
+@property(nonatomic,readonly) RCSunVolume *volume;
+@property(nonatomic,readonly) double shadowMS;
+- (instancetype)initWithDirectory:(NSString *)directory sun:(simd_float3)sun crowd:(NSUInteger)count
+                             load:(id<MTLBuffer> (^)(uint32_t))load allocate:(RCShadowAllocate)allocate;
+- (void)frame:(unsigned)frame shadows:(BOOL)shadows
+       verify:(BOOL)verify allocate:(RCShadowAllocate)allocate;
+@end
 @interface RCDirect : NSObject
+- (void)prepareWalker:(NSString *)directory crowd:(NSUInteger)count;
+- (SCPose)walkFrame:(unsigned)frame shadows:(BOOL)shadows verify:(BOOL)verify;
+@property(nonatomic,readonly) RCWalker *walker;
+- (void)prepareParkedShadows:(NSString *)directory;
+@property(nonatomic) BOOL parkedShadows,propShadows;
+@property(nonatomic,readonly) NSUInteger propBytes,propInstances,lampInstances,propDraws,propTriangles;
+@property(nonatomic,readonly) NSUInteger parkedBytes;
+@property(nonatomic,readonly) NSUInteger parkedTriangles;
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory
                            map:(NSString *)map;
 - (void)update:(SCPose)pose;
@@ -220,7 +283,7 @@ typedef struct {
 @property(nonatomic,readonly) id<MTLLibrary> library;
 @property(nonatomic,readonly) id<MTLBuffer> uniforms;
 @property(nonatomic,readonly) NSUInteger uniformStride;
-- (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory;
+- (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory volumes:(BOOL)volumes;
 - (RCPMaterial)material:(uint32_t)materialID;
 - (BOOL)hasDisplacement;
 - (void)beginFrameProfile;
@@ -239,6 +302,8 @@ typedef struct {
 #ifndef RC_DIRECT
 // MARK: - Offline authoring
 @class LCCityMap;
+void RCWalkCook(NSString *directory,LCCityMap *city,uint32_t (^store)(SCNGeometry *geometry));
+NSArray *RCParkedCars(SCNNode *root,LCCityMap *city,NSString *directory,NSString *view);
 @interface RCCookMaterials : NSObject
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory;
 - (uint32_t)materialID:(SCNMaterial *)material;

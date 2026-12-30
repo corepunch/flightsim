@@ -53,3 +53,17 @@ vertex float4 cityDepth(uint i [[vertex_id]],device const uchar *rows [[buffer(0
     float4 v=view*float4(fetchPosition(rows+i*d.stride,d),1);
     return projection*v;
 }
+
+#ifdef RC_VOLUMES
+// Directional rays share one homogeneous vertex at infinity. Depth clamp
+// keeps the closed volume intact when the camera is inside a shadow.
+vertex float4 volumeVertex(uint i [[vertex_id]],device const packed_float3 *points [[buffer(0)]],
+                           constant float4x4& clip [[buffer(1)]],constant float3& sun [[buffer(2)]],
+                           uint instance [[instance_id]],constant float3 *origin [[buffer(3)]]) {
+    return clip*(i ? float4(float3(points[i-1])+origin[instance],1) : float4(-sun,0));
+}
+vertex float4 resolveVertex(uint i [[vertex_id]]) {
+    return float4(i==1 ? 3.f : -1.f,i==2 ? 3.f : -1.f,0,1);
+}
+fragment half4 resolveShadow(half4 shaded [[color(1)]]) { return shaded; }
+#endif
