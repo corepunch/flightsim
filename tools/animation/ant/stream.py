@@ -169,6 +169,21 @@ class Record:
             kind = 13 if name.endswith(".q") else 12 if name.endswith(".t") else 8
             yield key, (name, kind, 0)
 
+    def rig_defaults(self):
+        """Named local scale, translation and rotation defaults on the PS3 rig."""
+        for width, kind in ((3, 12), (4, 13)):
+            schema = self._schemas_by_name(f"DefaultDofVector{width}")
+            if schema.width != 32 or schema.fields != {"DofName": (0x8200, 0), "Value": (kind << 8, 16)}:
+                raise ValueError("unknown default vector layout")
+            data = self.array(f"DefaultVector{width}Values", 10, 32)
+            for size, capacity, ptr, *value in struct.iter_unpack(">IIQ4f", data):
+                if size > capacity or not all(map(math.isfinite, value)):
+                    raise ValueError("invalid rig default")
+                name = _name(bytes(_span(self._data, ptr, size)), 0)
+                if width == 4:
+                    _check_quaternion(value)
+                yield name, tuple(value[:width])
+
     def joints(self):
         # The PS3 JointInfo inline array has 16-byte alignment.
         if self._schemas_by_name("JointInfo").fields != {"JointName": (0x8200, 0), "ParentIndex": (0x600, 16)}:

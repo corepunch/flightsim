@@ -72,7 +72,7 @@ class Validation:
         self.angle_errors, self.position_errors = [], []
         self.norms = {}
 
-    def index(self, objects):
+    def index(self, objects, *, markers=True):
         for r in objects.values():
             if r.kind == "LayoutHierarchyAsset":
                 self.layouts[r.guid] = r.refs("LayoutAssets")
@@ -91,7 +91,7 @@ class Validation:
                 if r.scalar("StorageType") != 1:
                     raise ValueError("unsupported channel map width")
                 self.maps[r.guid] = bytes(r.array("IndexData", 3))
-            elif r.kind == "ActorControllerAsset":
+            elif markers and r.kind == "ActorControllerAsset":
                 for tag in _read_markers(r, objects):
                     # The body track precedes separately layered hands.
                     track = next(r.children("Tracks", "SequenceAnimTrack"), None)
@@ -101,7 +101,7 @@ class Validation:
                     entry = items[0]
                     self.samples[entry.scalar("Asset")].extend(_samples(r, tag, entry))
 
-    def _bind(self, clip, base, shape):
+    def bind(self, clip, base, shape):
         layers = self.layouts.get(clip.scalar("Target"))
         mapping = self.maps.get(base.scalar("ChannelToDofAsset"))
         if layers is None or mapping is None or any(key not in self.slots for key in layers):
@@ -153,7 +153,7 @@ class Validation:
             if record.kind.startswith("Vbr"):
                 layout = vbr(record)
                 decoder = Decoder(record, layout)
-                names = self._bind(clip, base, decoder.totals)
+                names = self.bind(clip, base, decoder.totals)
                 self._compare(clip, base, decoder, names)
                 for index in range(len(layout.blocks)):
                     for (kind, _), columns in decoder.block(index).items():
@@ -166,7 +166,7 @@ class Validation:
             elif record.kind == "DctAnimationAsset":
                 decoder = dct.Decoder(record)
                 shape = tuple(record.scalar(field) for field in ("NumQuats", "NumVec3", "NumFloat"))
-                self._bind(clip, base, shape)
+                self.bind(clip, base, shape)
                 for index in range(decoder.blocks):
                     for channel, values in enumerate(decoder.block(index)):
                         if channel < decoder.rotations:
@@ -177,7 +177,7 @@ class Validation:
                     self.counts["decoded DCT blocks"] += 1
             else:
                 shape = tuple(record.scalar(field) for field in ("QuatCount", "Vec3Count", "FloatCount"))
-                self._bind(clip, base, shape)
+                self.bind(clip, base, shape)
 
     def report(self):
         self.counts["hip marker comparisons"] = len(self.angle_errors)

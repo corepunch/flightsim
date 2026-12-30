@@ -97,6 +97,7 @@ class Decoder:
         self.scale = record.scalar("DctScale" if self.second else "Dct")
         self.ramps = ({}, {}, {})
         self.gains = {}
+        self.window = (None, None)
         if self.second:
             for kind, prefix in enumerate(("Vector", "Float"), 1):
                 self.ramps[kind].update(_ramps(layout.offsets[kind-1], record.scalar(prefix + "OffsetScale"),
@@ -162,6 +163,11 @@ class Decoder:
             raise ValueError("extra VBR channels")
         return result
 
+    def _window(self, index):
+        if self.window[0] != index:
+            self.window = (index, self.block(index))
+        return self.window[1]
+
     def sample(self, when, channels):
         """Interpolate at a stored source tick. Keep only the two surrounding windows."""
         ticks = self.layout.ticks
@@ -170,8 +176,8 @@ class Decoder:
         lo_index = bisect_right(ticks, when) - 1
         hi_index = min(lo_index + 1, len(ticks) - 1)
         alpha = (when - ticks[lo_index]) / (ticks[hi_index] - ticks[lo_index]) if hi_index != lo_index else 0
-        left = self.block(lo_index // 8)
-        right = self.block(hi_index // 8) if hi_index // 8 != lo_index // 8 else left
+        left = self._window(lo_index // 8)
+        right = self._window(hi_index // 8)
         for key in channels:
             if key in self.constants:
                 value = self.constants[key]

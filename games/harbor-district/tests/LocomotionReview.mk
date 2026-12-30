@@ -4,7 +4,13 @@ stage := plugins/locomotion/review
 shared_stage := $(call objects,$(stage)/Stage.m $(people) $(game)/cgame/HCharacterVisual.m) $(build)/$(stage)/Course.o
 stage_objects := $(shared_stage) $(call objects,$(tests)/LocomotionReview.m tools/review/NativeSceneMovie.m)
 play_objects := $(shared_stage) $(call objects,$(tests)/LocomotionPlay.m)
--include $(stage_objects:.o=.d) $(play_objects:.o=.d)
+clip_objects := $(shared_stage) $(call objects,$(tests)/LocomotionClips.m tools/review/NativeSceneMovie.m)
+-include $(stage_objects:.o=.d) $(play_objects:.o=.d) $(clip_objects:.o=.d)
+
+.PHONY: locomotion-clips
+locomotion-clips: $(build)/locomotion-clips
+$(build)/locomotion-clips: $(clip_objects) $(libraries)
+	@clang $(frameworks) -framework CoreVideo -framework CoreMedia $^ -o $@
 
 .PHONY: locomotion-play
 locomotion-play: $(build)/locomotion-play
