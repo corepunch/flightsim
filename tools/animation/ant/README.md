@@ -46,6 +46,14 @@ The preview converts world rotations into changes from the authored calibration 
 
 The default grounded view moves the whole mesh vertically by the lowest skinned shoe point each frame. It preserves horizontal travel and joint angles. Use G when assessing airborne frames. The headless check validates both posed rigs and the rendered vertices. Its CSV reports joint positions and foot clearances in metres, with positive Z forward and the side-by-side presentation offsets omitted. The `support` column is the signed shoe height before correction. Each shoe's heel and toe regions are assigned once in the bind pose and tracked through deformation.
 
+## Inspect NBA Live 08 banks
+
+The [NBA inspector](nba.py) reads the PS3 BIG4 indexes, RefPack members and little-endian EBO v23 tables. It checks the combined and split bodies and tables against one another, then resolves the XML names and GUIDs for `common` and `newlocomotion`. The output counts table records, including controllers and supporting assets. The EBO scalar and quaternion tracks need independent decoding and rig verification before use in the player.
+
+```sh
+python3 -B tools/animation/ant/nba.py /path/to/nba-live-08.iso --list
+NBALIVE08=/path/to/nba-live-08.iso python3 -B -m unittest discover -s tools/animation/ant
+```
 
 ## What is checked
 

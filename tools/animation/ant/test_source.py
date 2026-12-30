@@ -66,7 +66,7 @@ def iso_record(name, extent, size, directory=False):
     return bytes(record)
 
 
-def iso_with(big_bytes):
+def iso_with(big_bytes, path=("databigs", "ps3", "be_gp.big")):
     image = bytearray(80 * 2048)
     d = memoryview(image)[16 * 2048:17 * 2048]
     d[0] = 2
@@ -74,16 +74,13 @@ def iso_with(big_bytes):
     d[6] = 1
     d[88:91] = b"%/E"
     d[156:190] = iso_record("", 50, 2048, True)
-    paths = [
-        (50, "PS3_GAME", 51), (51, "USRDIR", 52),
-        (52, "databigs", 53), (53, "ps3", 54),
-    ]
-    for extent, child, next_extent in paths:
+    folders = ("PS3_GAME", "USRDIR", *path[:-1])
+    for extent, child in enumerate(folders, 50):
         pos = extent * 2048
-        rec = iso_record(child, next_extent, 2048, True)
+        rec = iso_record(child, extent + 1, 2048, True)
         image[pos:pos + len(rec)] = rec
-    pos = 54 * 2048
-    rec = iso_record("be_gp.big", 60, len(big_bytes))
+    pos = (50 + len(folders)) * 2048
+    rec = iso_record(path[-1], 60, len(big_bytes))
     image[pos:pos + len(rec)] = rec
     image[60 * 2048:60 * 2048 + len(big_bytes)] = big_bytes
     return image
