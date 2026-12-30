@@ -72,12 +72,28 @@ static simd_float3 Contact(simd_float4 p, simd_float3 toe, LocomotionPlantRotati
     return simd_mix(simd_act(q.foot,p.xyz),simd_act(q.foot,toe)+simd_act(q.toe,p.xyz-toe),p.w);
 }
 
+static bool Support(const LocomotionPlantInput *input, simd_float3 point, float yaw,
+                    LocomotionSupport *support) {
+    *support=(LocomotionSupport){.point={point.x,input->floorY,point.z},.normal=Up,.id=input->supportID};
+    if (!input->query) return true;
+    if (!input->query(input->context,point,yaw,input->supportID,support)) return false;
+    float length=simd_length(support->normal);
+    if (support->id!=input->supportID || !Finite(support->point) || !(length>0) ||
+        !isfinite(length) || support->normal.y<.75f*length) return false;
+    support->normal/=length;
+    return true;
+}
+
+static float Gap(simd_float3 point, LocomotionSupport support) {
+    return simd_dot(support.normal,point-support.point)/support.normal.y;
+}
+
 // MARK: - Pre-solve contact targets
 
 typedef struct {
     simd_float3 hip, knee, ankle, target;
     float weight, clearance;
-    bool valid, hadHeel, hadToe;
+    bool valid, hadHeel, hadToe, separated;
 } PlantTarget;
 
 static simd_float3 Planar(simd_float3 v, simd_float3 up) {
@@ -109,33 +125,43 @@ static PlantTarget Target(LocomotionPlantFoot *state, const LocomotionPlantLeg *
     simd_float3 knee=hip+simd_act(q->upper,leg->knee);
     simd_float3 ankle=knee+simd_act(q->lower,leg->ankle);
     simd_float3 direction=simd_act(q->foot,Forward);
-    LocomotionSupport support={.point={ankle.x,input->floorY,ankle.z}, .normal=Up, .id=input->supportID};
-    if (input->query) {
-        bool found=input->query(input->context,ankle,atan2f(direction.x,direction.z),input->supportID,&support);
-        float size=simd_length(support.normal);
-        if (!found || support.id!=input->supportID || !Finite(support.point) ||
-            !(size>0) || !isfinite(size) || support.normal.y<.75f*size) {
-            *state=(LocomotionPlantFoot){0};
-            return (PlantTarget){0};
-        }
-        support.normal/=size;
-    }
-    if (!state->valid || support.id!=state->surface)
-        *state=(LocomotionPlantFoot){.surface=support.id,.valid=true};
+    float heading=atan2f(direction.x,direction.z);
+    LocomotionSupport support;
+    Support(input,ankle,heading,&support);
+    if (!state->valid || input->supportID!=state->surface)
+        *state=(LocomotionPlantFoot){.surface=input->supportID,.valid=true};
 
     const float length=leg->upperLength+leg->lowerLength;
     const LocomotionPlantMarker *signals=input->curves[side];
     float ah=signals[0].height/input->limits.ankleHeight;
     float th=signals[1].height/input->limits.toeHeight;
     float av=signals[0].speed/input->limits.speed, tv=signals[1].speed/input->limits.speed;
+    state->blocked=false;
+    bool separated=false;
+    if (input->query) {
+        // Anchor the reference plane to the quieter contact. Unlike the
+        // ankle centre, that point can be on the adjacent stair tread.
+        int chosen=fmaxf(th,tv*3)<fmaxf(ah,av*3) ? leg->ball : leg->heel;
+        LocomotionSupport ref, other;
+        simd_float3 p=ankle+Contact(leg->probes[chosen],leg->toe,*q);
+        int alternate=chosen==leg->heel ? leg->ball : leg->heel;
+        bool have=Support(input,p,heading,&ref);
+        simd_float3 r=ankle+Contact(leg->probes[alternate],leg->toe,*q);
+        bool haveOther=Support(input,r,heading,&other);
+        if (have) support=ref;
+        else if (haveOther) { support=other; state->blocked=true; }
+        else { *state=(LocomotionPlantFoot){.blocked=true}; return (PlantTarget){0}; }
+        separated=!have || !haveOther || simd_dot(ref.normal,other.normal)<.9999f ||
+            fabsf(simd_dot(other.point-ref.point,ref.normal))>.002f*length;
+    }
     simd_float3 n=support.normal;
     simd_quatf flat=FlatFrame(q->foot,n);
     float ankleDown=1-Smooth(.85f,1.75f,ah), toeDown=1-Smooth(.85f,1.75f,th);
     float ankleContact=ankleDown*(1-Smooth(.25f,1.2f,av));
     float toeContact=toeDown*(1-Smooth(.25f,1.2f,tv));
-    float flatWeight=ankleContact*toeContact;
+    float flatWeight=separated ? 0 : ankleContact*toeContact;
     q->foot=simd_slerp(q->foot,flat,flatWeight);
-    q->toe=simd_slerp(q->toe,flat,toeContact);
+    q->toe=simd_slerp(q->toe,flat,separated ? 0 : toeContact);
 
     // One stationary marker permits a pivot. Two quiet markers also
     // constrain heading. A rotating toe must not pin the whole foot.
@@ -173,13 +199,23 @@ static PlantTarget Target(LocomotionPlantFoot *state, const LocomotionPlantLeg *
     simd_float3 target=ankle+offset;
     // Clearance and anchoring are separate. A fast passing foot can be
     // very low without being a support, especially after retargeting.
-    float gap=(simd_dot(n,target-support.point)+SoleHeight(leg,*q,n))/n.y;
+    float gap=separated ? INFINITY : (simd_dot(n,target-support.point)+SoleHeight(leg,*q,n))/n.y;
+    if (input->query) {
+        // Each stored extremum is tested at its own horizontal location.
+        // The largest penetration, if any, is the minimum legal lift.
+        for (int j=0; j<leg->count; ++j) {
+            simd_float3 point=target+Contact(leg->probes[j],leg->toe,*q);
+            LocomotionSupport surface;
+            if (Support(input,point,heading,&surface)) gap=fminf(gap,Gap(point,surface));
+        }
+    }
+    if (!isfinite(gap)) { *state=(LocomotionPlantFoot){.blocked=true}; return (PlantTarget){0}; }
     float lift=fminf(signals[0].height,signals[1].height);
     float ratio=fmaxf(0,lift)*24;
     float clearance=.014f*length*ratio/hypotf(1,ratio)*Smooth(.4f,2.4f,fminf(av,tv));
     float contact=fmaxf(ankleContact,toeContact);
     target.y-=gap;
-    return (PlantTarget){hip,knee,ankle,target,contact,clearance,true,hadHeel,hadToe};
+    return (PlantTarget){hip,knee,ankle,target,contact,clearance,true,hadHeel,hadToe,separated};
 }
 
 // MARK: - Reach and pose correction
@@ -191,7 +227,7 @@ static float SoftMinimum(float a, float b, float width) {
 }
 
 static simd_float3 FitLeg(LocomotionPlantFoot *state, const LocomotionPlantLeg *leg,
-                   const PlantTarget *p, float height, LocomotionPlantRotation *q) {
+                   const PlantTarget *p, float height, LocomotionPlantRotation *q, bool *reached) {
     simd_float3 hip=p->hip+Up*height;
     simd_float3 target=p->target;
     // Ease a free swing away from the floor before it can hit a hard
@@ -199,7 +235,7 @@ static simd_float3 FitLeg(LocomotionPlantFoot *state, const LocomotionPlantLeg *
     float size=leg->upperLength+leg->lowerLength;
     float swing=1-p->weight;
     if (swing>0) target.y-=swing*SoftMinimum(target.y-p->ankle.y-height,-p->clearance,.026f*size*swing);
-    if (simd_distance_squared(target,p->ankle+Up*height)<1.e-12f) return target;
+    if (simd_distance_squared(target,p->ankle+Up*height)<1.e-12f) { *reached=true; return target; }
     simd_float3 oldUpper=p->knee-p->hip, oldLower=p->ankle-p->knee;
     simd_float3 axis=p->ankle-p->hip;
     simd_float3 pole=simd_length_squared(axis)>1.e-10f ?
@@ -210,6 +246,7 @@ static simd_float3 FitLeg(LocomotionPlantFoot *state, const LocomotionPlantLeg *
     }
     LocomotionLegSolution fit=LocomotionSolveLeg(hip,target,leg->upperLength,leg->lowerLength,
                                                 pole,state->bend);
+    *reached=fit.reached;
     state->bend=fit.bend;
     // Minimal world-space swings retain the authored twists.
     simd_float3 upper=fit.pose.knee-hip, lower=fit.pose.foot-fit.pose.knee;
@@ -221,10 +258,25 @@ static simd_float3 FitLeg(LocomotionPlantFoot *state, const LocomotionPlantLeg *
 // MARK: - Post-solve contact history
 
 static void Remember(LocomotionPlantFoot *state, const LocomotionPlantLeg *leg,
-                     const PlantTarget *p, simd_float3 ankle, LocomotionPlantRotation q) {
+                     const PlantTarget *p, simd_float3 ankle, LocomotionPlantRotation q,
+                     const LocomotionPlantInput *input) {
     // Capture a new or partly released plant at the achieved pose. Otherwise
     // the next tick can pull a rotating shoe back to a discarded pivot.
     LocomotionPlantLock *heel=&state->locks[0], *ball=&state->locks[1];
+    if (p->separated) {
+        simd_float3 direction=simd_act(q.foot,Forward);
+        float heading=atan2f(direction.x,direction.z);
+        for (int i=0; i<2; ++i) {
+            LocomotionPlantLock *lock=&state->locks[i];
+            if (!lock->active) continue;
+            simd_float3 point=ankle+Contact(leg->probes[i?leg->ball:leg->heel],leg->toe,q);
+            LocomotionSupport support;
+            if (!Support(input,point,heading,&support) || fabsf(Gap(point,support))>.002f*(leg->upperLength+leg->lowerLength)) {
+                *lock=(LocomotionPlantLock){0};
+                state->blocked=true;
+            }
+        }
+    }
     bool clipped=simd_distance_squared(ankle.xz,p->target.xz)>1.e-10f;
     if (clipped) state->offset=Planar(ankle-p->ankle,Up);
     if (heel->active && (!p->hadHeel || heel->weight<1 || clipped))
@@ -283,7 +335,9 @@ bool LocomotionPlantApply(LocomotionPlantState *state, const LocomotionPlantLeg 
         reach=fminf(reach,p.target.y-p.ankle.y+rise-.004f*span*p.weight);
     }
     if (!goals[0].valid && !goals[1].valid) {
+        bool blocked[2]={state->feet[0].blocked,state->feet[1].blocked};
         *state=(LocomotionPlantState){0};
+        for (int i=0; i<2; ++i) state->feet[i].blocked=blocked[i];
         return true;
     }
     float desired=sum/fmaxf(1,weights);
@@ -297,8 +351,13 @@ bool LocomotionPlantApply(LocomotionPlantState *state, const LocomotionPlantLeg 
     pose->hips.y+=height;
     for (int i=0; i<2; ++i) {
         if (!goals[i].valid) continue;
-        simd_float3 ankle=FitLeg(&state->feet[i],&legs[i],&goals[i],height,&pose->legs[i]);
-        Remember(&state->feet[i],&legs[i],&goals[i],ankle,pose->legs[i]);
+        bool reached;
+        simd_float3 ankle=FitLeg(&state->feet[i],&legs[i],&goals[i],height,&pose->legs[i],&reached);
+        if (!reached) {
+            state->feet[i].blocked=true;
+            for (int k=0; k<2; ++k) state->feet[i].locks[k]=(LocomotionPlantLock){0};
+        }
+        Remember(&state->feet[i],&legs[i],&goals[i],ankle,pose->legs[i],input);
     }
     return true;
 }

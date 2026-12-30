@@ -403,6 +403,82 @@ static bool PlantSlope(void *context, simd_float3 p, float yaw, uint64_t id, Loc
     return true;
 }
 
+static bool PlantStep(void *context, simd_float3 p, float yaw, uint64_t id, LocomotionSupport *surface) {
+    (void)yaw;
+    bool reverse=*(bool *)context;
+    float height=(reverse ? p.z<.05f : p.z>=.05f) ? .12f : 0;
+    *surface=(LocomotionSupport){.point={p.x,height,p.z},.normal={0,1,0},.id=id};
+    return true;
+}
+
+static bool NoPlantSupport(void *context, simd_float3 p, float yaw, uint64_t id, LocomotionSupport *surface) {
+    (void)context; (void)p; (void)yaw; (void)id; (void)surface;
+    return false;
+}
+
+static bool FlatPlantSupport(void *context, simd_float3 p, float yaw, uint64_t id, LocomotionSupport *surface) {
+    (void)context; (void)yaw;
+    *surface=(LocomotionSupport){.point={p.x,0,p.z},.normal={0,1,0},.id=id};
+    return true;
+}
+
+static void CheckPlantTerrain(void) {
+    const simd_float4 sole[]={{-.04f,-.10f,-.06f,0},{.04f,-.10f,-.06f,0},
+                              {-.04f,-.10f,.20f,.6f},{.04f,-.10f,.20f,.6f}};
+    LocomotionPlantLeg legs[2];
+    for (int i=0; i<2; ++i)
+        assert(LocomotionPlantCalibrate(&legs[i],(simd_float3){i?-.1f:.1f,0,0},
+              (simd_float3){0,-.43f,.10f},(simd_float3){0,-.43f,-.10f},
+              (simd_float3){0,-.07f,.14f},sole,4));
+    simd_quatf unit=simd_quaternion(0.f,(simd_float3){0,1,0});
+    LocomotionPlantPose fk={.hips={0,.96f,0},.pelvis=unit,.legs={{unit,unit,unit,unit},{unit,unit,unit,unit}}};
+    LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},.dt=1.f/60,
+                             .query=PlantStep};
+    // A queried flat plane and the implicit plane must produce the same pose.
+    LocomotionPlantState flat[2]={0};
+    LocomotionPlantPose flatPose[2]={fk,fk};
+    in.query=NULL;
+    assert(LocomotionPlantApply(&flat[0],legs,&in,&flatPose[0]));
+    in.query=FlatPlantSupport;
+    assert(LocomotionPlantApply(&flat[1],legs,&in,&flatPose[1]));
+    assert(simd_distance(flatPose[0].hips,flatPose[1].hips)<.000001f);
+    for (int i=0; i<2; ++i) for (int k=0; k<2; ++k)
+        assert(simd_distance(PlantPoint(&legs[i],flatPose[0],i,k),PlantPoint(&legs[i],flatPose[1],i,k))<.000001f);
+    in.query=PlantStep;
+    for (int reverse=0; reverse<2; ++reverse) {
+        bool flip=reverse;
+        in.context=&flip;
+        LocomotionPlantState state={0};
+        LocomotionPlantPose pose=fk;
+        assert(LocomotionPlantApply(&state,legs,&in,&pose));
+        for (int side=0; side<2; ++side) {
+            simd_float3 heel=PlantPoint(&legs[side],pose,side,false);
+            simd_float3 toe=PlantPoint(&legs[side],pose,side,true);
+            assert(heel.y>=(reverse?.12f:0)-.00002f);
+            assert(toe.y>=(reverse?0:.12f)-.00002f);
+            assert(state.feet[side].blocked);
+            assert(state.feet[side].locks[reverse?0:1].active);
+            assert(!state.feet[side].locks[reverse?1:0].active);
+        }
+        // A passing foot well above the tread must retain its elevation.
+        state=(LocomotionPlantState){0};
+        pose=fk;
+        pose.hips.y+=.4f;
+        for (int i=0; i<2; ++i) for (int k=0; k<2; ++k)
+            in.curves[i][k]=(LocomotionPlantMarker){.4f,2};
+        assert(LocomotionPlantApply(&state,legs,&in,&pose));
+        assert(PlantPoint(&legs[0],pose,0,false).y>.39f);
+        for (int i=0; i<2; ++i) for (int k=0; k<2; ++k)
+            in.curves[i][k]=(LocomotionPlantMarker){0};
+    }
+    LocomotionPlantState state={0};
+    LocomotionPlantPose pose=fk;
+    in.query=NoPlantSupport;
+    assert(LocomotionPlantApply(&state,legs,&in,&pose));
+    assert(state.feet[0].blocked && state.feet[1].blocked);
+    assert(!state.feet[0].valid && !state.feet[1].valid);
+}
+
 static void CheckPlanting(int rate) {
     const simd_float4 sole[]={{-.04f,-.10f,-.06f,0},{.04f,-.10f,-.06f,0},
                               {-.04f,-.10f,.20f,.6f},{.04f,-.10f,.20f,.6f}};
@@ -517,6 +593,7 @@ static void CheckPlanting(int rate) {
 }
 
 int main(void) {
+    CheckPlantTerrain();
     CheckPlanting(30);
     CheckPlanting(60);
     CheckPlanting(120);

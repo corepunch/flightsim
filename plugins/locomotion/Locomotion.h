@@ -297,7 +297,8 @@ typedef struct {
     simd_float3 offset, bend;
     float turn;
     uint64_t surface;
-    bool valid;
+    // The requested contact could not be maintained on the queried ground.
+    bool valid, blocked;
 } LocomotionPlantFoot;
 typedef struct {
     LocomotionPlantFoot feet[2];
