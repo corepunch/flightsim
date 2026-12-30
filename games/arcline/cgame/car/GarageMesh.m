@@ -569,9 +569,10 @@ static SCNMaterial *WheelTyre(CarPart part) {
 
 static SCNMaterial *WheelCover(SCNMaterial *tyre, GaragePaint paint) {
     SCNMaterial *cover = [tyre copy];
-    // Leave the machined highlights visible even under the darkest enamel.
-    cover.multiply.contents = [CarMesh color:P(.45f, .45f, .45f) + .55f * GaragePaintRGB(paint)];
-    cover.metalness.contents = @.38;
+    // Let the machined face reflect more light through the paint, including on shaded wheels.
+    cover.multiply.contents = [CarMesh color:P(.76f, .76f, .76f) + .24f * GaragePaintRGB(paint)];
+    cover.diffuse.intensity = 1.65;
+    cover.metalness.contents = @.18;
     cover.roughness.contents = @.36;
     return cover;
 }
