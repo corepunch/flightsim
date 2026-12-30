@@ -198,10 +198,12 @@ barriers, tunnels and shadow map. SceneKit draws the skyline and actors
 against the stored reverse-Z depth. The optional world resolve samples
 the completed scene for half-resolution road reflections and light bloom
 before UIKit draws the HUD. A shared 256×256 RG8 tile controls road grain
-and wetness in world space. Missed rays can sample the distant skyline
+and local puddles in world space. Matte asphalt traces only the near
+half of the ray steps. Missed rays in puddles can sample the distant skyline
 and sky outside tunnels. The packed normal's fourth byte records shelter
 at deck vertices and fades out sky reflections at portals.
-Each live Metal race picks a single rain intensity for sky tint, road wetness
+The existing highlight pass uses scene depth to fade distant scenery
+into rain haze. Each live Metal race picks an intensity for sky tint, haze, road wetness
 and depth-tested streaks. Local restarts roll again. LAN racers derive the
 same seed from the server's loading deadline. The composite pass draws rain
 only on nearby open sections and advances it with the race simulation.
