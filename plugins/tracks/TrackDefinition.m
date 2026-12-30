@@ -433,6 +433,7 @@ NSData *EnclosureRandom(uint64_t seed) {
                                                                       banking:_banking
                                                                    enclosures:_enclosures];
     copy.tracksideSpans = _tracksideSpans;
+    copy.facadeImages = _facadeImages;
     return copy;
 }
 @end
