@@ -2,6 +2,56 @@
 #include "../Locomotion.h"
 #include <assert.h>
 #include <math.h>
+#include <string.h>
+
+// MARK: - Compact motion stream
+
+static void PutFloat(uint8_t *p, float value) {
+    uint32_t bits;
+    memcpy(&bits,&value,sizeof(bits));
+    for (unsigned i=0; i<4; ++i) p[i]=(uint8_t)(bits>>(8*i));
+}
+
+static void CheckClipBank(void) {
+    uint8_t bytes[128]={0};
+    uint8_t *p=bytes;
+    memcpy(p,"LCP2",4); p+=4; *p++=1;
+    *p++=4; memcpy(p,"walk",4); p+=4;
+    *p++=1; *p++=0; *p++=2; *p++=2; *p++=1;
+    *p++=4; memcpy(p,"Hips",4); p+=4; *p++=0;
+    *p++=4; memcpy(p,"Head",4); p+=4; *p++=0;
+    PutFloat(p,.1f); PutFloat(p+4,.2f); PutFloat(p+8,1.f); p+=12;
+    uint8_t *frames=p;
+    for (int i=0; i<2; ++i) {
+        PutFloat(p,i*.2f);
+        p[26]=255; p[27]=127;
+        p[28]=0; p[29]=0x20; // Left ankle height of one leg length.
+        p[30]=0; p[31]=4; // Left ankle speed of one leg length per second.
+        p+=44;
+    }
+    size_t size=(size_t)(p-bytes);
+    LocomotionClipBank bank={0};
+    assert(LocomotionClipBankRead(&bank,bytes,size));
+    assert(bank.count==1 && bank.clips[0].ticks==1 && bank.clips[0].repeats==2);
+    assert(LocomotionClipFind(&bank,"walk")==bank.clips);
+    assert(!LocomotionClipFind(&bank,"idle"));
+    assert(LocomotionClipChannel(bank.clips,"Hips")==0);
+    assert(LocomotionClipChannel(bank.clips,"Head")==0);
+    assert(LocomotionClipChannel(bank.clips,"Foot")==-1);
+    float root[5];
+    simd_quatf rotations[1];
+    LocomotionPlantMarker markers[2][2];
+    assert(LocomotionClipFrame(bank.clips,1,root,rotations,1,markers));
+    assert(fabsf(root[0]-.2f)<1.e-6f && markers[0][0].height==1 && markers[0][0].speed==1);
+    assert(fabsf(rotations[0].vector.w-1)<1.e-6f);
+    assert(!LocomotionClipFrame(bank.clips,2,root,rotations,1,markers));
+    assert(!LocomotionClipBankRead(&bank,bytes,size-1));
+    frames[26]=0;
+    assert(!LocomotionClipBankRead(&bank,bytes,size));
+    frames[26]=255;
+    memcpy(bytes+22,bytes+16,4); // The second name duplicates the first.
+    assert(!LocomotionClipBankRead(&bank,bytes,size));
+}
 
 static void CheckTiming(void) {
     const float rate = LocomotionPlaybackRate(-6, 2, 2);
@@ -592,7 +642,90 @@ static void CheckPlanting(int rate) {
     assert(!LocomotionPlantApply(&state,legs,&in,&posed));
 }
 
+static void CheckFacingFrame(void) {
+    // Heading +π/2 sends local +Z to world +X. Camera yaw -π/2 maps W there.
+    simd_quatf facing = simd_quaternion((float)M_PI_2, (simd_float3){0, 1, 0});
+    simd_float3 forward = simd_act(facing, (simd_float3){0, 0, 1});
+    assert(forward.x > 0.99f && fabsf(forward.y) < 1.e-4f && fabsf(forward.z) < 1.e-4f);
+    float yaw = (float)-M_PI_2, forwardKey = 1;
+    float stickX = -forwardKey * sinf(yaw);
+    float stickZ = -forwardKey * cosf(yaw);
+    assert(fabsf(stickX - 1) < 1.e-4f && fabsf(stickZ) < 1.e-4f);
+    assert(fabsf(atan2f(stickX, stickZ) - (float)M_PI_2) < 1.e-4f);
+}
+
+static void CheckSteer(void) {
+    const LocomotionSteerClip moves[] = {
+        {0, 0, 1, 0},
+        {(float)M_PI / 4, 0, 1, 0},
+        {(float)M_PI / 2, 0, 1, 0},
+        {3 * (float)M_PI / 4, 0, 1, 0},
+        {(float)M_PI, 0, 1, 0},
+        {-3 * (float)M_PI / 4, 0, 1, 0},
+        {-(float)M_PI / 2, 0, 1, 0},
+        {-(float)M_PI / 4, 0, 1, 0},
+        {0, 0, 1, 1},
+        {0, (float)M_PI / 2, 0, 0},
+        {0, -(float)M_PI / 2, 0, 0},
+        {0, (float)M_PI, 0, 0},
+        {0, -(float)M_PI, 0, 0},
+    };
+    const uint8_t idle = 8, count = sizeof moves / sizeof *moves;
+    // A modest aim change stays on the cycles and preserves the step phase.
+    LocomotionSteer steer = {.clip = 0, .neighbor = 0, .phase = 0.40f};
+    LocomotionSteerAdvance(&steer, moves, count, idle, sinf(0.30f), cosf(0.30f), 1.f / 60, 1);
+    assert(steer.held == 0 && steer.clip == 0 && steer.neighbor == 1);
+    assert(steer.weight > 0.2f && steer.weight < 0.8f);
+    assert(fabsf(steer.phase - 0.40f - 1.f / 60) < 1.e-4f);
+    assert(steer.heading > 0 && steer.heading < 0.30f);
+    float aimed = steer.heading;
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, 1, 1.f / 60, 1);
+    assert(steer.clip == 0 && steer.weight == 0 && steer.heading < aimed);
+
+    // Leaving idle starts the matching cycle at its first frame.
+    steer = (LocomotionSteer){.clip = idle};
+    LocomotionSteerAdvance(&steer, moves, count, idle, 1, 1, 1.f / 60, 2);
+    assert(steer.held == 0 && steer.phase == 0 && steer.clip == 1);
+
+    // A reversal plays the half-turn to its last frame, then commits heading.
+    steer = (LocomotionSteer){.clip = 0, .phase = 0.5f};
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, -1, 1.f / 60, 0.5f);
+    assert(steer.held == 1 && steer.clip == 11 && steer.phase == 0 && steer.heading == 0);
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, -1, 0.5f, 0.5f);
+    assert(steer.held == 2 && steer.phase == 1 && steer.heading == 0);
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, -1, 1.f / 60, 0.5f);
+    assert(steer.held == 0 && fabsf(fabsf(steer.heading) - (float)M_PI) < 1.e-4f);
+    assert(steer.phase == 0 && steer.clip == 0);
+
+    // Releasing a cycle slows into idle without restarting the step first.
+    steer = (LocomotionSteer){.clip = 2, .phase = 0.25f, .heading = 1};
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, 0, 0.10f, 1);
+    assert(steer.clip == 2 && steer.neighbor == idle && steer.weight > 0.2f && steer.speed < 1);
+    assert(fabsf(steer.phase - 0.35f) < 1.e-4f);
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, 0, 0.25f, 1);
+    assert(steer.clip == idle && steer.speed == 0 && steer.phase == 0 && steer.heading == 1);
+
+    // Stick during the stop cancels it and keeps the gait phase.
+    steer = (LocomotionSteer){.clip = 0, .phase = 0.5f};
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, 0, 0.05f, 1);
+    assert(steer.weight > 0);
+    LocomotionSteerAdvance(&steer, moves, count, idle, 0, 1, 1.f / 60, 1);
+    assert(steer.clip == 0 && steer.speed == 1 && steer.release == 0);
+    assert(steer.phase > 0.5f);
+
+    // Heading +π/2 faces world +X. A stick along +X walks forward there.
+    steer = (LocomotionSteer){.heading = (float)M_PI_2, .clip = idle, .neighbor = idle};
+    LocomotionSteerAdvance(&steer, moves, count, idle, 1, 0, 1.f / 60, 1);
+    assert(steer.held == 0 && steer.clip == 0 && steer.phase == 0);
+    assert(fabsf(steer.heading - (float)M_PI_2) < 1.e-4f);
+    LocomotionSteerAdvance(&steer, moves, count, idle, -1, 0, 1.f / 60, 1);
+    assert(steer.held == 1 && fabsf(fabsf(moves[steer.clip].turn) - (float)M_PI) < 1.e-4f);
+}
+
 int main(void) {
+    CheckClipBank();
+    CheckFacingFrame();
+    CheckSteer();
     CheckPlantTerrain();
     CheckPlanting(30);
     CheckPlanting(60);

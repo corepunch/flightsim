@@ -112,6 +112,95 @@ def encode(rig, reference, clip, repeats, mapping, start=0, stop=None, plant=Non
     return data
 
 
+def _label_at(packet, pos):
+    if pos >= len(packet):
+        raise ValueError("truncated clip packet")
+    length = packet[pos]
+    end = pos + 1 + length
+    if not length or end > len(packet):
+        raise ValueError("truncated clip packet")
+    return packet[pos + 1:end].decode("ascii"), end
+
+
+def _neg16(value):
+    # A unit quaternion never lands on the int16 extreme, so negation fits.
+    negated = -value
+    return 32767 if negated > 32767 else negated
+
+
+def mirror_packet(packet, name):
+    """Reflect one encoded clip across X and give the reflected packet `name`.
+
+    Travel and hip X flip sign. Each rotation becomes (-x, y, z, -w), then
+    left and right channels trade places so the reflected limbs stay on the
+    reflected joints. Foot markers follow the same swap. Scalar plant limits
+    are unchanged.
+    """
+    packet = bytes(packet)
+    _, pos = _label_at(packet, 0)
+    if pos + 5 > len(packet):
+        raise ValueError("truncated clip packet")
+    ticks, _repeats, joints, channels = struct.unpack_from("<HBBB", packet, pos)
+    pos += 5
+    slots = {}
+    for _ in range(joints):
+        joint, pos = _label_at(packet, pos)
+        if pos >= len(packet):
+            raise ValueError("truncated clip packet")
+        slot = packet[pos]
+        pos += 1
+        if slot >= channels or joint in slots:
+            raise ValueError("invalid clip channel map")
+        slots[joint] = slot
+    pairs = []
+    seen = set()
+    for joint, slot in slots.items():
+        if not joint.startswith("Left"):
+            continue
+        partner = "Right" + joint[4:]
+        if partner not in slots:
+            raise ValueError(f"{joint} has no mirrored partner")
+        other = slots[partner]
+        if slot == other or slot in seen or other in seen:
+            raise ValueError(f"{joint} channel cannot be mirrored")
+        seen.add(slot)
+        seen.add(other)
+        pairs.append((slot, other))
+    for joint in slots:
+        if joint.startswith("Right") and "Left" + joint[5:] not in slots:
+            raise ValueError(f"{joint} has no mirrored partner")
+    stride = 20 + 8 * channels
+    framed = (ticks + 1) * stride
+    rest = len(packet) - pos
+    if rest == framed + 12 + (ticks + 1) * 16:
+        pos += 12
+        markers = 16
+    elif rest == framed:
+        markers = 0
+    else:
+        raise ValueError("unexpected clip packet size")
+    frames = bytearray(packet[pos:])
+    for tick in range(ticks + 1):
+        base = tick * (stride + markers)
+        root = list(struct.unpack_from("<5f", frames, base))
+        root[0] = -root[0]
+        root[2] = -root[2]
+        struct.pack_into("<5f", frames, base, *root)
+        for slot in range(channels):
+            at = base + 20 + slot * 8
+            x, y, z, w = struct.unpack_from("<4h", frames, at)
+            struct.pack_into("<4h", frames, at, _neg16(x), y, z, _neg16(w))
+        for left, right in pairs:
+            a = base + 20 + left * 8
+            b = base + 20 + right * 8
+            frames[a:a + 8], frames[b:b + 8] = frames[b:b + 8], frames[a:a + 8]
+        if markers:
+            mark = base + stride
+            block = bytes(frames[mark:mark + 16])
+            frames[mark:mark + 16] = block[8:16] + block[0:8]
+    return bytes(label(name)) + packet[packet[0] + 1:pos] + bytes(frames)
+
+
 def stream(path, selection):
     if not 1 <= len(selection) <= 9:
         raise ValueError("select one to nine clips")
@@ -140,11 +229,33 @@ NBA_REVIEW = (
     ("mg_refstandidle", 1, 0, 120),
 )
 
+# Directional defensive walk. Index order is the contract with HClipRunView
+# and the steer tests: travel angle after the entry heading is removed, then
+# idle, then the 90° and 180° pivots. A fifth field mirrors that source clip
+# across X. The authored names 225/270/315 travel at +135°/+90°/+45°, so the
+# negative angles are mirrors rather than missing takes. 45° pivots stay out
+# so a small stick change keeps the gait.
+NBA_PLAY = (
+    ("mg_defupright0walkfast", 1, 0, None),
+    ("mg_defupright315walkfast", 1, 0, None),
+    ("mg_defupright270walkfast", 1, 0, None),
+    ("mg_defupright225walkfast", 1, 0, None),
+    ("mg_defupright180walkfast", 1, 0, None),
+    ("mg_defupright225walkfast", 1, 0, None, "mg_defuprightm135walkfast"),
+    ("mg_defupright270walkfast", 1, 0, None, "mg_defuprightm90walkfast"),
+    ("mg_defupright315walkfast", 1, 0, None, "mg_defuprightm45walkfast"),
+    ("mg_defuprightidle", 1, 0, 120),
+    ("mg_defuprightpivot90l", 1, 0, None),
+    ("mg_defuprightpivot90r", 1, 0, None),
+    ("mg_defuprightpivot180l", 1, 0, None),
+    ("mg_defuprightpivot180r", 1, 0, None),
+)
+
 
 def nba_stream(path, selection, *, foot_ik=False):
     import ebo
-    if not 1 <= len(selection) <= 9:
-        raise ValueError("select one to nine clips")
+    if not 1 <= len(selection) <= 16:
+        raise ValueError("select one to sixteen clips")
     common = ebo.Bank(path, "common")
     rig = ebo.PlayerRig(common)
     mapping = binding(bare_hands=True)
@@ -158,13 +269,18 @@ def nba_stream(path, selection, *, foot_ik=False):
     banks = [ebo.Bank(path, "newlocomotion")]
     if any(n not in banks[0].assets for n, *_ in selection):
         banks.append(ebo.Bank(path, "createplayer"))
+    if any(not any(n in b.assets for b in banks) for n, *_ in selection):
+        banks.append(ebo.Bank(path, "dunkcontest"))
     yield (b"LCP2" if plant else b"LCP1") + bytes([len(selection)])
-    for name, repeats, start, stop in selection:
+    for item in selection:
+        name, repeats, start, stop = item[:4]
+        alias = item[4] if len(item) > 4 else None
         bank = next((b for b in banks if name in b.assets), None)
         if bank is None:
             raise ValueError(f"unknown NBA body clip {name}")
         clip = ebo.Clip(bank, rig, name, joints=joints, extra=ebo.PLANT_CURVES if plant else ())
-        yield encode(rig, reference, clip, repeats, mapping, start, stop, plant)
+        packet = encode(rig, reference, clip, repeats, mapping, start, stop, plant)
+        yield mirror_packet(packet, alias) if alias else packet
 
 
 def main():
@@ -187,7 +303,7 @@ def main():
     if (args.play or args.play_check) and (not args.nba or not args.foot_ik or args.clip or args.check or args.movie or (args.play and args.play_check)):
         parser.error("--play and --play-check require --nba --foot-ik and the default set of takes")
     if args.nba:
-        selection = [(n, 1, 0, None) for n in args.clip] if args.clip else NBA_REVIEW
+        selection = [(n, 1, 0, None) for n in args.clip] if args.clip else (NBA_PLAY if args.play or args.play_check else NBA_REVIEW)
         packets = nba_stream(args.source, selection, foot_ik=args.foot_ik)
     else:
         selection = [(n, 1) for n in args.clip] if args.clip else REVIEW
