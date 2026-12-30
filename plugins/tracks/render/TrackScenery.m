@@ -1,5 +1,6 @@
 #import "TrackRender.h"
 #import "../../mesh/Mesh.h"
+#import <ImageIO/ImageIO.h>
 
 typedef NS_ENUM(NSInteger, CitySlot) {
     SlotFacadeA,
@@ -282,6 +283,25 @@ static void Terminal(MeshBuilder *mesh, PathSample s, float floorY, TrackLandmar
     }
 }
 
+// The painted windows and panel shadows share a single prelit RGB map.
+static SCNMaterial *PaintedFacade(NSString *file) {
+    NSURL *url = [NSBundle.mainBundle URLForResource:file withExtension:nil];
+    CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
+    CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+    if (source) CFRelease(source);
+    if (!image)
+        [NSException raise:NSInternalInconsistencyException format:@"Cannot load track facade %@", file];
+    SCNMaterial *material = [SCNMaterial material];
+    material.name = file;
+    material.lightingModelName = SCNLightingModelConstant;
+    material.diffuse.contents = CFBridgingRelease(image);
+    material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
+    material.diffuse.contentsTransform = SCNMatrix4MakeScale(1.f / 48, 1.f / 48, 1);
+    material.diffuse.mipFilter = SCNFilterModeLinear;
+    material.diffuse.maxAnisotropy = 4;
+    return material;
+}
+
 static SCNMaterial *CityPaint(NSString *name, simd_float3 color, CGFloat roughness) {
     SCNMaterial *paint = [SCNMaterial material];
     paint.name = name;
@@ -417,6 +437,55 @@ static void Walkway(MeshBuilder *mesh, simd_float3 o, simd_float3x3 b, float spa
     }
 }
 
+// Recessed roof with a swept top. Paired fins slope in opposite directions.
+static void StreetCrown(MeshBuilder *mesh, simd_float3 base, simd_float3x3 b, int wing, float rise) {
+    simd_float3 x = b.columns[0] * 5.8f, z = b.columns[2] * (wing ? 2.4f : 6.2f);
+    base += b.columns[2] * (wing * 4.f);
+    simd_float3 low = V(0, rise * .38f, 0), high = V(0, rise, 0), white = V(1,1,1);
+    simd_float3 feet[] = {base-x+z, base+x+z, base+x-z, base-x-z};
+    simd_float3 roof[4];
+    for (int k = 0; k < 4; k++)
+        roof[k] = feet[k] + (((k == 1 || k == 2) != (wing < 0)) ? high : low);
+    for (int k = 0; k < 4; k++) {
+        int next = (k + 1) % 4;
+        [mesh flatQuad:SlotHull a:feet[k] b:feet[next] c:roof[next] d:roof[k]
+              uvOrigin:simd_make_float2(0,0) color:white];
+    }
+    [mesh flatQuad:SlotTrim a:roof[0] b:roof[1] c:roof[2] d:roof[3]
+          uvOrigin:simd_make_float2(0,0) color:white];
+}
+
+// Keep the window bands continuous across cut corners. Start each tower at a
+// different position on the tile, including the second half of wide panels.
+static void StreetTower(MeshBuilder *mesh, simd_float3 lot, simd_float3x3 b,
+                        NSInteger bay, int side, float top) {
+    float cut = 2 + bay % 3, x = 8.5f, z = 9;
+    simd_float2 ring[] = {{cut-x,z}, {x-cut,z}, {x,z-cut}, {x,cut-z},
+                          {x-cut,-z}, {cut-x,-z}, {-x,cut-z}, {-x,z-cut}};
+    simd_float3 base = lot + V(0,5.2f,0), up = V(0,top-5.2f,0), white = V(1,1,1);
+    simd_float3 corners[8];
+    for (int k = 0; k < 8; k++)
+        corners[k] = base + b.columns[0]*ring[k].x + b.columns[2]*ring[k].y;
+    NSInteger facade = bay % 2 ? SlotFacadeB : SlotFacadeA;
+    float u = (bay * 13) % 48, v = 4 * (bay % 12);
+    for (int k = 0; k < 8; k++) {
+        simd_float3 a = corners[k], c = corners[(k+1)%8];
+        [mesh flatQuad:facade a:a b:c c:c+up d:a+up uvOrigin:simd_make_float2(u,v) color:white];
+        u += simd_distance(a,c);
+    }
+    for (int k = 0; k < 3; k++)
+        [mesh flatQuad:SlotHull a:corners[0]+up b:corners[2*k+1]+up
+                     c:corners[2*k+2]+up d:corners[2*k+3]+up uvOrigin:simd_make_float2(0,0) color:white];
+    simd_float3 seam = side > 0 ? corners[7] : corners[2];
+    Box(mesh, SlotLamp, seam, b, V(.32f, top-6, .42f), white, YES, nil);
+    if (bay % 3 == 0) {
+        StreetCrown(mesh, base+up, b, -1, 16);
+        StreetCrown(mesh, base+up, b, 1, 23);
+    } else {
+        StreetCrown(mesh, base+up, b, 0, 7 + 4 * (bay % 4));
+    }
+}
+
 static void StreetLots(MeshBuilder *mesh, TrackPath *path, const TrackSection *sections,
                        NSMutableData *lots, float floorY, NSInteger i) {
     PathSample s = path.samples[i * TrackPathSectionSamples + TrackPathSectionSamples / 2];
@@ -434,12 +503,9 @@ static void StreetLots(MeshBuilder *mesh, TrackPath *path, const TrackSection *s
         float top = 37 + 4 * ((bay * 7) % 12) + (bay % 5 == 0 ? 48 : 0);
         simd_float3 face = lot - right*(side*8.6f);
         Box(mesh, SlotFacadeC, V(lot.x, floorY, lot.z), b, V(17, lot.y-floorY+5, 18), white, NO, nil);
-        [mesh box:bay % 2 ? SlotFacadeB : SlotFacadeA origin:lot+V(0,5,0) basis:b
-             size:V(17, top-5, 18) color:white top:YES topSlot:@(SlotHull) vOffset:4 * (bay % 12)];
+        StreetTower(mesh, lot, b, bay, side, top);
         Box(mesh, SlotTrim, lot+V(0,4,0), b, V(18.5f, 1.2f, 19), white, YES, nil);
         Box(mesh, trim, lot+V(0,4.8f,0), b, V(18.6f, .22f, 19.2f), white, NO, nil);
-        Box(mesh, SlotHull, lot+V(0,top,0), b, V(12, 4 + bay % 4 * 3, 14), white, YES, nil);
-        Box(mesh, SlotLamp, face+b.columns[2]*7 + V(0,6,0), b, V(.32f, top-8, .42f), white, YES, nil);
         if (bay % 3 != 1)
             Billboard(mesh, face+V(0,15,0), b.columns[2]*side, 8, bay % 3);
     }
@@ -569,6 +635,7 @@ static void BuildDistricts(MeshBuilder *mesh, TrackPath *path, const TrackSectio
         case SlotFacadeA:
         case SlotFacadeB:
         case SlotFacadeC: {
+            if (path.definition.facadeImages) return PaintedFacade(path.definition.facadeImages[slot]);
             TextureSet *t = [ProceduralTextures facadeVariant:slot theme:theme seed:seed + 70 + (uint64_t)slot];
             return [t materialName:[NSString stringWithFormat:@"facade-%ld", (long)slot]
                               tile:simd_make_float2(48, 48) glow:2.55];

@@ -20,7 +20,7 @@ class TextureSets(unittest.TestCase):
         for g, expected in {
             'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky'},
             'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
-            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels'}
+            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels','ts_meridian_facades'}
         }.items():
             self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
         self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
@@ -35,6 +35,15 @@ class TextureSets(unittest.TestCase):
             for name in ('3.png', '4.png', '8.png'):
                 self.assertEqual((out / name).read_bytes(),
                                  (ts.ROOT / 'games/harbor-district/data/vehicles/shared/wheels' / name).read_bytes())
+
+    def test_meridian_prepainted_walls(self):
+        from PIL import Image
+        assets = ts.files(self.catalog['ts_meridian_facades'])
+        self.assertEqual(set(assets), {'indigo.png', 'bronze.png', 'service.png'})
+        for path in assets.values():
+            with Image.open(path) as image:
+                self.assertEqual((image.size, image.mode), ((128, 128), 'RGB'))
+                image.verify()
 
     def test_any_game_can_select_facades_without_city_code(self):
         with tempfile.TemporaryDirectory() as tmp:

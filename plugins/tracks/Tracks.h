@@ -80,7 +80,7 @@ typedef struct {
     CGFloat fogStart, fogEnd;
     simd_float3 neonA, neonB, paint, metal, hull, window;
     float rust;
-    BOOL compactSurfaces; // Independent kerb tile and compact road, wall and facade maps.
+    BOOL compactSurfaces; // Independent kerb tile and compact road and barrier maps.
     simd_float3 sunColor;
     CGFloat sunIntensity;
     simd_float2 sunAngles;
@@ -126,6 +126,8 @@ typedef struct {
 @property(nonatomic, copy, nullable) NSData *enclosures;
 // Authored TracksideSpan[] replaces the ambient city. Nil keeps the generated skyline and ground.
 @property(nonatomic, copy, nullable) NSData *tracksideSpans;
+// Optional bundle-relative PNGs for the two upper walls and the service base, in that order.
+@property(nonatomic, copy, nullable) NSArray<NSString *> *facadeImages;
 - (instancetype)initWithName:(NSString *)name
                         seed:(uint64_t)seed
                        curve:(TrackCurve *)curve

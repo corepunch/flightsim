@@ -8,6 +8,7 @@ A `ts_*` name identifies a reusable collection of materials, not a graphics plug
 | `ts_urban_graffiti`, `ts_urban_sky` | Graffiti pages/metadata and six sky faces | Separate optional sets, not included when another game asks only for facades |
 | `ts_flight_buildings` | Entrance, front, roof and side | Four existing images at their existing terrain mount |
 | `ts_vehicle_wheels` | Shared Harbor vehicle wheel faces 3, 4 and 8 | Three existing images at `plugins/mesh/wheels` |
+| `ts_meridian_facades` | Three original Arcline facade images | `indigo.png`, `bronze.png` and `service.png` at the `MeridianFacades` bundle mount |
 | `ts_people_civilian`, `ts_people_crew` | Private role-indexed character masters and a shared atlas recipe | **No loose textures**. The existing authorized character pack stages its own embedded actor atlases |
 | `ts_andromeda` | Private noncommercial originals for Tactical and Driftline | Authoring, builds and captures require the verified `andromeda-wip` profile |
 

@@ -370,50 +370,8 @@ static UIImage *RaceReflectionProbe(TrackTheme theme) {
                theme.neonB * rail * signs * .61f + cool * overhead * .82f;
     }];
 }
-// A 48 m tile has twelve storeys and eight structural bays. The glass,
-// recessed ribbon windows and service cores share the same floor heights.
-static TextureSet *CompactFacade(NSInteger variant, TrackTheme theme, Noise2D *noise) {
-    BOOL ribbon = variant == 1, service = variant == 2;
-    simd_float3 frame = theme.metal * (ribbon ? .50f : .68f);
-    simd_float3 glass = theme.skyHorizon * (ribbon ? .65f : .85f);
-    simd_float3 light = ribbon ? V3(.71f, .85f, .95f) : V3(1.f, .81f, .59f);
-    return [ProceduralTextures bakeWidth:256 height:256 bump:1 shade:^Texel(float u, float v) {
-        float x = TextureFract(u * 8 + .5f) - .5f, y = TextureFract(v * 12);
-        int bay = (int)(u * 8), row = (int)(v * 12);
-        NSInteger room = [noise hash:bay y:row], pane = [noise hash:(int)(u * 24) y:17];
-        float width = service ? .16f : ribbon ? .026f : .074f;
-        float fin = TextureBand(x, width, .018f);
-        float lip = TextureBand(x + width - .016f, .02f, .016f) * fin;
-        float edge = fminf(y, 1 - y);
-        float slab = TextureBand(edge, ribbon ? .14f : .046f, .024f);
-        float mullion = TextureBand(TextureFract(x * 3 + .5f) - .5f, .046f, .04f);
-        float reveal = TextureBand(edge, ribbon ? .24f : .10f, .025f);
-        float glazing = (1 - fin) * (1 - reveal) * (1 - .86f * mullion);
-        if (service) {
-            float louvre = TextureBand(TextureFract(v * 48) - .5f, .18f, .09f);
-            glazing *= row % 3 == 1 ? .66f : 0;
-            slab = fmaxf(slab, louvre * .47f);
-        }
-        // A broad reflected skyline contrasts with narrow interior ceiling lights.
-        float horizon = TextureBand(TextureFract(v + u) - .5f, .10f, .09f);
-        float reflection = .50f + .055f * (pane & 7) + .38f * horizon;
-        float structure = .21f + .33f * slab + .48f * fin + .35f * lip;
-        Texel t = TexelMake();
-        t.albedo = frame * structure * (1 - glazing) + glass * reflection * glazing;
-        t.height = .42f * fin + .18f * slab - .22f * glazing;
-        t.rough = .62f - .43f * glazing;
-        t.metal = .40f + .25f * glazing;
-        float ceiling = TextureBand(y - (ribbon ? .69f : .82f), .043f, .028f);
-        float blind = (room & 16) ? smoothstep(.26f, .38f, y) : 1;
-        float occupied = (room & 7) < 2 ? .72f + .04f * ((room >> 5) & 7) : 0;
-        t.emission = glazing * (glass * (.26f + .42f * horizon)
-                          + light * occupied * blind * (.22f + .31f * ceiling));
-        return t;
-    }];
-}
 static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-    if (theme.compactSurfaces) return CompactFacade(variant, theme, n);
     // Three facade kits give the skyline different silhouettes at racing distance:
     // framed offices, ribbon glazing, and ribbed service cores.
     int columns = variant == 1 ? 26 : 20, floors = variant == 2 ? 12 : 16;

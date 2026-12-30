@@ -85,6 +85,9 @@ class BundleContract(unittest.TestCase):
                     maps = app / "games/arcline/textures/occlusion"
                     self.assertEqual({p.name for p in maps.iterdir()},
                                      {key + ext for key in shells for ext in (".png", ".uv")})
+                    for facade in ("indigo.png", "bronze.png", "service.png"):
+                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts_meridian_facades" / facade
+                        self.assertEqual((app / "MeridianFacades" / facade).read_bytes(), source.read_bytes())
                     scenes = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
                     self.assertEqual(scenes["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"],
                                      "IOSSceneDelegate")
