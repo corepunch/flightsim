@@ -525,6 +525,76 @@ static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, fl
     HCheck([actor.animationReceipt[@"procedural"] boolValue] && !actor.footContacts);
 }
 
+static double JointForward(NSData *pose, NSUInteger index) {
+    simd_double4x4 joint;
+    HCheck(index < pose.length / sizeof(joint));
+    memcpy(&joint, (const uint8_t *)pose.bytes + index * sizeof(joint), sizeof(joint));
+    return joint.columns[3].z;
+}
+
+// Follow the same shoe vertices throughout a walk. A low vertex somewhere
+// on the character cannot prove the arriving foot reached the floor.
+static void CheckPatrolTransfer(HCharacterVisualLibrary *library, NSString *role, NSArray<NSString *> *names) {
+    NSUInteger left = [names indexOfObject:@"LeftHand"], right = [names indexOfObject:@"RightHand"];
+    NSUInteger leftArm = [names indexOfObject:@"LeftArm"], rightArm = [names indexOfObject:@"RightArm"];
+    id<HCharacterVisual> actor = [library characterWithIdentity:role appearance:role clothVariant:0];
+    HPerson *person = [[HPerson alloc] initWithID:role position:0 yaw:0 appearance:@"player"];
+    NSMutableData *sides = nil;
+    float height[3] = {0}, knee[3][2] = {0};
+    int landing = -1, trailing = -1, transfers = 0;
+    for (int tick=0; tick<230; ++tick) @autoreleasepool {
+        person.speed = tick>30 ? 1.05f : 0;
+        person.position += HForward(person.yaw)*(person.speed/60);
+        HCheck([actor playAction:HCharacterActionForActor(person) identity:role player:YES deltaTime:1.f/60]);
+        LocomotionBipedPose pose;
+        simd_float3 target;
+        HCheck([actor readBipedPose:&pose landing:&target] && !pose.slip);
+        SCNGeometrySource *source = [actor.node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        if (!tick) {
+            sides = [NSMutableData dataWithLength:source.vectorCount];
+            uint8_t *side = sides.mutableBytes;
+            for (NSUInteger i=0; i<source.vectorCount; ++i) {
+                simd_float3 v = Vertex(source,i);
+                if (v.y<.13f) side[i] = v.x<0 ? 2 : 1;
+            }
+        }
+        if (actor.footContacts) {
+            float lowest[2] = {INFINITY,INFINITY};
+            const uint8_t *side = sides.bytes;
+            HCheck(source.vectorCount==sides.length);
+            for (NSUInteger i=0; i<source.vectorCount; ++i)
+                if (side[i]) lowest[side[i]-1] = fminf(lowest[side[i]-1],Vertex(source,i).y);
+            HCheck(fabsf(lowest[0])<.001f && fabsf(lowest[1])<.001f);
+            if (tick>=90) {
+                landing = tick;
+                trailing = pose.soles[0].planted ? 0 : 1;
+                // With +Z forward the trailing foot's hand and shoulder
+                // should lead at contact, on both sides of the stride.
+                NSData *joints = actor.animationReceipt[@"worldPose"];
+                double sign = trailing == 0 ? 1 : -1;
+                HCheck(sign * (JointForward(joints,left) - JointForward(joints,right)) > .25);
+                HCheck(sign * (JointForward(joints,leftArm) - JointForward(joints,rightArm)) > .015);
+            }
+        }
+        // Three 60 Hz intervals span 50 ms. Catch a second extension
+        // immediately after landing, even if neither shoe slid.
+        int slot = tick%3;
+        if (tick>=90) HCheck(fabsf(pose.pelvisOffset.y-height[slot]) < .020f);
+        height[slot] = pose.pelvisOffset.y;
+        for (int i=0; i<2; ++i) {
+            LocomotionLegPose leg = pose.legs[i];
+            float flex = acosf(fminf(1,simd_dot(simd_normalize(leg.knee-leg.hip),simd_normalize(leg.foot-leg.knee))));
+            if (tick>=90) HCheck(fabsf(flex-knee[slot][i]) < .45f);
+            knee[slot][i] = flex;
+        }
+        if (landing>=0 && tick==landing+3) {
+            HCheck(pose.soles[1-trailing].planted && pose.soles[trailing].forward.y < -.02f);
+            ++transfers;
+        }
+    }
+    HCheck(transfers>=4);
+}
+
 static void CheckPatrolDirect(HCharacterVisualLibrary *library) {
     // Capture one mid-step CPU sample before the same profile migrates to Metal.
     SCNGeometrySource *positions;
@@ -564,7 +634,11 @@ void HCheckCharacterAnimation(void) {
     NSError *error = nil;
     HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
     NSCAssert(library && !error, @"Cannot load the installed Harbor cast. %@", error.localizedDescription);
+    SkeletalLocalPack *rigs = [[SkeletalLocalPack alloc] initWithURL:HCharacterPackURL()
+                                                   manifestSHA256:HCharacterRoster.shared.manifestSHA256];
     for (NSString *role in @[@"patrol-male", @"patrol-female"]) {
+        SkeletalLocalCharacter *rig = [rigs characterForAppearance:role variant:0 identity:role presented:NO];
+        CheckPatrolTransfer(library, role, rig.posedJointNames);
         CheckPatrolGait(library, role, 1.4f);
         CheckPatrolGait(library, role, 2.4f);
     }

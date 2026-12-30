@@ -52,13 +52,13 @@ The three terrain courses follow the same 8 m route at 0.9 m/s with pauses at bo
 
 The [solver](../client/Locomotion.m) estimates the load on each foot from confirmed contact and phase. A swinging foot accepts load after heel contact, with transfer complete at the opposite toe-off. During a settled stop both feet share the load. The weighted contact centre guides the pelvis laterally and fore-aft. The projected pelvis and torso proxy accounts for trunk lean. Neither quantity is a force measurement or a full rigid-body simulation.
 
-The planner predicts the turning path through mid-stance, checks heel and forefoot support and repositions a shoe that straddles a break. On ascent the toe rises before advancing across the riser. On descent the heel clears the edge before lowering. Leg reach at lift and landing shapes pelvic height. The solver limits upward speed and subtracts elevation already supplied by the root.
+The planner predicts the turning path through mid-stance, checks heel and forefoot support and repositions a shoe that straddles a break. On ascent the toe rises before advancing across the riser. On descent the heel clears the edge before lowering. The shoe rolls over measured outsole points. Leg reach at lift and landing shapes pelvic height, and the trailing heel rises during weight transfer. The solver limits upward speed and subtracts elevation already supplied by the root.
 
 The CSV records the world root height, estimated left load, projected balance point, weighted support point and pelvis offsets in metres. The drift columns accumulate horizontal travel of one skinned low point per shoe during uninterrupted flat plants. The mask and slip flag come from the solver. Terrain penetration and gap compare posed vertices with the exact terrain at their world positions. A zero mask alone cannot distinguish a toe pivot from an airborne character.
 
 ## Recorded checks
 
-Both patrol rigs kept a flat plant on all 720 ticks of each terrain route. The three routes produced 22, 21 and 22 contacts per rig respectively. Measured drift, penetration and gap were each below 0.01 mm on those paths. The original flat patrol also retained support. The separate figure-eight stress test still produced one tick without a flat plant on the male rig, with 0.85 mm peak gap. These results cover the recorded paths at 60 Hz. The synthetic checks also exercise stairs at 30 and 120 Hz with opposite lead legs.
+Both patrol rigs retained support across 7,920 ticks at 60 Hz on the flat patrol, figure eight, stairs, ramp and platforms. No slip flags fired. Peak measured drift, penetration and gap were each below 0.01 mm on those paths. The synthetic checks also exercise stairs at 30 and 120 Hz with opposite lead legs.
 
 ## Sources and implementation leads
 

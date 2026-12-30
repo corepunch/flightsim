@@ -134,6 +134,8 @@ enum { LocomotionBipedFeet = 2 };
 typedef struct {
     simd_float3 hip, sole, ankleFromSole, bend;
     simd_float3 heel, ball;
+    // Optional (forward, up) outline relative to sole. Zero for a flat foot.
+    simd_float2 outsole[5];
     float upperLength, lowerLength;
 } LocomotionBipedLeg;
 
@@ -180,7 +182,7 @@ typedef struct {
     uint64_t supportID, contactSequence;
     float yaw, swing, phase, speed, stepDuration, retargetPhase;
     float leftLoad, lateralShift, forwardShift, supportHeight, trunkLean;
-    float liftHeight, landHeight;
+    float liftHeight, landHeight, pushOff, strideSwing;
     uint8_t swingFoot, nextFoot, contactFoot, probes;
     bool initialized, stepping, settling, miss, retargeted, touchedDown;
 } LocomotionBiped;

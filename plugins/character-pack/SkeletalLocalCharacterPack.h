@@ -58,7 +58,11 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 // Source-scale procedural motion binds before any pose is requested.
-typedef struct { float floorY, backZ, frontZ; } SkeletalBindSupport;
+typedef struct {
+    float floorY, backZ, frontZ;
+    // Bind-space (forward, height) contacts under heel, sole and toe pitch.
+    simd_float2 outsole[2][5];
+} SkeletalBindSupport;
 @protocol SkeletalLocalGroundMotion <SkeletalGroundMotion>
 - (BOOL)bindRig:(SkeletalOffsetRig *)rig basis:(simd_double4x4)basis support:(SkeletalBindSupport)support;
 @end
