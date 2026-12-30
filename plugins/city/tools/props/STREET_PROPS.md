@@ -45,11 +45,20 @@ Keep the mast at the surveyed sidewalk edge, with the head over the roadway.
 The forked arm and pale underside of the cobra head should read against the sky.
 
 [Shared Scener parts](../scener/lighting.xml)
-set the shaft taper, collar, arms and sockets. Each model keeps its own
+set the shaft taper, arms and sockets. Each model keeps its own
 lens and roof profile at the 22 m switch. The lenses reuse the phone's
 64² cream tile with a separate emissive material. Steel and iron use the
-existing 128² tiles. The ten models use 211,348 mesh bytes together and
+existing 128² tiles. The ten models use 136,020 mesh bytes together and
 add no texture bytes.
+
+The curved [street lamp](../scener/prefabs/street/lamp.blk) uses six sides
+around the mast and elbow and four in the [distant model](../scener/prefabs/street/lamp-far.blk).
+The cap, post and arm share a finish. Both levels keep the 3.89 m height,
+ground contact and the lens centre at (0, 3.645, 1.10) m. These two meshes
+supply both the visible lamp and its shadow in the Metal route.
+All ten lamps keep their lens centres within 1 mm across the switch.
+The other nine use six sides around each mast up close and four at distance.
+The long arms keep the opening between the support and the tie rod.
 
 ## PS2-era triangle budgets
 
@@ -60,10 +69,14 @@ Use fewer triangles whenever the simpler mesh reads equally well.
 
 - Start with simple primitives. Keep bevels only where they visibly change
   the outline or shading at gameplay distance. Use smooth normals on curves.
-- Multiply the cost of a repeated part before adding detail. A bin has 16
-  square-edged boards with three visible quads each, or 96 triangles total.
-  Drop permanently hidden faces from the render mesh while keeping the
-  solid as an AO blocker.
+- Use at most six sides around street pipes and posts. Four sides suffice
+  for square tube stock and many distant supports. Sweep or extrude a
+  continuous section through bends to avoid extra end caps. For example,
+  each [bike rack](../scener/outdoor.xml) uses three open U shapes on two
+  shared mounting rails.
+- Count repeated details across the model. A continuous octagonal
+  basket carries 16 textured boards. Use the complete source solid for
+  baked occlusion when removing contact faces from the render mesh.
 - Keep real openings and enough vertices for contact shadows. Put seams,
   wear and printed detail in textures. Simplify the distant silhouette
   and check the transition in the game camera.
@@ -152,11 +165,11 @@ keep the spelling and case identical between levels.
 | Turned hardware or curved stem | `brass_turned…`, `brass_turnedSmooth…` | Rebuilds the net around rings. The smooth role preserves profile normals. See [tables](#vary-tables-and-street-seating). |
 | Soft or bent shell | Role beginning with `cushion` or exactly `elbow` | Gives each freeform part to xatlas. Keep a separate connected surface per part. |
 | Repeated print | `book_` plus binding ID or [panel names](#printed-panels) | Builds a local print frame and reuses matching charts across copies and LODs. |
-| Special receiver or hidden face | `oak_back`, `walnut_stave`, `oxblood_seat` | Exact names select geometry-specific handling in [samples](prop_bake.py). A new rail will not inherit slot probes by looking like a slat. |
+| Special receiver or hidden face | `oak_back`, `steel_hoodStay`, `oxblood_seat` | Exact names select geometry-specific handling in [samples](prop_bake.py). A new rail will not inherit slot probes by looking like a slat. |
 
 Use a descriptive new role for a new shape. Before borrowing a special
 name, verify its axes, exposed faces and topology match the rule. For
-example, the bin stave filter assumes a basket centred on the Y axis.
+example, the bin hood supports have both ends embedded in horizontal surfaces.
 Check triangle winding against the exported normals after mirroring.
 Keep ink readable and avoid overlapping coplanar faces at joints.
 
@@ -273,20 +286,22 @@ The two meshes in the [waterfront library](../scener/waterfront.xml) add
 
 ### Build the litter bins
 
-The [basket definitions](../scener/bins.xml) share a rolled rim, a recessed
-liner and 16 straight boards. The [street bin](../scener/prefabs/street/bin.blk)
-pairs steel and enamel with a rain hood 19 cm above the lip.
+The [shared basket](../scener/bins.xml) uses a continuous eight-sided
+wall that turns down to a floor 20 cm above the pavement. The metal rim
+joins the shell at 68 cm and finishes at 74 cm. Keep the two matching
+rings at radii 18.5 and 26.2 cm so the mouth stays open across detail
+levels. The [street bin](../scener/prefabs/street/bin.blk) adds a rain
+hood on two stays. The pier bin keeps its exposed wood and open top.
 
-Use a single lathe profile for the foot, outside wall, rim and inside wall.
-Return down to 20 cm above the pavement so the closing cap forms the bottom
-of the liner, 54 cm below the rim. Retain the opening on the distant mesh.
-Reduce the number of meridians from 16 to 8. Use smooth normals on the rim.
+Wrap four repeats of the 64² slat tile around the outside of each
+`turnedStaves` wall. Each flat shows two boards. Keep the joints at the
+corners aligned through the base taper and across both detail levels.
+The liner, metal rim and hood retain their plain finishes. Both shadow
+paths use the same shell as the visible model.
 
-Each stave is a box without bevels. Sink its back into the liner and seat
-both ends against the collars. Keep the solid for AO and draw just three
-quads per board, 96 triangles in total. Vary tile offsets across the boards
-so scratches do not line up. Check that the slot sides stay darker than the
-fronts. The packed geometry tests enforce the triangle limits below.
+The packed mesh check verifies rim seams, board alignment, exterior
+brightness, ground contact, dimensions and liner visibility. The rain
+hood should shade the floor more than the open pier model.
 
 ## Automatic UV layout
 
@@ -329,6 +344,7 @@ one row still match. Keep AO out of all diffuse maps.
 | `iron_`, `steel_` or `silver_`, `enamel_` or `slat_` | iron, steel, enamel | 128 |
 | `red_`, `blue_`, `gold_`, `coating_` | same as prefix | 128 |
 | `black_` or `dark_`, `brass_`, `cream_`, `glass_`, `post_` | black, brass, cream, glass, post | 64 |
+| Exterior of `enamel_turnedStaves`, `walnut_turnedStaves` | enamelSlats, walnutSlats | 64 |
 
 Copy the exact RGB definition of an existing finish. Check `SLOTS` in
 [prop_geometry.py](prop_geometry.py) and `surface` in [prop_bake.py](prop_bake.py)
@@ -553,7 +569,7 @@ mode reproduces the new meshes byte-for-byte.
 
 The first focused batch includes 17 additional meshes for residential,
 park, commercial, working-yard and recreational beach settings, totaling
-709,468 bytes. The existing `utility.hprop` and `coating.jpg` were
+660,880 bytes. The existing `utility.hprop` and `coating.jpg` were
 moved byte-for-byte from art to runtime, not duplicated. Near/far budgets:
 
 | Model | Near / far triangles |
@@ -561,8 +577,8 @@ moved byte-for-byte from art to runtime, not duplicated. Near/far budgets:
 | estateGate | 632 / 300 |
 | estateFence | 768 / 318 |
 | yardMailbox | 224 / 120 |
-| stonePlanter | 230 / 154 |
-| utilityPole | 794 / 224 |
+| stonePlanter | 124 / 98 |
+| utilityPole | 776 / 212 |
 | refuseBags | 372 / 144 |
 | tirePile | 648 / 336 |
 | clothesline | 282 / 132 |
@@ -570,10 +586,10 @@ moved byte-for-byte from art to runtime, not duplicated. Near/far budgets:
 | parkFountain | 832 / 380 |
 | cafeSet | 400 / 256 |
 | palletStack | 516 / 220 |
-| bikeRack | 660 / 372 |
+| bikeRack | 168 / 114 |
 | parkingBarrier | 234 / 168 |
 | barrelCluster | 1098 / 432 |
-| beachShower | 450 / 114 |
+| beachShower | 362 / 114 |
 | lifeguardStand | 492 / 374 |
 
 For flexible tapered surfaces the opt-in Scener part role
@@ -586,20 +602,20 @@ as the original fixture kit.
 
 ### Refuse collection and household bins
 
-Shared editable [waste assemblies](../scener/waste.xml) supply three additional
-near/far pairs: a green commercial dumpster, a blue recycling dumpster with a
-physical three-arrow emblem, and a domestic wheelie bin. The prefab bodies
-taper, the large containers retain their twin lids, fork sleeves and casters
-in the far silhouette, and the household bin retains its rear wheels and
-handle. Measured budgets (AO/UV splits included):
+Shared [waste assemblies](../scener/waste.xml) supply three near/far
+pairs. The commercial containers retain tapered bodies, four solid
+casters and fork sleeves. Close models have twin lids and recessed-looking
+sleeve openings. The distant models use one lid across the full width.
+The blue container carries three flat arrows on the front at close range.
+The domestic bin keeps a handle and rear wheels at both distances.
 
 | Model | Footprint (m) | Height (m) | Near / far triangles | HPR5 bytes |
 |---|---:|---:|---:|---:|
-| dumpster | 1.98 × 1.02 | 1.285 | 602 / 286 | 52,464 |
-| recycleDumpster | 1.98 × 1.02 | 1.285 | 674 / 358 | 61,660 |
-| wheelieBin | 0.668 × 0.790 | 1.035 | 282 / 128 | 22,428 |
+| dumpster | 1.98 × 1.02 | 1.276 | 184 / 114 | 19,120 |
+| recycleDumpster | 1.98 × 1.02 | 1.276 | 193 / 114 | 19,676 |
+| wheelieBin | 0.660 × 0.790 | 1.025 | 116 / 86 | 11,628 |
 
-These three meshes add 136,552 bytes and **zero new texture bytes**. Their
+These three meshes use 50,424 bytes and **zero new texture bytes**. Their
 materials bind shared CC0 steel photographs (`photo_corrugated` from the
 facade library and Poly Haven's `metal_plate_02`), with paint multiplication
 and real-world UV scaling in StreetPropRenderer. Neither baked procedural
@@ -697,10 +713,10 @@ For the original 16 props, switching from per-model images to shared
 coloured tiles reduced the packaged size from 1,479,055 to 962,455 bytes.
 Adding five seating models costs 208,868 mesh bytes and one 18,758-byte
 jacquard JPEG. Three tables and two benches add 188,440 mesh bytes
-and reuse existing images. The complete kit uses 12 tiles at 128², five at 64²,
-one 256² fabric tile and two 256² print sheets. That is 413,696 texels,
-200,841 JPEG bytes and 1,487,004 mesh bytes, or 1,687,845 bytes combined.
-One copy of each prop totals 128 material sections up close and 107 at
+and reuse existing images. The complete kit uses 12 tiles at 128², seven at 64²,
+one 256² fabric tile and two 256² print sheets. That is 421,888 texels,
+207,895 JPEG bytes and 1,323,460 mesh bytes, or 1,531,355 bytes combined.
+One copy of each prop totals 122 material sections up close and 109 at
 distance. These are asset counts. Measure GPU costs separately.
 
 Run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` for current measurements.
@@ -714,7 +730,7 @@ triangle area ratio weighted by physical area. The stop uses one mesh.
 |---|---:|---:|---:|---:|
 | armchair | 540 | 188 | 2 / 2 | 160/160/169 |
 | bench | 802 | 334 | 3 / 2 | 160/160/160 |
-| bin | 656 | 304 | 2 / 2 | 146/160/175 |
+| bin | 192 | 160 | 3 / 3 | 138/160/182 |
 | booth | 1082 | 304 | 6 / 6 | 160/160/169 |
 | cabinet | 3292 | 2352 | 5 / 4 | 160/160/161 |
 | clubChair | 834 | 188 | 2 / 2 | 160/160/169 |
@@ -722,29 +738,29 @@ triangle area ratio weighted by physical area. The stop uses one mesh.
 | counter | 694 | 64 | 4 / 4 | 160/160/160 |
 | crate | 482 | 242 | 3 / 2 | 160/160/160 |
 | desk | 646 | 258 | 9 / 6 | 160/160/160 |
-| hydrant | 864 | 96 | 4 / 2 | 144/160/190 |
-| lamp | 360 | 176 | 4 / 2 | 146/160/178 |
-| lampAcorn | 336 | 130 | 3 / 2 | 130/160/190 |
-| lampBox | 192 | 98 | 3 / 3 | 154/160/187 |
-| lampCobra | 312 | 148 | 3 / 3 | 149/163/187 |
-| lampColonial | 360 | 98 | 3 / 2 | 143/160/190 |
-| lampEnclosed | 312 | 148 | 3 / 3 | 149/163/187 |
-| lampFlat | 312 | 148 | 3 / 3 | 149/163/187 |
-| lampFlood | 190 | 96 | 3 / 3 | 154/162/187 |
-| lampModern | 272 | 100 | 3 / 2 | 141/160/190 |
-| lampVertical | 288 | 110 | 3 / 2 | 149/160/190 |
+| hydrant | 240 | 84 | 3 / 2 | 151/167/192 |
+| lamp | 200 | 80 | 2 / 2 | 146/160/178 |
+| lampAcorn | 168 | 92 | 2 / 2 | 136/160/185 |
+| lampBox | 112 | 76 | 3 / 3 | 146/160/178 |
+| lampCobra | 184 | 120 | 3 / 3 | 146/160/180 |
+| lampColonial | 216 | 92 | 2 / 2 | 129/160/185 |
+| lampEnclosed | 184 | 120 | 3 / 3 | 146/160/178 |
+| lampFlat | 184 | 120 | 3 / 3 | 146/160/178 |
+| lampFlood | 110 | 74 | 3 / 3 | 146/160/178 |
+| lampModern | 132 | 80 | 2 / 2 | 143/160/185 |
+| lampVertical | 144 | 92 | 2 / 2 | 143/160/185 |
 | lifeRing | 182 | 142 | 2 / 2 | 145/160/185 |
 | loungeChair | 566 | 192 | 2 / 2 | 160/160/169 |
 | loungeSofa | 956 | 288 | 2 / 2 | 160/160/169 |
 | lounger | 224 | 130 | 3 / 3 | 160/160/160 |
 | loungerRaised | 224 | 136 | 3 / 3 | 160/160/160 |
-| meter | 200 | 120 | 4 / 3 | 141/160/174 |
+| meter | 144 | 72 | 4 / 3 | 142/160/174 |
 | news | 152 | 112 | 5 / 4 | 160/160/161 |
 | ovalTable | 624 | 184 | 2 / 2 | 160/160/160 |
-| phone | 740 | 228 | 6 / 5 | 160/160/160 |
+| phone | 320 | 190 | 5 / 5 | 160/160/160 |
 | picnicTable | 188 | 124 | 2 / 2 | 160/160/160 |
 | pierBench | 340 | 152 | 2 / 2 | 160/160/160 |
-| pierBin | 512 | 240 | 2 / 2 | 146/160/175 |
+| pierBin | 128 | 112 | 3 / 3 | 159/160/182 |
 | sledTable | 296 | 244 | 2 / 2 | 160/160/160 |
 | sofa | 920 | 440 | 2 / 2 | 159/160/166 |
 | stop | 68 | 68 | 2 / 2 | 160/160/161 |
@@ -766,15 +782,15 @@ variants share image contents; no new diffuse files or copied GTA assets.
 | Assembly | Size (approximately) | Triangles near/far | HPR5 bytes |
 |---|---:|---:|---:|
 | `parkSlide` | 1.01 × 3.27 × 1.99 m | 576 / 404 | 61,820 |
-| `parkRoundabout` | 1.58 × 1.58 × 0.77 m | 500 / 340 | 35,684 |
+| `parkRoundabout` | 1.58 × 1.58 × 0.77 m | 404 / 308 | 30,692 |
 | `parkPergola` | 3.32 × 2.82 × 2.62 m | 900 / 408 | 74,988 |
 | `beachChanging` | 2.88 × 1.74 × 2.40 m | 536 / 270 | 51,992 |
-| `beachNet` | 8.84 × 0.24 × 2.43 m | 366 / 214 | 31,140 |
+| `beachNet` | 8.84 × 0.21 × 2.43 m | 256 / 182 | 25,668 |
 | `dockForklift` | 1.41 × 3.22 × 2.40 m | 1,090 / 724 | 97,512 |
 | `dockFence` | 4.04 × 0.26 × 2.10 m | 400 / 276 | 43,660 |
 | `vendorCart` | 2.08 × 1.09 × 2.14 m | 604 / 288 | 48,520 |
 
-Total 445,316 bytes, including both LODs. Nets use intentionally two-sided
+Total 434,852 bytes, including both LODs. Nets use intentionally two-sided
 textured ribbon cords rather than an opaque mesh or alpha backdrop. The
 `sheet` role projects each oriented planar side in metres; the `faceted`
 role projects explicitly planar, connected custom faces (e.g. tapered gable

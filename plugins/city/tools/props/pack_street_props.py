@@ -34,7 +34,8 @@ FOCUSED = tuple(name for name in DECORATIONS if name not in FURNITURE+STREET)
 # Preserve the complete shared kit for art checks, ship only the survey fixtures.
 MODELS = {'bench','bin','hydrant','meter','news','stop','phone',*LAMPS,
           'lounger','loungerRaised','picnicTable','lifeRing','crate','pierBench','pierBin',*DECORATIONS}
-FINISHES = {'wood1','fabric','wood2','coating','iron','steel','black','brass','post','cream','enamel','gold','red','blue','signs'}
+FINISHES = {'wood1','fabric','wood2','coating','iron','steel','black','brass','post','cream','enamel','gold','red','blue','signs',
+            'enamelSlats','walnutSlats'}
 
 
 def destination(name):

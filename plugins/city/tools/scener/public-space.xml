@@ -45,8 +45,8 @@
       <lathe name="iron_turnedSmoothHub" color=".27 .30 .29" shape="roundaboutHub" segments="${segments}"/>
       <shape id="roundaboutDeck" closed="0" v="0 22 74 22 79 24 79 30 74 32 0 32"/>
       <lathe name="red_turnedDeck" color=".76 .24 .18" shape="roundaboutDeck" segments="${segments}"/>
-      <cylinder name="gold_post" color=".87 .67 .21" pos="-51 54 0" radius="3" height="46" sides="${segments}"><array count="2" translation="102 0 0"/></cylinder>
-      <cylinder name="gold_post" color=".87 .67 .21" pos="0 54 -51" radius="3" height="46" sides="${segments}"><array count="2" translation="0 0 102"/></cylinder>
+      <cylinder name="gold_post" color=".87 .67 .21" pos="-51 54 0" radius="3" height="46" sides="6"><array count="2" translation="102 0 0"/></cylinder>
+      <cylinder name="gold_post" color=".87 .67 .21" pos="0 54 -51" radius="3" height="46" sides="6"><array count="2" translation="0 0 102"/></cylinder>
       <torus name="gold_rail" color=".87 .67 .21" pos="0 74 0" majorRadius="51" minorRadius="3" majorSegments="${segments}" minorSegments="4"/>
       <box name="blue_handle" color=".25 .48 .63" pos="0 57 0" size="51 7 7"/>
       <box name="blue_handle" color=".25 .48 .63" pos="0 57 -14.5" size="6.8 6.8 22"><array count="2" translation="0 0 29"/></box>
@@ -142,14 +142,14 @@
   </define>
   <define name="beach-net">
     <group>
-      <net-frame sides="12"/>
+      <net-frame sides="6"/>
       <surface name="iron_sheetNetVertical" color=".27 .30 .29" twoSided="1" segments="1 1" pos="-415 194.5 0" x="1.6*(u-.5)" y="89*(v-.5)" z="0"><array count="25" translation="34.58 0 0"/></surface>
       <surface name="iron_sheetNetHorizontal" color=".27 .30 .29" twoSided="1" segments="1 1" pos="0 165 .9" x="850*(u-.5)" y="1.6*(v-.5)" z="0"><array count="4" translation="0 19.7 0"/></surface>
     </group>
   </define>
   <define name="beach-net-far">
     <group>
-      <net-frame sides="8"/>
+      <net-frame sides="6"/>
       <surface name="iron_sheetNetVertical" color=".27 .30 .29" twoSided="1" segments="1 1" pos="-415 194.5 0" x="2.0*(u-.5)" y="89*(v-.5)" z="0"><array count="13" translation="69.1667 0 0"/></surface>
       <surface name="iron_sheetNetHorizontal" color=".27 .30 .29" twoSided="1" segments="1 1" pos="0 179.5 1.0" x="850*(u-.5)" y="2.0*(v-.5)" z="0"><array count="2" translation="0 30 0"/></surface>
     </group>

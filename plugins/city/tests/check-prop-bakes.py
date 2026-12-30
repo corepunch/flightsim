@@ -247,12 +247,40 @@ def check_slats(wood,sections,rake=0,under_top=False):
             print('Rack' if under_top else 'Back' if back else 'Seat', f'{gap*1000:.0f} mm, slot {mean(inside)/255:.1%}, exterior {mean(exposed)/255:.1%}')
 
 
+def check_street_poles():
+    # Inspect the authored section before AO and UV splits add vertices.
+    # A shared tube can take its side count from a prefab or another assembly.
+    street = PREFABS/'street'
+    sources = [ET.parse(p) for p in street.glob('*.blk')]
+    libraries = {street/ref.get('src') for src in sources for ref in src.findall('include')}
+    sources.extend(ET.parse(p) for p in libraries)
+    calls = defaultdict(set)
+    for source in sources:
+        for node in source.iter():
+            if node.get('sides','').isdigit():
+                calls[node.tag].add(int(node.get('sides')))
+    attributes = {'lathe':'segments','cylinder':'sides','torus':'minorSegments'}
+    for source in sources:
+        for part in source.findall('define') or [source.getroot()]:
+            for node in part.iter():
+                if node.tag not in attributes:
+                    continue
+                role = node.get('name','').partition('_')[2].lower()
+                if not (role.endswith(('post','pole','pipe','arm','spigot','tie','column','rail','tap','shaft'))
+                        or 'mast' in role or role.startswith(('turnedhydrant','turnedmeter1'))):
+                    continue
+                value = node.get(attributes[node.tag],'')
+                sides = calls[part.get('name')] if value=='${sides}' else {int(value)} if value.isdigit() else set()
+                if not sides or max(sides)>6:
+                    raise ValueError(f'{node.get("name")} needs a section of at most six sides, got {sides}')
+
+
 def check_bin(name,triangles,far):
     # Keep a hollow mouth, including at the LOD switch. The rain hood
     # should shade the bottom of its liner more than the open pier model.
     hood = name=='bin'
     vertices = {v for tri in triangles for v in tri}
-    budget = (656,304) if hood else (512,240)
+    budget = (192,160) if hood else (128,112)
     if len(triangles)>budget[far]:
         raise ValueError(f'{name} exceeds its triangle budget')
     if any(v[0]**2+v[2]**2>.28**2 for v in vertices):
@@ -264,14 +292,44 @@ def check_bin(name,triangles,far):
     floor = [v[8] for v in vertices if abs(v[1]-.20)<.001 and v[4]>.999]
     if not floor or max(floor)>(8 if hood else 50) or (not hood and min(floor)<20):
         raise ValueError(f'{name} has incorrect liner depth or visibility')
-    boards = [tri for tri in triangles if tri[0][9] in ('wood1','enamel') and tri[0][1]<.7]
-    if len(boards)!=16*6:
-        raise ValueError(f'{name} should draw three plain quads per board')
-    staves = {v for tri in boards for v in tri}
-    outside = [v for v in staves if v[0]*v[3]+v[2]*v[5]>.25]
-    slots = [v[8] for v in staves if abs(v[0]*v[3]+v[2]*v[5])<.06]
-    if len({v[3:6] for v in outside})!=16 or not slots or mean(slots)>.4*mean(v[8] for v in outside):
-        raise ValueError(f'{name} lost the individual boards or slot shadows')
+    # The outer wall and the liner must meet both edges of the metal ring.
+    # Ignore UV/normal splits and the tiny rounding error at the lathe seam.
+    metal,liner,body = ('steel','enamel','enamelSlats') if hood else ('iron','wood1','walnutSlats')
+    def ring(material,y):
+        return {(round(v[0],4),round(v[2],4)) for v in vertices
+                if v[9]==material and abs(v[1]-y)<.001}
+    rim = ring(metal,.74)
+    outer = ring(body,.68)
+    if len(rim)!=16 or len(outer)!=8 or rim!=ring(metal,.68) or rim!=outer|ring(liner,.68):
+        raise ValueError(f'{name} lost its octagonal rim or has an open seam')
+    # Each flat spans two boards. Keep the four tile repeats vertical
+    # across both the base taper and the LOD transition.
+    for tri in triangles:
+        if tri[0][9]!=body:
+            continue
+        u = [v[6] for v in tri]
+        if (abs(max(u)-min(u)-.5)>.001 or
+                any(abs(v[6]*2-round(v[6]*2))>.001 or abs(v[7]-2.5*v[1])>.001 for v in tri)):
+            raise ValueError(f'{name} lost its vertical board alignment')
+    wall = [v[8] for v in vertices if v[9]==body and abs(v[1]-.68)<.001
+            and v[0]*v[3]+v[2]*v[5]>.22]
+    if not wall or min(wall)<100:
+        raise ValueError(f'{name} has a missing or over-occluded exterior wall')
+
+
+def check_container(name,triangles,far):
+    budget = {'dumpster':(184,114),'recycleDumpster':(193,114),'wheelieBin':(116,86)}
+    if len(triangles)>budget[name][far]:
+        raise ValueError(f'{name} exceeds its triangle budget')
+    household = name=='wheelieBin'
+    points = {p for tri in triangles for p in tri}
+    contacts = {(p[0]>0,p[2]>0) for p in points if p[9]=='black' and abs(p[1])<.001}
+    if len(contacts)!=(2 if household else 4) or min(p[1] for p in points)<-.001:
+        raise ValueError(f'{name} lost wheel contact with the ground')
+    if name=='recycleDumpster' and not far:
+        arrows = [p for p in points if p[9]=='cream']
+        if not arrows or min(p[2] for p in arrows)<.43:
+            raise ValueError('Missing recycling emblem on the front panel')
 
 
 def check_pedestal(vertices,far):
@@ -490,6 +548,7 @@ def check_repeat(image):
 
 
 check_compaction()
+check_street_poles()
 audit = '--audit' in sys.argv
 from pack_street_props import FOCUSED, GAME, destination
 files = [p for folder in ('data','art') for p in (GAME/folder/'street-props').iterdir()]
@@ -506,16 +565,22 @@ for name in MATERIALS:
         raise ValueError(f'Invalid map for {name}')
     if name.startswith('wood'):
         check_wood(image)
-    if name.startswith('wood') or name in ('fabric','jacquard'):
+    if name.startswith('wood') or name in ('fabric','jacquard','enamelSlats','walnutSlats'):
         check_repeat(image)
     atlases[name] = image.convert('L')
+    if name in ('enamelSlats','walnutSlats'):
+        values = list(atlases[name].getdata())
+        columns = [mean(values[x::edge]) for x in range(edge)]
+        for start in range(0,edge,16):
+            if max(columns[start],columns[start+15])>.5*mean(columns[start+3:start+13]):
+                raise ValueError(f'{name} lost the board joint at {start}')
 if {p.stem for p in paths}!=set(FURNITURE+STREET+FOCUSED):
     raise ValueError('Unexpected street kit contents')
 printed = defaultdict(list)
 seen = set()
 count = 0
-two_materials = {
-    'bin': {'enamel','steel'}, 'pierBin': {'wood1','iron'},
+required_finishes = {
+    'bin': {'enamel','enamelSlats','steel'}, 'pierBin': {'wood1','walnutSlats','iron'},
     'pierBench': {'wood1','cream'}, 'transitBench': {'enamel','steel'},
     'ovalTable': {'wood1','cream'}, 'tulipTable': {'wood_dark','brass'},
     'sledTable': {'wood2','iron'}, 'picnicTable': {'wood2','enamel'},
@@ -527,7 +592,7 @@ for path in paths:
         raise ValueError(f'Missing detail level for {path}')
     if path.stem in ('sofa','armchair','clubSofa','clubChair','loungeSofa','loungeChair'):
         check_seating(path.stem,meshes)
-    panel = None
+    panel = lens_center = None
     for i,triangles in enumerate(meshes):
         groups = defaultdict(list)
         for tri in triangles:
@@ -536,13 +601,18 @@ for path in paths:
             vertices = [v for tri in triangles for v in tri]
             tall = path.stem in ('lampEnclosed','lampFlat','lampCobra','lampBox','lampFlood')
             height = max(v[1] for v in vertices)
-            if (len(triangles) > (180 if i else 360) or abs(min(v[1] for v in vertices))>.001 or
+            if (len(triangles) > (120 if i else 216) or abs(min(v[1] for v in vertices))>.001 or
                     not ((7.3 < height < 7.7) if tall else (3.8 < height < 4.9)) or
                     not groups['cream'] or min(v[1] for tri in groups['cream'] for v in tri)<height-.8):
                 raise ValueError(f'{path} lost its lamp profile, ground contact, lens or triangle budget')
-        if path.stem in two_materials:
-            if set(groups)!=two_materials[path.stem]:
-                raise ValueError(f'{path} lost the shared finish pair')
+            lens = [v[:3] for tri in groups['cream'] for v in tri]
+            center = tuple((min(axis)+max(axis))*.5 for axis in zip(*lens))
+            if lens_center and dist(lens_center,center)>.001:
+                raise ValueError(f'{path} moved its light at the detail switch')
+            lens_center = center
+        if path.stem in required_finishes:
+            if set(groups)!=required_finishes[path.stem]:
+                raise ValueError(f'{path} lost a shared finish')
             vertices = [v for tri in triangles for v in tri]
             if abs(min(v[1] for v in vertices))>.003:
                 raise ValueError(f'{path} does not meet the floor')
@@ -599,6 +669,8 @@ for path in paths:
             check_pedestal(vertices,bool(i))
         if path.stem in ('bin','pierBin'):
             check_bin(path.stem,triangles,i)
+        if path.stem in ('dumpster','recycleDumpster','wheelieBin'):
+            check_container(path.stem,triangles,i)
         if path.stem=='sofa':
             cloth = groups['fabric']
             if not any(dist(a[6:8],b[6:8])>1 for tri in cloth for a,b in zip(tri,tri[1:]+tri[:1])):

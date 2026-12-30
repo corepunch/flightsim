@@ -2,5 +2,5 @@
   <include src="../../lighting.xml"/>
   <road-mast-far/>
   <outreach sides="4"/>
-  <cobra sides="5"/>
+  <cobra depthScale="1" sides="4"/>
 </prefab>

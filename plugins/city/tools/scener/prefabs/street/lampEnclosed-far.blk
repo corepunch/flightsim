@@ -2,5 +2,5 @@
   <include src="../../lighting.xml"/>
   <road-mast-far/>
   <outreach sides="4"/>
-  <cutoff drop="14" sides="5"/>
+  <cutoff depthScale="1" drop="14" sides="4"/>
 </prefab>

@@ -1,5 +1,4 @@
 <prefab up="y" front="+z">
   <include src="../../waste.xml"/>
-  <waste-dumpster paint="blue" tint=".198 .388 .607" sides="6"/>
-  <recycle-emblem/>
+  <waste-dumpster-far paint="blue" tint=".198 .388 .607"/>
 </prefab>

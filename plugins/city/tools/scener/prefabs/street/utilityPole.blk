@@ -1,7 +1,7 @@
 <prefab up="y" front="+z">
   <!-- Tapered wooden distribution pole with dual crossarms, ceramic insulators and strapped service transformer. Power lines can attach separately above street clearance. -->
   <shape id="p1" closed="0" v="0 0 18.5 0 17 95 14 470 10.8 700 0 700"/>
-  <lathe name="walnut_turnedSmoothSmoothPole" color=".31 .26 .20" pos="0 0 0" shape="p1" segments="8"/>
+  <lathe name="walnut_turnedSmoothSmoothPole" color=".31 .26 .20" pos="0 0 0" shape="p1" segments="6"/>
   <box name="oak_crossmember" color=".50 .40 .25" pos="0 657 -4" size="188 11 12"/>
   <box name="steel_stay" color=".48 .47 .42" pos="-37 627 -6" size="5 76 6" rot="0 0 38"/>
   <box name="steel_stay" color=".48 .47 .42" pos="37 627 -6" size="5 76 6" rot="0 0 -38"/>

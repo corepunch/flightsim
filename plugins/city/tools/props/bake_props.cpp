@@ -353,6 +353,17 @@ static float periodic(float u,float v,int nx,int ny,int seed) {
 }
 
 static V finishTile(unsigned kind,V base,float u,float v) {
+    if(kind==20 || kind==21) {
+        // A 64 px tile spans four vertical boards. Bake the recess and
+        // the two edge bevels into the finish without changing the silhouette.
+        int board=int(u*4);
+        float s=u*4-board;
+        const float tone[]={1.04f,.93f,1.08f,.96f};
+        float edge=std::min(s,1-s)*16;
+        float bevel=edge<1 ? .075f : edge<2 ? (s<.5f ? 1.36f : .63f) : 1.f;
+        V surface=kind==21 ? finishTile(0,base,v,u) : finishTile(11,base,u,v);
+        return surface*(tone[board]*bevel);
+    }
     float dust=periodic(u,v,128,128,11)-.5f;
     float cloud=periodic(u,v,5,6,17)-.5f;
     float grain=periodic(u,v,55,49,21)-.5f;

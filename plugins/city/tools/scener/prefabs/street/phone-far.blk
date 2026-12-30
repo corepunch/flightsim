@@ -8,8 +8,5 @@
   <box name="cream_phone_PHONE" color="0.877 0.849 0.768" pos="0 177.3 24" size="47.8 7.7 1.3"/>
   <box name="steel_part7" color="0.57 0.604 0.629" pos="0 94.8 0" size="59.3 6.5 47.9"/>
   <box name="iron_part8" color="0.215 0.247 0.265" pos="0 132.1 -4.8" size="41.2 66.1 18.2"/>
-  <box name="steel_part9" color="0.57 0.604 0.629" pos="6.6 137 4.7" size="24.3 40.8 2.8"/>
-  <box name="black_part10" color="0.144 0.153 0.161" pos="-12.3 137 10.2" size="7.1 36.9 6.4"/>
-  <box name="black_part11" color="0.144 0.153 0.161" pos="-12.3 120.8 9.6" size="12.2 10.2 12.7"/>
-  <box name="black_part11" color="0.144 0.153 0.161" pos="-12.3 153.6 9.6" size="12.2 10.2 12.7"/>
+  <box name="black_part10" color="0.144 0.153 0.161" pos="-12.3 137 10.2" size="10 42 11"/>
 </prefab>

@@ -221,7 +221,8 @@ static NSDictionary<NSNumber *,SCNMaterial *> *PropFinishMap(NSArray<NSNumber *>
         return [self publicModel:name];
     if(!_street){
         NSDictionary *names = @{@0:@"wood1",@1:@"wood2",@3:@"fabric",@5:@"iron",@6:@"steel",@7:@"black",@8:@"brass",@9:@"post",
-                                @10:@"cream",@11:@"enamel",@12:@"gold",@13:@"red",@14:@"blue",@15:@"coating",@18:@"signs"};
+                                @10:@"cream",@11:@"enamel",@12:@"gold",@13:@"red",@14:@"blue",@15:@"coating",@18:@"signs",
+                                @20:@"enamelSlats",@21:@"walnutSlats"};
         NSArray *slots=[names.allKeys sortedArrayUsingSelector:@selector(compare:)];
         NSArray<NSURL *> *roots=_roots;
         NSDictionary *finishes=PropFinishMap(slots,^SCNMaterial *(NSNumber *slot) {

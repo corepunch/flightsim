@@ -1,54 +1,24 @@
 <library>
-  <!-- Carry the rim back down inside the can. The closing disk belongs
-       deep inside the liner so the opening stays clear from above. -->
-  <define name="basket-near">
-    <param name="metal"/><param name="paint"/>
+  <!-- A continuous eight-sided shell turns down to the recessed floor.
+       The annular rim meets its edge without closing the opening. -->
+  <define name="basket">
+    <param name="metal"/><param name="paint"/><param name="finish"/><param name="wallPaint"/>
+    <param name="profile"/>
     <group>
-      <shape id="liner" closed="0"
-             v="21.5 0 21.5 4 26.2 6.5 26.2 10 22.1 10 22.1 68 26.2 68 26.2 72.5 24.7 74 19.5 74 18 72.5 18 65 18 20"/>
-      <lathe name="${metal}_turnedSmoothMouth" color="${paint}" shape="liner" segments="16"/>
+      <shape id="basket" closed="0" v="${profile}"/>
+      <lathe name="${finish}_turnedStaves" color="${wallPaint}" shape="basket" segments="8"/>
+      <mesh name="${metal}_facetedRim" color="${paint}"
+            v="26.2 68 0 18.526198 68 18.526198 0 68 26.2 -18.526198 68 18.526198 -26.2 68 0 -18.526198 68 -18.526198 0 68 -26.2 18.526198 68 -18.526198 26.2 74 0 18.526198 74 18.526198 0 74 26.2 -18.526198 74 18.526198 -26.2 74 0 -18.526198 74 -18.526198 0 74 -26.2 18.526198 74 -18.526198 18.5 74 0 13.081475 74 13.081475 0 74 18.5 -13.081475 74 13.081475 -18.5 74 0 -13.081475 74 -13.081475 0 74 -18.5 13.081475 74 -13.081475 18.5 68 0 13.081475 68 13.081475 0 68 18.5 -13.081475 68 13.081475 -18.5 68 0 -13.081475 68 -13.081475 0 68 -18.5 13.081475 68 -13.081475"
+            f="0 8 1, 8 9 1, 1 9 2, 9 10 2, 2 10 3, 10 11 3, 3 11 4, 11 12 4, 4 12 5, 12 13 5, 5 13 6, 13 14 6, 6 14 7, 14 15 7, 7 15 0, 15 8 0, 8 16 9, 16 17 9, 9 17 10, 17 18 10, 10 18 11, 18 19 11, 11 19 12, 19 20 12, 12 20 13, 20 21 13, 13 21 14, 21 22 14, 14 22 15, 22 23 15, 15 23 8, 23 16 8, 16 24 17, 24 25 17, 17 25 18, 25 26 18, 18 26 19, 26 27 19, 19 27 20, 27 28 20, 20 28 21, 28 29 21, 21 29 22, 29 30 22, 22 30 23, 30 31 23, 23 31 16, 31 24 16"/>
     </group>
   </define>
-  <define name="basket-far">
-    <param name="metal"/><param name="paint"/>
-    <group>
-      <shape id="liner" closed="0" v="23 0 27.8 10 23.4 10 23.4 68 27.8 68 27.8 74 18 74 18 66 18 20"/>
-      <lathe name="${metal}_turnedSmoothMouth" color="${paint}" shape="liner" segments="8"/>
-    </group>
-  </define>
-
-  <!-- Inset the backs of the straight boards into the liner. Only the
-       front and two sides can be seen, even through the slots. -->
-  <define name="stave">
-    <param name="finish"/><param name="paint"/><param name="angle"/>
-    <group rot="0 ${angle} 0">
-      <box name="${finish}_stave" color="${paint}" pos="0 39 23.1" size="8 58 4.2"/>
-    </group>
-  </define>
-  <define name="quarter">
-    <param name="finish"/><param name="paint"/>
-    <group>
-      <stave finish="${finish}" paint="${paint}" angle="0"/>
-      <stave finish="${finish}" paint="${paint}" angle="22.5"/>
-      <stave finish="${finish}" paint="${paint}" angle="45"/>
-      <stave finish="${finish}" paint="${paint}" angle="67.5"/>
-    </group>
-  </define>
-  <define name="staves">
-    <param name="finish"/><param name="paint"/>
-    <group>
-      <quarter finish="${finish}" paint="${paint}" rot="0 0 0"/>
-      <quarter finish="${finish}" paint="${paint}" rot="0 90 0"/>
-      <quarter finish="${finish}" paint="${paint}" rot="0 180 0"/>
-      <quarter finish="${finish}" paint="${paint}" rot="0 270 0"/>
-    </group>
-  </define>
+  <!-- Two narrow stays keep both sides of the rain hood open. -->
   <define name="rain-hood">
     <param name="sides"/>
     <group>
-      <box name="steel_hoodStay" color="0.57 0.604 0.629" pos="-22 83.5 0" size="3.2 19 8"/>
-      <box name="steel_hoodStay" color="0.57 0.604 0.629" pos="22 83.5 0" size="3.2 19 8"/>
-      <lathe name="enamel_turnedSmoothHood" color="0.165 0.4 0.386" shape="hood" segments="${sides}"/>
+      <box name="steel_hoodStay" color="0.57 0.604 0.629" pos="-22 83.5 0" size="3.2 20 8"/>
+      <box name="steel_hoodStay" color="0.57 0.604 0.629" pos="22 83.5 0" size="3.2 20 8"/>
+      <lathe name="enamel_turnedHood" color="0.165 0.4 0.386" shape="hood" segments="${sides}"/>
     </group>
   </define>
 </library>
