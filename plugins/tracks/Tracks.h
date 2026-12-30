@@ -107,6 +107,14 @@ EnclosureShape EnclosureKindShape(EnclosureKind kind);
 Enclosure EnclosureMake(EnclosureKind kind, float start, float length);
 NSData *EnclosureRandom(uint64_t seed);
 
+// MARK: - Trackside architecture
+// Half-open lap intervals. A street through a covered section frames its interior.
+typedef NS_ENUM(uint8_t, TracksideKind) { TracksideOpen, TracksideStreet, TracksideBridge };
+typedef struct {
+    float start, end;
+    TracksideKind kind;
+} TracksideSpan;
+
 // MARK: - TrackDefinition
 // A circuit's curve, seed, theme, dimensions and enclosures.
 @interface TrackDefinition : NSObject<NSCopying>
@@ -116,6 +124,7 @@ NSData *EnclosureRandom(uint64_t seed);
 @property(nonatomic) TrackTheme theme;
 @property(nonatomic) float halfWidth, widthVariation, banking;
 @property(nonatomic, copy, nullable) NSData *enclosures;
+@property(nonatomic, copy, nullable) NSData *tracksideSpans; // TracksideSpan[]
 - (instancetype)initWithName:(NSString *)name
                         seed:(uint64_t)seed
                        curve:(TrackCurve *)curve
@@ -158,6 +167,7 @@ typedef struct {
     DeckPattern deck;
     WallPattern wall;
     BOOL hasEnclosure;
+    TracksideKind trackside;
     EnclosureKind enclosure;
     BOOL portalIn, portalOut;
 } TrackSection;

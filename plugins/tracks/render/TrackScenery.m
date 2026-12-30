@@ -374,6 +374,159 @@ static SCNMaterial *TurnChevronMaterial(void) {
     return material;
 }
 
+// MARK: - Street frontage and viaducts
+
+// Reserve the whole footprint before adding any mesh. Check every nearby
+// alignment of the circuit, including the outside of an adjacent hall.
+static BOOL ReserveLot(NSMutableData *lots, TrackPath *path, const TrackSection *sections,
+                       simd_float3 base, float radius, float gap) {
+    simd_float2 center = simd_make_float2(base.x, base.z);
+    const Tower *placed = lots.bytes;
+    for (NSUInteger i = 0; i < lots.length / sizeof(Tower); i++) {
+        float reach = placed[i].radius + radius + 5;
+        if (simd_distance_squared(center, simd_make_float2(placed[i].x, placed[i].z)) <= reach * reach)
+            return NO;
+    }
+    const PathSample *samples = path.samples;
+    for (NSInteger i = 0; i < path.stepCount; i += 3) {
+        const TrackSection *section = sections + i / TrackPathSectionSamples;
+        float offset = gap;
+        if (section->hasEnclosure)
+            offset = fmaxf(offset, EnclosureKindShape(section->enclosure).margin + 5);
+        float extent = radius + samples[i].halfWidth + offset;
+        if (simd_distance_squared(center, simd_make_float2(samples[i].position.x, samples[i].position.z))
+            < extent * extent) return NO;
+    }
+    Tower lot = {base.x, base.z, radius};
+    [lots appendBytes:&lot length:sizeof(lot)];
+    return YES;
+}
+
+// A two-storey crossing between a pair of occupied lots. The underside is
+// visible from the chase camera, unlike the ground-facing base of a tower.
+static void Walkway(MeshBuilder *mesh, simd_float3 o, simd_float3x3 b, float span) {
+    simd_float3 white = V(1,1,1), up = b.columns[1], r = b.columns[0]*span, d = b.columns[2]*3;
+    Box(mesh, SlotHull, o, b, V(span*2, 1.4f, 6), white, NO, nil);
+    [mesh flatQuad:SlotTrim a:o-r-d b:o+r-d c:o+r+d d:o-r+d uvOrigin:simd_make_float2(0,0) color:white];
+    Box(mesh, SlotFacadeB, o + up*1.4f, b, V(span*2, 6, 5.2f), white, YES, @(SlotHull));
+    Box(mesh, SlotNeonA, o + up*.9f, b, V(span*2, .22f, 6.1f), white, NO, nil);
+    for (int side = -1; side <= 1; side += 2) {
+        simd_float3 foot = o + r*side - up*6;
+        Spar(mesh, SlotTrim, foot, o + r*(side*.5f), b.columns[2], 1.2f, 4);
+        Spar(mesh, SlotLamp, foot, o + r*(side*.5f), b.columns[2], .15f, 4.1f);
+    }
+}
+
+static void StreetLots(MeshBuilder *mesh, TrackPath *path, const TrackSection *sections,
+                       NSMutableData *lots, float floorY, NSInteger i) {
+    PathSample s = path.samples[i * TrackPathSectionSamples + TrackPathSectionSamples / 2];
+    simd_float3x3 b = Upright(simd_normalize(V(s.right.x, 0, s.right.z)));
+    simd_float3 right = b.columns[0], white = V(1,1,1);
+    float reach = s.halfWidth + 19, radius = hypotf(9.3f, 9.6f);
+    int built = 0;
+    for (int side = -1; side <= 1; side += 2) {
+        simd_float3 lot = s.position + right*(side*reach);
+        if (!ReserveLot(lots, path, sections, lot, radius, 5.5f)) continue;
+        built++;
+        NSInteger bay = i / 2 + (side > 0 ? 3 : 0);
+        NSInteger trim = bay % 3 == 0 ? SlotNeonB : SlotNeonA;
+        float top = 36 + (bay * 17) % 46;
+        simd_float3 face = lot - right*(side*8.6f);
+        Box(mesh, SlotFacadeC, V(lot.x, floorY, lot.z), b, V(17, lot.y-floorY+5, 18), white, YES, @(SlotHull));
+        Box(mesh, bay % 2 ? SlotFacadeB : SlotFacadeA, lot+V(0,5,0), b, V(17, top-5, 18), white, YES, @(SlotHull));
+        Box(mesh, SlotTrim, lot+V(0,4,0), b, V(18.5f, 1.2f, 19), white, YES, nil);
+        Box(mesh, trim, lot+V(0,4.8f,0), b, V(18.6f, .22f, 19.2f), white, NO, nil);
+        Box(mesh, SlotHull, lot+V(0,top,0), b, V(12, 4 + bay % 4 * 3, 14), white, YES, nil);
+        Box(mesh, SlotLamp, face+b.columns[2]*7 + V(0,6,0), b, V(.32f, top-8, .42f), white, YES, nil);
+        if (bay % 3 != 1)
+            Billboard(mesh, face+V(0,15,0), b.columns[2]*side, 8, bay % 3);
+    }
+    // Leave the terminal and the banked approach to each corner in full view.
+    if (built == 2 && i % 6 == 2 && fabsf(s.curvature) < TrackSectionsBendCurvature)
+        Walkway(mesh, s.position + V(0,16,0), b, reach - 8);
+}
+
+static void ConcourseFrame(MeshBuilder *mesh, PathSample s, EnclosureKind kind, BOOL portal) {
+    EnclosureShape shape = EnclosureKindShape(kind);
+    float w = s.halfWidth + TrackRailOuterOffset + shape.margin - .36f;
+    float h = shape.height - .32f, c = shape.chamfer;
+    simd_float3 n = simd_cross(s.right, s.up), center = s.position + s.up*h;
+    float depth = portal ? 2 : .72f;
+    NSInteger light = kind == EnclosureKindHall ? SlotLamp : SlotNeonA;
+    for (int side = -1; side <= 1; side += 2) {
+        simd_float3 out = s.right * side;
+        simd_float3 foot = s.position + out*w + s.up*TrackRailHeight;
+        simd_float3 shoulder = center + out*w - s.up*c;
+        simd_float3 crown = center + out*(w - c);
+        Spar(mesh, SlotTrim, foot, shoulder, n, .7f, depth);
+        Spar(mesh, SlotHull, shoulder, crown, n, .86f, depth);
+        Spar(mesh, light, shoulder - out*.24f, crown - s.up*.24f, n, .23f, depth+.08f);
+        if (portal) Spar(mesh, SlotNeonB, foot, shoulder, n, .25f, depth+.1f);
+    }
+    simd_float3 half = s.right*(w - c);
+    Spar(mesh, SlotTrim, center-half, center+half, n, .7f, depth);
+    if (portal) Spar(mesh, light, center-half, center+half, n, .20f, depth+.1f);
+}
+
+static void BridgeTower(MeshBuilder *mesh, TrackPath *path, NSInteger section) {
+    NSInteger per = TrackPathSectionSamples, at = section * per + per / 2;
+    PathSample s = path.samples[at];
+    simd_float3 up = V(0,1,0), normal = simd_normalize(V(s.forward.x,0,s.forward.z));
+    simd_float3 right = simd_cross(normal, up);
+    float span = s.halfWidth + 3.6f;
+    simd_float3 crown = s.position + up*31;
+    Spar(mesh, SlotTrim, crown-right*span, crown+right*span, normal, 2.2f, 3.6f);
+    Spar(mesh, SlotLamp, crown-right*span, crown+right*span, normal, .28f, 3.7f);
+    for (int side = -1; side <= 1; side += 2) {
+        simd_float3 out = right*side, foot = s.position + out*span - up*6;
+        simd_float3 peak = crown + out*span + up*9;
+        Spar(mesh, SlotTrim, foot, peak, normal, 2.5f, 4.1f);
+        Spar(mesh, SlotNeonA, foot+up*2, peak, normal, .33f, 4.2f);
+        Spar(mesh, SlotNeonB, peak, peak+up*1.4f, normal, .85f, 1.2f);
+        for (int direction = -1; direction <= 1; direction += 2)
+            for (int k = 1; k <= 3; k++) {
+                PathSample a = path.samples[at + direction * per * k];
+                // Tie into the outer hull below the shoulder, clear of the kerb
+                // even where banking and width change across the anchor shoe.
+                simd_float3 edge = a.position + a.right*(side*a.halfWidth) - a.up*.85f;
+                simd_float3 anchor = edge + a.right*(side*3.4f);
+                Spar(mesh, SlotHull, edge + a.right*(side*TrackRailInnerOffset), anchor,
+                     a.forward, 1.2f, 1.8f);
+                Spar(mesh, k == 3 ? SlotLamp : SlotTrim, peak-up*(3 + (3-k)*5), anchor, out, .3f, .32f);
+            }
+    }
+    simd_float3 tie = s.position - s.up*3;
+    Spar(mesh, SlotHull, tie-s.right*span, tie+s.right*span, s.forward, 2.4f, 5);
+}
+
+static void BuildDistricts(MeshBuilder *mesh, TrackPath *path, const TrackSection *sections,
+                           NSMutableData *lots, float floorY) {
+    NSInteger count = path.sectionCount, per = TrackPathSectionSamples;
+    for (NSInteger i = 0; i < count; i++) {
+        TrackSection s = sections[i];
+        if (s.trackside == TracksideStreet) {
+            if (s.hasEnclosure) {
+                if (s.portalIn || s.portalOut || i % 2 == 0) {
+                    NSInteger row = s.portalIn ? 0 : s.portalOut ? per - 1 : per / 2;
+                    ConcourseFrame(mesh, path.samples[i * per + row], s.enclosure, s.portalIn || s.portalOut);
+                }
+            } else if (i % 2 == 0) {
+                StreetLots(mesh, path, sections, lots, floorY, i);
+            }
+        } else if (s.trackside == TracksideBridge && !s.hasEnclosure) {
+            NSInteger start = i;
+            while (i+1 < count && sections[i+1].trackside == TracksideBridge && !sections[i+1].hasEnclosure) i++;
+            // Each fan reaches three sections forward and back.
+            if (i-start >= 13) {
+                BridgeTower(mesh, path, start+3);
+                BridgeTower(mesh, path, i-3);
+            } else if (i-start >= 6) {
+                BridgeTower(mesh, path, (start+i)/2);
+            }
+        }
+    }
+}
+
 @implementation CityScenery
 + (SCNNode *)buildPath:(TrackPath *)path lampPairs:(NSMutableData *)pairs {
     TrackTheme theme = path.definition.theme;
@@ -383,16 +536,19 @@ static SCNMaterial *TurnChevronMaterial(void) {
     float floorY = FLT_MAX;
     for (NSInteger i = 0; i < path.stepCount; i++) floorY = fminf(floorY, path.samples[i].position.y);
     floorY -= 190;
-    NSMutableArray<NSData *> *placed = [NSMutableArray array];
+    NSData *plan = TrackSectionsPlan(path);
+    const TrackSection *sections = plan.bytes;
+    NSMutableData *placed = [NSMutableData data];
     NSInteger terminal = (NSInteger)(128 * path.stepCount / path.totalLength);
     PathSample site = [path sampleAt:terminal];
     Tower reservation = {site.position.x, site.position.z, site.halfWidth + 43};
-    [placed addObject:[NSData dataWithBytes:&reservation length:sizeof(reservation)]];
+    [placed appendBytes:&reservation length:sizeof(reservation)];
     Terminal(mesh, site, floorY, theme.landmark);
-    [self buildTowers:path floorY:floorY rng:&rng placed:placed mesh:mesh];
+    BuildDistricts(mesh, path, sections, placed, floorY);
+    [self buildTowers:path sections:sections floorY:floorY rng:&rng placed:placed mesh:mesh];
     [self buildPylons:path floorY:floorY mesh:mesh];
-    NSArray<SCNNode *> *signs = [self buildGates:path rng:&rng mesh:mesh lampPairs:pairs];
-    SCNNode *turnChevrons = [self turnChevronsForPath:path];
+    NSArray<SCNNode *> *signs = [self buildGates:path sections:sections rng:&rng mesh:mesh lampPairs:pairs];
+    SCNNode *turnChevrons = [self turnChevronsForPath:path sections:sections];
     simd_float2 mid = (path.boundsMin + path.boundsMax) / 2;
     float reach = 4000;
     [mesh flatQuad:SlotFloor
@@ -431,27 +587,11 @@ static SCNMaterial *TurnChevronMaterial(void) {
     for (SCNNode *s in signs) [node addChildNode:s];
     return node;
 }
-+ (BOOL)freeCenter:(simd_float2)c
-            radius:(float)radius
-              path:(TrackPath *)path
-            placed:(NSArray<NSData *> *)placed {
-    for (NSInteger i = 0; i < path.stepCount; i += 3) {
-        PathSample s = path.samples[i];
-        float clearance = radius + s.halfWidth + 14;
-        if (simd_distance_squared(c, simd_make_float2(s.position.x, s.position.z)) < clearance * clearance)
-            return NO;
-    }
-    for (NSData *v in placed) {
-        Tower t;
-        memcpy(&t, v.bytes, sizeof(t));
-        if (hypotf(t.x - c.x, t.z - c.y) <= t.radius + radius + 5) return NO;
-    }
-    return YES;
-}
 + (void)buildTowers:(TrackPath *)path
+           sections:(const TrackSection *)sections
              floorY:(float)floorY
                 rng:(SplitMix64 *)rng
-             placed:(NSMutableArray<NSData *> *)placed
+             placed:(NSMutableData *)placed
                mesh:(MeshBuilder *)mesh {
     float step = path.totalLength / (float)path.stepCount;
     float spacing[][4] = {{31, 51, 22, 89}, {57, 91, 112, 320}}, sizes[][2] = {{24, 44}, {39, 78}},
@@ -473,12 +613,9 @@ static SCNMaterial *TurnChevronMaterial(void) {
                 NSInteger style = IntRange(rng, 0, 3);
                 float shade = FRange(rng, .7f, 1.1f), details[4];
                 for (int k = 0; k < 4; k++) details[k] = FRange(rng, 0, 1);
-                simd_float2 center = simd_make_float2(base.x, base.z);
                 // Allow for projecting balconies and the rotating floor plates.
                 radius = fmaxf(radius + 1.5f, .61f * fmaxf(width, depth));
-                if (![self freeCenter:center radius:radius path:path placed:placed]) continue;
-                Tower tower = {base.x, base.z, radius};
-                [placed addObject:[NSData dataWithBytes:&tower length:sizeof(tower)]];
+                if (!ReserveLot(placed, path, sections, base, radius, 14)) continue;
                 [self addTowerAt:V(base.x, floorY, base.z)
                            basis:Upright(right)
                             size:V(width, top - floorY, depth)
@@ -588,10 +725,8 @@ static SCNMaterial *TurnChevronMaterial(void) {
             V(.8f, .8f, .8f), NO, nil);
     }
 }
-+ (SCNNode *)turnChevronsForPath:(TrackPath *)path {
++ (SCNNode *)turnChevronsForPath:(TrackPath *)path sections:(const TrackSection *)sections {
     NSInteger per = TrackPathSectionSamples;
-    NSData *data = TrackSectionsPlan(path);
-    const TrackSection *sections = data.bytes;
     float step = path.totalLength / (float)path.stepCount;
     const float spacing = 3.2f;
     MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:1 colors:NO secondUV:NO];
@@ -626,15 +761,16 @@ static SCNMaterial *TurnChevronMaterial(void) {
     node.renderingOrder = 11;
     return node;
 }
-+ (NSArray<SCNNode *> *)buildGates:(TrackPath *)path rng:(SplitMix64 *)rng mesh:(MeshBuilder *)mesh
-                         lampPairs:(NSMutableData *)pairs {
++ (NSArray<SCNNode *> *)buildGates:(TrackPath *)path
+                          sections:(const TrackSection *)sections
+                               rng:(SplitMix64 *)rng
+                              mesh:(MeshBuilder *)mesh lampPairs:(NSMutableData *)pairs {
     TrackTheme theme = path.definition.theme;
     NSMutableArray *signs = [NSMutableArray array];
-    NSData *sd = TrackSectionsPlan(path);
-    const TrackSection *sections = sd.bytes;
     NSInteger per = TrackPathSectionSamples, section = 0, index = 0;
     for (NSInteger i = 1; i < path.sectionCount; i += 2) {
-        if (sections[i].hasEnclosure) continue;
+        if (sections[i].hasEnclosure || sections[i].trackside == TracksideBridge) continue;
+        if (sections[i].trackside == TracksideStreet && i % 4 != 1) continue;
         PathSample road = path.samples[i * per + per / 2];
         simd_float3 normal = simd_cross(road.right, road.up);
         TrackLampPair pair = {.span = (NSUInteger)i / TrackShadowSpanSections};
@@ -653,7 +789,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
         [pairs appendBytes:&pair length:sizeof(pair)];
     }
     while (section < path.sectionCount - 3) {
-        if (sections[section].hasEnclosure) {
+        if (sections[section].hasEnclosure || sections[section].trackside == TracksideBridge) {
             section++;
             continue;
         }

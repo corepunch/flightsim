@@ -37,6 +37,8 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
     compact.compactSurfaces = YES;
     definition = [definition copy];
     definition.theme = compact;
+    const TracksideSpan spans[] = {{0, .125f, TracksideStreet}, {.5f, .75f, TracksideBridge}};
+    definition.tracksideSpans = [NSData dataWithBytes:spans length:sizeof(spans)];
     TrackPath *alternate = [[TrackPath alloc] initWithDefinition:[definition copy] spacing:2];
     assert(alternate.definition.theme.compactSurfaces && !path.definition.theme.compactSurfaces);
     assert(alternate.stepCount == path.stepCount && alternate.totalLength == path.totalLength);
@@ -45,6 +47,11 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
     for (NSInteger i = 0; i < path.sectionCount; i++) {
         assert(plan[i].deck == second[i].deck && plan[i].wall == second[i].wall);
         assert(plan[i].hasEnclosure == second[i].hasEnclosure);
+        assert(plan[i].trackside == TracksideOpen);
+        NSInteger n = path.sectionCount;
+        TracksideKind expected = i < lroundf(n * .125f) ? TracksideStreet
+            : i >= lroundf(n * .5f) && i < lroundf(n * .75f) ? TracksideBridge : TracksideOpen;
+        assert(second[i].trackside == expected);
     }
     for (NSInteger i = 0; i < path.stepCount; i++) {
         PathSample a = path.samples[i], b = alternate.samples[i];

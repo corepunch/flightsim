@@ -63,6 +63,13 @@ NSData *TrackSectionsPlan(TrackPath *path) {
         s.portalOut = has[i] && !has[(i + 1) % n];
         sections[i] = s;
     }
+    NSData *spans = path.definition.tracksideSpans;
+    const TracksideSpan *span = spans.bytes;
+    for (NSUInteger j = 0; j < spans.length / sizeof(*span); j++) {
+        NSInteger first = MAX(0, lroundf(span[j].start * n));
+        NSInteger end = MIN(n, lroundf(span[j].end * n));
+        for (NSInteger i = first; i < end; i++) sections[i].trackside = span[j].kind;
+    }
     free(kind);
     free(has);
     return out;
