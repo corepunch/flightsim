@@ -24,7 +24,12 @@ Omit the argument for random weather. LAN races share the server's grid
 seed and ignore local overrides. Rain affects visuals only.
 
 Use `-autostart YES -driver rival -track 0 -car 0 -profileWorld YES -raceWeather dry`
-for a 120-frame sample after 30 warmup frames. Launch the same build with
+for a 120-frame sample after 30 warmup frames. Add `-profileWorldWarmup 300
+-profileWorldFrames 600` to skip the countdown and time the moving field
+at 60 Hz. Both frame counts are capped at 3600. Repeat with
+`-raceWeather rain` and keep screen recording off during both samples.
+The final footprint, live heap and Metal allocation readings overlap.
+Some simulators do not report Metal allocations. Launch the same build with
 `-trackSSR NO` to isolate the reflection pass or with `-legacyTrack YES`
 to compare the SceneKit course on the same display surface. Keep display
 size and route fixed. Update and encoding time includes drawable waits.
