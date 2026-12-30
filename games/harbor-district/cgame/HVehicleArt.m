@@ -386,113 +386,29 @@ static void Triangle(NSMutableData *indices, uint16_t a, uint16_t b, uint16_t c)
     [indices appendBytes:t length:sizeof(t)];
 }
 
-typedef struct {
-    NSUInteger count;
-    SCNVector3 vertices[256], normals[256];
-    CGPoint uv[256];
-} HWheelVertices;
-
-static uint16_t WheelVertex(HWheelVertices *vertices, simd_float3 p, simd_float3 n, CGPoint uv) {
-    uint16_t i = vertices->count++;
-    vertices->vertices[i] = S(p);
-    vertices->normals[i] = S(n);
-    vertices->uv[i] = CGPointMake(uv.x/128,uv.y/128);
-    return i;
-}
-static void WheelRing(HWheelVertices *v, uint16_t *ring, simd_float3 *directions, int count,
-                      float radius, float x, float scale, float axial, BOOL inward, float uvRadius) {
-    for (int i = 0; i < count; i++) {
-        simd_float3 radial = directions[i];
-        simd_float3 normal = (simd_float3){axial,0,0}+radial*(inward ? -1 : 1)*sqrtf(1-axial*axial);
-        CGPoint uv = CGPointMake(64+radial.z*uvRadius*62,64-radial.y*uvRadius*62);
-        ring[i] = WheelVertex(v,MeshWheelRingPoint(x,radius*scale,radial),normal,uv);
-    }
-}
-static void BuildWheel(float radius, float width, int count, BOOL detail,
-                       HWheelVertices *output, NSMutableData *indices) {
-    HWheelVertices vertices = {0};
-    simd_float3 directions[24];
-    float h = width/2, shoulder = detail ? h*.74f : h;
-    for (int i = 0; i < count; i++) {
-        float a = 2*M_PI*(i+.5f)/count;
-        simd_float3 direction = MeshWheelRingDirection(a);
-        directions[i] = (simd_float3){0,-direction.y,-direction.z};
-    }
-    for (int i = 0; i < count; i++) {
-        uint16_t corners[4];
-        for (int j = 0; j < 4; j++) {
-            BOOL outside = j >= 2;
-            simd_float3 radial = directions[(i+j%2)%count];
-            float axial = outside ? .30f : -.23f;
-            corners[j] = WheelVertex(&vertices,MeshWheelRingPoint(outside ? shoulder : -h,radius,radial),
-                                     (simd_float3){axial,0,0}+radial*sqrtf(1-axial*axial),
-                                     CGPointMake(outside ? 17 : 2,j%2 ? 18 : 2));
-        }
-        Triangle(indices,corners[0],corners[1],corners[2]);
-        Triangle(indices,corners[1],corners[3],corners[2]);
-    }
-    float cover = .62f, recess = h*.68f;
-    if (detail) {
-        float bead = .73f;
-        simd_float2 slope = simd_normalize((simd_float2){(bead-cover)*radius,h-recess});
-        simd_float2 roll = simd_normalize(slope+(simd_float2){1,0});
-        uint16_t rings[4][24];
-        WheelRing(&vertices,rings[0],directions,count,radius,shoulder,1,.3,NO,1);
-        WheelRing(&vertices,rings[1],directions,count,radius,h,.90,.91,NO,.90);
-        WheelRing(&vertices,rings[2],directions,count,radius,h,bead,roll.x,YES,bead);
-        WheelRing(&vertices,rings[3],directions,count,radius,recess,cover,slope.x,YES,.67);
-        for (int r = 1; r < 4; r++) {
-            const uint16_t *low = rings[r-1], *high = rings[r];
-            MeshRingStrip(count, ^(NSUInteger i, NSUInteger j) {
-                Triangle(indices,low[i],low[j],high[i]);
-                Triangle(indices,low[j],high[j],high[i]);
-            });
-        }
-    }
-    for (int side = -1; side <= 1; side += 2) {
-        BOOL dish = detail && side > 0;
-        float x = dish ? recess : h*side, size = dish ? cover : 1;
-        uint16_t center = WheelVertex(&vertices,(simd_float3){x,0,0},(simd_float3){side,0,0},CGPointMake(64,64));
-        uint16_t rim[24];
-        WheelRing(&vertices,rim,directions,count,radius,x,size,side,NO,size);
-        for (int i = 0; i < count; i++) {
-            int j = (i+1)%count;
-            Triangle(indices,center,rim[side > 0 ? i : j],rim[side > 0 ? j : i]);
-        }
-    }
-    *output = vertices;
-}
-static NSArray<SCNGeometry *> *Wheels(float radius, float width, int count, BOOL detail, NSArray *materials, NSHashTable<NSData *> *pool) {
-    HWheelVertices vertices;
-    NSMutableData *indices = [NSMutableData data];
-    BuildWheel(radius,width,count,detail,&vertices,indices);
-    NSArray *sources = @[[SCNGeometrySource geometrySourceWithVertices:vertices.vertices count:vertices.count],
-                         [SCNGeometrySource geometrySourceWithNormals:vertices.normals count:vertices.count],
-                         [SCNGeometrySource geometrySourceWithTextureCoordinates:vertices.uv count:vertices.count]];
-    sources = MeshInterleaveFloatSources(sources);
-    NSArray *elements = @[MeshPooledTriangleElement16(pool,indices)];
-    NSMutableArray *result = [NSMutableArray array];
-    for (SCNMaterial *material in materials) {
-        SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
-        geometry.firstMaterial = material;
-        geometry.name = @"Vehicle:wheel";
-        [result addObject:geometry];
-    }
-    return result;
+static SCNGeometry *WheelWithMaterial(NSArray<SCNGeometrySource *> *sources,
+                                      NSArray<SCNGeometryElement *> *elements, SCNMaterial *material) {
+    SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:elements];
+    geometry.firstMaterial = material;
+    geometry.name = @"Vehicle:wheel";
+    return geometry;
 }
 
 static HVehicleMetalPart *MetalWheel(float radius, float width, int count, BOOL detail) {
-    HWheelVertices source;
-    NSMutableData *indices = [NSMutableData data];
-    BuildWheel(radius,width,count,detail,&source,indices);
+    MeshWheelData source;
+    if (!MeshBuildWheel(&source, radius, width, count, detail, NO)) return nil;
     HVehicleMetalPart *part = [HVehicleMetalPart new];
     part.surface = HVehicleMetalWheel;
-    NSMutableData *vertices = [NSMutableData dataWithLength:source.count*sizeof(HVMetalVertex)];
+    NSMutableData *vertices = [NSMutableData dataWithLength:source.vertexCount*sizeof(HVMetalVertex)];
     HVMetalVertex *out = vertices.mutableBytes;
-    for (NSUInteger i = 0; i < source.count; ++i)
-        out[i] = MetalVertex(source.vertices[i],source.normals[i],source.uv[i],1);
+    for (NSUInteger i = 0; i < source.vertexCount; ++i) {
+        const MeshWheelVertex *v = &source.vertices[i];
+        out[i] = MetalVertex(SCNVector3Make(v->position[0],v->position[1],v->position[2]),
+                             SCNVector3Make(v->normal[0],v->normal[1],v->normal[2]),
+                             CGPointMake(v->uv[0],v->uv[1]),1);
+    }
     part.vertices = vertices;
-    part.indices = indices;
+    part.indices = [NSData dataWithBytes:source.indices length:source.indexCount*sizeof(uint16_t)];
     return part;
 }
 
@@ -683,12 +599,19 @@ static void AppendMetalRange(NSMutableData *sections, NSInteger start, NSInteger
         }
         _wheelMaterials[shared] = materials = discs.copy;
     }
-    NSArray<SCNGeometry *> *near = Wheels(radius,width,(int)nearCount,YES,materials,_indices16);
-    NSArray *far = Wheels(radius,width,(int)farCount,NO,materials,_indices16);
-    for (NSUInteger i = 0; i < near.count; i++)
-        near[i].levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:far[i] worldSpaceDistance:28]];
-    _wheelSets[key] = near;
-    return near;
+    SCNGeometry *near = MeshWheelGeometry(radius, width, (int)nearCount, YES, NO, _indices16);
+    SCNGeometry *far = MeshWheelGeometry(radius, width, (int)farCount, NO, NO, _indices16);
+    NSArray *nearSources = near.geometrySources, *farSources = far.geometrySources;
+    NSArray *nearElements = near.geometryElements, *farElements = far.geometryElements;
+    NSMutableArray *wheels = [NSMutableArray arrayWithCapacity:materials.count];
+    for (SCNMaterial *material in materials) {
+        SCNGeometry *wheel = WheelWithMaterial(nearSources, nearElements, material);
+        SCNGeometry *lod = WheelWithMaterial(farSources, farElements, material);
+        wheel.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:lod worldSpaceDistance:28]];
+        [wheels addObject:wheel];
+    }
+    _wheelSets[key] = wheels;
+    return wheels;
 }
 - (NSArray *)metalDiscsAt:(NSURL *)shared error:(NSError **)error {
     NSArray *cached = _metalDiscSets[shared];

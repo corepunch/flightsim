@@ -18,6 +18,7 @@ GAME = Path(__file__).resolve().parents[1]
 RESOURCES = GAME / "packaging/apple"
 STAGE = GAME.parents[1] / "tools/flight-packs.sh"
 STAMP = Path(__file__).resolve().parents[3] / "tools" / "stamp-bundle.py"
+TEXTURE_SETS = Path(__file__).resolve().parents[3] / "tools" / "art" / "texture_sets.py"
 
 
 def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None:
@@ -50,6 +51,7 @@ def package(sdk: str, minimum: str, executable: Path, destination: Path) -> None
         game = stage / "games" / GAME.name
         game.mkdir(parents=True)
         subprocess.run(["zsh", str(STAGE), "Arcline", str(GAME), str(game)], check=True)
+        subprocess.run(["python3", str(TEXTURE_SETS), "stage", stage, "Arcline"], check=True)
         shutil.copy2(executable, stage / "Racing")
         shutil.copy2(RESOURCES / "PrivacyInfo.xcprivacy", stage / "PrivacyInfo.xcprivacy")
         icons = Path(work) / "AppIcon-Info.plist"

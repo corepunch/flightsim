@@ -98,8 +98,8 @@ static inline NSHashTable<NSData *> *MeshCreateIndexPool16(void) {
                                        capacity:MeshIndex16MaxEntries];
 }
 
-static inline NSData *MeshCanonicalIndexData16(NSHashTable<NSData *> *pool, NSData *indices) {
-    if (!indices.length || indices.length > MeshIndex16MaxBytes) return [indices copy];
+static inline NSData *MeshCanonicalIndexData16(NSHashTable<NSData *> * _Nullable pool, NSData *indices) {
+    if (!pool || !indices.length || indices.length > MeshIndex16MaxBytes) return [indices copy];
     NSData *canonical = [pool member:indices];
     if (canonical) return canonical;
     // Foundation can leave expired weak buckets in -count until it rehashes.
@@ -116,7 +116,7 @@ static inline NSData *MeshCanonicalIndexData16(NSHashTable<NSData *> *pool, NSDa
     return canonical;
 }
 
-static inline SCNGeometryElement *MeshPooledTriangleElement16(NSHashTable<NSData *> *pool, NSData *indices) {
+static inline SCNGeometryElement *MeshPooledTriangleElement16(NSHashTable<NSData *> * _Nullable pool, NSData *indices) {
     // Elements carry mutable primitiveRange and must remain independent.
     return MeshTriangleElement16(MeshCanonicalIndexData16(pool, indices));
 }
@@ -190,6 +190,24 @@ static inline simd_float3 MeshWheelRingPoint(float x, float radius, simd_float3 
     return (simd_float3){x, radial.y, radial.z};
 }
 
+// Bounded construction storage shared by the native Metal and SceneKit paths.
+enum { MeshWheelMaxSegments = 24 };
+typedef struct {
+    float position[3], normal[3], uv[2];
+} MeshWheelVertex;
+
+typedef struct {
+    MeshWheelVertex vertices[10 * MeshWheelMaxSegments + 2];
+    uint16_t indices[30 * MeshWheelMaxSegments];
+    uint16_t vertexCount, indexCount, coverStart;
+} MeshWheelData;
+
+BOOL MeshBuildWheel(MeshWheelData *mesh, float radius, float width, int count, BOOL detail, BOOL separateCover);
+
+// Textured 128px wheel atlas. The optional second element holds the outer cover.
+SCNGeometry * _Nullable MeshWheelGeometry(float radius, float width, int count, BOOL detail, BOOL separateCover,
+                                         NSHashTable<NSData *> * _Nullable pool);
+
 // MARK: - MeshBuilder
 // Accumulates vertices and per-material triangle lists, then emits an SCNGeometry.
 @interface MeshBuilder : NSObject<NSCopying>
@@ -223,6 +241,10 @@ static inline simd_float3 MeshWheelRingPoint(float x, float radius, simd_float3 
 - (void)smoothNormalsCreaseCosine:(float)creaseCosine;
 - (SCNGeometry *)collisionGeometry;
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials skipping:(NSSet<NSNumber *> *)skipping;
+// Bind a shared precomputed UV stream in place of building another per-instance copy.
+- (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials
+                          skipping:(NSSet<NSNumber *> *)skipping
+                       secondaryUV:(nullable SCNGeometrySource *)secondaryUV;
 @end
 
 NS_ASSUME_NONNULL_END

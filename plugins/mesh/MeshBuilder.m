@@ -173,12 +173,21 @@ static int CompareMeshPositionKey(const void *left, const void *right) {
 }
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials
                           skipping:(NSSet<NSNumber *> *)skipping {
+    return [self geometryMaterials:materials skipping:skipping secondaryUV:nil];
+}
+- (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials
+                          skipping:(NSSet<NSNumber *> *)skipping
+                       secondaryUV:(SCNGeometrySource *)secondaryUV {
     NSMutableArray *sources = [NSMutableArray arrayWithArray:@[
         MeshFloatSource(_positions, SCNGeometrySourceSemanticVertex, 3, 0, sizeof(simd_float3)),
         MeshFloatSource(_normals, SCNGeometrySourceSemanticNormal, 3, 0, sizeof(simd_float3)),
         MeshFloatSource(_uvs, SCNGeometrySourceSemanticTexcoord, 2, 0, sizeof(simd_float2)),
     ]];
-    if (_useUV2)
+    if (secondaryUV) {
+        NSParameterAssert([secondaryUV.semantic isEqual:SCNGeometrySourceSemanticTexcoord] &&
+                          secondaryUV.vectorCount == (NSInteger)(_positions.length / sizeof(simd_float3)));
+        [sources addObject:secondaryUV];
+    } else if (_useUV2)
         [sources addObject:MeshFloatSource(_uvs2, SCNGeometrySourceSemanticTexcoord, 2, 0, sizeof(simd_float2))];
     if (_useColors)
         [sources addObject:MeshFloatSource(_colors, SCNGeometrySourceSemanticColor, 3, 0, sizeof(simd_float3))];
@@ -195,3 +204,112 @@ static int CompareMeshPositionKey(const void *left, const void *right) {
     return g;
 }
 @end
+
+// MARK: - Textured wheels
+
+static uint16_t AddWheelVertex(MeshWheelData *mesh, simd_float3 p, simd_float3 n, float u, float v) {
+    uint16_t index = mesh->vertexCount++;
+    mesh->vertices[index] = (MeshWheelVertex){{p.x, p.y, p.z}, {n.x, n.y, n.z}, {u / 128, v / 128}};
+    return index;
+}
+
+static void WheelTriangle(MeshWheelData *mesh, uint16_t a, uint16_t b, uint16_t c) {
+    mesh->indices[mesh->indexCount++] = a;
+    mesh->indices[mesh->indexCount++] = b;
+    mesh->indices[mesh->indexCount++] = c;
+}
+
+static void WheelRing(MeshWheelData *mesh, uint16_t *ring, const simd_float3 *directions, int count,
+                      float radius, float x, float scale, float axial, BOOL inward, float uvRadius) {
+    for (int i = 0; i < count; i++) {
+        simd_float3 radial = directions[i];
+        simd_float3 normal = (simd_float3){axial, 0, 0} + radial * (inward ? -1 : 1) * sqrtf(1 - axial * axial);
+        ring[i] = AddWheelVertex(mesh, MeshWheelRingPoint(x, radius * scale, radial), normal,
+                                 64 + radial.z * uvRadius * 62, 64 - radial.y * uvRadius * 62);
+    }
+}
+
+static void WheelStrip(MeshWheelData *mesh, const uint16_t *outer, const uint16_t *inner, int count) {
+    MeshRingStrip(count, ^(NSUInteger i, NSUInteger j) {
+        WheelTriangle(mesh, outer[i], outer[j], inner[i]);
+        WheelTriangle(mesh, outer[j], inner[j], inner[i]);
+    });
+}
+
+BOOL MeshBuildWheel(MeshWheelData *mesh, float radius, float width, int count, BOOL detail, BOOL separateCover) {
+    if (count < 3 || count > MeshWheelMaxSegments || !isfinite(radius) || !isfinite(width) || radius <= 0 || width <= 0)
+        return NO;
+
+    mesh->vertexCount = mesh->indexCount = 0;
+    simd_float3 directions[MeshWheelMaxSegments];
+    float h = width / 2, shoulder = detail ? h * .74f : h;
+    for (int i = 0; i < count; i++) {
+        float angle = 2 * M_PI * (i + .5f) / count;
+        directions[i] = -MeshWheelRingDirection(angle);
+    }
+    for (int i = 0; i < count; i++) {
+        uint16_t corners[4];
+        for (int j = 0; j < 4; j++) {
+            BOOL outside = j >= 2;
+            simd_float3 radial = directions[(i + j % 2) % count];
+            float axial = outside ? .30f : -.23f;
+            corners[j] = AddWheelVertex(mesh, MeshWheelRingPoint(outside ? shoulder : -h, radius, radial),
+                                        (simd_float3){axial, 0, 0} + radial * sqrtf(1 - axial * axial),
+                                        outside ? 17 : 2, j % 2 ? 18 : 2);
+        }
+        WheelTriangle(mesh, corners[0], corners[1], corners[2]);
+        WheelTriangle(mesh, corners[1], corners[3], corners[2]);
+    }
+    float cover = .62f, recess = h * .68f, dishUV = .67f;
+    if (detail) {
+        float bead = .73f;
+        simd_float2 slope = simd_normalize((simd_float2){(bead - cover) * radius, h - recess});
+        simd_float2 roll = simd_normalize(slope + (simd_float2){1, 0});
+        uint16_t rings[4][MeshWheelMaxSegments];
+        WheelRing(mesh, rings[0], directions, count, radius, shoulder, 1, .3, NO, 1);
+        WheelRing(mesh, rings[1], directions, count, radius, h, .90, .91, NO, .90);
+        WheelRing(mesh, rings[2], directions, count, radius, h, bead, roll.x, YES, bead);
+        WheelRing(mesh, rings[3], directions, count, radius, recess, cover, slope.x, YES, dishUV);
+        for (int r = 1; r < 4; r++)
+            WheelStrip(mesh, rings[r - 1], rings[r], count);
+    } else if (separateCover) {
+        uint16_t outer[MeshWheelMaxSegments], inner[MeshWheelMaxSegments];
+        WheelRing(mesh, outer, directions, count, radius, h, 1, 1, NO, 1);
+        WheelRing(mesh, inner, directions, count, radius, h, cover, 1, NO, cover);
+        WheelStrip(mesh, outer, inner, count);
+    }
+    uint16_t coverStart = 0;
+    for (int side = -1; side <= 1; side += 2) {
+        BOOL outside = side > 0;
+        BOOL dish = detail && outside;
+        float x = dish ? recess : h * side;
+        float size = outside && (detail || separateCover) ? cover : 1;
+        if (outside) coverStart = mesh->indexCount;
+        uint16_t center = AddWheelVertex(mesh, (simd_float3){x, 0, 0}, (simd_float3){side, 0, 0}, 64, 64);
+        uint16_t rim[MeshWheelMaxSegments];
+        WheelRing(mesh, rim, directions, count, radius, x, size, side, NO, dish && separateCover ? dishUV : size);
+        for (int i = 0; i < count; i++) {
+            int j = (i + 1) % count;
+            WheelTriangle(mesh, center, rim[outside ? i : j], rim[outside ? j : i]);
+        }
+    }
+    mesh->coverStart = coverStart;
+    return YES;
+}
+
+SCNGeometry *MeshWheelGeometry(float radius, float width, int count, BOOL detail, BOOL separateCover,
+                               NSHashTable<NSData *> *pool) {
+    MeshWheelData mesh;
+    if (!MeshBuildWheel(&mesh, radius, width, count, detail, separateCover)) return nil;
+    uint16_t coverStart = mesh.coverStart;
+    NSData *vertices = [NSData dataWithBytes:mesh.vertices length:mesh.vertexCount * sizeof(MeshWheelVertex)];
+    NSArray *sources = @[MeshFloatSource(vertices, SCNGeometrySourceSemanticVertex, 3, offsetof(MeshWheelVertex, position), sizeof(MeshWheelVertex)),
+                         MeshFloatSource(vertices, SCNGeometrySourceSemanticNormal, 3, offsetof(MeshWheelVertex, normal), sizeof(MeshWheelVertex)),
+                         MeshFloatSource(vertices, SCNGeometrySourceSemanticTexcoord, 2, offsetof(MeshWheelVertex, uv), sizeof(MeshWheelVertex))];
+    uint16_t neutralCount = separateCover ? coverStart : mesh.indexCount;
+    NSData *neutral = [NSData dataWithBytes:mesh.indices length:neutralCount * sizeof(uint16_t)];
+    SCNGeometryElement *tyre = MeshPooledTriangleElement16(pool, neutral);
+    if (!separateCover) return [SCNGeometry geometryWithSources:sources elements:@[tyre]];
+    NSData *paint = [NSData dataWithBytes:mesh.indices + coverStart length:(mesh.indexCount - coverStart) * sizeof(uint16_t)];
+    return [SCNGeometry geometryWithSources:sources elements:@[tyre, MeshPooledTriangleElement16(pool, paint)]];
+}
