@@ -146,7 +146,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     [root childNodeWithName:@"trackMesh" recursively:NO].physicsBody = [self collisionBodyForPath:path category:category collidesWith:mask];
     return root;
 }
-+ (MeshBuilder *)courseMesh:(TrackPath *)path {
++ (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover {
     InitProfile();
     NSData *sectionData = TrackSectionsPlan(path);
     const TrackSection *sections = sectionData.bytes;
@@ -205,6 +205,11 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                 }
                 cur[pi * 2] = AddV(mesh, pa, normal, ua);
                 cur[pi * 2 + 1] = AddV(mesh, pb, normal, ub);
+                // Leave the portal row exposed on both adjoining sections.
+                // Interpolation fades the open sky over the first covered span.
+                if (rowsUnderCover && q.kind == PieceDeck && sections[si].hasEnclosure &&
+                    !(row == 0 && sections[si].portalIn) && !(row == per && sections[si].portalOut))
+                    [rowsUnderCover appendBytes:&cur[pi * 2] length:sizeof(uint32_t)];
                 if (row > 0) {
                     NSInteger slot = 0;
                     switch (q.kind) {
@@ -297,7 +302,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     }
 }
 + (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
-    MeshBuilder *mesh = [self courseMesh:path];
+    MeshBuilder *mesh = [self courseMesh:path shelteredRows:nil];
     TrackTheme theme = path.definition.theme;
     NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:CourseSlotCount];
     static NSString *const names[] = {@"hull", @"belly", @"tunnel-wall", @"tunnel-light", @"apron-boost"};

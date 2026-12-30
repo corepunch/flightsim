@@ -41,7 +41,7 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
     dispatch_once(&once, ^{
         asphaltNoise = [[Noise2D alloc] initWithSeed:37];
     });
-    simd_float3 asphaltColor = V3(.144f, .163f, .20f) + theme.hull * .14f;
+    simd_float3 asphaltColor = V3(.198f, .209f, .226f) + theme.hull * .075f;
     float aa = .003f;
     simd_float3 dark = V3(.035f, .037f, .04f), white = V3(.88f, .88f, .88f), cream = V3(.86f, .83f, .74f);
     NSString *code = [NSString stringWithFormat:@"%02d", (int)(seed % 89) + 7];
@@ -75,15 +75,16 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         float stain = smoothstep(.25f, .7f,
                                  [asphaltNoise fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] + streak * .3f);
         Texel t = TexelMake();
-        t.albedo = asphaltColor * (1 + streak * .3f + fine * .16f + blotch * .12f + grain * .07f) *
-                   (1 - rubber * .28f);
+        t.albedo = asphaltColor * (1 + streak * .09f + fine * .065f + blotch * .18f + grain * .12f) *
+                   (1 - rubber * .14f);
         float rust = stain * .4f * .15f;
         t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f), V3(rust, rust, rust));
-        t.albedo *= (1 - lanes * scrape * .29f) * (1 - shoulder * .18f);
+        t.albedo *= (1 - lanes * scrape * .13f) * (1 - shoulder * .18f);
         t.albedo *= 1 + patch * (.13f + stone * .08f) + stone * .13f;
         float wet = smoothstep(-.4f, .4f, blotch + .33f*streak);
-        t.metal = .43f + wet * .22f;
-        t.rough = .39f - .23f * wet + shoulder * .10f + .055f * grain;
+        // Paint and glow attenuate this constant, preserving asphalt coverage in the surface map.
+        t.metal = .08f;
+        t.rough = .59f - .14f * wet + shoulder * .08f + .07f * grain;
         float expansion = TextureBand(fabsf(x) - .59f, .006f, aa);
         float plate = TextureBand(TextureFract(v * 2 + fabsf(x) * .32f) - .5f, .006f, aa);
         t.albedo *= 1 - .63f * fmaxf(plate * shoulder, expansion);
@@ -93,7 +94,12 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
 
         float laneDistance = (fabsf(x) - .44f + blotch * .055f) / .19f;
         float laneWear = expf(-laneDistance * laneDistance) * (.88f + blotch * .29f);
-        t.albedo *= 1 - laneWear * .43f;
+        // Paired tyre paths follow the bend with the road UVs. Keep sections
+        // continuous and break up the rubber deposit with the existing wear.
+        float wheel = fabsf(fabsf(x) - .29f + .022f * blotch) - .115f;
+        float deposit = TextureBand(wheel, .014f, .028f) * (.67f + .31f * fine + .24f * blotch);
+        t.albedo *= (1 - laneWear * .21f) * (1 - deposit * .24f);
+        t.rough -= deposit * .075f;
         float joint = fmaxf(TextureBand(v, .003f, .001f), TextureBand(v - 1, .003f, .001f));
         t.albedo *= 1 - joint * .6f;
         float chips = [n fbm:u * 48 y:v * 48 octaves:2 period:48 gain:.5f],

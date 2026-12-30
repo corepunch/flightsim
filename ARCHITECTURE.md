@@ -197,7 +197,11 @@ surface advances its camera and physics once before encoding the frame.
 barriers, tunnels and shadow map. SceneKit draws the skyline and actors
 against the stored reverse-Z depth. The optional world resolve samples
 the completed scene for half-resolution road reflections and light bloom
-before UIKit draws the HUD. Offline capture and unsupported devices use
+before UIKit draws the HUD. A shared 256×256 RG8 tile controls road grain
+and wetness in world space. Missed rays can sample the distant skyline
+and sky outside tunnels. The packed normal's fourth byte records shelter
+at deck vertices and fades out sky reflections at portals.
+Offline capture and unsupported devices use
 `RaceTrackWorld`. Both paths build from the same course mesh and `TrackPath`.
 Collision remains a separate physics mesh.
 
