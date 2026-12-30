@@ -13,8 +13,13 @@ typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *ma
 // A scene swaps it on its render thread. Cameras, actors and physics stay owned
 // by the host. A streaming renderer receives the current camera after it moves.
 @protocol WorldRenderer <NSObject>
+// Renderers that encode a complete backdrop have no scene node.
 @property(nonatomic, readonly) SCNNode *node;
 @optional
+- (void)encodeWorld:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass
+             camera:(SCNNode *)camera;
+// Completed GPU time in seconds outside the display command buffer.
+- (double)prepassGPUTime;
 // Visit each actual world-owned static material binding once, not resolver prototypes.
 - (void)enumerateStaticMaterials:(WorldStaticMaterialVisitor)visitor;
 - (void)bakeWithQueue:(id<MTLCommandQueue>)queue;
@@ -61,6 +66,16 @@ typedef struct { simd_float3 origin; float yaw; } WorldPipeMount;
 // Optional presentation queue for ordered dynamic geometry uploads.
 @property(nonatomic,strong) id<MTLCommandQueue> commandQueue;
 @property(nonatomic, strong) id<WorldRenderer> renderer;
+@property(nonatomic) BOOL supportsWorldPass;
+// Encode a native world into a stored colour/depth pair, then load those
+// attachments for actors and any scene-managed effects on the same camera.
+- (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
+              bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
+                pass:(MTLRenderPassDescriptor *)pass;
+// HUD-free capture through the same world and actor passes. The caller
+// owns the image. No photo surfaces persist between requests.
+- (CGImageRef)newWorldImageAtTime:(NSTimeInterval)time scene:(SCNScene *)scene
+                           camera:(SCNNode *)camera size:(CGSize)size CF_RETURNS_RETAINED;
 // Commit a prepared renderer without leaving the same node installed in two
 // owners. A failed transfer leaves both scenes unchanged.
 - (BOOL)takeRendererFrom:(WorldScene *)staging;

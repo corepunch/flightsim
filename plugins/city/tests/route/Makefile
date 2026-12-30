@@ -5,9 +5,11 @@ review := CityGameReference
 include games/harbor-district/tests/Checks.mk
 rc := plugins/city/tests/route
 rcout := build/CityRoute
-author := $(call objects,$(addprefix $(rc)/,RCCook.m RCParked.m RCCookWorld.m RCPackGeometry.m RCVertex.m RCWeld.m RCCookMaterials.m RCTextures.m RCPrograms.m RCShader.m))
+citycook := plugins/city/tools/metal
+geometry_cook := $(call objects,$(addprefix $(citycook)/,RCCookWorld.m RCPackGeometry.m RCWeld.m RCCookMaterials.m RCTextures.m))
+author := $(call objects,$(addprefix $(rc)/,RCCook.m RCParked.m RCPrograms.m RCShader.m)) $(geometry_cook)
 author += $(rcout)/cook-city.o $(call objects,$(rc)/RCWalkCook.m)
-hybrid := $(call objects,$(addprefix $(rc)/,RCRenderer.m RCStream.m RCTextures.m RCPrograms.m RCShader.m)) $(rcout)/hybrid-main.o
+hybrid := $(call objects,$(addprefix $(rc)/,RCRenderer.m RCStream.m RCPrograms.m RCShader.m)) $(call objects,$(citycook)/RCTextures.m) $(rcout)/hybrid-main.o
 reviewflags := -fobjc-arc -Wall -O2 -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion -MMD -MP
 direct := $(addprefix $(rcout)/direct/,RCDirectMain.o RCDirect.o RCShadow.o RCCarVolume.o RCWalker.o RCWalkerProxy.o RCPlanGeometry.o RCVertex.o RCMetalMaterials.o RCShader.o)
 direct += $(call objects,sources/skeletal/SkeletalCharacterMotion.m)
@@ -31,6 +33,9 @@ $(rcout)/hybrid: $(hybrid) $(support) $(libraries) $(shaders)
 $(rcout)/cook: $(author) $(filter-out %/CityMapRenderer.o,$(support) $(libraries))
 	@mkdir -p $(@D)
 	@clang $(frameworks) $(review_frameworks) $^ -o $@
+$(rcout)/direct/RCVertex.o: plugins/city/metal/RCVertex.m plugins/city/metal/CityMetal.h
+	@mkdir -p $(@D)
+	@clang -fobjc-arc -Wall -O2 -MMD -MP -c $< -o $@
 $(rcout)/direct/%.o: $(rc)/%.m $(rc)/Makefile
 	@mkdir -p $(@D)
 	@clang -DRC_DIRECT -fobjc-arc -Wall -O2 -MMD -MP -c $< -o $@

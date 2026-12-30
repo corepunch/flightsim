@@ -2,6 +2,7 @@
 """Check product composition without compiling or packaging an application."""
 import json
 import re
+import runpy
 import shlex
 import subprocess
 import sys
@@ -132,9 +133,12 @@ class ProductSelection(unittest.TestCase):
                     self.assertNotRegex(plan, r"games/harbor-district/[^ ]+\.swift\b")
                     self.assertNotRegex(plan, r"plugins/(?:city|buildings)/[^ ]+\.swift\b")
                     city_sources = {path.split("/plugins/")[1][:-2] for path in objects if "/plugins/city/" in path}
-                    expected_city = {str(source.relative_to(ROOT / "plugins")) for folder in ("src", "render", "native")
+                    expected_city = {str(source.relative_to(ROOT / "plugins")) for folder in ("src", "metal", "native")
                                      for source in (ROOT / "plugins/city" / folder).glob("*.m")}
+                    expected_city.update({"city/render/CityTime.m", "city/render/CityView.m"})
                     self.assertIn("city/native/CityPresentation.m", expected_city)
+                    self.assertIn("city/metal/LCMetalCity.m", expected_city)
+                    self.assertNotIn("city/render/CityMapRenderer.m", city_sources)
                     self.assertEqual(city_sources, expected_city if "city" in plugins else set())
                     building_objects = [path for path in objects if "/plugins/buildings/" in path]
                     self.assertEqual(len(building_objects), int("terrain" in plugins))
@@ -262,6 +266,22 @@ class ProductSelection(unittest.TestCase):
                         for rel in shipped:
                             self.assertEqual((dest/rel).read_text(), rel)
                     self.assertTrue(all((source / rel).is_file() for rel in private))
+
+    def test_metal_city_pack_retirement(self):
+        stage = runpy.run_path(str(ROOT / "plugins/city/tools/metal/stage.py"))
+        with tempfile.TemporaryDirectory() as work:
+            dest = Path(work)
+            for name in ("smena", "old", "unrelated"):
+                folder = dest / "city" / name
+                folder.mkdir(parents=True)
+                for file in (*stage["PACK"], stage["LIBRARY"]) if name != "unrelated" else ("world.bin",):
+                    (folder / file).write_bytes(b"fixture")
+            stage["prune_packs"](dest, {"smena"})
+            self.assertFalse((dest / "city/old").exists())
+            self.assertTrue((dest / "city/smena/City.metallib").is_file())
+            stage["stage"](dest, dest / "cache", "macosx", [])
+            self.assertFalse((dest / "city/smena").exists())
+            self.assertTrue((dest / "city/unrelated/world.bin").is_file())
 
     def test_harbor_runtime_resource_selection_and_pruning(self):
         # Independent exact runtime manifest. Exercise the same rsync copy as

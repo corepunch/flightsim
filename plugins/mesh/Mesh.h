@@ -6,8 +6,42 @@
 #import <math.h>
 #import <stdlib.h>
 #import <string.h>
+#import <objc/runtime.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+// MARK: - Directional shadows of scene actors
+
+// Shared, public association for immutable or externally updated vertex data
+// owned by a geometry producer. Using a selector as the key keeps the key
+// identical across plugin images without another linked registry object.
+static inline void MeshSetSharedVertexBuffer(SCNGeometry *geometry, id<MTLBuffer> buffer, NSUInteger count, NSUInteger stride,
+                                             NSArray<SCNGeometryElement *> *opaqueTriangles) {
+    objc_setAssociatedObject(geometry, @selector(mesh_opaqueTriangles), opaqueTriangles, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(geometry, @selector(mesh_sharedVertexBuffer), buffer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(geometry, @selector(mesh_sharedVertexCount), @(count), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(geometry, @selector(mesh_sharedVertexStride), @(stride), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static inline NSArray<SCNGeometryElement *> * _Nullable MeshOpaqueTriangles(SCNGeometry *geometry) {
+    return objc_getAssociatedObject(geometry, @selector(mesh_opaqueTriangles));
+}
+static inline id<MTLBuffer> _Nullable MeshSharedVertexBuffer(SCNGeometry *geometry) {
+    return objc_getAssociatedObject(geometry, @selector(mesh_sharedVertexBuffer));
+}
+static inline NSUInteger MeshSharedVertexCount(SCNGeometry *geometry) {
+    return [objc_getAssociatedObject(geometry, @selector(mesh_sharedVertexCount)) unsignedIntegerValue];
+}
+static inline NSUInteger MeshSharedVertexStride(SCNGeometry *geometry) {
+    return [objc_getAssociatedObject(geometry, @selector(mesh_sharedVertexStride)) unsignedIntegerValue];
+}
+
+@interface MeshShadow : NSObject
+@property(nonatomic,readonly) NSUInteger drawCalls,triangles;
+- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library;
+- (void)encodeRoot:(SCNNode *)actorRoot encoder:(id<MTLRenderCommandEncoder>)encoder
+             light:(simd_float4x4)light camera:(simd_float4x4)camera
+               map:(id<MTLTexture>)map sunlight:(simd_float3)sunlight radius:(float)radius;
+@end
 
 // MARK: - Opaque constant surfaces
 

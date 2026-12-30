@@ -321,6 +321,7 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
     id<HCharacterVisualSource> _characters;
     id<HCityPresentation> _district;
     SCNNode *_moving;
+    NSMutableData *_floorPans;
     HPersonView *_player;
     NSMutableDictionary<NSString *, HPersonView *> *_people;
     // Distant residents retain the clock and root transform without a draw node.
@@ -435,16 +436,16 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
 // One reusable pair lights the road from the player's actual headlamp
 // sockets. NPCs use their textured emissive lenses, never their own lights.
 - (void)updateHeadlights:(HVehicleView *)vehicle night:(float)amount {
-    if(HReviewSkip(HReviewCars)) return;
-    SCNNode *root=vehicle.root;
+    SCNNode *root=HReviewSkip(HReviewCars) ? nil : vehicle.root;
     simd_float3 anchor=vehicle ? vehicle.art.headLamp : (simd_float3){0,0,0};
     if (!root || amount<.005f || anchor.x<=0) {
         for (SCNNode *node in _headlights) {node.light.intensity=0;node.hidden=YES;[node removeFromParentNode];}
+        [_district setHeadlightSockets:NULL direction:(simd_float3){0} strength:0];
         return;
     }
     if (!_headlights) {
         _headlights=[NSMutableArray arrayWithCapacity:2];
-        for (int i=0;i<2;i++) {
+        for (int i=0;i<HCityHeadlightCount;i++) {
             SCNNode *node=[SCNNode node];node.name=@"Harbor:player-headlight";
             SCNLight *light=node.light=[SCNLight light];light.type=SCNLightTypeSpot;light.castsShadow=NO;
             light.color=[SKColor colorWithRed:1 green:.96 blue:.83 alpha:1];
@@ -454,12 +455,15 @@ static BOOL CharacterContributes(const HCharacterFrame *frame, simd_float3 ancho
             [_headlights addObject:node];
         }
     }
-    for (int i=0;i<2;i++) {
+    simd_float3 sockets[HCityHeadlightCount];
+    for (int i=0;i<HCityHeadlightCount;i++) {
         SCNNode *node=_headlights[i];
         if (node.parentNode!=root) [root addChildNode:node];
         node.simdPosition=(simd_float3){i ? anchor.x : -anchor.x,anchor.y,anchor.z};
         node.light.intensity=850.f*amount;node.hidden=NO;
+        sockets[i]=node.simdWorldPosition;
     }
+    [_district setHeadlightSockets:sockets direction:-_headlights[0].simdWorldFront strength:amount];
 }
 
 typedef struct {
@@ -594,6 +598,10 @@ static int HSeatCompare(const void *a,const void *b) {
     }
     [_debris update:dt];
     HCar *lampDriver=world.currentCar;
+    if (!_floorPans) _floorPans=[NSMutableData data];
+    _floorPans.length=cars.count*sizeof(LCShadePan);
+    LCShadePan *pans=_floorPans.mutableBytes;
+    NSUInteger panCount=0;
     for (HCar *car in cars) {
         if (!_vehicles[car.identifier]) [self addCar:car];
         HVehicleView *vehicle = _vehicles[car.identifier];
@@ -609,14 +617,13 @@ static int HSeatCompare(const void *a,const void *b) {
         [vehicle.art setDamage:car.damage model:car.model on:vehicle.mounted departing:^(HVehiclePanel panel, SCNNode *node) {
             [self->_debris launchPanel:panel node:node car:car chassis:chassis parent:self->_moving];
         }];
+        if (vehicle.art) {
+            HVehicleFloorPan floor=vehicle.art.floorPan;
+            pans[panCount++]=(LCShadePan){vehicle.bodyPose,floor.center,floor.extent};
+        }
     }
-    NSMutableArray<NSValue *> *shadows = [NSMutableArray arrayWithCapacity:_vehicles.count];
-    for (HVehicleView *vehicle in _vehicles.allValues) {
-        if (!vehicle.art) continue;
-        HVehicleFloorPan floor = vehicle.art.floorPan;
-        [shadows addObject:HVehicleShadow(vehicle.bodyPose, floor.center, floor.extent)];
-    }
-    [_district updateCamera:_camera viewport:viewport time:world.elapsed vehicles:shadows];
+    _floorPans.length=panCount*sizeof(LCShadePan);
+    [_district updateCamera:_camera viewport:viewport time:world.elapsed floorPans:_floorPans];
     HCharacterFrame frame = CharacterFrame(_camera,viewport,_district.shadowDirection,dt);
     for (NSString *identifier in _offscreenPeople.allKeys) {
         HPerson *actor=active[identifier];

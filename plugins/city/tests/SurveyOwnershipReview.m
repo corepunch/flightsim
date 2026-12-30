@@ -74,7 +74,8 @@ static void HitActualGlass(LCCityMap *a,LCCityMap *b,NSData *layout){
     for(int dz=-1;dz<=1;++dz)for(int dx=-1;dx<=1;++dx)@autoreleasepool{
         int x=at.x+dx,z=at.y+dz;if(x<0||z<0||x>=a.grid.columns||z>=a.grid.rows)continue;
         NSInteger key=LCSurveyGridKey(a.grid,x,z);
-        for(LCRegionalBuilding *plan in [a.architecture plansForKey:key error:NULL])for(LCBuildingWall *wall in plan.walls){
+        NSArray *plans=[a.architecture plansForKey:key error:NULL];
+        for(LCRegionalBuilding *plan in plans)for(LCBuildingWall *wall in plan.walls){
             if(!wall.front||![wall hasBase:plan])continue;simd_float2 normal={wall.along.y,-wall.along.x};NSData *tiles=LCStreetTiles(plan,wall);const LCStreetTile *rows=tiles.bytes;
             for(NSUInteger i=0;i<tiles.length/sizeof(*rows);++i){LCWindowBay bay=rows[i].window;if(!bay.measured)continue;NSData *pieces=LCWindowBayPanes(bay);const LCFacadeRect *panes=pieces.bytes;
                 for(NSUInteger n=0;n<pieces.length/sizeof(*panes);++n){simd_float2 center=LCFacadeRectCenter(panes[n]);if(LCFacadeRectWidth(panes[n])<=.35f)continue;
@@ -84,6 +85,10 @@ static void HitActualGlass(LCCityMap *a,LCCityMap *b,NSData *layout){
                     if(!a.windowHitCount)continue;
                     CHECK(a.windowHitCount==1&&b.windowHitCount==0&&[a windowHitTime:0]==7.25f);
                     CHECK([a damageForKey:key]&&![b damageForKey:key]);
+                    LCWindowOwner owner=[a windowHitOwner:0];
+                    CHECK(owner.cell==key&&owner.building==[plans indexOfObjectIdenticalTo:plan]);
+                    [a strike:near direction:-normal reach:1.1f height:center.y time:7.3f];
+                    CHECK(a.windowHitCount==1&&[a windowHitTime:0]==7.25f);
                     simd_float3 hit=[a windowHitPoint:0];printf("actual window hit cell=%ld %.3f %.3f %.3f first=%ld other=%ld\n",(long)key,hit.x,hit.y,hit.z,(long)a.windowHitCount,(long)b.windowHitCount);return;
                 }
             }

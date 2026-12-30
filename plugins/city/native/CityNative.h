@@ -1,8 +1,11 @@
 #pragma once
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <simd/simd.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } LCShadePan;
 
 // MARK: - Shared simulation day clock
 // Presentation and gameplay sample the same immutable settings using only
@@ -203,10 +206,11 @@ NS_ASSUME_NONNULL_END
 
 // MARK: - Presentation
 
-#import <SceneKit/SceneKit.h>
-@class WorldScene;
+@class SCNNode, SCNScene, WorldScene;
+@protocol MTLDevice, MTLTexture;
 NS_ASSUME_NONNULL_BEGIN
-typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } HShadow;
+typedef LCShadePan HShadow;  // compatibility for the standalone route author
+enum { HCityHeadlightCount=2 };
 static inline NSValue *HVehicleShadow(simd_float4x4 pose,simd_float3 center,simd_float2 extent) {
     HShadow shadow = {pose,center,extent};
     return [NSValue valueWithBytes:&shadow objCType:@encode(char[sizeof(HShadow)])];
@@ -224,6 +228,9 @@ float HCityConfigureView(NSDictionary * _Nullable presentation);
 // World-space direction of the current sun rays, or zero when shadows are off.
 @property(nonatomic,readonly) simd_float3 shadowDirection;
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
+- (void)setHeadlightSockets:(const simd_float3 * _Nullable)points direction:(simd_float3)direction strength:(float)strength;
+// Borrow a contiguous array of LCShadePan for the duration of this update.
+- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time floorPans:(NSData *)pans;
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles;
 @end
 id<HCityPresentation> _Nullable HCityPresentationCreate(id<HCity> map, SCNScene *scene, SCNNode *parent, WorldScene *worldScene, NSArray *gates);
@@ -232,4 +239,118 @@ BOOL HCityChartTriangles(NSData *data, simd_float2 span, CGRect window,
                          void (^draw)(uint32_t rgb, const simd_float2 *vertices, NSUInteger count));
 BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^ _Nullable draw)(uint32_t rgb, CGPathRef path));
 BOOL HCityReadChart(id<HCity> map, void (^ _Nullable draw)(uint32_t rgb, CGPathRef path));
+// MARK: - City view demand
+
+// Read once for the lifetime of a presentation process. Short views also
+// bound ordinary material rasters and shadow resolution. Land-cover samples,
+// cropped images, model UVs and the immutable survey keep their source scale.
+float LCCityViewDistance(void);
+static inline BOOL LCCompactView(float metres) { return metres<=125; }
+
+// Physical map/collision does not use this visual demand window. Base and
+// detail are the existing scene rings; prefetch is their one-cell halo.
+typedef NS_OPTIONS(uint8_t, LCCityStreamDemand) {
+    LCStreamBase=1, LCStreamDetail=2, LCStreamPrefetchBase=4, LCStreamPrefetchDetail=8,
+};
+static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
+    simd_float2 d=__builtin_convertvector(offset,simd_float2);
+    float radius=simd_length_squared(d);
+    float next=simd_length_squared(simd_max((simd_float2){0},simd_abs(d)-1));
+    if(radius>43) return next<=43 ? LCStreamPrefetchBase : 0;
+    if(radius<=8) return LCStreamBase|LCStreamDetail;
+    return LCStreamBase|(next<=8 ? LCStreamPrefetchDetail : 0);
+}
+
+// A cell is 100 metres wide. The nearest point in an offset cell can
+// touch the edge of the current one. Keep everything inside the fog end
+// from *any* camera position in this cell, and one prefetch ring beyond.
+static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metres) {
+    if(metres>=525)return LCCityStreamDemandAt(offset);
+    simd_float2 d=simd_abs(__builtin_convertvector(offset,simd_float2));
+    float cells=metres/100.f;
+    float minDistance=simd_length_squared(simd_max((simd_float2){0},d-1));
+    float adjacent=simd_length_squared(simd_max((simd_float2){0},d-2));
+    if(minDistance>=cells*cells){
+        if(adjacent>=cells*cells)return 0;
+        // At the smallest setting even detail cells touch the outer
+        // edge. Queue their detail together with the base for the next hop.
+        return LCStreamPrefetchBase|(metres<=100 ? LCStreamPrefetchDetail : 0);
+    }
+    float detail=metres<=200?1:2;
+    float axis=fmaxf(d.x,d.y);
+    return LCStreamBase|(axis<=detail?LCStreamDetail:axis<=detail+1?LCStreamPrefetchDetail:0);
+}
+
+// MARK: - City transit motion
+
+@class LCCityMap;
+static inline simd_float3 LCAtHeight(simd_float2 p,float y) { return (simd_float3){p.x,y,p.y}; }
+static inline simd_float2 LCJSONRenderPoint(NSArray *p) { return (simd_float2){[p[0] floatValue],[p[1] floatValue]}; }
+static inline simd_float2 LCFloor2(simd_float2 v) { return (simd_float2){floorf(v.x),floorf(v.y)}; }
+
+typedef struct { simd_float2 center, along, half; float underside; } LCRailCover;
+
+@interface LCRailClearance : NSObject
+- (instancetype)initWithCovers:(NSData *)covers;
+- (simd_float3)fit:(simd_float3)focus boom:(simd_float3)boom;
+@end
+
+NSData *LCBuildFloorPanGrid(NSData *poses);
+id<MTLTexture> LCNewFloorPanTexture(id<MTLDevice> device, NSData *grid);
+
+typedef struct { simd_float2 center,travel; } RailTruckPose;
+
+@interface LCRailTrack : NSObject
+@property(nonatomic,readonly) NSData *pointsData,*stationData;
+@property(nonatomic,readonly) float length;
+- (instancetype)initWithPoints:(NSArray *)points halfGauge:(float)halfGauge;
+- (simd_float2)point:(float)station;
+- (simd_float2)head:(float)station side:(int)side;
+- (RailTruckPose)truck:(float)station axleSpacing:(float)spacing;
+@end
+
+typedef struct {
+    float pitch, axleSpacing, halfGauge, firstBogie, lastBogie;
+} LCRailCoachMotion;
+
+typedef struct {
+    float speed, phase, spacing;
+} LCRailSchedule;
+
+typedef struct {
+    simd_float2 center;
+    float yaw;
+    RailTruckPose trucks[2];
+} LCRailCarPose;
+
+LCRailSchedule LCRailScheduleForTrack(NSDictionary *track);
+NSUInteger LCRailCarCount(LCRailTrack *path,LCRailSchedule schedule);
+float LCRailLeadingStation(LCRailSchedule schedule,float time);
+BOOL LCRailPose(LCRailTrack *path,LCRailCoachMotion shape,LCRailSchedule schedule,float leading,NSUInteger car,LCRailCarPose *pose);
+BOOL LCGarageVisible(simd_float3 eye,simd_float3 origin);
+
+// Local Metal pack, little-endian IEEE-754, with no pointer-sized fields.
+// Sections follow the header in this order: parts, bindings, rail covers.
+#define LC_METAL_MOTION_FILE @"motion.bin"
+enum { LCMetalMotionMagic=0x4d4d434c, LCMetalMotionVersion=1 };
+enum { LCMetalRailPart, LCMetalGarageShell, LCMetalGarageShutter };
+
+typedef struct {
+    uint32_t magic, version, partCount, bindingCount, coverCount, garageCount;
+    LCRailCoachMotion coach;
+    uint32_t reserved;
+} LCMetalMotionHeader;
+
+typedef struct { float inverse[4][3]; } LCMetalMotionPart;
+typedef struct { uint32_t item; uint16_t index, kind; } LCMetalMotionBinding;
+
+_Static_assert(sizeof(LCMetalMotionHeader)==48 && sizeof(LCMetalMotionPart)==48 &&
+               sizeof(LCMetalMotionBinding)==8 && sizeof(LCRailCover)==32,"City motion pack ABI");
+
+@interface LCMetalMotion : NSObject
+- (nullable instancetype)initWithDirectory:(NSString *)directory city:(LCCityMap *)city gates:(NSArray<id<HCityGate>> *)gates;
+- (void)updateEye:(simd_float3)eye time:(float)time;
+- (BOOL)resolveItem:(uint32_t)index model:(simd_float4x4 *)model shutter:(simd_float2 *)shutter;
+- (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom;
+@end
 NS_ASSUME_NONNULL_END

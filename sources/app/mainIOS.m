@@ -4,6 +4,7 @@
 #import "App.h"
 #import "Common.h"
 #import "Server.h"
+#import "Shared.h"
 #if TARGET_OS_TV
 #import "UI.h"
 #import <GameController/GameController.h>
@@ -122,6 +123,8 @@
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) Host *host;
 @property (nonatomic, strong) GameView *gameView;
+@property (nonatomic, strong) MobileGameSurface *mobileSurface;
+@property (nonatomic, strong) Input *input;
 #if TARGET_OS_TV
 @property (nonatomic, strong) TVControllerGate *controllerGate;
 #endif
@@ -133,12 +136,30 @@
     if (![scene isKindOfClass:UIWindowScene.class]) return;
     UIWindowScene *windowScene = (UIWindowScene *)scene;
     self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
-    Input *input = [Input new];
-    GameView *view = [[GameView alloc] initWithFrame:self.window.bounds
-                                           options:@{SCNPreferredRenderingAPIKey: @(SCNRenderingAPIMetal)}];
-    view.input = input;
-    self.gameView = view;
-    self.host = [[EngineHostClass() alloc] initWithView:view input:input];
+    Input *input=self.input=[Input new];
+    Class hostClass=EngineHostClass();
+    NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
+    if ([hostClass isSubclassOfClass:LocalHost.class] && JSONBool(presentation,@"metalCity",NO)) {
+        self.mobileSurface=[[MobileGameSurface alloc] initWithFrame:self.window.bounds device:MTLCreateSystemDefaultDevice()];
+        if (self.mobileSurface) {
+            self.mobileSurface.input=input;
+            self.host=[(LocalHost *)[hostClass alloc] initWithMobileSurface:self.mobileSurface input:input];
+            if (!self.host) {
+                // A game owning its own view controller must still be able
+                // to install it. Never present an unowned MTKView.
+                NSLog(@"Could not initialize the Metal local game presenter");
+                self.mobileSurface=nil;
+            }
+        }
+    }
+    GameView *view=nil;
+    if (!self.mobileSurface) {
+        view=[[GameView alloc] initWithFrame:self.window.bounds
+                                   options:@{SCNPreferredRenderingAPIKey:@(SCNRenderingAPIMetal)}];
+        view.input=input;
+        self.gameView=view;
+        self.host=[[hostClass alloc] initWithView:view input:input];
+    }
     UIViewController *root = self.host.rootViewController;
     if (root) {
         self.window.rootViewController = root;
@@ -150,9 +171,10 @@
 #else
     UIView *container = [[UIView alloc] initWithFrame:self.window.bounds];
 #endif
-    view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [container addSubview:view];
-    [container addSubview:view.overlayView];
+    UIView *gameView=self.mobileSurface ?: (UIView *)view;
+    gameView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    [container addSubview:gameView];
+    [container addSubview:self.mobileSurface ? self.mobileSurface.overlayView : view.overlayView];
 #if TARGET_OS_TV
     self.controllerGate = [[TVControllerGate alloc] initWithInput:input];
     self.controllerGate.frame = container.bounds;
@@ -171,9 +193,13 @@
     [self.window makeKeyAndVisible];
 }
 
-// Both render loops (and the frame update riding on SceneKit's) stop while the
-// app is inactive or backgrounded, so a forgotten simulator or device draws nothing.
+// Pause the HUD frame clock while inactive. Only the legacy SceneKit view
+// also has its own drawable loop.
 - (void)setRendering:(BOOL)on {
+    if (self.mobileSurface) {
+        self.mobileSurface.overlayView.paused=!on;
+        return;
+    }
     GameView *view = self.gameView;
     if (self.host.rootViewController && on) return; // The mode may still be in a menu or paused.
     if (!self.host.rootViewController) view.overlayView.paused = !on;
@@ -184,21 +210,22 @@
 - (void)sceneDidBecomeActive:(UIScene *)scene {
     [self setRendering:YES];
 #if TARGET_OS_TV
-    [self.gameView.input setApplicationActive:YES];
+    [self.input setApplicationActive:YES];
     [self.controllerGate refresh];
 #endif
     [self.host applicationBecameActive];
 }
 - (void)sceneWillResignActive:(UIScene *)scene {
 #if TARGET_OS_TV
-    [self.gameView.input setApplicationActive:NO];
+    [self.input setApplicationActive:NO];
 #endif
     [self.host applicationResignedActive];
     [self setRendering:NO];
 }
 - (void)sceneDidDisconnect:(UIScene *)scene {
     [self setRendering:NO];
-    if (!self.host.rootViewController) self.gameView.overlayView.delegate = nil;
+    if (self.mobileSurface) self.mobileSurface.overlayView.delegate=nil;
+    else if (!self.host.rootViewController) self.gameView.overlayView.delegate=nil;
 }
 @end
 

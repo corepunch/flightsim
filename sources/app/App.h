@@ -34,6 +34,24 @@
 #endif
 @end
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+@class WorldScene;
+@interface MobileGameControls : UIView
+@property(nonatomic,strong) Input *input;
+@property(nonatomic,readonly) SKView *overlayView;
+@property(nonatomic,strong) SKScene *overlayScene;
+- (void)applySafeAreaTo:(SKScene *)scene;
+@end
+
+@interface MobileGameSurface : MobileGameControls
+- (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device;
+@property(nonatomic,readonly) SCNRenderer *worldRenderer;
+@property(nonatomic,weak) WorldScene *worldScene;
+@property(nonatomic,copy) void (^advance)(NSTimeInterval time,CGSize points,CGSize pixels);
+- (void)drawWorldAtTime:(NSTimeInterval)time;
+@end
+#endif
+
 // MARK: - Game Center
 
 @class GKMatch;
@@ -181,6 +199,9 @@ BOOL StoreRatingRequest(void);
 @end
 
 @interface LocalHost : Host
+#if TARGET_OS_IOS || TARGET_OS_TV
+- (instancetype)initWithMobileSurface:(MobileGameSurface *)surface input:(Input *)input;
+#endif
 #if TARGET_OS_OSX
 + (BOOL)canUseFinalColorHUD;
 + (BOOL)usesPolygonHUD;

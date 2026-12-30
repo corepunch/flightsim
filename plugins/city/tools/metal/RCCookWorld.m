@@ -1,5 +1,4 @@
-#import "../Review.h"
-#import "Route.h"
+#import "CityCook.h"
 #import "../../../buildings/scene-kit/LCScene.h"
 
 @interface LCCityScenery (RCCook)
@@ -78,6 +77,9 @@ void RCCookWorld(LCCityScenery *scenery,LCCityMap *city,SCNNode *root,
         ? LCBuildingFacadeRenderStyleProceduralUpper : LCBuildingFacadeRenderStylePhoto;
     NSArray *street=scenery.rcStreetPalette,*houses=scenery.rcBuildingPalette,*balcony=LCSceneBalconyMaterials();
     NSMutableData *streets=Slots(street),*housing=Slots(houses),*balconies=Slots(balcony);
+    // Shards appear only after live damage, but use the authored glass palette.
+    ((uint32_t *)streets.mutableBytes)[LCWindowShardMaterialSlot]=
+        [materials materialID:street[LCWindowShardMaterialSlot]];
     NSInteger count=LCSurveyGridCount(city.grid);
     RCBounds empty={(simd_float3)INFINITY,(simd_float3)-INFINITY};
     for (NSInteger key=0;key<count;key++) @autoreleasepool {

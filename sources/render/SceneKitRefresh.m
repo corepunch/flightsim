@@ -46,9 +46,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 @implementation SceneKitRefresh {
     __weak id<SCNSceneRenderer> _renderer;
     CGSize _size;
-#if TARGET_OS_OSX
     CGSize _drawablePixels;
-#endif
     struct {
         simd_float3 eye;
         simd_quatf worldToCamera;
@@ -124,12 +122,13 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
     return self;
 }
 
-#if TARGET_OS_OSX
 - (void)updateViewSize:(CGSize)points drawableSize:(CGSize)pixels {
-    NSAssert(![(id)_renderer isKindOfClass:NSView.class],@"View-backed refresh derives its own metrics");
+    NSAssert(![(id)_renderer isKindOfClass:SCNView.class],@"View-backed refresh derives its own metrics");
+#if TARGET_OS_TV
+    points=TVInterfaceSize(points);
+#endif
     _size=points; _drawablePixels=pixels;
 }
-#endif
 
 - (CGSize)viewSize {
     id<SCNSceneRenderer> r = _renderer;
@@ -145,9 +144,7 @@ typedef NS_ENUM(int, RefModelKind) { RefKindNone, RefKindShip, RefKindCapital, R
 
 // The 3D drawable in pixels: what the view's layer presents, or the view scaled.
 - (CGSize)drawableSize {
-#if TARGET_OS_OSX
     if (_drawablePixels.width>0 && _drawablePixels.height>0) return _drawablePixels;
-#endif
     id<SCNSceneRenderer> r = _renderer;
     if ([(id)r isKindOfClass:SCNView.class]) {
         CALayer *layer = ((SCNView *)r).layer;

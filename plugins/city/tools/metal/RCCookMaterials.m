@@ -1,4 +1,4 @@
-#import "Route.h"
+#import "CityCook.h"
 #import <CommonCrypto/CommonDigest.h>
 
 #ifndef RC_DIRECT
@@ -188,7 +188,7 @@ static NSString *Digest(NSData *data) {
     uint32_t base=[self texture:solid ? NSColor.whiteColor : source role:@"diffuse"];
     if (!solid) [self labelTexture:base source:m.name];
     NSMutableArray *allMaps=[NSMutableArray arrayWithObject:@(base)]; [allMaps addObjectsFromArray:mapIDs];
-    NSDictionary *rec=@{@"stages":stages,@"blend":@(blend),@"tint":RCVector(t),@"ambient":RCVector(a),@"multiply":RCVector(mul),@"emission":RCVector(e),@"uv0":@[@(x.m11),@(x.m21),@(x.m41),@0],@"uv1":@[@(x.m12),@(x.m22),@(x.m42),@0],@"params":@[@([m.lightingModelName isEqual:SCNLightingModelConstant]),@(m.transparency),@(m.locksAmbientWithDiffuse),@0],@"args":args,@"maps":allMaps,@"wrapS":@(d.wrapS),@"wrapT":@(d.wrapT),@"mip":@(d.mipFilter),@"anisotropy":@(d.maxAnisotropy),@"doubleSided":@(m.doubleSided),@"cullFront":@(m.cullMode==SCNCullModeFront),@"writesDepth":@(m.writesToDepthBuffer),@"alphaTest":@([stages[@"fragment"] containsString:@"discard_fragment"])};
+    NSDictionary *rec=@{@"stages":stages,@"blend":@(blend),@"tint":RCVector(t),@"ambient":RCVector(a),@"multiply":RCVector(mul),@"emission":RCVector(e),@"uv0":@[@(x.m11),@(x.m21),@(x.m41),@0],@"uv1":@[@(x.m12),@(x.m22),@(x.m42),@0],@"params":@[@([m.lightingModelName isEqual:SCNLightingModelConstant]),@(m.transparency),@(m.locksAmbientWithDiffuse),@([m.name isEqual:@"lampLens"])],@"args":args,@"maps":allMaps,@"wrapS":@(d.wrapS),@"wrapT":@(d.wrapT),@"mip":@(d.mipFilter),@"anisotropy":@(d.maxAnisotropy),@"doubleSided":@(m.doubleSided),@"cullFront":@(m.cullMode==SCNCullModeFront),@"writesDepth":@(m.writesToDepthBuffer),@"alphaTest":@([stages[@"fragment"] containsString:@"discard_fragment"])};
     NSNumber *ident=_recipes[rec];
     if (!ident) {
         ident=@(_materials.count);
@@ -256,6 +256,11 @@ static uint8_t MipLimit(NSDictionary *r,RCUniforms u,RCPTexture t,NSUInteger ref
             .depth=[r[@"depth"] unsignedShortValue],.arrayLength=[r[@"arrayLength"] unsignedShortValue],
             .format=[r[@"format"] unsignedShortValue],.type=[r[@"type"] unsignedCharValue],
             .mips=[r[@"mips"] unsignedCharValue],.block=[r[@"block"] unsignedCharValue],.bytes=[r[@"bytes"] unsignedCharValue]};
+#ifdef LC_METAL_COOK
+        NSArray *roles=_sources[textures.length/sizeof(t)][@"roles"];
+        if ([roles containsObject:@"floorPans"]) t.role=RCFloorPans;
+        if ([roles containsObject:@"windowMask"] && roles.count==1) t.role=RCWindowMask;
+#endif
         [textures appendBytes:&t length:sizeof(t)];
     }
     const RCPTexture *tex=textures.bytes;

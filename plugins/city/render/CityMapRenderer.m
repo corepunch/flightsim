@@ -300,7 +300,7 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
     _streetQueue = [NSOperationQueue new];
     _housingQueue = [NSOperationQueue new];
     _streetQueue.maxConcurrentOperationCount = _housingQueue.maxConcurrentOperationCount = 2;
-#ifdef RC_COOK
+#if defined(RC_COOK) && !defined(LC_METAL_COOK)
     // A snapshot freezes time at the survey's starting hour. The live
     // renderer keeps the complete palette through day/night transitions.
     LCDayState day=LCCityDayState([city hourAtSimulationTime:0]);

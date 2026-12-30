@@ -46,6 +46,12 @@
 }
 @end
 
+#if TARGET_OS_IOS || TARGET_OS_TV
+@interface Host (MobileWorldFrame)
+- (BOOL)drawMobileWorldAtTime:(NSTimeInterval)time;
+@end
+#endif
+
 @implementation Host {
     double _lastTime;
     BOOL _worldPaused;
@@ -162,11 +168,14 @@
 }
 
 #if TARGET_OS_IOS || TARGET_OS_TV
+- (BOOL)drawMobileWorldAtTime:(NSTimeInterval)time { return NO; }
+
 // SpriteKit calls this on the main thread before updating and drawing the
 // overlay. SceneKit's lock protects only the 3D scene; it cannot serialize
 // mutations of an overlay that SceneKit renders on a different queue.
 - (BOOL)view:(SKView *)view shouldRenderAtTime:(NSTimeInterval)time {
     NSAssert(NSThread.isMainThread, @"The overlay frame belongs to the main thread");
+    if ([self drawMobileWorldAtTime:time]) return YES;
     [SCNTransaction lock];
     [self updateFrameAtTime:time];
     [SCNTransaction unlock];
@@ -207,6 +216,7 @@
 #endif
 #if TARGET_OS_IOS || TARGET_OS_TV
     id<SceneGameMode> _sceneMode;
+    __weak MobileGameSurface *_mobileSurface;
     BOOL _profilePan, _panStarted;
     double _panStart;
     NSUInteger _cameraMoves;
@@ -218,6 +228,10 @@
 - (BOOL)buildLocalMode:(Class)mode renderer:(id<SCNSceneRenderer>)renderer size:(CGSize)size polygon:(BOOL)polygon {
     _refresh = [[SceneKitRefresh alloc] initWithRenderer:renderer size:size];
     [_refresh buildLocalWorld];
+    NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
+    _refresh.worldScene.supportsWorldPass=[renderer isKindOfClass:SCNRenderer.class] &&
+        JSONBool(presentation,@"metalCity",NO);
+    if (_refresh.worldScene.supportsWorldPass) [_refresh updateViewSize:size drawableSize:CGSizeZero];
 #if TARGET_OS_OSX
     if(polygon) {
         if(![mode instancesRespondToSelector:@selector(initWithPolygonRefresh:size:)])return NO;
@@ -242,6 +256,11 @@
     if(!(self=[super initWithView:nil input:input]))return nil;
     Class mode=[EngineRegistry.shared localGameMode:FSGame()];
     if(![[self class] canUseFinalColorHUD] || ![self buildLocalMode:mode renderer:surface.worldRenderer size:surface.bounds.size polygon:surface.drawsTriangles]) return nil;
+    surface.worldScene=_refresh.worldScene;
+    if (_refresh.worldScene.supportsWorldPass) {
+        surface.depthStencilStorageMode=MTLStorageModePrivate;
+        surface.worldRenderer.usesReverseZ=YES;
+    }
     _directControls=controls; controls.input=input;
     _input.relativeMouseLook=[_localMode respondsToSelector:@selector(usesRelativeMouseLook)] && _localMode.usesRelativeMouseLook;
     if(surface.drawsTriangles) {
@@ -311,6 +330,39 @@
 }
 
 #if TARGET_OS_IOS || TARGET_OS_TV
+- (instancetype)initWithMobileSurface:(MobileGameSurface *)surface input:(Input *)input {
+    if (!(self=[super initWithView:nil input:input])) return nil;
+    Class mode=[EngineRegistry.shared localGameMode:FSGame()];
+    if (!mode || [mode conformsToProtocol:@protocol(SceneGameMode)] ||
+        ![self buildLocalMode:mode renderer:surface.worldRenderer size:surface.bounds.size polygon:NO]) return nil;
+    _mobileSurface=surface;
+    surface.worldScene=_refresh.worldScene;
+#if TARGET_OS_IOS
+    [_input configureTouchLayout:_localMode.touchLayout];
+#endif
+    surface.overlayScene=_localMode.overlay;
+    surface.overlayView.delegate=self;
+    __weak LocalHost *weakSelf=self;
+    __weak SCNRenderer *weakRenderer=surface.worldRenderer;
+    surface.advance=^(NSTimeInterval time,CGSize points,CGSize pixels) {
+        LocalHost *host=weakSelf;
+        if (!host) return;
+        [SCNTransaction lock];
+        [host->_refresh updateViewSize:points drawableSize:pixels];
+        [host updateFrameAtTime:time];
+        [SCNTransaction unlock];
+        [host->_refresh.worldScene bakeWithQueue:weakRenderer.commandQueue];
+    };
+    return self;
+}
+
+- (BOOL)drawMobileWorldAtTime:(NSTimeInterval)time {
+    MobileGameSurface *surface=_mobileSurface;
+    if (!surface) return NO;
+    [surface drawWorldAtTime:time];
+    return YES;
+}
+
 - (UIViewController *)rootViewController { return _sceneMode.rootViewController; }
 - (void)applicationBecameActive { [_sceneMode applicationBecameActive]; }
 

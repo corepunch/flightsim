@@ -167,6 +167,8 @@ static CGPoint HarborPoint(simd_float2 p) { return CGPointMake(p.x,p.y); }
     if (!_interior || ![_visitedPortal allowsEntry:_game] || !_hostParent) return NO;
     SCNNode *root=[SCNNode node];root.name=@"Harbor:exterior";
     WorldScene *staging=[[WorldScene alloc]initWithParent:root device:_worldScene.device];
+    staging.supportsWorldPass=_worldScene.supportsWorldPass;
+    staging.commandQueue=_worldScene.commandQueue;
     SCNCamera *oldLens=_camera.camera;simd_float4x4 oldPose=_camera.simdTransform;
     id oldBackground=_scene.background.contents,oldFog=_scene.fogColor;
     CGFloat fogStart=_scene.fogStartDistance,fogEnd=_scene.fogEndDistance,fogDensity=_scene.fogDensityExponent;
@@ -378,13 +380,24 @@ static const CGSize PhotoSize = {960, 540};
 - (BOOL)savePhoto:(BOOL)evidence {
     id<MTLDevice> device = _worldScene.device ?: MTLCreateSystemDefaultDevice();
     if (!device) return NO;
-    SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
-    renderer.scene = _scene;
-    renderer.pointOfView = _camera;
-    // Snapshot rendering uses its own queue.
+    id image=nil;
     [_characters waitForSkinning];
-    id image = [renderer snapshotAtTime:_game.elapsed withSize:PhotoSize
+    if ([_worldScene.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) {
+        CGImageRef cg=[_worldScene newWorldImageAtTime:_game.elapsed scene:_scene camera:_camera size:PhotoSize];
+        if (!cg) return NO;
+#if TARGET_OS_OSX
+        image=[[NSImage alloc] initWithCGImage:cg size:PhotoSize];
+#else
+        image=[UIImage imageWithCGImage:cg scale:1 orientation:UIImageOrientationUp];
+#endif
+        CGImageRelease(cg);
+    } else {
+        SCNRenderer *renderer = [SCNRenderer rendererWithDevice:device options:nil];
+        renderer.scene = _scene;
+        renderer.pointOfView = _camera;
+        image = [renderer snapshotAtTime:_game.elapsed withSize:PhotoSize
                        antialiasingMode:SCNAntialiasingModeMultisampling2X];
+    }
     if (evidence && image) [_overlay setEvidenceImage:image];
 #if TARGET_OS_OSX
     NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]];

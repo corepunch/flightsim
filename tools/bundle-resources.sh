@@ -56,11 +56,8 @@ local_packages=(${=packages})
 if (( ${local_packages[(Ie)mesh]} )); then
     tools/build-mesh-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/MeshSurface.metallib"
 fi
-if (( ${local_packages[(Ie)city]} )); then
-    tools/build-rail-instances-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/RailInstances.metallib"
-else
-    rm -f -- "$destination/shaders/RailInstances.metallib"
-fi
+# The rail section builder is used only by the authoring and review tools.
+rm -f -- "$destination/shaders/RailInstances.metallib"
 if (( ${local_packages[(Ie)bsp]} )); then
     tools/build-bsp-shader.sh "${3:-${PLATFORM_NAME:-macosx}}" "$destination/shaders/BSP.metallib"
 else
@@ -89,8 +86,10 @@ for existing in "$destination"/games/*(N/); do
     if [[ -z $existing_id ]] || (( ! ${games[(Ie)$existing_id]} )); then rm -rf -- "$existing"; fi
 done
 baked=0
+city_games=()
 for game in $games; do
     source_dir=${game_dirs[$game]}
+    city_games+=("$source_dir")
     output_dir=$destination/$source_dir
     mkdir -p "$output_dir"
     bundle_game_sources "$game" "$source_dir" "$output_dir"
@@ -155,6 +154,10 @@ for game in $games; do
         fi
     done
 done
+if (( ${local_packages[(Ie)city]} )) || [[ -d "$destination/city" ]]; then
+    python3 -B plugins/city/tools/metal/stage.py "$destination" "$working_dir/CityMetal" \
+        "${3:-${PLATFORM_NAME:-macosx}}" "${city_games[@]}"
+fi
 # Bundles from before the games/ layout.
 for stale in briefing Menu Missions models Ships Capitals Styles Projectiles Story Textures; do
     if [[ -e $destination/$stale ]]; then rm -rf -- "$destination/$stale"; fi

@@ -1,0 +1,31 @@
+struct CityLocalLight {
+    float4 pointRadius, colorStart, directionExponent, cone;
+};
+struct CityLocalLightFrame {
+    uint4 counts;
+    CityLocalLight lights[8];
+};
+
+static float3 cityLocalDiffuse(float3 position, float3 normal, constant CityLocalLightFrame& frame) {
+    float3 diffuse=0;
+    for (uint i=0;i<frame.counts.x;++i) {
+        constant CityLocalLight& light=frame.lights[i];
+        float3 delta=light.pointRadius.xyz-position;
+        float radius=light.pointRadius.w;
+        float squared=dot(delta,delta);
+        if (squared>=radius*radius || squared<1e-8f) continue;
+        float distance=sqrt(squared);
+        float3 toward=delta/distance;
+        float facing=dot(normal,toward);
+        if (facing<=0) continue;
+        float coneFade=1.f;
+        if (light.cone.z>0) {
+            float cone=dot(toward,light.directionExponent.xyz);
+            if (cone<=light.cone.x) continue;
+            coneFade=smoothstep(light.cone.x,light.cone.y,cone);
+        }
+        float falloff=saturate((radius-distance)/(radius-light.colorStart.w));
+        diffuse += light.colorStart.rgb*(facing*coneFade*powr(falloff,light.directionExponent.w));
+    }
+    return diffuse;
+}

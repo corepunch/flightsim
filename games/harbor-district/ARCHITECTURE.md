@@ -182,7 +182,7 @@ the difference between the road plane and its contact point. Parked cars reuse
 the resulting transform until they move. Both detail levels share the same
 body pose. World handles broken windows and the choice of bridge deck.
 
-[VehicleOcclusion](../../plugins/city/render/VehicleOcclusion.m) uses that pose and each
+[LCMetalFloorPans](../../plugins/city/metal/LCFloorPans.m) uses that pose and each
 model's floor pan to shade the road under every loaded car. An 8 m grid
 indexes the pans in a shared Metal texture. The road shader checks the
 height and footprint of each candidate so a bridge car leaves the street
@@ -407,33 +407,40 @@ It passes those roots, the map directory and garage plans to
 [CityResources.select](../../plugins/city/src/CityMap.m) before loading the city.
 [HRenderer](cgame/HRenderer.m) supplies the camera, vehicle poses,
 shutter lifts and window damage to [HCityPresentation](../../plugins/city/native/CityPresentation.m).
-[LCCityScenery](../../plugins/city/render/CityMapRenderer.m) streams cells through `WorldScene`.
-Street workers compress prefetched vertex, color and compact index streams
-with lossless LZ4 when smaller. Mounting restores the exact bytes and index width.
-Boundary cells keep the original mesh for coastal extensions. The startup
-receipt records the stored size separately from the decoded size.
+Harbor opts in with `presentation.metalCity` in [game.json](game.json).
+[LCMetalCity](../../plugins/city/metal/LCMetalCity.m) owns outdoor drawing.
+It selects cells, builds visible houses and roads from plans, streams
+texture mip levels and draws the moving trains, shutters, lights, signals
+and glass. Changing a window retires only its building's mesh. The survey
+retains collisions, simulation and damage independently of visual demand.
+The [offline cooker](../../plugins/city/tools/metal/stage.py) converts the
+authored materials and reusable rigid geometry into a map-specific pack.
+It also compiles the shaders for the target SDK. The desktop and mobile
+games exclude the SceneKit city provider. The review executable can link
+it as a matched control.
 
-Harbor uses a 525 m view and one 1536 × 1536 sun shadow map covering 84 m.
-The macOS app reads `presentation.cityViewMetres` from [game.json](game.json).
-Other clients default to the same distance. The City renderer reads the
-optional `CITY_VIEW_METRES` override once at startup. Values from 96 to 525
-scale the fog and building LOD distances.
-Stream coverage uses the nearest possible point
-in each 100 m cell and keeps a prefetch ring beyond the fog. Traffic
-and missions continue across the entire survey.
+[WorldScene](../../sources/world/World.m) encodes the outdoor color and
+reverse-Z depth before SceneKit draws moving actors and effects on the
+same attachments. Characters skin on the display queue from the pinned
+[compact animation pack](CHARACTERS.md). Their position buffers and the
+vehicles also feed the Metal sun map. The frame ends with the HUD.
+Photo mode uses the world and actor passes without the HUD, filters four
+samples per pixel in linear light and releases its temporary targets.
+Entering a public interior retires the outdoor world. The BSP renderer
+and the restored city each take the same WorldScene slot.
 
-At the optional 100 m setting the camera keeps
-a 3 × 3 window of base and detail cells, plus prefetch. At 125 m or less,
-ordinary city material images use up to 256 pixels on the longest edge
-where the texture dimensions do not set physical scale. Shadow resolution
-and distance change together from 1536 pixels over 84 m to 768 over 42 m.
-The stock packed façade photos, cropped sources, actor atlases and
-land-cover lookup keep their own recipes. These settings trade distant
-visibility and some surface detail for lower residency. After building
-the app, unset `CITY_VIEW_METRES` and run
-`make -f games/harbor-district/tests/Checks.mk first-display-memory` for the
-default view. The startup receipt records the distance and shadow settings
-under `cityView`. Use `first-compact-display-memory` for a separate 100 m run.
+The default view covers 525 m with one 1536 × 1536 sun map over 84 m.
+`presentation.cityViewMetres` sets the default on every client.
+`CITY_VIEW_METRES` overrides it once at startup. Distances from 96 to
+525 m scale the fog, building LOD and 100 m cell demand. A 100 m view
+keeps a 3 × 3 window of base and detail cells. At 125 m or less the sun
+map is 768 × 768 over 42 m. Texture demand follows projected size.
+Traffic and missions continue across the entire survey.
+
+Build with `GAME=harbor-district ./build.sh`. With `CITY_VIEW_METRES`
+unset, run `make -f games/harbor-district/tests/Checks.mk first-display-memory`.
+The startup receipt records the distance and shadow settings in `cityView`.
+Use `first-compact-display-memory` for the separate 100 m configuration.
 
 Run `make -f games/harbor-district/tests/Checks.mk display-cycle-memory`
 to check the full Smena view across two loads in the same process. At
@@ -441,7 +448,7 @@ noon the test holds the simulation still and turns the camera in four
 90° steps. Each view completes twelve GPU frames without reading pixels
 back. The test checks that the session, world, scene, character library
 and renderers are released after each load. The display queue skins the
-characters from the [installed BaseMesh release](CHARACTERS.md).
+characters from the [installed compact release](CHARACTERS.md).
 The `roster` record identifies the selected source and appearance count.
 The two `resident-stages.plist` files under
 `build/HarborChecks/DisplayCycle/` record bytes at startup, at each turn
@@ -459,17 +466,29 @@ warm-up frames, advances the game for 120 ticks while turning 360 degrees,
 then checks that the session and renderers are released. The runner compares
 the camera path and initial and final world traces and checks mounted models.
 
-The results in `build/HarborChecks/ActorStudy/results/game/actors.json`
-include a separate cold load of the shared character library, which the
-player also needs. The default four rounds balance the order of the four
-cases. Set `actor_rounds=8` for two blocks. Compare the median paired
-differences in sampled peak footprint, live heap and device allocations
-separately. Frame time includes the tick and GPU completion. Draw GPU time
-covers the SceneKit and HUD command buffer. Character skinning runs on an
-earlier command buffer. The node census runs after the measured frames and
+The `actor-comparison` target interleaves those cases with the original
+SceneKit city. Both arms load the same compact cast. Use `actor-frames`
+with `hour=12 weather=clear` to capture matching images separately.
+`display-interior-memory` walks through the hotel, checks the frozen
+street state on return and takes a HUD-free photo after sampling.
+
+The [frame comparison](tests/actor_frames.py) checks for matching world
+state, cameras, actor counts and lighting configuration before measuring
+RGB error. Under
+`build/HarborChecks/ActorStudy/results/game/`, `actors.json` covers the
+game, `scene.json` the reference and `metal-minus-scene.json` the paired
+differences. Each arm measures a separate cold load of the shared cast.
+The player needs that library even with no NPCs present. Four rounds
+balance the order of the four cases. Set `actor_rounds=8` for two blocks.
+Compare sampled peak footprint, live heap and device allocations separately.
+Frame time includes the tick and GPU completion. Draw GPU time includes
+visibility, the city, actors and HUD. Character skinning runs on an earlier
+command buffer. The node census runs after the measured frames and
 includes hidden levels of detail.
 
-In the same short views [rail steelwork](../../plugins/city/render/RailSteelwork.m)
+#### Rail authoring and the SceneKit reference
+
+The [rail steelwork builder](../../plugins/city/render/RailSteelwork.m)
 keeps a spatial index of shared construction patterns. Each 16-byte run
 records the pattern, first sample, step and count for up to 16 placements.
 [The track builder](../../plugins/city/render/ElevatedRailRenderer.m)
@@ -500,7 +519,10 @@ SceneKit draws the finished, indexed sections in its color and shadow
 passes. The separate ground shade map uses one instanced triangle draw
 for the line's cover volumes and the existing tent filter. If the compiled
 library or the required buffers are unavailable, the CPU builds the same
-geometry and coverage.
+geometry and coverage. Gameplay animates the cooked sections with
+[LCMetalMotion](../../plugins/city/metal/LCMotion.m).
+
+#### Ground and street generation
 
 [district.terrain](../../plugins/city/tools/city/district.py) samples a rectangular height map
 every five metres. `streets` splits intersecting axes, sweeps each profile
@@ -826,7 +848,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 | To change | Look here |
 | --- | --- |
 | Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and a single shadow cascade. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
-| Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/render/RailCameraClearance.m). |
+| Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/metal/LCTransit.m). |
 | Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
 [HRenderer](cgame/HRenderer.m) creates an unfiltered camera.
