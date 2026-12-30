@@ -27,7 +27,16 @@ NSInteger LCHouseWallSlot(LCRegionalBuilding *plan) {
     NSArray *local=use?walls[use]:nil;
     if(local.count)return LCArchitecturePanelNamed(local[((uint64_t)choice*local.count)>>32]);
     switch (plan.use) {
-        case LCBuildingUseVilla: return VillaFamily(plan)==LCVillaBrickTraditional ? Panel(@"photo_tan") : LCMeshCleanPlaster();
+        case LCBuildingUseVilla: {
+            // A whole house keeps one finish across every elevation and LOD.
+            BOOL alternate=LCFacadeMix(plan.seed ^ 0x9d37bU)&1;
+            switch (VillaFamily(plan)) {
+                case LCVillaBrickTraditional: return Panel(alternate?@"photo_brick":@"photo_tan");
+                case LCVillaModern: return alternate?Panel(@"painted-weatherboard"):LCMeshCleanPlaster();
+                case LCVillaMediterranean: return LCMeshCleanPlaster();
+            }
+            return LCMeshCleanPlaster();
+        }
         case LCBuildingUseBungalow: return Panel((@[@"painted-weatherboard", @"photo_tan", @"photo_stucco", @"painted-weatherboard"])[choice%4]);
         case LCBuildingUseCottage: return Panel((@[@"photo_brick", @"painted-weatherboard", @"photo_tan", @"photo_brick"])[choice%4]);
         case LCBuildingUseShack: return Panel((@[@"weathered-blue-siding", @"bungalow-siding", @"photo_concrete", @"weathered-blue-siding", @"bungalow-siding"])[choice%5]);
@@ -78,13 +87,21 @@ void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger
     float head = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?2.30f:floor?2.44f:2.56f) : kind==LCBuildingUseShack ? 2.15f : 2.22f;
     float nominal = kind == LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?1.68f:villa==LCVillaModern?2.8f:2.45f) : kind == LCBuildingUseBungalow ? 1.83f :
                     kind == LCBuildingUseShack ? 1.30f : 1.46f;
+    // Narrower sash proportions are selected per house, not independently per
+    // wall or floor, so the existing frontage grid stays aligned.
+    if (kind==LCBuildingUseVilla && (LCFacadeMix(plan.seed ^ 0x426159U)&1)) nominal*=.86f;
     NSUInteger phase = LCFacadeMix(plan.seed + (NSInteger)lroundf(wall.width * 16));
-    // Keep an actual gap in the sequence at doors. Each side is fitted independently,
-    // so an off-centre door cannot collide with a sash or erase the only window.
-    float left=.32f;
-    NSArray<LCBuildingOpening *> *doors = floor ? @[] : wall.front.openings;
-    for (NSUInteger j=0; j<=doors.count; j++) {
-        float right = j < doors.count ? doors[j].left-.34f : wall.width-.32f;
+    // Fit one set of horizontal bays around the real entrances on every floor.
+    // This keeps upper windows on the same axes as the ground-floor sashes;
+    // a separate bay above the door may fill its otherwise empty interval.
+    NSArray<LCBuildingOpening *> *doors = wall.front.openings;
+    for (NSUInteger spanIndex=0; spanIndex<=doors.count*2; spanIndex++) {
+        NSUInteger j=spanIndex/2;
+        BOOL aboveDoor=spanIndex%2;
+        if (aboveDoor && !floor) continue;
+        float left=aboveDoor ? doors[j].left-.34f : j ? doors[j-1].right+.34f : .32f;
+        float right=aboveDoor ? doors[j].right+.34f : j<doors.count ? doors[j].left-.34f : wall.width-.32f;
+        left=fmaxf(.32f,left); right=fminf(wall.width-.32f,right);
         float span=right-left;
         if (span >= .89f) {
             float spacing = kind==LCBuildingUseVilla ? (villa==LCVillaBrickTraditional?3.65f:villa==LCVillaModern?5.3f:4.55f) : kind==LCBuildingUseShack ? 2.8f : 3.05f;
@@ -122,7 +139,6 @@ void LCHouseWindowBays(LCRegionalBuilding *plan, LCBuildingWall *wall, NSInteger
                 } else emit((LCWindowBay){rect,kind==LCBuildingUseVilla ? .18f : .105f,YES,LCWindowFinishInRun(repair,floor,rect)},phase+i+j);
             }
         }
-        if (j<doors.count) left=doors[j].right+.34f;
     }
 }
 
@@ -436,6 +452,37 @@ static void VillaOpenShutters(LCElevation e,LCFacadeRect q,float l,float r) {
     VillaShutter(e,q.r+edge,q.r+edge+leaf,q.b,q.t,folded,NO,slot);
 }
 
+// A shallow French window guard, not a walkable projecting balcony. Its face
+// stays inside the existing 9.5 cm sill envelope and uses the same window on
+// which hit testing and the photo plate are based. Family-specific rail
+// rhythms use only shared opaque materials and never alter collision.
+static void VillaWindowGuard(LCElevation e,LCFacadeRect q,NSUInteger index) {
+    if (!e.wall.mainFront || LCFacadeRectHeight(q)<.95f || LCFacadeRectWidth(q)<.75f) return;
+    if ((index+(LCFacadeMix(e.plan.seed ^ 0x8bc4U)&1))%2) return;
+    float l=q.l+.04f,r=q.r-.04f,b=q.b+.07f,t=fminf(q.t-.08f,b+.78f),z=-.094f;
+    if (r-l<.65f || t-b<.5f) return;
+    LCVillaFamily family=VillaFamily(e.plan);
+    NSInteger metal=family==LCVillaMediterranean?LCMeshGreenPaintedTrim:LCMeshGuardCap;
+    LCPlainPanel(e,e.shell,metal,l,r,t-.035f,t,z);
+    LCPlainPanel(e,e.shell,metal,l,r,b,b+.035f,z);
+    if (family==LCVillaModern) {
+        for(int i=1;i<=3;i++) {
+            float y=b+(t-b)*i/4.f;
+            LCPlainPanel(e,e.shell,metal,l,r,y-.012f,y+.012f,z);
+        }
+    } else {
+        int bars=MAX(2,(int)floorf((r-l)/.23f));
+        for(int i=0;i<=bars;i++) {
+            float x=l+(r-l)*i/bars;
+            LCPlainPanel(e,e.shell,metal,fmaxf(l,x-.014f),fminf(r,x+.014f),b,t,z);
+        }
+        if (family==LCVillaMediterranean) {
+            float y=b+(t-b)*.47f;
+            LCPlainPanel(e,e.shell,metal,l,r,y-.014f,y+.014f,z);
+        }
+    }
+}
+
 static void VillaExteriorFrames(LCElevation e,NSInteger floor,float b,float t) {
     NSMutableData *groups=[NSMutableData data];LCBuildingWall *w=e.wall;
     LCHouseWindowBays(e.plan,w,floor,^(LCWindowBay window,NSUInteger sequence){
@@ -457,6 +504,7 @@ static void VillaExteriorFrames(LCElevation e,NSInteger floor,float b,float t) {
         }
         VillaCasing(e,q,fminf(l,q.l),fmaxf(r,q.r),b,t,NO);
         VillaOpenShutters(e,q,l,r);
+        if (floor>0) VillaWindowGuard(e,q,i);
     }
     if (!floor) for (LCBuildingOpening *d in w.front.openings) {
         LCFacadeRect q={d.left,d.right,fmaxf(b,d.sill),fminf(t,w.front.lintel)};

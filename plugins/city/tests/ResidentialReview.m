@@ -5,7 +5,21 @@ static NSUInteger Triangles(LCMesh *mesh) {
     NSUInteger n=0; for(LCMeshGroup *g in mesh.groups) n+=g.indices.length/(3*sizeof(uint32_t)); return n;
 }
 
-static void Capture(LCRegionalBuilding *p, NSArray<SCNMaterial *> *palette, NSURL *url, BOOL street) {
+static NSUInteger AlignedWindows(LCRegionalBuilding *p, LCBuildingWall *wall) {
+    NSMutableArray<NSNumber *> *upper=[NSMutableArray array];
+    LCHouseWindowBays(p,wall,1,^(LCWindowBay b,NSUInteger sequence){
+        (void)sequence; [upper addObject:@((b.rect.l+b.rect.r)*.5f)];
+    });
+    __block NSUInteger matched=0;
+    LCHouseWindowBays(p,wall,0,^(LCWindowBay b,NSUInteger sequence){
+        (void)sequence; float x=(b.rect.l+b.rect.r)*.5f;
+        for(NSNumber *candidate in upper) if(fabsf(candidate.floatValue-x)<.02f) { matched++; return; }
+        ReviewRequire(NO,@"Upper sash lost its ground-floor axis");
+    });
+    return matched;
+}
+
+static void Capture(LCRegionalBuilding *p, NSArray<SCNMaterial *> *palette, NSURL *url, BOOL street, BOOL front) {
     SCNScene *scene=[SCNScene scene];
     scene.background.contents=[NSColor colorWithRed:.72 green:.80 blue:.84 alpha:1];
     LCSceneInstallBuilding(LCBuildingGenerateAtDetail(@[p],LCBuildingDetailClose),scene.rootNode,palette);
@@ -23,6 +37,13 @@ static void Capture(LCRegionalBuilding *p, NSArray<SCNMaterial *> *palette, NSUR
     vector_float3 center=(p.low+p.high)*.5f; float size=fmaxf(p.high.x-p.low.x,p.high.z-p.low.z);
     sun.simdPosition=center+LC3(-19,26,-32); [sun lookAt:SCNVector3FromFloat3(center)];
     camera.simdPosition=center+(street?LC3(-.47f,-.15f,-1.59f):LC3(-.92f,.42f,-1.45f))*size;
+    if(front) for(LCBuildingWall *w in p.walls) if(w.mainFront && w.front.openings.count) {
+        simd_float2 midpoint=w.start+w.along*w.width*.5f, out=LC2(w.along.y,-w.along.x);
+        camera.simdPosition=LC3(midpoint.x+out.x*w.width*1.6f+w.along.x*w.width*.18f,
+                                p.street+6,midpoint.y+out.y*w.width*1.6f+w.along.y*w.width*.18f);
+        center=LC3(midpoint.x,p.street+(p.top-p.street)*.48f,midpoint.y);
+        break;
+    }
     [camera lookAt:SCNVector3FromFloat3(center)]; camera.camera.fieldOfView=38;
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     ReviewRequire(device!=nil,@"Cannot capture without a Metal device");
@@ -33,7 +54,7 @@ static void Capture(LCRegionalBuilding *p, NSArray<SCNMaterial *> *palette, NSUR
 
 // Sweep an actual mixed-city production plan as well as the controlled fixture.
 static void AuditMap(LCRegionalPlans *plans, NSUInteger cells) {
-    NSUInteger homes=0,porches=0,piers=0,narrow=0,variants[4]={};
+    NSUInteger homes=0,porches=0,piers=0,narrow=0,aligned=0,variants[4]={};
     float steepest=0,minSill=INFINITY;
     NSMutableArray<NSNumber *> *budgets[4] = {[NSMutableArray array],[NSMutableArray array],[NSMutableArray array],[NSMutableArray array]};
     for (NSInteger k=0;k<cells;k++) @autoreleasepool {
@@ -48,6 +69,7 @@ static void AuditMap(LCRegionalPlans *plans, NSUInteger cells) {
             }
             NSUInteger entrances=0; float lo=INFINITY,hi=-INFINITY;
             for (LCBuildingWall *w in p.walls) {
+                if (p.floors>=2) aligned+=AlignedWindows(p,w);
                 entrances+=w.front.openings.count;
                 LCHousePorch h=w.front?(w.front.porch):(LCHousePorch){0};
                 porches+=h.depth>0;piers+=h.count;
@@ -67,6 +89,7 @@ static void AuditMap(LCRegionalPlans *plans, NSUInteger cells) {
     }
     for(int i=0;i<4;i++) ReviewRequire(variants[i]>0,@"Missing dwelling class in the city");
     ReviewRequire(minSill>=.465f,@"Ground floor sash intersects hillside");
+    ReviewRequire(aligned>0,@"No two-storey window axes checked");
     for (int i=0;i<4;i++) if (budgets[i].count) {
         NSArray<NSNumber *> *counts=[budgets[i] sortedArrayUsingSelector:@selector(compare:)];
         NSUInteger n=counts.count;
@@ -74,8 +97,8 @@ static void AuditMap(LCRegionalPlans *plans, NSUInteger cells) {
                (unsigned long)n,(unsigned long)counts[n/2].unsignedIntegerValue,
                (unsigned long)counts[(n-1)*9/10].unsignedIntegerValue,(unsigned long)counts.lastObject.unsignedIntegerValue);
     }
-    printf("PASS: %lu homes: %lu villas / %lu bungalows / %lu cottages / %lu shacks. %lu porches, %lu terrain-seated piers, %lu glazed returns under 2.3m; %.2fm maximum lot relief; minimum tested sill clearance %.3fm.\n",
-           homes,variants[0],variants[1],variants[2],variants[3],porches,piers,narrow,steepest,minSill);
+    printf("PASS: %lu homes: %lu villas / %lu bungalows / %lu cottages / %lu shacks. %lu porches, %lu terrain-seated piers, %lu glazed returns under 2.3m; %lu aligned window axes; %.2fm maximum lot relief; minimum tested sill clearance %.3fm.\n",
+           homes,variants[0],variants[1],variants[2],variants[3],porches,piers,narrow,aligned,steepest,minSill);
 }
 
 // Actual map points with an open sightline to the addressed door, suitable for
@@ -118,7 +141,34 @@ static void Locations(NSURL *dir) {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc<2 || argc>3) { fprintf(stderr,"usage: ResidentialReview COOKED_DIR [--capture|--district|--locations]\n"); return 2; }
+        if ((argc==4 || argc==5) && !strcmp(argv[2],"--sample-villa")) {
+            NSURL *dir=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
+            NSError *error=nil;
+            LCRegionalPlans *plans=[[LCRegionalPlans alloc] initWithData:[NSData dataWithContentsOfURL:
+                [dir URLByAppendingPathComponent:@"buildings.plan"]] error:&error];
+            ReviewRequire(plans!=nil,@"Map missing building plans");
+            NSArray *palette=ReviewPalette((LCCityMap *)ReviewWorld(dir).city);
+            NSUInteger count=(-plans.low.x/50)*(-plans.low.y/50);
+            for (NSInteger k=0;k<count;k++) {
+                for (LCRegionalBuilding *p in [plans plansForKey:k error:&error]) {
+                    if (p.use!=LCBuildingUseVilla || p.floors<2 || (argc==5 && LCHouseVillaFamily(p)!=atoi(argv[3]))) continue;
+                    for (LCBuildingWall *w in p.walls) if (w.mainFront && w.front.openings.count && w.width>=7) {
+                        printf("Villa seed %ld, family %ld, cell %ld, frontage %.2fm\n",(long)p.seed,(long)LCHouseVillaFamily(p),(long)k,w.width);
+                        NSUInteger front=AlignedWindows(p,w),side=0;
+                        for(LCBuildingWall *other in p.walls) if(other!=w && !other.front.openings.count && other.runs.count)
+                            side+=AlignedWindows(p,other);
+                        ReviewRequire(front>0 && side>0,@"Need entrance and unbroken-wall controls");
+                        printf("Aligned sash axes: %lu on entrance wall, %lu on other walls\n",(unsigned long)front,(unsigned long)side);
+                        LCBuildingOutput *mesh=LCBuildingGenerateAtDetail(@[p],LCBuildingDetailClose);
+                        printf("Close triangles: %lu\n",(unsigned long)(Triangles(mesh.shell)+Triangles(mesh.upper)+Triangles(mesh.street)+Triangles(mesh.balconies)));
+                        Capture(p,palette,[NSURL fileURLWithPath:@(argv[argc-1])],NO,YES);
+                        return 0;
+                    }
+                }
+            }
+            ReviewRequire(NO,@"No two-storey villa with an entrance");
+        }
+        if (argc<2 || argc>3) { fprintf(stderr,"usage: ResidentialReview COOKED_DIR [--capture|--district|--locations|--sample-villa OUTPUT.png]\n"); return 2; }
         NSURL *dir=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]; NSError *error=nil;
         if (argc==3 && !strcmp(argv[2],"--locations")) { Locations(dir); return 0; }
         LCRegionalPlans *plans=[[LCRegionalPlans alloc] initWithData:[NSData dataWithContentsOfURL:
@@ -171,8 +221,8 @@ int main(int argc, const char *argv[]) {
                 printf("style %ld: %lu / %lu / %lu triangles (skyline / flat / close)\n",(long)p.use,
                        (unsigned long)tris[0],(unsigned long)tris[1],(unsigned long)tris[2]);
                 if (palette) {
-                    Capture(p,palette,[dir URLByAppendingPathComponent:@[@"villa.png",@"bungalow.png",@"cottage.png",@"shack.png"][p.use-LCBuildingUseVilla]],NO);
-                    if (p.use==LCBuildingUseVilla) Capture(p,palette,[dir URLByAppendingPathComponent:@"villa-street.png"],YES);
+                    Capture(p,palette,[dir URLByAppendingPathComponent:@[@"villa.png",@"bungalow.png",@"cottage.png",@"shack.png"][p.use-LCBuildingUseVilla]],NO,NO);
+                    if (p.use==LCBuildingUseVilla) Capture(p,palette,[dir URLByAppendingPathComponent:@"villa-street.png"],YES,NO);
                 }
             }
         }
