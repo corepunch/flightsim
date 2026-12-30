@@ -21,6 +21,21 @@
                                                 widthVariation:halfWidths[i] * .20f
                                                        banking:i == 3 ? 1.3f : 1
                                                     enclosures:nil]];
+        // The station follows the opening switchbacks. The two viaducts
+        // cross the west straight and the descent back to the terminal.
+        const Enclosure covered[] = {
+            {EnclosureKindHall, .146f, .036f},
+            {EnclosureKindTunnel, .257f, .056f},
+            {EnclosureKindHall, .640f, .054f},
+        };
+        const TracksideSpan streets[] = {
+            {0, .185f, TracksideStreet}, {.226f, .387f, TracksideStreet},
+            {.413f, .464f, TracksideBridge}, {.582f, .714f, TracksideStreet},
+            {.902f, .974f, TracksideBridge}, {.981f, 1, TracksideStreet},
+        };
+        TrackDefinition *meridian = m.firstObject;
+        meridian.enclosures = [NSData dataWithBytes:covered length:sizeof(covered)];
+        meridian.tracksideSpans = [NSData dataWithBytes:streets length:sizeof(streets)];
         a = [m copy];
     });
     return a;

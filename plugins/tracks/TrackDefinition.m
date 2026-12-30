@@ -424,14 +424,16 @@ NSData *EnclosureRandom(uint64_t seed) {
     return self;
 }
 - (id)copyWithZone:(NSZone *)zone {
-    return [[TrackDefinition allocWithZone:zone] initWithName:_name
-                                                         seed:_seed
-                                                        curve:[_curve copy]
-                                                        theme:_theme
-                                                    halfWidth:_halfWidth
-                                               widthVariation:_widthVariation
-                                                      banking:_banking
-                                                   enclosures:_enclosures];
+    TrackDefinition *copy = [[TrackDefinition allocWithZone:zone] initWithName:_name
+                                                                         seed:_seed
+                                                                        curve:[_curve copy]
+                                                                        theme:_theme
+                                                                    halfWidth:_halfWidth
+                                                               widthVariation:_widthVariation
+                                                                      banking:_banking
+                                                                   enclosures:_enclosures];
+    copy.tracksideSpans = _tracksideSpans;
+    return copy;
 }
 @end
 NSArray<NSNumber *> *DeckPatternAllCases(void) {
