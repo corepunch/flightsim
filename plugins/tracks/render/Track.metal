@@ -1,0 +1,188 @@
+#include <metal_stdlib>
+#include "../../mesh/shaders/MeshShadow.metal"
+using namespace metal;
+
+struct Frame {
+    float4x4 view, light;
+    float4 projection, sun, radiance, fog, horizon, neon;
+    float4 lamps[24];
+};
+struct Vertex { packed_float3 p; char4 n; half2 uv; };
+struct Surface {
+    float4 position [[position]];
+    float3 world, normal;
+    float2 uv;
+};
+struct Screen { float4 position [[position]]; float2 uv; };
+
+constexpr sampler tile(address::repeat, filter::linear, mip_filter::linear);
+constexpr sampler screen(address::clamp_to_edge, filter::linear);
+constexpr sampler nearestDepth(address::clamp_to_edge, filter::nearest);
+
+vertex Screen trackScreen(uint id [[vertex_id]]) {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return { float4(uv * float2(2,-2) + float2(-1,1), 0, 1), uv };
+}
+fragment half4 trackSky(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
+                        texture2d<half> sky [[texture(0)]]) {
+    float2 p = (in.uv * 2 - 1) * float2(1,-1) / f.projection.xy;
+    float3 ray = normalize((float4(p, -1, 0) * f.view).xyz);
+    return half4(sky.sample(tile, float2(atan2(ray.z,ray.x)*.15915494f,
+                                        .5f-asin(clamp(ray.y,-1.f,1.f))*.31830989f)).rgb,1);
+}
+vertex float4 trackShadow(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
+                          constant Frame &f [[buffer(1)]]) {
+    return f.light * float4(float3(v[id].p),1);
+}
+vertex Surface trackSurface(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
+                            constant Frame &f [[buffer(1)]]) {
+    float3 world = v[id].p;
+    float3 pos = (f.view * float4(world,1)).xyz;
+    float4 clip = float4(pos.xy*f.projection.xy, pos.z*f.projection.z+f.projection.w, -pos.z);
+    return {clip,world,float3(v[id].n.xyz)/127.f,float2(v[id].uv)};
+}
+
+fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)]],
+                          constant float4 &material [[buffer(2)]],
+                          texture2d<half> base [[texture(0)]], texture2d<half> glow [[texture(1)]],
+                          texture2d<half> bump [[texture(2)]]) {
+    half4 a=base.sample(tile,in.uv), e=glow.sample(tile,in.uv);
+    float3 n=normalize(in.normal);
+    if (material.z>0) {
+        float3 t=dfdx(in.world)*dfdy(in.uv.y)-dfdy(in.world)*dfdx(in.uv.y);
+        float3 b=dfdy(in.world)*dfdx(in.uv.x)-dfdx(in.world)*dfdy(in.uv.x);
+        float2 delta=float2(bump.sample(tile,in.uv).rg)*2-1;
+        float scale=rsqrt(max(max(dot(t,t),dot(b,b)),1e-12f));
+        n=normalize(n+(delta.x*t+delta.y*b)*scale);
+    }
+    float3 view=(f.view*float4(in.world,1)).xyz;
+    float3 v=normalize((float4(-view,0)*f.view).xyz);
+    float3 illumination=f.radiance.xyz*saturate(dot(n,f.sun.xyz));
+    float3 halfVector=normalize(f.sun.xyz+v);
+    float glossy=pow(saturate(dot(n,halfVector)),mix(110.f,9.f,float(a.a)));
+    float3 result=float3(a.rgb)*(f.radiance.w+illumination)+float3(e.rgb)*material.x;
+    result+=illumination*glossy*(.045f+.14f*e.a);
+    if (material.y>0) {
+        // Scattered light from the continuous edge strips survives off-screen ray misses.
+        float edge=min(in.uv.x,1-in.uv.x);
+        float grazing=1-saturate(dot(n,v));
+        result+=f.neon.xyz*(.012f+.048f*grazing)*exp2(-edge*24)*(1-a.a);
+        result+=f.horizon.xyz*(.04f+.065f*grazing)*grazing*(1-a.a);
+    }
+    for (uint j=0;j<uint(f.sun.w);++j) {
+        float3 ray=in.world-f.lamps[j*3].xyz;
+        float d2=max(dot(ray,ray),1.f);
+        float3 dir=ray*rsqrt(d2);
+        float3 forward=f.lamps[j*3+1].xyz, right=f.lamps[j*3+2].xyz;
+        float axis=dot(dir,forward);
+        if (axis<.73f) continue;
+        float spread=abs(dot(dir,right))*.536f/axis;
+        float elevation=abs(dot(dir,cross(right,forward)))*.536f/axis;
+        float beam=(1-smoothstep(.14f,.29f,spread))*(1-smoothstep(.31f,.49f,elevation))/
+                   (1+pow(elevation/.026f,2.55f));
+        float spot=beam*smoothstep(.73f,.84f,axis)*saturate(-dot(dir,n))*saturate(1-d2/(95*95));
+        result+=float3(a.rgb)*(float3(.75f,.91f,1)*spot*min(36.f,3000/d2));
+    }
+    float fog=smoothstep(f.fog.x,f.fog.y,length(view));
+    return half4(half3(mix(result,f.horizon.xyz,fog)),1);
+}
+
+// The second draw uses only the road triangles. Its depth must match the final
+// depth (including actors) before marching the reflected ray through this frame.
+float2 project(float3 p, float4 projection) {
+    return .5f + float2(.5f,-.5f)*projection.xy*p.xy/(-p.z);
+}
+float distanceAt(float2 uv, depth2d<float> depths, float4 proj) {
+    return proj.w/(depths.sample(nearestDepth,uv)+proj.z);
+}
+fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buffer(1)]],
+                               texture2d<half> base [[texture(0)]],
+                               texture2d<half> color [[texture(1)]], depth2d<float> depths [[texture(2)]]) {
+    float3 p=(f.view*float4(in.world,1)).xyz;
+    float3 n=normalize((f.view*float4(in.normal,0)).xyz);
+    float4 proj=f.projection;
+    float2 start=project(p,proj);
+    float rough=base.sample(tile,in.uv).a;
+    float distance=-p.z;
+    float incidence=-dot(normalize(p),n);
+    if (distance>68 || incidence<.025f || rough>.75f ||
+        abs(distanceAt(start,depths,proj)-distance)>.018f+.0025f*distance) discard_fragment();
+    float3 r=reflect(normalize(p),n);
+    float reach=min(38.f,distance*2.7f);
+    if (r.z>0) reach=min(reach,(distance-.5f)/r.z);
+    float3 end=p+r*reach;
+    float2 dir=project(end,proj)-start;
+    float2 invZ=1/float2(distance,-end.z);
+    float lo=0;
+    for (uint i=1;i<=14;++i) {
+        float hi=float(i*(i+3))/238.f;
+        float2 uv=start+dir*hi;
+        if (any(uv<=0) || any(uv>=1)) break;
+        float z=1/mix(invZ.x,invZ.y,hi);
+        float sceneZ=distanceAt(uv,depths,proj);
+        if (z>sceneZ+.025f && sceneZ>distance-.05f) {
+            // Refine against depth, not colour. A silhouette in front of the
+            // ray cannot contribute the pixels behind it.
+            for (int j=0;j<3;++j) {
+                float mid=(lo+hi)*.5f;
+                float sampleZ=distanceAt(start+dir*mid,depths,proj);
+                if (1/mix(invZ.x,invZ.y,mid)>sampleZ) hi=mid; else lo=mid;
+            }
+            uv=start+dir*hi;
+            z=1/mix(invZ.x,invZ.y,hi);
+            float difference=z-distanceAt(uv,depths,proj);
+            if (difference<0 || difference>.36f+.029f*z) break;
+            float2 border=min(uv,1-uv);
+            float fade=smoothstep(0.f,.06f,min(border.x,border.y))*
+                       (1-smoothstep(32.f,68.f,distance))*(1-smoothstep(.6f,1.f,hi));
+            float strength=mix(.226f,.044f,smoothstep(.13f,.56f,rough))*
+                           (1-.76f*saturate(incidence))*fade;
+            float2 blur=float2(0,rough*.021f);
+            half3 hit=color.sample(screen,uv).rgb*.5h+
+                      (color.sample(screen,uv+blur).rgb+color.sample(screen,uv-blur).rgb)*.25h;
+            return half4(hit*half(strength),1);
+        }
+        lo=hi;
+    }
+    discard_fragment();
+    return 0;
+}
+// Restore the soft edge of hot lamps and signs after the scene-managed HDR
+// pass is replaced. Share the half-resolution reflection target and upsample.
+fragment half4 trackHighlights(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
+                               texture2d<half> color [[texture(0)]], depth2d<float> depths [[texture(2)]],
+                               depth2d<float> shadow [[texture(3)]]) {
+    float2 step=1.6f/float2(color.get_width(),color.get_height());
+    half3 bright=0;
+    for (int j=-1;j<=1;j+=2) for (int i=-1;i<=1;i+=2) {
+        half3 c=color.sample(screen,in.uv+float2(i,j)*step).rgb;
+        bright+=c*smoothstep(.69h,.98h,max(max(c.x,c.y),c.z));
+    }
+    // Resolve the shared sun map once for road and racers. The alpha channel
+    // stores occlusion so the final blend attenuates only the underlying colour.
+    float z=distanceAt(in.uv,depths,f.projection);
+    float occlusion=0;
+    if (z<135) {
+        float2 xy=(in.uv-.5f)*float2(2,-2)*z/f.projection.xy;
+        float3 world=(float4(float3(xy,-z)-f.view[3].xyz,0)*f.view).xyz;
+        float3 light=(f.light*float4(world,1)).xyz;
+        float2 tc=light.xy*float2(.5f,-.5f)+.5f;
+        constexpr sampler cmp(filter::linear, address::clamp_to_edge, compare_func::less_equal);
+        float visibility=shadow.sample_compare(cmp,tc,light.z-.00015f);
+        float edge=max(abs(light.x),abs(light.y));
+        half3 hot=color.sample(screen,in.uv).rgb;
+        float luminous=smoothstep(.33f,.92f,float(max(hot.r,max(hot.g,hot.b))));
+        occlusion=.55f*(1-luminous)*(1-visibility)*(1-smoothstep(.86f,1.f,edge));
+    }
+    return half4(bright*.042h,half(occlusion));
+}
+fragment half4 trackComposite(Screen in [[stage_in]], texture2d<half> reflections [[texture(0)]]) {
+    float2 d=1.f/float2(reflections.get_width(),reflections.get_height());
+    half4 center=reflections.sample(screen,in.uv);
+    half3 streak=center.rgb*.28h;
+    for (int i=-1;i<=1;i+=2) {
+        streak+=reflections.sample(screen,in.uv+d*float2(i*1.14f,i*1.64f)).rgb*.18h;
+        streak+=reflections.sample(screen,in.uv+d*float2(-i*1.14f,i*1.64f)).rgb*.18h;
+    }
+    return half4(streak,center.a);
+}

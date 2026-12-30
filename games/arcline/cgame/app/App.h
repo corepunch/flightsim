@@ -6,12 +6,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class RaceConfig, RaceResult, ResultLine, NetResult, TrackDefinition, CareerRaceStory;
 
-@class GameScene, GameViewController;
+@class GameScene, GameViewController, MobileGameSurface;
 
 // MARK: - MenuNavigationController
 // Provides system menu navigation with a hidden bar and edge-swipe back.
 @interface MenuNavigationController : UINavigationController<UIGestureRecognizerDelegate>
-@property(nonatomic, strong) SCNView *gameView;
+@property(nonatomic, strong, nullable) SCNView *gameView;
+@property(nonatomic, strong, nullable) MobileGameSurface *surface;
 @property(atomic, weak, nullable) GameScene *race;
 @property(nonatomic, weak, nullable) GameViewController *driver;
 @end

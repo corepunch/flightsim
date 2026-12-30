@@ -11,7 +11,7 @@ The game decides what a tick means and which objects to draw.
 | Kestrel Frontier and the other flight games | [GameLoader](sources/server/GameLoader.m) resolves a registered game API | The server ticks at 30 Hz. The client predicts and interpolates. | [FlightEnvironment](sources/render/FlightEnvironment.m) and the flight sky in SceneKitRefresh |
 | [Harbor District](games/harbor-district/ARCHITECTURE.md) | [HMode](games/harbor-district/cgame/HMode.m) implements `LocalGameMode` | [HSession](games/harbor-district/cgame/HSession.m) steps the Objective-C [world](games/harbor-district/cgame/HWorld.m) at 60 Hz. | [HCityPresentation](plugins/city/native/CityPresentation.m) supplies the environment. [HRenderer](games/harbor-district/cgame/HRenderer.m) presents actors and controls the camera. |
 | [Signal Breach](games/signal-breach/ARCHITECTURE.md) | [BreachTacticsMode registration](games/signal-breach/game/SignalBreachRegister.m) | The local mode resolves squad orders and insect turns. | [Cold Return](games/signal-breach/ARCHITECTURE.md#cold-return) loads a bundled Quake III BSP plus its authored tactical grid. |
-| [Arcline](games/arcline/MIGRATION.md) | [ArclineMode](games/arcline/cgame/Arcline.m) implements `SceneGameMode` | `LocalHost` advances the race before SceneKit physics and forwards the post-physics callback. | `RaceTrackWorld` supplies the circuit through `WorldScene`. UIKit handles menus and the HUD. |
+| [Arcline](games/arcline/MIGRATION.md) | [ArclineMode](games/arcline/cgame/Arcline.m) implements `SceneGameMode` | `LocalHost` advances the race before SceneKit physics and forwards the post-physics callback. | The tracks plugin draws the circuit in Metal through `WorldScene`. SceneKit draws the racers and skyline. UIKit handles menus and the HUD. |
 | [Driftline](games/driftline/ARCHITECTURE.md) | [DriftlineRegister](games/driftline/game/DriftlineRegister.m) registers [DMode](games/driftline/cgame/DMode.m) | [DWorld](games/driftline/cgame/DWorld.m) steps hangar walking, `ShipMove` flight and the docked market. | [DRenderer](games/driftline/cgame/DRenderer.m) draws BSP interiors, prop meshes, inherited ships and capitals, and recolored Harbor crew. |
 
 The [Makefile](Makefile) selects engine subsystems from the resolved packages.
@@ -191,9 +191,15 @@ creating another SceneKit view or taking over the platform frame loop.
 Flight's `FlightEnvironment` prepares scenery
 from the typed level definition on the load queue and supplies presentation
 settings for fog, sky, lighting and colour grading. `SceneKitRefresh` attaches
-the result when registration ends. Arcline links `WorldScene` and uses
-`RaceTrackWorld` for the road and city. The race scene builds collision from
-the same `TrackPath`.
+the result when registration ends. Arcline opts into `presentation.metalWorld`. The mobile
+surface advances its camera and physics once before encoding the frame.
+[TrackMetal](plugins/tracks/render/TrackMetal.m) draws the sky, track,
+barriers, tunnels and shadow map. SceneKit draws the skyline and actors
+against the stored reverse-Z depth. The optional world resolve samples
+the completed scene for half-resolution road reflections and light bloom
+before UIKit draws the HUD. Offline capture and unsupported devices use
+`RaceTrackWorld`. Both paths build from the same course mesh and `TrackPath`.
+Collision remains a separate physics mesh.
 
 [Harbor District](games/harbor-district/ARCHITECTURE.md) opts in by setting
 `presentation.metalCity`. [LCMetalCity](plugins/city/metal/LCMetalCity.m)

@@ -8,6 +8,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class MeshBuilder;
+
 // MARK: - Track World
 
 // The circuit and its surrounding city attach as one replaceable world.
@@ -16,9 +18,22 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithTrack:(TrackPath *)track;
 @end
 
+enum {
+    CourseWallSlot = DeckPatternStart + 1,
+    CourseGutterSlot = CourseWallSlot + WallPatternLabel + 1,
+    CourseHullSlot,
+    CourseBellySlot,
+    CourseTunnelWallSlot,
+    CourseTunnelLightSlot,
+    CourseApronBoostSlot,
+    CourseSlotCount
+};
+
 // MARK: - TrackMeshBuilder
 // Builds track geometry, collision shapes and materials.
 @interface TrackMeshBuilder : NSObject
++ (MeshBuilder *)courseMesh:(TrackPath *)path;
++ (nullable TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path;
 + (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNMaterial *)hullMaterialTheme:(TrackTheme)theme seed:(uint64_t)seed;
@@ -47,5 +62,10 @@ extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 @interface CityScenery : NSObject
 + (SCNNode *)buildPath:(TrackPath *)path;
 @end
+
+// MARK: - Metal course
+// The native course and its resolve share depth with the scene-managed racers.
+id<WorldRenderer> _Nullable TrackMetalWorld(TrackPath *path, TrackTheme theme, UIImage *sky,
+                                             id<MTLCommandQueue> queue, SCNNode *root);
 
 NS_ASSUME_NONNULL_END

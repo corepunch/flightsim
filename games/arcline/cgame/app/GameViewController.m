@@ -1,9 +1,11 @@
 #import "../Racing.h"
+#import "../../../../sources/app/App.h"
 
 @implementation GameViewController {
     RaceConfig *_config;
     RaceGameAudio *_audio;
     SCNView *_scnView;
+    MobileGameSurface *_surface;
     GameScene *_gameScene;
     HUDView *_hud;
     RaceControls *_controls;
@@ -76,16 +78,19 @@
     [super viewDidLoad];
     self.view.backgroundColor = UI.ink;
     _scnView = _menuRoot.gameView;
+    _surface = _menuRoot.surface;
+    UIView *display = _surface ?: (UIView *)_scnView;
+    id<MTLCommandQueue> queue = _surface.worldRenderer.commandQueue;
     // The track owns the entire window. Only the HUD uses display safe-area
-    // insets; those must never reduce the SceneKit render area.
-    _scnView.translatesAutoresizingMaskIntoConstraints = NO;
-    _scnView.backgroundColor = UI.ink;
-    [self.view addSubview:_scnView];
+    // insets; those must never reduce the race render area.
+    display.translatesAutoresizingMaskIntoConstraints = NO;
+    display.backgroundColor = UI.ink;
+    [self.view addSubview:display];
     [NSLayoutConstraint activateConstraints:@[
-        [_scnView.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [_scnView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        [_scnView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_scnView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+        [display.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [display.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [display.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [display.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
     ]];
     UIView *cover = [[UIView alloc] initWithFrame:self.view.bounds];
     cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -119,7 +124,7 @@
     NSNumber *debugDriver = self.debugDriver;
     __weak typeof(self) weak = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        GameScene *scene = [[GameScene alloc] initWithConfig:config];
+        GameScene *scene = [[GameScene alloc] initWithConfig:config commandQueue:queue];
         scene.autoDrive = autoDrive;
         scene.debugDriver = debugDriver;
 #if ARCLINE_LIVE_CAPTURE
@@ -139,9 +144,13 @@
     // Resolve the root controller's final bounds before SceneKit starts drawing.
     [self.view layoutIfNeeded];
     _gameScene = scene;
+    _surface.worldScene = scene.worldScene;
+    _surface.worldRenderer.scene = scene.scene;
+    _surface.worldRenderer.pointOfView = scene.cameraNode;
     _scnView.scene = scene.scene;
     _menuRoot.race = scene;
     _scnView.pointOfView = scene.cameraNode;
+    _surface.playing = YES;
     _scnView.playing = YES;
     _scnView.antialiasingMode = SCNAntialiasingModeNone;
     _scnView.rendersContinuously = YES;
@@ -493,6 +502,11 @@
     if (!window || window.rootViewController != self || !_menuRoot) return;
     [_controls setActive:NO];
     [_hudTimer invalidate];
+    _surface.playing = NO;
+    _surface.worldRenderer.pointOfView = nil;
+    _surface.worldRenderer.scene = nil;
+    _surface.worldScene = nil;
+    [_surface removeFromSuperview];
     _scnView.playing = NO;
     _scnView.rendersContinuously = NO;
     _menuRoot.race = nil;
@@ -509,6 +523,7 @@
     [_audio setRacePaused:value];
     _gameScene.controls = CarInputMake(0, 0, 0, NO);
     [_gameScene setActive:!value];
+    _surface.playing = !value;
     _scnView.playing = !value;
     _scnView.rendersContinuously = !value;
     [self updateRaceControls];
@@ -524,6 +539,7 @@
 }
 - (void)appActive {
     if (_gameScene && !_paused) {
+        _surface.playing = YES;
         _scnView.playing = YES;
         _scnView.rendersContinuously = YES;
     }
