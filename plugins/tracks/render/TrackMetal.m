@@ -189,12 +189,13 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
     if (!blit) return NO;
     const TrackRange *ranges=_ranges.bytes;
+    TrackSurfaceBaker *surfaces = [[TrackSurfaceBaker alloc] initWithTrack:path.definition];
     _aggregate=[self aggregate:blit];
     BOOL ok=_aggregate!=nil;
     for (NSUInteger i=0;i<_ranges.length/sizeof(*ranges);i++) @autoreleasepool {
         unsigned slot=ranges[i].slot;
         if (_albedo[slot]) continue;
-        TextureSet *set=[TrackMeshBuilder courseTexture:slot path:path];
+        TextureSet *set=[TrackMeshBuilder courseTexture:slot path:path surfaces:surfaces];
         if (!set && slot==CourseGutterSlot) {
             set=[ProceduralTextures bakeWidth:1 height:1 bump:0 shade:^Texel(float u,float v) {
                 return (Texel){.albedo={.62f,.62f,.62f},.rough=.6f};
@@ -318,7 +319,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
             if (pass==ReflectionPass) [encoder setFragmentTexture:_glow[s] atIndex:5];
             if (pass==SurfacePass) {
                 float glow=Deck(s) || s==CourseTunnelLightSlot ? 3.2f :
-                           s==CourseTunnelWallSlot ? 2.2f : s==CourseBellySlot ? 1.6f : 1;
+                           (s==CourseTunnelWallSlot || s==CourseGutterSlot) ? 2.2f : s==CourseBellySlot ? 1.6f : 1;
                 simd_float4 mat={glow,Deck(s),_bump[s]!=nil,0};
                 [encoder setFragmentBytes:&mat length:sizeof(mat) atIndex:2];
                 [encoder setFragmentTexture:_glow[s] atIndex:1];

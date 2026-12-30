@@ -8,6 +8,7 @@ A `ts_*` name identifies a reusable collection of materials, not a graphics plug
 | `ts_urban_graffiti`, `ts_urban_sky` | Graffiti pages/metadata and six sky faces | Separate optional sets, not included when another game asks only for facades |
 | `ts_flight_buildings` | Entrance, front, roof and side | Four existing images at their existing terrain mount |
 | `ts_vehicle_wheels` | Shared Harbor vehicle wheel faces 3, 4 and 8 | Three existing images at `plugins/mesh/wheels` |
+| `ts_race_surfaces` | Four original Arcline road tiles and a shared kerb and barrier atlas | Five 256 × 256 RGB tiles at the `RaceSurfaces` bundle mount |
 | `ts_meridian_facades` | Three original Arcline facade images | `indigo.png`, `bronze.png` and `service.png` at the `MeridianFacades` bundle mount |
 | `ts_meridian_signs` | Four original Arcline signage images | `boards.png`, `sponsors.png`, `gantry.png` and `digits.png` at the `MeridianSigns` bundle mount |
 | `ts_people_civilian`, `ts_people_crew` | Private role-indexed character masters and a shared atlas recipe | **No loose textures**. The existing authorized character pack stages its own embedded actor atlases |

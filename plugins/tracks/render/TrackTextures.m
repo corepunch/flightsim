@@ -1,4 +1,5 @@
 #import "TrackRender.h"
+#import <ImageIO/ImageIO.h>
 
 static simd_float3 V3(float x, float y, float z) {
     return simd_make_float3(x, y, z);
@@ -32,7 +33,48 @@ static Plate Plates(float u, float v, int cols, int rows, simd_float2 size, floa
           bolt = 1 - smoothstep(.045f, .07f, sqrtf(bx * bx + by * by));
     return (Plate){groove, tint, bolt};
 }
-static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed, BOOL apron) {
+// The road and the four trim rows are sampled at texel centres during the
+// existing material bake. No atlas, UV remap or extra pass is needed at draw time.
+static NSData *SurfacePixels(NSString *file) {
+    NSURL *url = [NSBundle.mainBundle URLForResource:file withExtension:nil];
+    CGImageSourceRef source = url ? CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL) : NULL;
+    CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
+    if (source) CFRelease(source);
+    if (!image || CGImageGetWidth(image) != 256 || CGImageGetHeight(image) != 256) {
+        if (image) CGImageRelease(image);
+        [NSException raise:NSInternalInconsistencyException format:@"Invalid 256 × 256 track tile %@", file];
+    }
+    NSMutableData *rgba = [NSMutableData dataWithLength:256 * 256 * 4];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(rgba.mutableBytes, 256, 256, 8, 256 * 4, space,
+                                                kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(space);
+    if (context) {
+        CGContextDrawImage(context, CGRectMake(0, 0, 256, 256), image);
+        CGContextRelease(context);
+    }
+    CGImageRelease(image);
+    if (!context) [NSException raise:NSMallocException format:@"Cannot decode %@", file];
+    return rgba;
+}
+
+static simd_float3 SampleTile(const uint8_t *pixels, int x, int y) {
+    const uint8_t *rgb = pixels + 4 * (y * 256 + x);
+    return V3(rgb[0], rgb[1], rgb[2]) * (1.f / 255);
+}
+
+static simd_float3 PaintedAsphalt(const uint8_t *pixels, float u, float v, TrackTheme theme) {
+    int col = (int)(256 * u), row = (int)(256 * v);
+    simd_float3 base = SampleTile(pixels, col, row);
+    // Bring opposite ends to the same value at the lap and section joins.
+    int edge = MIN(row, 255 - row);
+    if (edge < 8)
+        base += (SampleTile(pixels, col, 255 - row) - base) * (.5f * (1 - smoothstep(0.f, 8.f, (float)edge)));
+    return base * (V3(.57f, .60f, .64f) + .32f * theme.metal);
+}
+
+static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed, BOOL apron,
+                             const uint8_t *pixels) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     // The pavement and wheel paths share a seed across stencil changes.
     static Noise2D *asphaltNoise;
@@ -75,14 +117,18 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         float stain = smoothstep(.25f, .7f,
                                  [asphaltNoise fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] + streak * .3f);
         Texel t = TexelMake();
-        t.albedo = asphaltColor * (1 + streak * .09f + fine * .09f + blotch * .23f + grain * .23f) *
-                   (1 - rubber * .14f);
-        float rust = stain * .4f * .15f;
-        t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f), V3(rust, rust, rust));
-        t.albedo *= (1 - lanes * scrape * .13f) * (1 - shoulder * .18f);
-        // The small aggregate and porous flecks stay visible through the water film.
-        float flecks = smoothstep(.20f, .46f, grain + .45f * stone);
-        t.albedo *= 1 + patch * (.10f + stone * .12f) + stone * .18f + flecks * .19f;
+        if (pixels) {
+            t.albedo = PaintedAsphalt(pixels, u, v, theme);
+        } else {
+            t.albedo = asphaltColor * (1 + streak * .09f + fine * .09f + blotch * .23f + grain * .23f) *
+                       (1 - rubber * .14f);
+            float rust = stain * .4f * .15f;
+            t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f), V3(rust, rust, rust));
+            t.albedo *= (1 - lanes * scrape * .13f) * (1 - shoulder * .18f);
+            // The small aggregate and porous flecks stay visible through the water film.
+            float flecks = smoothstep(.20f, .46f, grain + .45f * stone);
+            t.albedo *= 1 + patch * (.10f + stone * .12f) + stone * .18f + flecks * .19f;
+        }
         float wet = smoothstep(-.4f, .4f, blotch + .33f*streak);
         // Paint and glow attenuate this constant, preserving asphalt coverage in the surface map.
         t.metal = .08f;
@@ -133,8 +179,7 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
             float jointU = TextureBand(ax - .72f, .009f, .005f);
             float rail = TextureBand(ax - .742f, .006f, .005f);
             float stud = TextureBand(TextureFract(v * 4) - .5f, .027f, .012f);
-            float rubberTrack = TextureBand(fabsf(ax - .41f) - .081f, .044f, .034f);
-            t.albedo *= 1.f - .58f * jointU - .22f * rubberTrack * wet;
+            t.albedo *= 1.f - .58f * jointU;
             t.albedo += V3(.13f, .16f, .19f) * rail * (.5f + wear * .5f);
             float marker = TextureBand(ax - .78f, .014f, .006f) * stud;
             TexelPaint(&t, cream, marker);
@@ -240,7 +285,18 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
 }
 // One 1.6 m wide strip. U starts at the asphalt and ends at the barrier.
 // The bevel, paint and channel are all coplanar with the collision deck.
-static TextureSet *TrackKerb(TrackTheme theme) {
+static TextureSet *TrackKerb(TrackTheme theme, const uint8_t *trim) {
+    if (trim) {
+        return [ProceduralTextures bakeWidth:64 height:128 bump:0 shade:^Texel(float u, float v) {
+            Texel t = TexelMake();
+            int x = 2 * (int)(128 * v), y = (int)(64 * u);
+            t.albedo = .5f * (SampleTile(trim, x, y) + SampleTile(trim, x + 1, y)) * theme.metal;
+            t.metal = u > .79f ? .64f : .16f;
+            t.rough = .56f;
+            TexelGlow(&t, theme.neonA, TextureBand(u - .064f, .022f, .009f));
+            return t;
+        }];
+    }
     return [ProceduralTextures bakeWidth:64 height:128 bump:0 shade:^Texel(float u, float v) {
         Texel t = TexelMake();
         float slab = TextureFract(v * 2);
@@ -263,9 +319,31 @@ static TextureSet *TrackKerb(TrackTheme theme) {
         return t;
     }];
 }
-static TextureSet *TrackWall(WallPattern pattern, TrackTheme theme, uint64_t seed, NSString *label) {
+static TextureSet *TrackWall(WallPattern pattern, TrackTheme theme, uint64_t seed, NSString *label,
+                             const uint8_t *trimPixels) {
     TextMask *letters =
         pattern == WallPatternLabel ? [[TextMask alloc] initWithText:label height:96 tracking:.12] : nil;
+    if (trimPixels) {
+        // Row 1 is also the backing plate for route names. U rises from the road.
+        int row = pattern == WallPatternHazard ? 2 : pattern == WallPatternBlocks ? 3 : 1;
+        return [ProceduralTextures bakeWidth:64 height:letters ? 512 : 256 bump:1 shade:^Texel(float u, float v) {
+            Texel t = TexelMake();
+            simd_float3 plate = SampleTile(trimPixels, (int)(256 * v), row * 64 + 63 - (int)(64 * u));
+            t.albedo = plate * (.5f + .6f * theme.metal);
+            t.height = plate.y * .24f;
+            t.metal = .55f;
+            t.rough = .43f;
+            if (letters) {
+                float panel = TextureBand(u - .47f, .285f, .02f);
+                t.albedo *= 1 - .86f * panel;
+                simd_float2 q = V2(4 - fmodf(v * 16, 8), u * 1.36f);
+                TexelPaint(&t, V3(.93f, .9f, .81f), [letters coverage:q center:V2(0, .64f) size:.5f] * panel);
+            }
+            float lamp = TextureBand(u - .875f, .027f, .012f);
+            TexelGlow(&t, theme.neonA, lamp * TextureBand(TextureFract(v * 4) - .5f, .46f, .02f));
+            return t;
+        }];
+    }
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
     simd_float3 dark = V3(.04f, .042f, .046f), cream = V3(.86f, .83f, .74f);
     // Wall text spans an eight-metre panel. Keep its long axis legible.
@@ -597,19 +675,35 @@ static TextureSet *TunnelLight(TrackTheme theme, uint64_t seed) {
     }];
 }
 
+@implementation TrackSurfaceBaker {
+    TrackTheme _theme;
+    uint64_t _seed;
+    NSData *_road, *_trim;
+}
+- (instancetype)initWithTrack:(TrackDefinition *)track {
+    if ((self = [super init])) {
+        _theme = track.theme;
+        _seed = track.seed;
+        NSString *road = track.asphaltImage;
+        if (road) {
+            _road = SurfacePixels(road);
+            _trim = SurfacePixels([road.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"trim.png"]);
+        }
+    }
+    return self;
+}
+- (TextureSet *)deck:(DeckPattern)pattern apron:(BOOL)apron {
+    return TrackDeck(pattern, _theme, _seed + pattern, apron, _road.bytes);
+}
+- (TextureSet *)kerb {
+    return TrackKerb(_theme, _trim.bytes);
+}
+- (TextureSet *)wall:(WallPattern)pattern label:(NSString *)label {
+    return TrackWall(pattern, _theme, _seed + 40 + pattern, label, _trim.bytes);
+}
+@end
+
 @implementation ProceduralTextures (TrackTextures)
-+ (TextureSet *)deck:(DeckPattern)p theme:(TrackTheme)t seed:(uint64_t)s {
-    return TrackDeck(p, t, s, p == DeckPatternStart);
-}
-+ (TextureSet *)kerbTheme:(TrackTheme)theme {
-    return TrackKerb(theme);
-}
-+ (TextureSet *)apronBoostTheme:(TrackTheme)t seed:(uint64_t)s {
-    return TrackDeck(DeckPatternBoost, t, s, YES);
-}
-+ (TextureSet *)wall:(WallPattern)p theme:(TrackTheme)t seed:(uint64_t)s label:(NSString *)label {
-    return TrackWall(p, t, s, label);
-}
 + (TextureSet *)hullTheme:(TrackTheme)t seed:(uint64_t)s {
     return HullTexture(t, s);
 }

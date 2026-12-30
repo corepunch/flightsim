@@ -8,7 +8,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class MeshBuilder, MeshShadowHull;
+@class MeshBuilder, MeshShadowHull, TrackSurfaceBaker;
 
 // MARK: - Track World
 
@@ -40,7 +40,7 @@ enum {
 // Optional output contains the first vertex index (uint32_t) of each covered deck pair.
 + (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover
                  shadowEnds:(nullable NSMutableData *)shadowEnds;
-+ (nullable TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path;
++ (nullable TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path surfaces:(TrackSurfaceBaker *)surfaces;
 + (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNMaterial *)hullMaterialTheme:(TrackTheme)theme seed:(uint64_t)seed;
@@ -50,11 +50,15 @@ extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 
 // MARK: - Track Textures
 
+// Own the decoded tiles only while building one track's materials.
+@interface TrackSurfaceBaker : NSObject
+- (instancetype)initWithTrack:(TrackDefinition *)track;
+- (TextureSet *)deck:(DeckPattern)pattern apron:(BOOL)apron;
+- (TextureSet *)kerb;
+- (TextureSet *)wall:(WallPattern)pattern label:(NSString *)label;
+@end
+
 @interface ProceduralTextures (TrackTextures)
-+ (TextureSet *)deck:(DeckPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed;
-+ (TextureSet *)kerbTheme:(TrackTheme)theme;
-+ (TextureSet *)apronBoostTheme:(TrackTheme)theme seed:(uint64_t)seed;
-+ (TextureSet *)wall:(WallPattern)pattern theme:(TrackTheme)theme seed:(uint64_t)seed label:(NSString *)label;
 + (TextureSet *)hullTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)bellyTheme:(TrackTheme)theme seed:(uint64_t)seed;
 + (TextureSet *)tunnelWallTheme:(TrackTheme)theme seed:(uint64_t)seed;
