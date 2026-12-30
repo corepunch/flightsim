@@ -112,6 +112,16 @@ The public overlays and their images stay outside the private bundle.
 See [industrial profiles](../../tools/art/INDUSTRIAL_PROFILES.md) for private
 bake receipts and the release boundary.
 
+The [campaign CI workflow](../../.github/workflows/signal-campaign-review.yml)
+links both native clients and the macOS test programs, compiles the shaders
+and signs the iOS Simulator executable. It checks all nine map directories
+after the production source copy, before private staging. Outer Habitat
+replays must match the source across 32 seeds. Headless checks exercise
+campaign rules, collision and the material binding contract without artwork.
+For signed apps and rendered gameplay, run
+`bash games/signal-breach/tests/review-campaign.sh` locally with the verified
+pack and matching bakes. Captures stay in `build/Native/SignalBreach/campaign-review`.
+
 The compact sidecar retains [compile_grid()](tools/cold_return_tactics.py):
 1.5 m cells, separate movement/sight masks, exact squad and enemy placements,
 four ordered objectives and the exit. It is not a second render mesh or a

@@ -21,13 +21,14 @@ jobs:
           git checkout --detach FETCH_HEAD
       - name: Resolve full campaign and play independent complete battles
         run: |
+          python3 games/signal-breach/tests/test_cold_return_tactics.py
+          python3 games/signal-breach/tests/test_perihelion_playability.py
           python3 games/signal-breach/tests/test_campaign.py --seeds 4
           python3 games/signal-breach/tests/test_campaign.py thermal-plant --optional-west --seeds 32
           python3 games/signal-breach/tests/test_campaign.py quarantine-infirmary --seeds 32
           python3 games/signal-breach/tests/test_campaign.py memory-archive --seeds 32
           python3 games/signal-breach/tests/test_campaign.py vector-control --seeds 32
           python3 games/signal-breach/tests/test_campaign.py vector-control --vector-service --seeds 32
-          python3 games/signal-breach/tests/test_campaign.py outer-habitat --seeds 32
           python3 games/signal-breach/tests/test_campaign.py outer-habitat --habitat-water --seeds 32
           python3 games/signal-breach/tests/test_campaign.py memory-archive --archive-cold --seeds 32
           python3 games/signal-breach/tests/test_elevation_rules.py
@@ -46,30 +47,13 @@ jobs:
           python3 games/signal-breach/tests/test_footprint_replays.py
           python3 games/signal-breach/tests/test_world_events.py
           make -f tools/UnitChecks.mk check-breach-tactics
-      - name: Build normal game, enter each exact map and photograph real orders
+      - name: Link the macOS game and native campaign checks and compile Metal shaders
         run: |
-          make -j "$(getconf _NPROCESSORS_ONLN)" macos GAME=signal-breach
-          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-multicell-bsp-native
-          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-multicell-gameplay-native
-          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-combat-gameplay-native
-          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach check-campaign-bsp-native
-      - name: Encode uninterrupted actual shot and stair clips if FFmpeg is installed
-        run: |
-          cd build/Native/SignalBreach/campaign-review
-          if command -v ffmpeg >/dev/null; then
-            ffmpeg -y -loglevel error -framerate 15 -i freight-transfer-shot-%03d.png -c:v libx264 -pix_fmt yuv420p -an first-shot.mp4
-            for clip in thermal-plant-titan thermal-stair-up thermal-stair-down thermal-titan-walk quarantine-infirmary-shot quarantine-infirmary-prism-dodge quarantine-infirmary-stair-up quarantine-infirmary-stair-down memory-archive-prism-dodge memory-archive-titan-walk memory-archive-titan memory-archive-stair-up memory-archive-stair-down vector-control-shot vector-control-stair-up vector-control-stair-down outer-habitat-shot outer-habitat-stair-up outer-habitat-stair-down; do
-              if [ -f "${clip}-000.png" ]; then ffmpeg -y -loglevel error -framerate 15 -i "${clip}-%03d.png" -c:v libx264 -pix_fmt yuv420p -an "${clip}.mp4"; fi
-            done
-          fi
-      - name: Save actual in-game frames
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: signal-campaign-gallery-${{ github.run_id }}
-          path: build/Native/SignalBreach/campaign-review/
-          if-no-files-found: warn
-          retention-days: 14
+          make -j "$(getconf _NPROCESSORS_ONLN)" -f games/signal-breach/tests/BSPChecks.mk GAME=signal-breach build-campaign-checks
+          tools/build-bsp-shader.sh macosx "$RUNNER_TEMP/BSP.metallib"
+          tools/build-mesh-shader.sh macosx "$RUNNER_TEMP/MeshSurface.metallib"
+          test -s "$RUNNER_TEMP/MeshSurface.metallib"
+          python3 games/signal-breach/tests/test_breach_effect_lights.py
 
   habitat-package:
     runs-on: macos-15
@@ -80,11 +64,26 @@ jobs:
           git init
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
-      - name: Verify the signed production iOS Simulator bundle
+      - name: Link and sign the iOS Simulator executable and compile Metal shaders
         run: |
-          make ios-simulator GAME=signal-breach
-          app="build/iOS/iphonesimulator-$(uname -m)/SignalBreach.app"
-          codesign --verify --deep --strict "$app"
-          campaign=games/signal-breach/environment
-          cmp "$campaign/levels.json" "$app/$campaign/levels.json"
-          diff -qr "$campaign/outer-habitat" "$app/$campaign/outer-habitat"
+          make -j "$(getconf _NPROCESSORS_ONLN)" ios IOS_PLATFORM=iphonesimulator GAME=signal-breach
+          binary="build/iOS/iphonesimulator-$(uname -m)/SignalBreach/KestrelFrontier"
+          xcrun vtool -show-build "$binary" | grep -E 'platform +IOSSIMULATOR'
+          codesign --force --sign - "$binary"
+          codesign --verify --strict "$binary"
+          tools/build-bsp-shader.sh iphonesimulator "$RUNNER_TEMP/BSP.metallib"
+          tools/build-mesh-shader.sh iphonesimulator "$RUNNER_TEMP/MeshSurface.metallib"
+          test -s "$RUNNER_TEMP/MeshSurface.metallib"
+      - name: Verify the public campaign copy and compare Outer Habitat replays
+        run: |
+          game=games/signal-breach
+          staged="$RUNNER_TEMP/SignalBreach"
+          zsh tools/flight-packs.sh SignalBreach "$game" "$staged"
+          cmp "$game/game.json" "$staged/game.json"
+          diff -qr "$game/environment" "$staged/environment"
+          python3 "$game/tests/test_campaign.py" outer-habitat --seeds 32 --compare "$staged/environment/outer-habitat"
+      - name: Check campaign material pins and the private build guard without artwork
+        run: |
+          python3 tools/art/test_industrial_profiles.py \
+            ProfileTests.test_private_campaign_uses_only_bound_pack_outputs \
+            ProfileTests.test_wip_refuses_disabled_private_builds_ci_release_and_archive
