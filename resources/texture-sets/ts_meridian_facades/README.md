@@ -1,6 +1,6 @@
 # Neon Meridian tower walls
 
-These original images were drawn with the built-in OpenAI ImageGen tool for Arcline. The prompts use no reference images. No disc assets are included. Keep the original PNGs in the private CorePunch working-materials library. The game ships the three RGB PNGs at 128 × 128 only.
+These original images were drawn with the built-in OpenAI ImageGen tool for Arcline. The prompts use no reference images. No disc assets are included. Keep the original PNGs in the private CorePunch working-materials library. The game ships three 256 × 256 RGB PNGs with linear filtering within and between mip levels.
 
 Each prelit tile repeats over 48 × 48 metres. Indigo and bronze cover upper walls. The service tile covers tower bases and mechanical structures. The artwork contains the window lighting and panel shading.
 
@@ -12,7 +12,7 @@ Each prelit tile repeats over 48 × 48 metres. Indigo and bronze cover upper wal
 | bronze.png | `68996ac2eb0af5bac4371af9b5d1b24ead60416505c9ef64263d47f414446d8e` |
 | service.png | `55063f35677440a867db7b0b95437733a0939ddc211b098bb68119eff6b3e023` |
 
-For each verified master, run `sips --resampleHeightWidth 128 128 "$master" --out "$runtime"`. The master determines the exact image. Regenerating a prompt produces a new design.
+For each verified master, run `sips --resampleHeightWidth 256 256 "$master" --out "$runtime"`. The master determines the exact image. Regenerating a prompt produces a new design.
 
 ## ImageGen prompts
 
