@@ -14,7 +14,7 @@ typedef struct {
     uint32_t mesh,cell;
     float pixelsPerMetre;
     uint16_t firstRange;
-    bool shadow:1,camera:1,blocker:1,probe:1,hidden:1,volume:1;
+    bool shadow:1,camera:1,blocker:1,probe:1,hidden:1,volume:1,rigid:1;
 } RCDraw;
 
 @interface RCBuffer : NSObject {
@@ -441,8 +441,8 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         uint32_t ordinal=active[i].index;
         const RCPItem *item=_objects+ordinal;
         simd_float3 center,extent={0};
-        RCDraw draw={.cell=active[i].cell};
-        if (item->layer>=RCPBuilding) {
+        RCDraw draw={.cell=active[i].cell,.rigid=item->layer<RCPBuilding};
+        if (!draw.rigid) {
             simd_float3 low=RCPVector(item->low),high=RCPVector(item->high);
             extent=(high-low)*.5f;
             center=low+extent;
@@ -630,7 +630,10 @@ static BOOL ProbeBox(RCFrame *frame,simd_float3 center,simd_float3 extent,RCPMes
     _rangeQueries=_rangeTriangles=0;
     for (NSUInteger i=0;i<count;i++) {
         RCDraw *d=draws+i;
-        if (!d->camera || d->mesh>=_world->meshCount) continue;
+        // An animated instance can share a model ID and indices while
+        // drawing from a different vertex stream. Only static city items
+        // are guaranteed to use the resident positions tested below.
+        if (!d->camera || !d->rigid) continue;
         unsigned n=_resident[d->mesh]->rangeCount;
         if (!n || n>RCRangeBudget-_rangeQueries || count+_rangeQueries>UINT16_MAX) continue;
         d->firstRange=(uint16_t)(count+_rangeQueries);
