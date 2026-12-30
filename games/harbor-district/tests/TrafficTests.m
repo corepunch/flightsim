@@ -382,6 +382,24 @@ static void CheckSpeedAndYieldLoader(void) {
 static void CheckSpeedAndYield(void) {
     CheckSpeedAndYieldLoader();
     CheckPrivateParkingLoader();
+    // Project past a waypoint, then sample a turn, an exact endpoint and
+    // distances beyond it. Only a circuit may continue through the seam.
+    HPatrol *preview=TrafficPatrol(@[HBox((simd_float2){0,0}),HBox((simd_float2){4,0}),
+                                    HBox((simd_float2){4,3}),HBox((simd_float2){0,0})],10);
+    preview.flow=@0;
+    for (int loop=0;loop<2;loop++) {
+        preview.circuit=loop;
+        simd_float2 start={5,1}, samples[5];
+        float distances[]={1,2,4,7,9};
+        [preview previewFrom:start distances:distances count:5 points:samples];
+        NSInteger cursor=1;
+        float metres[]={1,2,4,7,9};
+        for (int j=0;j<5;j++) {
+            simd_float2 expected=[preview lookAheadFrom:start metres:metres[j] cursor:&cursor];
+            HCheck(simd_equal(samples[j],expected));
+        }
+        HCheck(preview.next==1 && simd_equal(samples[4],((simd_float2){loop?2:0,0})));
+    }
     NSMutableArray *points=[NSMutableArray array];
     for (int i=0;i<11;++i) [points addObject:HBox((simd_float2){10*i,0})];
     HPatrol *path=TrafficPatrol(points,10);path.flow=@0;

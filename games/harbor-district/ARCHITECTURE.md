@@ -163,6 +163,8 @@ this local scene on the mission clock.
 
 All drivers choose steering, engine force and braking from one snapshot.
 Only route pairs within the combined 44 m look-ahead need conflict samples.
+Each patrol projects its position once and walks the route once for all
+two-metre samples, using a private cursor that leaves the driver unchanged.
 Outside the solver a bicycle model integrates speed and heading over the
 distance allowed by the same stopping clearance. The route, stop schedule,
 damage, occupants and deck stay on the original car. Reentry seeds a new

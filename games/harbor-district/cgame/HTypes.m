@@ -151,6 +151,16 @@ static uint32_t HCivilianSeed(NSString *identity) {
     return [self lookAheadFrom:point metres:metres cursor:NULL];
 }
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger *)cursor {
+    simd_float2 result;
+    [self sampleFrom:point cursor:cursor distances:&metres count:1 points:&result];
+    return result;
+}
+- (void)previewFrom:(simd_float2)point distances:(float *)distances count:(NSUInteger)count points:(simd_float2 *)points {
+    NSInteger cursor=_next;
+    if (count) [self sampleFrom:point cursor:&cursor distances:distances count:count points:points];
+}
+- (void)sampleFrom:(simd_float2)point cursor:(NSInteger *)cursor distances:(float *)distances
+             count:(NSUInteger)samples points:(simd_float2 *)points {
     NSInteger next=cursor ? *cursor : _next;
     NSInteger count = _route.count;
     simd_float2 origin = point;
@@ -165,15 +175,23 @@ static uint32_t HCivilianSeed(NSString *identity) {
         else { [self advance]; next=_next; }
     }
     if (cursor) *cursor=next;
+    NSUInteger first = 0;
     NSInteger i = next;
     for (NSInteger n = 0; n < count; n++) {
         simd_float2 end = HRoutePointAt(_route,i), delta = end-origin;
         float span = simd_length(delta);
-        if (span >= metres) return origin + delta*(metres/span);
-        if (_flow && !_circuit && i == count-1) return end;
-        metres -= span; origin = end; i = [self after:i];
+        while (first<samples && span>=distances[first]) {
+            points[first]=origin+delta*(distances[first]/span);
+            first++;
+        }
+        if (first==samples) return;
+        origin=end;
+        if (_flow && !_circuit && i==count-1) break;
+        // Keep the scalar subtraction order at turns and segment boundaries.
+        for (NSUInteger j=first;j<samples;j++) distances[j]-=span;
+        i=[self after:i];
     }
-    return origin;
+    while (first<samples) points[first++]=origin;
 }
 @end
 

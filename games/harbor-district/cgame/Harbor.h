@@ -90,6 +90,8 @@ NSURL *HDataDirectory(void);
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres;
 // Preview several samples with a caller-owned waypoint, leaving the live patrol untouched.
 - (simd_float2)lookAheadFrom:(simd_float2)point metres:(float)metres cursor:(NSInteger * _Nullable)cursor;
+// Consume sorted distances as scratch. A private cursor keeps the patrol unchanged.
+- (void)previewFrom:(simd_float2)point distances:(float *)distances count:(NSUInteger)count points:(simd_float2 *)points;
 @end
 
 @interface HCarModel : NSObject
