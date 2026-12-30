@@ -1827,6 +1827,7 @@ static BOOL CheckpointIDPart(NSString *text, NSUInteger maximum, NSUInteger *out
     HPhysicsStreet *street = [HPhysicsStreet new];
     street.city = _city; street.driving = driver; street.level = _travelHeight; street.serviceVehicle=serviceCar.identifier;
     street.playerPosition = _player.position; street.suspensionVehicle = parked; street.maxChassis = 12;
+    street.obstacles = traffic.cars;
     NSValue *pedestrian = driver ? nil : HBox(_player.position);
     for (HGarageGate *gate in _gates) [gate updateCars:_fleet pedestrian:pedestrian dt:dt];
     [self.physics step:_fleet dt:dt driver:load street:street gates:_gates controls:^BOOL(HCar *c, HCarControls *out) {
@@ -2567,7 +2568,10 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
         }
         if (_carTransition && _carTransition.direction == HCarEntry) {
             if (!_carTransition.progress) HarborFollowCameraWalk(&_followCamera,dt);
-            else HarborFollowCameraEnter(&_followCamera,origin,center,_carTransition.onSeat,&_cameraYaw,_manualHold == 0,moving.yaw,dt);
+            else {
+                if (approaching) [self.physics prepareForEntry];
+                HarborFollowCameraEnter(&_followCamera,origin,center,_carTransition.onSeat,&_cameraYaw,_manualHold == 0,moving.yaw,dt);
+            }
         } else if (_carTransition) HarborFollowCameraFollowCar(&_followCamera,center);
         else HarborFollowCameraWalk(&_followCamera,dt);
     } else if (!self.occupiedCar) HarborFollowCameraWalk(&_followCamera,dt);

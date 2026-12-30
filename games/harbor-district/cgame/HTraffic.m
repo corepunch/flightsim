@@ -164,8 +164,7 @@ static BOOL HIntersects(simd_float2 delta, simd_float2 axis, simd_float2 own, si
 BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
                         simd_float2 second,float secondYaw,simd_float2 theirs,float margin) {
     simd_float2 delta=second-first;
-    float reach = simd_length(own) + simd_length(theirs) + margin;
-    if (simd_length_squared(delta) >= reach * reach) return NO;
+    if (!HFootprintsInReach(delta,own,theirs,margin)) return NO;
     simd_float2 a=HForward(firstYaw),b=HForward(secondYaw);
     float cosine = fabsf(simd_dot(a, b)), sine = fabsf(simd_dot((simd_float2){-a.y, a.x}, b));
     return HIntersects(delta, a, own, theirs, cosine, sine, margin) &&

@@ -138,9 +138,16 @@ Only the offline authoring tool evaluates JavaScript.
 
 ## Cars and street traffic
 
-[CarPhysics](cgame/HPhysics.m) creates its SceneKit solver on the first
-local body request. It retires outgoing vehicles before admitting their
-replacements and skips empty simulation steps.
+[CarPhysics](cgame/HPhysics.m) prepares an empty SceneKit world on a worker
+when the player reaches the door and starts the entry animation. The first
+local body request takes the ready world or builds one synchronously if
+needed, including for a restored driver. Only the simulation thread attaches
+delegates, advances the clock and adds vehicles. It retires outgoing vehicles
+before admitting their replacements and skips empty simulation steps.
+The selector borrows the traffic snapshot for one step. It rejects distant
+cars using the maximum activation range and checks bounding circles before
+testing oriented footprints and road levels. Equal priorities and distances
+retain fleet order.
 The game admits at most 12 chassis with four suspension rays each. The driven
 vehicle and the vehicle used during a seat transition have first priority,
 followed by contacts on the same road level and then nearby traffic. The
