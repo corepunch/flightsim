@@ -32,7 +32,8 @@ enum {
 // MARK: - TrackMeshBuilder
 // Builds track geometry, collision shapes and materials.
 @interface TrackMeshBuilder : NSObject
-+ (MeshBuilder *)courseMesh:(TrackPath *)path;
+// Optional output contains the first vertex index (uint32_t) of each covered deck pair.
++ (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover;
 + (nullable TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path;
 + (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;

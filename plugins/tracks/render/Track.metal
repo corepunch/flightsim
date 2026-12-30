@@ -4,7 +4,7 @@ using namespace metal;
 
 struct Frame {
     float4x4 view, light;
-    float4 projection, sun, radiance, fog, horizon, neon;
+    float4 projection, sun, radiance, fog, horizon;
     float4 lamps[24];
 };
 struct Vertex { packed_float3 p; char4 n; half2 uv; };
@@ -12,10 +12,12 @@ struct Surface {
     float4 position [[position]];
     float3 world, normal;
     float2 uv;
+    half shelter;
 };
 struct Screen { float4 position [[position]]; float2 uv; };
 
 constexpr sampler tile(address::repeat, filter::linear, mip_filter::linear);
+constexpr sampler stone(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(4));
 constexpr sampler screen(address::clamp_to_edge, filter::linear);
 constexpr sampler nearestDepth(address::clamp_to_edge, filter::nearest);
 
@@ -23,12 +25,34 @@ vertex Screen trackScreen(uint id [[vertex_id]]) {
     float2 uv = float2((id << 1) & 2, id & 2);
     return { float4(uv * float2(2,-2) + float2(-1,1), 0, 1), uv };
 }
+float2 skyUV(float3 ray) {
+    return float2(atan2(ray.z,ray.x)*.15915494f,.5f-asin(clamp(ray.y,-1.f,1.f))*.31830989f);
+}
 fragment half4 trackSky(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
                         texture2d<half> sky [[texture(0)]]) {
     float2 p = (in.uv * 2 - 1) * float2(1,-1) / f.projection.xy;
     float3 ray = normalize((float4(p, -1, 0) * f.view).xyz);
-    return half4(sky.sample(tile, float2(atan2(ray.z,ray.x)*.15915494f,
-                                        .5f-asin(clamp(ray.y,-1.f,1.f))*.31830989f)).rgb,1);
+    return half4(sky.sample(tile,skyUV(ray)).rgb,1);
+}
+
+// TrackDeck stores bare asphalt at 0.08 metalness (20/255). Both paint
+// and emission reduce it by their opacity, including along filtered edges.
+float asphaltCoverage(half metalness) {
+    return saturate(float(metalness)*(255.f/20.f));
+}
+
+struct Asphalt {
+    float grain, water;
+    float2 ripple;
+};
+// Fixed world scales prevent the road's repeated stencil UV from repeating
+// the waterline. The shallow ridges of aggregate break through the film first.
+Asphalt pavement(texture2d<half> detail, float2 metres, float rough) {
+    float2 grit=float2(detail.sample(stone,metres*.32f).rg)-.5f;
+    float2 pores=float2(detail.sample(stone,metres*.036f).rg)-.5f;
+    float grain=grit.x+.18f*pores.x;
+    float basin=pores.y+.26f*grit.y-.105f*grain+(.52f-rough)*.78f;
+    return {grain,smoothstep(-.025f,.21f,basin),float2(grit.y+.4f*pores.x,pores.x+.6f*grit.x)};
 }
 vertex float4 trackShadow(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
                           constant Frame &f [[buffer(1)]]) {
@@ -39,13 +63,14 @@ vertex Surface trackSurface(uint id [[vertex_id]], device const Vertex *v [[buff
     float3 world = v[id].p;
     float3 pos = (f.view * float4(world,1)).xyz;
     float4 clip = float4(pos.xy*f.projection.xy, pos.z*f.projection.z+f.projection.w, -pos.z);
-    return {clip,world,float3(v[id].n.xyz)/127.f,float2(v[id].uv)};
+    return {clip,world,float3(v[id].n.xyz)/127.f,float2(v[id].uv),half(v[id].n.w)/127.h};
 }
 
 fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)]],
                           constant float4 &material [[buffer(2)]],
                           texture2d<half> base [[texture(0)]], texture2d<half> glow [[texture(1)]],
-                          texture2d<half> bump [[texture(2)]]) {
+                          texture2d<half> bump [[texture(2)]],
+                          texture2d<half> detail [[texture(4)]]) {
     half4 a=base.sample(tile,in.uv), e=glow.sample(tile,in.uv);
     float3 n=normalize(in.normal);
     if (material.z>0) {
@@ -59,16 +84,18 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
     float3 v=normalize((float4(-view,0)*f.view).xyz);
     float3 illumination=f.radiance.xyz*saturate(dot(n,f.sun.xyz));
     float3 halfVector=normalize(f.sun.xyz+v);
-    float glossy=pow(saturate(dot(n,halfVector)),mix(110.f,9.f,float(a.a)));
-    float3 result=float3(a.rgb)*(f.radiance.w+illumination)+float3(e.rgb)*material.x;
-    result+=illumination*glossy*(.045f+.14f*e.a);
+    float rough=a.a;
+    float3 albedo=float3(a.rgb);
     if (material.y>0) {
-        // Scattered light from the continuous edge strips survives off-screen ray misses.
-        float edge=min(in.uv.x,1-in.uv.x);
-        float grazing=1-saturate(dot(n,v));
-        result+=f.neon.xyz*(.012f+.048f*grazing)*exp2(-edge*24)*(1-a.a);
-        result+=f.horizon.xyz*(.04f+.065f*grazing)*grazing*(1-a.a);
+        Asphalt road=pavement(detail,in.world.xz,rough);
+        float coverage=asphaltCoverage(e.a);
+        float wet=road.water*coverage;
+        albedo*=max(.25f,1+road.grain*(.82f-.47f*wet)*coverage)*(1-.36f*wet);
+        rough=mix(rough,.12f,wet);
     }
+    float glossy=pow(saturate(dot(n,halfVector)),mix(110.f,9.f,rough));
+    float3 result=albedo*(f.radiance.w+illumination)+float3(e.rgb)*material.x;
+    result+=illumination*glossy*(.045f+.14f*e.a);
     for (uint j=0;j<uint(f.sun.w);++j) {
         float3 ray=in.world-f.lamps[j*3].xyz;
         float d2=max(dot(ray,ray),1.f);
@@ -81,7 +108,7 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
         float beam=(1-smoothstep(.14f,.29f,spread))*(1-smoothstep(.31f,.49f,elevation))/
                    (1+pow(elevation/.026f,2.55f));
         float spot=beam*smoothstep(.73f,.84f,axis)*saturate(-dot(dir,n))*saturate(1-d2/(95*95));
-        result+=float3(a.rgb)*(float3(.75f,.91f,1)*spot*min(36.f,3000/d2));
+        result+=albedo*(float3(.75f,.91f,1)*spot*min(36.f,3000/d2));
     }
     float fog=smoothstep(f.fog.x,f.fog.y,length(view));
     return half4(half3(mix(result,f.horizon.xyz,fog)),1);
@@ -97,23 +124,34 @@ float distanceAt(float2 uv, depth2d<float> depths, float4 proj) {
 }
 fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buffer(1)]],
                                texture2d<half> base [[texture(0)]],
-                               texture2d<half> color [[texture(1)]], depth2d<float> depths [[texture(2)]]) {
+                               texture2d<half> color [[texture(1)]], depth2d<float> depths [[texture(2)]],
+                               texture2d<half> detail [[texture(4)]], texture2d<half> glow [[texture(5)]],
+                               texture2d<half> sky [[texture(6)]]) {
     float3 p=(f.view*float4(in.world,1)).xyz;
     float3 n=normalize((f.view*float4(in.normal,0)).xyz);
     float4 proj=f.projection;
     float2 start=project(p,proj);
     float rough=base.sample(tile,in.uv).a;
+    float coverage=asphaltCoverage(glow.sample(tile,in.uv).a);
+    Asphalt road=pavement(detail,in.world.xz,rough);
     float distance=-p.z;
     float incidence=-dot(normalize(p),n);
-    if (distance>68 || incidence<.025f || rough>.75f ||
+    if (distance>68 || incidence<.025f || coverage<.04f || rough>.67f ||
         abs(distanceAt(start,depths,proj)-distance)>.018f+.0025f*distance) discard_fragment();
     float3 r=reflect(normalize(p),n);
-    float reach=min(38.f,distance*2.7f);
+    float wet=road.water;
+    float grazing=1-saturate(incidence);
+    float strength=mix(.135f,.58f,wet)*(.52f+.48f*grazing*grazing)*
+                   coverage*(1-smoothstep(35.f,68.f,distance));
+    float2 offset=road.ripple*mix(float2(.010f,.039f),float2(.004f,.015f),wet);
+    float reach=min(64.f,distance*4.5f);
     if (r.z>0) reach=min(reach,(distance-.5f)/r.z);
     float3 end=p+r*reach;
     float2 dir=project(end,proj)-start;
     float2 invZ=1/float2(distance,-end.z);
     float lo=0;
+    half3 hit=0;
+    float confidence=0;
     for (uint i=1;i<=14;++i) {
         float hi=float(i*(i+3))/238.f;
         float2 uv=start+dir*hi;
@@ -131,21 +169,34 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
             uv=start+dir*hi;
             z=1/mix(invZ.x,invZ.y,hi);
             float difference=z-distanceAt(uv,depths,proj);
-            if (difference<0 || difference>.36f+.029f*z) break;
+            if (difference<0 || difference>.36f+.029f*z+(z-1/mix(invZ.x,invZ.y,lo))) break;
             float2 border=min(uv,1-uv);
-            float fade=smoothstep(0.f,.06f,min(border.x,border.y))*
-                       (1-smoothstep(32.f,68.f,distance))*(1-smoothstep(.6f,1.f,hi));
-            float strength=mix(.226f,.044f,smoothstep(.13f,.56f,rough))*
-                           (1-.76f*saturate(incidence))*fade;
-            float2 blur=float2(0,rough*.021f);
-            half3 hit=color.sample(screen,uv).rgb*.5h+
-                      (color.sample(screen,uv+blur).rgb+color.sample(screen,uv-blur).rgb)*.25h;
-            return half4(hit*half(strength),1);
+            confidence=smoothstep(0.f,.06f,min(border.x,border.y))*(1-smoothstep(.78f,1.f,hi));
+            uv+=offset;
+            float2 blur=float2(0,mix(.022f,.007f,wet));
+            hit=color.sample(screen,uv).rgb*.5h+
+                (color.sample(screen,uv+blur).rgb+color.sample(screen,uv-blur).rgb)*.25h;
+            break;
         }
         lo=hi;
     }
-    discard_fragment();
-    return 0;
+    // Beyond the short trace, reproject the distant skyline. Reject nearby
+    // silhouettes and fade smoothly to the same panorama that lit the road.
+    float environment=(1-confidence)*(1-float(in.shelter))*.52f;
+    half3 radiance=hit*half(confidence);
+    if (environment>0) {
+        float3 ray=(float4(r,0)*f.view).xyz;
+        half3 distant=sky.sample(tile,skyUV(ray)+offset,level(0)).rgb;
+        if (r.z<-.1f) {
+            float2 uv=project(r,proj)+offset;
+            float2 border=min(uv,1-uv);
+            float margin=smoothstep(0.f,.09f,min(border.x,border.y));
+            float z=distanceAt(uv,depths,proj);
+            distant=mix(distant,color.sample(screen,uv).rgb,half(margin*smoothstep(38.f,86.f,z)));
+        }
+        radiance+=distant*half(environment);
+    }
+    return half4(radiance*half(strength),half(strength*(confidence+environment)));
 }
 // Restore the soft edge of hot lamps and signs after the scene-managed HDR
 // pass is replaced. Share the half-resolution reflection target and upsample.

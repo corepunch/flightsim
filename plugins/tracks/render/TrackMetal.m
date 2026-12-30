@@ -10,7 +10,7 @@ typedef struct { float p[3]; int8_t n[4]; __fp16 uv[2]; } TrackVertex;
 _Static_assert(sizeof(TrackVertex)==20,"Track.metal vertex stride");
 typedef struct {
     simd_float4x4 view, light;
-    simd_float4 projection, sun, radiance, fog, horizon, neon, lamps[24];
+    simd_float4 projection, sun, radiance, fog, horizon, lamps[24];
 } TrackFrame;
 typedef struct { uint32_t first, count, base, slot; simd_float4 sphere; } TrackRange;
 typedef NS_ENUM(unsigned, TrackPass) { SunPass, SurfacePass, ReflectionPass };
@@ -29,7 +29,9 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLLibrary> lib, NSString *vs, NSS
         if (destination!=MTLBlendFactorZero) {
             c.blendingEnabled=YES;
             c.destinationRGBBlendFactor=destination;
-            c.writeMask=MTLColorWriteMaskRed|MTLColorWriteMaskGreen|MTLColorWriteMaskBlue;
+            // Reflection coverage combines with shadow occlusion in the same alpha byte.
+            if (destination==MTLBlendFactorOne) c.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
+            else c.writeMask=MTLColorWriteMaskRed|MTLColorWriteMaskGreen|MTLColorWriteMaskBlue;
         }
     }
     NSError *error=nil;
@@ -55,7 +57,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     id<MTLDepthStencilState> _worldDepth,_sunDepth;
     id<MTLBuffer> _vertices,_indices;
     id<MTLTexture> _albedo[CourseSlotCount],_glow[CourseSlotCount],_bump[CourseSlotCount];
-    id<MTLTexture> _sky,_sunMap,_reflection;
+    id<MTLTexture> _sky,_sunMap,_reflection,_aggregate;
     NSData *_ranges;
     MeshShadow *_shadows;
     TrackFrame _frame;
@@ -63,7 +65,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     NSArray<SCNNode *> *_projectors;
 }
 
-- (BOOL)upload:(MeshBuilder *)mesh {
+- (BOOL)upload:(MeshBuilder *)mesh shelteredRows:(NSData *)rows {
     const simd_float3 *positions=mesh.positions.bytes,*normals=mesh.normals.bytes;
     const simd_float2 *uv=mesh.uvs.bytes;
     NSUInteger count=mesh.positions.length/sizeof(*positions);
@@ -73,7 +75,14 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     for (NSUInteger i=0;i<count;i++) {
         memcpy(v[i].p,positions+i,12);
         for (int j=0;j<3;j++) v[i].n[j]=(int8_t)lrintf(normals[i][j]*127);
+        v[i].n[3]=0;
         v[i].uv[0]=uv[i].x; v[i].uv[1]=uv[i].y;
+    }
+    const uint32_t *covered=rows.bytes;
+    for (NSUInteger i=0;i<rows.length/sizeof(*covered);i++) {
+        NSUInteger first=covered[i];
+        if (first+1>=count) return NO;
+        v[first].n[3]=v[first+1].n[3]=127;
     }
     NSArray<NSData *> *groups=mesh.indices;
     NSUInteger bytes=0;
@@ -140,12 +149,37 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     if (result.mipmapLevelCount>1) [blit generateMipmapsForTexture:result];
     return result;
 }
+// A single linear tile for the entire course. Independent stone and porous
+// surface channels can be sampled at different physical scales across seams.
+- (id<MTLTexture>)aggregate:(id<MTLBlitCommandEncoder>)blit {
+    enum { side=256 };
+    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm
+        width:side height:side mipmapped:YES];
+    d.usage=MTLTextureUsageShaderRead;
+    id<MTLTexture> texture=[_device newTextureWithDescriptor:d];
+    if (!texture) return nil;
+    uint8_t *pixels=malloc(side*side*2);
+    if (!pixels) return nil;
+    Noise2D *noise=[[Noise2D alloc] initWithSeed:91];
+    SplitMix64 rng=SplitMix64Make(725);
+    for (unsigned y=0;y<side;y++) for (unsigned x=0;x<side;x++) {
+        unsigned offset=(y*side+x)*2;
+        float pores=[noise fbm:(x+.5f)*8/side y:(y+.5f)*8/side octaves:5 period:8 gain:.59f];
+        pixels[offset]=(uint8_t)SplitMix64Next(&rng);
+        pixels[offset+1]=(uint8_t)fminf(255,fmaxf(0,128+pores*395));
+    }
+    [texture replaceRegion:MTLRegionMake2D(0,0,side,side) mipmapLevel:0 withBytes:pixels bytesPerRow:side*2];
+    free(pixels);
+    [blit generateMipmapsForTexture:texture];
+    return texture;
+}
 - (BOOL)textures:(TrackPath *)path queue:(id<MTLCommandQueue>)queue {
     id<MTLCommandBuffer> commands=[queue commandBuffer];
     id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
     if (!blit) return NO;
     const TrackRange *ranges=_ranges.bytes;
-    BOOL ok=YES;
+    _aggregate=[self aggregate:blit];
+    BOOL ok=_aggregate!=nil;
     for (NSUInteger i=0;i<_ranges.length/sizeof(*ranges);i++) @autoreleasepool {
         unsigned slot=ranges[i].slot;
         if (_albedo[slot]) continue;
@@ -198,7 +232,11 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     _sky=[loader newTextureWithCGImage:sky.CGImage options:@{MTKTextureLoaderOptionSRGB:@YES} error:&error];
     if (!_skyPSO || !_surface || !_cast || !_trace || !_highlights || !_combine || !_sky || !_worldDepth ||
         !_sunDepth || !_sunMap || !_shadows) return nil;
-    @autoreleasepool { if (![self upload:[TrackMeshBuilder courseMesh:path]]) return nil; }
+    @autoreleasepool {
+        NSMutableData *rows=[NSMutableData data];
+        MeshBuilder *mesh=[TrackMeshBuilder courseMesh:path shelteredRows:rows];
+        if (![self upload:mesh shelteredRows:rows]) return nil;
+    }
     if (![self textures:path queue:queue]) return nil;
     _node=[CityScenery buildPath:path];
     float x=t.sunAngles.x,y=t.sunAngles.y;
@@ -206,7 +244,6 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     _frame.radiance=simd_make_float4(t.sunColor*(float)(t.sunIntensity*.001f),.36f+t.ambient*.001f);
     _frame.fog=(simd_float4){t.fogStart*.36f,t.fogEnd*.55f,0,0};
     _frame.horizon=simd_make_float4(t.skyHorizon*t.skyHorizon,1);
-    _frame.neon=simd_make_float4(t.neonA,1);
     _reflect=![NSUserDefaults.standardUserDefaults objectForKey:@"trackSSR"] ||
         [NSUserDefaults.standardUserDefaults boolForKey:@"trackSSR"];
     NSLog(@"Metal circuit ready, %lu vertices, %lu triangles, SSR %@", (unsigned long)(_vertices.length/sizeof(TrackVertex)),
@@ -230,6 +267,7 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
     [encoder setVertexBuffer:_vertices offset:0 atIndex:0];
     [encoder setVertexBytes:&_frame length:sizeof(_frame) atIndex:1];
     if (pass!=SunPass) [encoder setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
+    if (pass!=SunPass) [encoder setFragmentTexture:_aggregate atIndex:4];
     const TrackRange *ranges=_ranges.bytes;
     unsigned previous=UINT_MAX;
     simd_float2 scale=_frame.projection.xy;
@@ -250,6 +288,7 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
         }
         if (pass!=SunPass && previous!=s) {
             [encoder setFragmentTexture:_albedo[s] atIndex:0];
+            if (pass==ReflectionPass) [encoder setFragmentTexture:_glow[s] atIndex:5];
             if (pass==SurfacePass) {
                 float glow=Deck(s) || s==CourseTunnelLightSlot ? 3.2f :
                            s==CourseTunnelWallSlot ? 2.2f : s==CourseBellySlot ? 1.6f : 1;
@@ -349,6 +388,7 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
     if (_reflect) {
         [enc setRenderPipelineState:_trace];
         [enc setFragmentTexture:target atIndex:1];
+        [enc setFragmentTexture:_sky atIndex:6];
         [self draw:enc pass:ReflectionPass];
     }
     [enc endEncoding];
