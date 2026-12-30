@@ -15,6 +15,7 @@
     "next": "chevron.right",
     "settings": "gearshape.fill",
     "confirm": "checkmark",
+    "info": "info.circle",
     "privacy": "lock"
   }
 }

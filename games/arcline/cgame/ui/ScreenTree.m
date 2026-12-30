@@ -279,6 +279,9 @@ static CGRect TreeFrame(ScreenRect r) {
                 [self addSubview:b];
             } else if (n.kind == ScreenNodeReadout) {
                 CreditsPill *p = [CreditsPill new];
+#if TARGET_OS_TV
+                [p addTarget:self action:@selector(creditsTapped) forControlEvents:RacePrimaryAction];
+#endif
                 _pills[key] = p;
                 [self addSubview:p];
             } else if (n.kind == ScreenNodeView || n.kind == ScreenNodeMenu) {
@@ -302,6 +305,11 @@ static CGRect TreeFrame(ScreenRect r) {
     }
     return self;
 }
+#if TARGET_OS_TV
+- (void)creditsTapped {
+    [self.delegate showCredits];
+}
+#endif
 - (UIButton *)primaryButton {
     for (NSUInteger i = 0; i < _tree.count; i++) {
         ToolbarButton *b = _buttons[@(i)];

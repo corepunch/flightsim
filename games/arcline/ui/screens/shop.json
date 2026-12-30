@@ -2,7 +2,7 @@
     { "type": "Toolbar", "title": "SHOP", "children": [
         { "type": "Button", "action": "back", "title": "Back", "icon": "back", "role": "back" },
         { "type": "Readout", "dataSource": "credits" },
-        { "type": "Button", "action": "buy", "title": "Buy", "icon": "confirm", "role": "primary", "enabled": "$canBuy" }
+        { "type": "Button", "action": "buy", "title": "$offerTitle", "icon": "$offerIcon", "role": "primary", "visible": "$available" }
     ] },
     { "type": "Grid", "columns": [3, 2], "children": [
         { "type": "View", "id": "car" },

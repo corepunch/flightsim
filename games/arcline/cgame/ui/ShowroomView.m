@@ -187,7 +187,9 @@ static SCNNode *ShowroomPodium(void) {
         _cameraNode.camera.zNear = 0.5;
         _cameraNode.camera.zFar = 80;
         _cameraNode.camera.wantsHDR = YES;
-        _cameraNode.camera.bloomIntensity = 0.4;
+        // Keep the dark studio backdrop from driving up exposure on glossy bodywork.
+        _cameraNode.camera.wantsExposureAdaptation = NO;
+        _cameraNode.camera.bloomIntensity = 0.12;
         _cameraNode.camera.bloomThreshold = 1.6;
         _cameraNode.camera.bloomBlurRadius = 8;
         _cameraNode.camera.vignettingIntensity = showsStudio ? 0.6 : 0;
@@ -249,7 +251,10 @@ static SCNNode *ShowroomPodium(void) {
 - (void)update:(CarDesign *)design at:(NSInteger)i {
     if (i < 0 || i >= (NSInteger)_turntables.count) return;
     [self place:design at:i];
-    if (i == _index) [self updateReflection];
+    if (i == _index) {
+        self.accessibilityValue = design.name;
+        [self updateReflection];
+    }
 }
 - (void)place:(CarDesign *)design at:(NSInteger)i {
     id old = _cars[i];
@@ -267,7 +272,7 @@ static SCNNode *ShowroomPodium(void) {
     car.simdPosition = (simd_float3){0, DeckSurface + CarMeshAxleHeight * scale, 0};
     [_turntables[i] addChildNode:car];
     _cars[i] = car;
-    self.accessibilityValue = design.name;
+    car.name = design.name;
 }
 - (void)scrollTo:(NSInteger)i animated:(BOOL)animated {
     NSInteger clamped = MIN(MAX(i, 0), MAX((NSInteger)_stands.count - 1, 0));
@@ -390,6 +395,7 @@ static SCNNode *ShowroomPodium(void) {
     if (self.onSettle) self.onSettle(_index);
 }
 - (void)highlight {
+    self.accessibilityValue = _cars.count ? [_cars[_index] name] : nil;
     for (NSUInteger i = 0; i < _turntables.count; i++) {
         SCNNode *table = _turntables[i];
         [table removeAllActions];

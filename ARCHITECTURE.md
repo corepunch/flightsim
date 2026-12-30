@@ -586,6 +586,8 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
   `make ios GAME=signal-breach`. An explicit `IOS_PLATFORM` selects the native
   executable build and skips installation.
 - Build Arcline with `make ios-simulator GAME=arcline` or `make tvos-simulator GAME=arcline`.
+  [Apple TV menu tests](games/arcline/tools/README.md#apple-tv-menu-and-shop) cover
+  remote focus, car browsing and the earned-credit explanation.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:
   explicit installation to a paired device, not store distribution.
 - `make archive-ios`, `make archive-macos` and `make racing-archive`: signed App
