@@ -609,7 +609,11 @@ static void AppendMetalRange(NSMutableData *sections, NSInteger start, NSInteger
 - (void)applyNightLighting:(float)amount;
 @end
 
-@implementation HVehicleArtLibrary
+@implementation HVehicleArtLibrary {
+    dispatch_group_t _import;
+    NSString *_incomingID;
+    HVehicleArt *_incoming;
+}
 - (instancetype)init {
     if ((self = [super init])) {
         _models = [NSMutableDictionary dictionary];
@@ -706,6 +710,7 @@ static void AppendMetalRange(NSMutableData *sections, NSInteger start, NSInteger
     return _metalWheelSets[key] = @[MetalWheel(radius,width,(int)near,YES),MetalWheel(radius,width,(int)far,NO)];
 }
 - (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model error:(NSError **)error {
+    if (_import) dispatch_group_wait(_import,DISPATCH_TIME_FOREVER);
     return [self loadDirectory:directory profile:model metal:NO error:error];
 }
 - (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model metal:(BOOL)metal error:(NSError **)error {
@@ -724,9 +729,39 @@ static void AppendMetalRange(NSMutableData *sections, NSInteger start, NSInteger
 - (HVehicleArt *)requiredMetal:(HCarModel *)model {
     return [self required:model metal:YES];
 }
+- (void)prefetchMetal:(HCarModel *)model {
+    // Keep at most one speculative import. Only the presentation thread
+    // publishes a model into the resident table, on actual demand.
+    if (!_import && !model) return;
+    if (_import && dispatch_group_wait(_import,DISPATCH_TIME_NOW)) return;
+    if (_incomingID && [_incomingID isEqual:model.identifier]) return;
+    _incoming=nil;
+    _incomingID=nil;
+    _import=nil;
+    if (!model || _metalModels[model.identifier]) return;
+    NSURL *directory=[HDataDirectory() URLByAppendingPathComponent:@"vehicles"];
+    _incomingID=model.identifier;
+    _import=dispatch_group_create();
+    dispatch_group_async(_import,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool {
+            self->_incoming=[self loadDirectory:directory profile:model metal:YES error:NULL];
+        }
+    });
+}
 - (HVehicleArt *)required:(HCarModel *)model metal:(BOOL)metal {
     NSMutableDictionary *models = metal ? _metalModels : _models;
     HVehicleArt *art = models[model.identifier];
+    if (!art && _import) {
+        // Imports share image and wheel pools. A cold demand must finish
+        // the one outstanding writer before reading or extending those pools.
+        dispatch_group_wait(_import,DISPATCH_TIME_FOREVER);
+        if (metal && [_incomingID isEqual:model.identifier] && _incoming) {
+            art=models[model.identifier]=_incoming;
+            _import=nil;
+            _incoming=nil;
+            _incomingID=nil;
+        }
+    }
     if (!art) @autoreleasepool {
         // Parse and cook one model at a time; the library retains its actual
         // geometry and materials, not all prior models' JSON import scratch.

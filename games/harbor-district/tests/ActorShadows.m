@@ -25,10 +25,6 @@
 - (void)submit:(LCActorBatch *)batch shadows:(LCActorVolumes *)shadows eye:(simd_float3)eye;
 @end
 
-@interface HVehicleArtLibrary (ActorShadowFleet)
-- (HVehicleArt *)loadDirectory:(NSURL *)directory profile:(HCarModel *)model metal:(BOOL)metal error:(NSError **)error;
-@end
-
 // Draw a selected production actor in isolation, using the same mesh and
 // shader in both renders. Only submission to the volume builder changes.
 @interface HIsolatedActor : NSObject <LCActorSource>
@@ -118,8 +114,11 @@ static void CheckFleet(NSURL *directory) {
     HCheck(profiles.count && !error);
     HVehicleArtLibrary *library=[HVehicleArtLibrary new];
     for (HCarModel *profile in profiles) @autoreleasepool {
-        HVehicleArt *art=[library loadDirectory:directory profile:profile metal:YES error:&error];
-        HCheck(art && !error && art.metalParts.count && art.metalDistantParts.count);
+        [library prefetchMetal:profile];
+        HVehicleArt *art=[library requiredMetal:profile];
+        HCheck(art.metalParts.count && art.metalDistantParts.count);
+        [library prefetchMetal:nil];
+        HCheck([library requiredMetal:profile]==art);
         CheckHull(art,matrix_identity_float4x4);
     }
     fprintf(stderr,"Closed shadow hulls for %lu car profiles.\n",(unsigned long)profiles.count);

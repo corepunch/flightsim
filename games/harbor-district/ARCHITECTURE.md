@@ -913,6 +913,11 @@ contrast and leaves reveals, frame, masonry, doors and shutter textures dark.
 The original daytime material is unchanged. No extra photographic or generated
 artwork is stored on disk. Existing material copies share these mask textures.
 
+For moving traffic approaching the display boundary, the renderer can prepare
+one Metal model up to a quarter second ahead. The importer shares the library's
+image and wheel pools. The presentation thread mounts the model only at
+the normal distance and discards an unused prediction.
+
 Each [vehicle art library](cgame/HVehicleArt.m) crops a reflection strip once
 per URL and shares its six immutable faces across the fleet. Paint, window and
 chrome materials retain their own reflection settings. The wheel material
