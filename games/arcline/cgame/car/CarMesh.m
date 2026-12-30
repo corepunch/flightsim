@@ -149,7 +149,7 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
 @end
 @implementation CarMeshDecal
 @end
-// UV1 is stored as little-endian UNORM16 pairs in original triangle-corner order.
+// UV1 is raw DEFLATE over little-endian UNORM16 pairs in triangle-corner order.
 // A live geometry owns the decoded stream. Paint and livery variants can share it.
 static SCNGeometrySource *OcclusionUV(NSString *path, NSUInteger count) {
     static NSMapTable<NSString *, SCNGeometrySource *> *streams;
@@ -159,7 +159,8 @@ static SCNGeometrySource *OcclusionUV(NSString *path, NSUInteger count) {
         SCNGeometrySource *source = [streams objectForKey:path];
         if (source) return source;
         NSURL *url = [NSBundle.mainBundle URLForResource:path withExtension:@"uv"];
-        NSData *bytes = url ? [NSData dataWithContentsOfURL:url] : nil;
+        NSData *file = url ? [NSData dataWithContentsOfURL:url] : nil;
+        NSData *bytes = [file decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmZlib error:NULL];
         if (bytes.length != count * sizeof(simd_ushort2))
             [NSException raise:NSInternalInconsistencyException format:@"Invalid car UVs for %@", path];
         const simd_ushort2 *uv = bytes.bytes;
