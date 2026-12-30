@@ -2,86 +2,30 @@
 #import "../../buildings/src/LCBuilding.h"
 #import "../../buildings/scene-kit/LCScene.h"
 
-static simd_float2 TrackSample(const simd_float2 *points,const float *stations,NSUInteger count,float station) {
-    NSUInteger a = 0,b = count-1;
-    while (b-a>1) {
-        NSUInteger m = (a+b)/2;
-        if (stations[m]<=station) a=m;
-        else b=m;
-    }
-    float t = (station-stations[a])/(stations[b]-stations[a]);
-    return points[a]+(points[b]-points[a])*t;
-}
-
-@implementation LCRailTrack {
-    NSData *_heads[2];
-    NSUInteger _count;
-}
-
-- (instancetype)initWithPoints:(NSArray *)points halfGauge:(float)halfGauge {
-    if (!(self = [super init])) return nil;
-    _count = points.count;
-    NSMutableData *pointData = [NSMutableData dataWithLength:_count*sizeof(simd_float2)];
-    NSMutableData *stationData = [NSMutableData dataWithLength:_count*sizeof(float)];
-    simd_float2 *p = pointData.mutableBytes;
-    float *stations = stationData.mutableBytes;
-    for (NSUInteger i=0;i<_count;++i) {
-        p[i] = LCJSONRenderPoint(points[i]);
-        if (i) stations[i] = stations[i-1]+simd_distance(p[i-1],p[i]);
-    }
-    _pointsData = pointData;
-    _stationData = stationData;
-    _length = stations[_count-1];
-    for (int side=0;side<2;++side) {
-        NSMutableData *heads = [NSMutableData dataWithLength:pointData.length];
-        simd_float2 *out = heads.mutableBytes;
-        float offset = side ? halfGauge : -halfGauge;
-        for (NSUInteger i=0;i<_count;++i) {
-            float d = stations[i];
-            simd_float2 u = simd_normalize(TrackSample(p,stations,_count,d+.4f)-TrackSample(p,stations,_count,d-.4f));
-            out[i] = p[i]+(simd_float2){-u.y,u.x}*offset;
-        }
-        _heads[side] = heads;
-    }
-    return self;
-}
-
-- (simd_float2)point:(float)station {
-    return TrackSample(_pointsData.bytes,_stationData.bytes,_count,station);
-}
-- (simd_float2)head:(float)station side:(int)side {
-    return TrackSample(_heads[side].bytes,_stationData.bytes,_count,station);
-}
-- (RailTruckPose)truck:(float)station axleSpacing:(float)spacing {
-    float a = station-spacing/2,b = station+spacing/2;
-    simd_float2 first = ([self head:a side:0]+[self head:a side:1])/2;
-    simd_float2 last = ([self head:b side:0]+[self head:b side:1])/2;
-    return (RailTruckPose){(first+last)/2,simd_normalize(last-first)};
-}
-@end
-
 @interface LCRailLine : NSObject
 @property(nonatomic,readonly) LCRailTrack *path;
 - (instancetype)initWithTrack:(NSDictionary *)track art:(LCRailCoach *)art parent:(SCNNode *)parent;
 - (void)update:(float)time height:(float)height;
+- (void)enumerateCoachAnchors:(void (^)(SCNNode *,SCNNode *,SCNNode *))visit;
 @end
 
+static LCRailCoachMotion CoachMotion(LCRailCoach *art) {
+    return (LCRailCoachMotion){art.pitch,art.axleSpacing,art.halfGauge,art.firstBogie,art.lastBogie};
+}
+
 @implementation LCRailLine {
-    float _speed,_phase,_headway;
+    LCRailSchedule _schedule;
+    LCRailCoachMotion _shape;
     NSArray<SCNNode *> *_cars;
     NSArray<NSArray<SCNNode *> *> *_trucks;
-    LCRailCoach *_art;
 }
-enum { CarsPerTrain = 4 };
 
 - (instancetype)initWithTrack:(NSDictionary *)track art:(LCRailCoach *)art parent:(SCNNode *)parent {
     if (!(self = [super init])) return nil;
-    _speed = [track[@"speed"] floatValue];
-    _phase = [track[@"phase"] floatValue];
-    _headway = [track[@"headway"] floatValue];
-    _art = art;
-    _path = [[LCRailTrack alloc] initWithPoints:track[@"points"] halfGauge:art.halfGauge];
-    NSUInteger count = ((NSUInteger)ceilf(_path.length/(_speed*_headway))+1)*CarsPerTrain;
+    _schedule = LCRailScheduleForTrack(track);
+    _shape = CoachMotion(art);
+    _path = [[LCRailTrack alloc] initWithPoints:track[@"points"] halfGauge:_shape.halfGauge];
+    NSUInteger count = LCRailCarCount(_path,_schedule);
     NSMutableArray *cars = [NSMutableArray arrayWithCapacity:count], *trucks = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger i=0;i<count;++i) {
         NSArray *pair;
@@ -96,27 +40,25 @@ enum { CarsPerTrain = 4 };
 }
 
 - (void)update:(float)time height:(float)height {
-    float spacing = _speed*_headway, phase = _phase+time*_speed;
-    float first = phase-spacing*floorf(phase/spacing);
+    float first = LCRailLeadingStation(_schedule,time);
     for (NSUInteger i=0;i<_cars.count;++i) {
-        float d = first+(i/CarsPerTrain)*spacing-(i%CarsPerTrain)*_art.pitch;
+        LCRailCarPose pose;
         SCNNode *car = _cars[i];
-        car.hidden = d<-_art.pitch/2 || d>_path.length+_art.pitch/2;
+        car.hidden = !LCRailPose(_path,_shape,_schedule,first,i,&pose);
         if (car.hidden) continue;
-        RailTruckPose axle[] = {
-            [_path truck:d-_art.firstBogie axleSpacing:_art.axleSpacing],
-            [_path truck:d-_art.lastBogie axleSpacing:_art.axleSpacing],
-        };
-        simd_float2 p = (axle[0].center+axle[1].center)/2, axis = axle[0].center-axle[1].center;
-        float yaw = atan2f(axis.x,-axis.y);
-        car.simdPosition = LCAtHeight(p,height);
-        car.eulerAngles = SCNVector3Make(0,yaw,0);
+        car.simdPosition = LCAtHeight(pose.center,height);
+        car.eulerAngles = SCNVector3Make(0,pose.yaw,0);
         for (int j=0;j<2;++j) {
             SCNNode *truck = _trucks[i][j];
-            truck.simdPosition = [car simdConvertPosition:LCAtHeight(axle[j].center,height) fromNode:nil];
-            truck.eulerAngles = SCNVector3Make(0,atan2f(axle[j].travel.x,-axle[j].travel.y)-yaw,0);
+            RailTruckPose axle = pose.trucks[j];
+            truck.simdPosition = [car simdConvertPosition:LCAtHeight(axle.center,height) fromNode:nil];
+            truck.eulerAngles = SCNVector3Make(0,atan2f(axle.travel.x,-axle.travel.y)-pose.yaw,0);
         }
     }
+}
+
+- (void)enumerateCoachAnchors:(void (^)(SCNNode *,SCNNode *,SCNNode *))visit {
+    for (NSUInteger i=0;i<_cars.count;++i) visit(_cars[i],_trucks[i][0],_trucks[i][1]);
 }
 @end
 
@@ -286,6 +228,7 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
 
 @implementation LCElevatedRail {
     float _height;
+    LCRailCoachMotion _coachMotion;
     NSArray<LCRailLine *> *_lines;
     LCRailAssembly *_stream;
     NSArray<SCNMaterial *> *_finishes;
@@ -301,6 +244,7 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
                        palette:(NSArray<SCNMaterial *> *)palette art:(LCRailCoach *)art device:(id<MTLDevice>)device {
     if (!(self = [super init])) return nil;
     _height = [survey[@"height"] floatValue];
+    _coachMotion = CoachMotion(art);
     _root = [SCNNode node];
     NSMutableArray *lines = [NSMutableArray array];
     NSMutableArray *paths = [NSMutableArray array];
@@ -331,5 +275,10 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
 
 - (void)update:(float)time {
     for (LCRailLine *line in _lines) [line update:time height:_height];
+}
+- (LCRailCoachMotion)coachMotion { return _coachMotion; }
+
+- (void)enumerateCoachAnchors:(void (^)(SCNNode *,SCNNode *,SCNNode *))visit {
+    for (LCRailLine *line in _lines) [line enumerateCoachAnchors:visit];
 }
 @end

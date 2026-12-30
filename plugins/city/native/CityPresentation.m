@@ -1,106 +1,10 @@
 #import "CityNative.h"
+#import "../metal/CityMetal.h"
+#import "../../mesh/Mesh.h"
 #import "../../../sources/render/ReviewModels.h"
 #import "../src/City.h"
 #import "../render/CityRender.h"
 #import "../../sky/render/SkyRender.h"
-#import <objc/runtime.h>
-
-@interface LCCityPresentationResources : NSObject
-@property(nonatomic,strong) id landCover;
-@property(nonatomic,strong) id<MTLDevice> coverDevice;
-@property(nonatomic,strong) LCRailCoach *coach;
-@end
-@implementation LCCityPresentationResources
-@end
-
-// The survey uses R for hardscape, G for soil wear and, on some maps,
-// B for shade. A missing blue channel samples as zero in Metal. Only
-// discard it after checking the entire raster, including opaque alpha.
-static id<MTLTexture> CompactLandCover(CGImageRef image,id<MTLDevice> device) {
-    if(!image || !device || !LCCompactView(LCCityViewDistance()))return nil;
-    if(@available(macOS 11.0,iOS 14.0,tvOS 14.0,*)) {
-        if(![device supportsFamily:MTLGPUFamilyApple1])return nil;
-        size_t w=CGImageGetWidth(image),h=CGImageGetHeight(image);
-        if(!w || !h || w>4096 || h>4096 || CGImageGetBitsPerComponent(image)!=8)return nil;
-        CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        if(!space)return nil;
-        CGContextRef context=CGBitmapContextCreate(NULL,w,h,8,w*4,space,
-                            (CGBitmapInfo)kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
-        CGColorSpaceRelease(space);
-        if(!context)return nil;
-        CGContextSetBlendMode(context,kCGBlendModeCopy);
-        CGContextDrawImage(context,CGRectMake(0,0,w,h),image);
-        uint8_t *pixels=CGBitmapContextGetData(context);
-        for(size_t i=0;i<w*h;++i) {
-            if(pixels[4*i+2] || pixels[4*i+3]!=255) {
-                CGContextRelease(context);
-                return nil;
-            }
-            pixels[2*i]=pixels[4*i];
-            pixels[2*i+1]=pixels[4*i+1];
-        }
-        // Match SceneKit's sRGB conversion, row order and complete mip chain.
-        MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG8Unorm_sRGB
-                                                                                    width:w height:h mipmapped:YES];
-        desc.storageMode=MTLStorageModeShared;
-        desc.usage=MTLTextureUsageShaderRead;
-        id<MTLTexture> texture=[device newTextureWithDescriptor:desc];
-        [texture replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels bytesPerRow:w*2];
-        CGContextRelease(context);
-        if(!texture)return nil;
-        texture.label=@"City land cover";
-        id<MTLCommandQueue> queue=[device newCommandQueue];
-        id<MTLCommandBuffer> commands=[queue commandBuffer];
-        id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
-        if(!blit)return nil;
-        [blit generateMipmapsForTexture:texture];
-        [blit endEncoding];
-        [commands commit];
-        [commands waitUntilCompleted];
-        if(commands.status==MTLCommandBufferStatusCompleted)return texture;
-    }
-    return nil;
-}
-
-static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTLDevice> device) {
-    if (HReviewSkip(HReviewCity)) return [LCCityPresentationResources new];
-    static char resourceKey;
-    @synchronized (city) {
-        LCCityPresentationResources *resources = objc_getAssociatedObject(city,&resourceKey);
-        if (resources && resources.coverDevice==device) return resources;
-        resources = [LCCityPresentationResources new];
-        NSURL *cover = [city.directory URLByAppendingPathComponent:@"landcover.png"];
-        resources.coverDevice=device;
-        @autoreleasepool {
-            CGImageRef image=LCCityImageAtURL(cover,0);
-            resources.landCover=CompactLandCover(image,device) ?: (__bridge id)image;
-            if(image)CGImageRelease(image);
-        }
-        if (!resources.landCover) {
-            NSLog(@"City resources: invalid image at %@",cover.path);
-            return nil;
-        }
-        NSURL *poster = [city.directory URLByAppendingPathComponent:@"shelter-posters.jpg"];
-        if ([NSFileManager.defaultManager fileExistsAtPath:poster.path]) {
-            CGImageRef image = LCCityImageAtURL(poster,0);
-            if (!image) {
-                NSLog(@"City resources: invalid image at %@",poster.path);
-                return nil;
-            }
-            CGImageRelease(image);
-        }
-        if (city.elevatedRail && !HReviewSkip(HReviewRail)) {
-            NSError *error;
-            resources.coach = [[LCRailCoach alloc] initWithRoots:city.roots error:&error];
-            if (!resources.coach) {
-                NSLog(@"City resources: %@",error);
-                return nil;
-            }
-        }
-        objc_setAssociatedObject(city,&resourceKey,resources,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        return resources;
-    }
-}
 
 static NSURL *CitySkyTile(HorizonSkyColors *colors) {
     NSURL *tile=nil;NSError *error=nil;
@@ -122,19 +26,23 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     return [LCPaint colorWithRed:rgb.x green:rgb.y blue:rgb.z alpha:1];
 }
 
-@interface LCNativePresentation : NSObject <HCityPresentation>
-- (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
+@interface LCNativePresentation : NSObject <HCityPresentation,LCCityMotionSource,WorldRenderer>
+- (instancetype)initWithCity:(LCCityMap *)city scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates;
 @end
 
 @implementation LCNativePresentation {
-    LCCityScenery *_scenery;
-    LCElevatedRail *_rail;
-    NSArray<LCCityGarage *> *_garages;
+    LCMetalCity *_metal;
+    LCMetalView _view;
+    LCMetalLights *_localLights;
+    MeshShadow *_actorShadows;
+    __weak SCNNode *_actorLightParent;
+    NSMutableArray<SCNNode *> *_actorLights;
+    uint8_t _actorLightKinds[LCMetalStreetLightLimit];
+    LCMetalLamp _headlights[LCMetalHeadlightCount];
+    LCSceneReference *_reference;
     SCNScene *_scene;
     SCNNode *_ambient,*_sun,*_fill;
-    HorizonTileSky *_tileSky;
-    LCStreetLighting *_streetLighting;
     LCPaint *_dayFog;
     simd_float3 _horizonRGB,_overcastHorizonRGB;
     LCDayState _day;
@@ -144,7 +52,7 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     LCCityMap *_city;
 }
 
-- (instancetype)initWithCity:(LCCityMap *)city resources:(LCCityPresentationResources *)resources scene:(SCNScene *)scene
+- (instancetype)initWithCity:(LCCityMap *)city scene:(SCNScene *)scene
                       parent:(SCNNode *)parent worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
     if (!(self = [super init])) return nil;
     _city = city;
@@ -163,63 +71,51 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     scene.background.contents=horizonColor;
     scene.fogColor=horizonColor;
     _dayFog=horizonColor;
-    if (HReviewSkip(HReviewCity) || HReviewSkip(HReviewSky)) {
-        SCNNode *sky=[SCNNode node];sky.name=@"Empty:sky";
-        [parent addChildNode:sky];
+    if (worldScene.supportsWorldPass) {
+        // Only actors, lights and the camera use the scene graph on this
+        // surface. The city owns no scene node, material or geometry here.
+        NSURL *pack=[city.directory URLByAppendingPathComponent:@"metal" isDirectory:YES];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:pack.path]) {
+            pack=[[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"city" isDirectory:YES]
+                  URLByAppendingPathComponent:city.directory.lastPathComponent isDirectory:YES];
+        }
+        if (![[NSFileManager defaultManager] fileExistsAtPath:[pack.path stringByAppendingPathComponent:@"world.bin"]]) {
+            NSLog(@"Missing Metal city at %@",pack.path);
+            return nil;
+        }
+        _metal=[[LCMetalCity alloc] initWithDevice:worldScene.device directory:pack.path city:city gates:gates];
+        MeshShadow *casters=_actorShadows=[[MeshShadow alloc] initWithDevice:worldScene.device library:_metal.library];
+        if (!_metal || !casters) return nil;
+        _localLights=[[LCMetalLights alloc] initWithCity:city];
+        _actorLightParent=parent;
+        __weak SCNNode *actors=parent;
+        _metal.actorShadows=^(id<MTLRenderCommandEncoder> encoder,simd_float4x4 light,id<MTLTexture> map,const LCMetalView *view) {
+            [casters encodeRoot:actors encoder:encoder light:light camera:view->eye map:map
+                        sunlight:view->sun.xyz*view->fog.w radius:view->shadowRadius];
+        };
+        scene.background.contents=nil;
+        worldScene.renderer=self;
     } else {
-        NSError *skyError=nil;
-        _tileSky=[[HorizonTileSky alloc] initWithDevice:MTLCreateSystemDefaultDevice() tileURL:tile shaderURL:HorizonTileSkyShaderURL() error:&skyError];
-        if (!_tileSky) { NSLog(@"City sky: %@",skyError.localizedDescription);return nil; }
-        [_tileSky setClearHorizon:_horizonRGB overcastHorizon:_overcastHorizonRGB];
-        [parent addChildNode:_tileSky.node];
-    }
-    // Clear daytime: the photo-backed skyline LOD takes over at 155–180 m.
-    // Keep that architecture readable rather than making it opaque haze. Fully
-    // converge to the horizon before the nearest absent 100 m streaming cell
-    // (sqrt(29)*100 ≈ 538 m from an eye anywhere inside the central tile).
-    // One stable world-space range for walking, driving and looking around.
-    scene.fogStartDistance = 115;
-    scene.fogEndDistance = 525;
-    scene.fogDensityExponent = 2.4;
-    _scenery = [[LCCityScenery alloc] initWithCity:city landCover:resources.landCover garages:city.garages device:worldScene.device];
-    worldScene.renderer = _scenery;
-    if (HReviewSkip(HReviewCity) || HReviewSkip(HReviewHouses)) {
-        for (NSUInteger i=0;i<MIN(city.garages.count,gates.count);++i) {
-            SCNNode *bay=[SCNNode node];bay.name=@"Empty:garage";
-            [parent addChildNode:bay];
-        }
-    }
-    if (city.elevatedRail && (HReviewSkip(HReviewCity) || HReviewSkip(HReviewRail))) {
-        SCNNode *rail=[SCNNode node];rail.name=@"Empty:rail";
-        [parent addChildNode:rail];
-    }
-    if (!HReviewSkip(HReviewCity)) {
-        SCNMaterial *letter = HReviewSkip(HReviewHouses) ? nil : LCParkingLetter(_scenery.palette[LCMeshLetters]);
-        NSUInteger count = HReviewSkip(HReviewHouses) ? 0 : MIN(city.garages.count,gates.count);
-        NSMutableArray *garages = [NSMutableArray arrayWithCapacity:count];
-        for (NSUInteger i=0;i<count;++i) {
-            LCCityGarage *garage = [[LCCityGarage alloc] initWithBay:city.garages[i] gate:gates[i] parkingLetter:letter];
-            [parent addChildNode:garage.root];
-            [garages addObject:garage];
-        }
-        _garages = garages;
-        if (city.elevatedRail && !HReviewSkip(HReviewRail)) {
-            _rail = [[LCElevatedRail alloc] initWithSurvey:city.elevatedRail roots:city.roots palette:_scenery.palette art:resources.coach device:worldScene.device];
-            [_scenery.vehicleOcclusion shadeRail:_rail.covers];
-            [parent addChildNode:_rail.root];
-        }
+#ifdef HARBOR_NATIVE_REVIEW
+        _reference=[[LCSceneReference alloc] initWithCity:city parent:parent scene:scene
+             worldScene:worldScene gates:gates tile:tile horizon:_horizonRGB overcast:_overcastHorizonRGB];
+        if (!_reference) return nil;
+#else
+        NSLog(@"City gameplay requires the Metal world pass");
+        return nil;
+#endif
     }
     _ambient=CityLight(parent,SCNLightTypeAmbient,0xa3adb8,700);
     _ambient.name=@"CityMap:sky-ambient";
     SCNNode *sun = _sun=CityLight(parent,SCNLightTypeDirectional,0xfff7e6,1040);
     sun.name=@"CityMap:sun";
     sun.light.categoryBitMask &= ~RenderCategoryBackground;
-    sun.light.castsShadow = YES;
+    sun.light.castsShadow = !_metal;
     // One continuous receiver volume: with separate SceneKit cascades a lamp
     // shaft can vanish from the sidewalk shadow while its housing still casts.
     // One 1536² map retains the full 84m range; the original two-location
     // lamp contrast gate passes at independent morning/noon/afternoon angles.
-    BOOL compact=LCCompactView(_scenery.viewDistance);
+    BOOL compact=LCCompactView(self.viewDistance);
     CGFloat shadowSide=compact?768:1536;
     sun.light.shadowMapSize = CGSizeMake(shadowSide,shadowSide);
     sun.light.shadowSampleCount = 8;
@@ -232,9 +128,18 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     fill.light.castsShadow = NO;
     fill.eulerAngles = SCNVector3Make(-.35,.9,0);
     // CityMap owns the same clock used by ambient gameplay.
-    if (!HReviewSkip(HReviewCity) && !HReviewSkip(HReviewProps)) _streetLighting=[[LCStreetLighting alloc] initWithCity:city parent:parent props:_scenery.streetProps];
     [self updateClock:0 initial:YES];
     return self;
+}
+
+static simd_float4 LinearColor(LCPaint *color,float intensity) {
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
+    CGColorRef linear=CGColorCreateCopyByMatchingToColorSpace(space,kCGRenderingIntentDefault,color.CGColor,NULL);
+    CGColorSpaceRelease(space);
+    const CGFloat *rgb=CGColorGetComponents(linear);
+    simd_float4 c={rgb[0]*intensity,rgb[1]*intensity,rgb[2]*intensity,rgb[3]};
+    CGColorRelease(linear);
+    return c;
 }
 
 - (void)updateClock:(float)time initial:(BOOL)initial {
@@ -244,20 +149,19 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     LCDayState requested=LCCityWeatherDayState(baseline,desired);
     // One resident tile and a typed grade: no pending asynchronous image
     // replacement, so fog, lighting and sky always use this same weather.
-    [_tileSky setColorScale:requested.sky.scale horizonLift:requested.sky.horizonLift cloudCover:desired.clouds];
     if(!initial&&fabsf(hour-_day.hour)<.001f&&LCWeatherDelta(desired,_weather)==0&&
        simd_distance_squared(requested.sky.scale,_actualSky.scale)<1e-8f&&
        simd_distance_squared(requested.sky.horizonLift,_actualSky.horizonLift)<1e-8f)return;
     BOOL weatherChanged=initial||LCWeatherDelta(desired,_weather)>0;
     _weather=desired;_actualSky=requested.sky;
     _day=LCCityWeatherDayState(baseline,_weather);
-    float ratio=_scenery.viewDistance/525.f;
+    float ratio=self.viewDistance/525.f;
     _day.fogStart*=ratio;
     _day.fogEnd*=ratio;
     _ambient.light.intensity=_day.ambient;_ambient.light.color=ClockColor(_day.ambientColor);
     _sun.light.intensity=_day.sun;_sun.light.color=ClockColor(_day.sunColor);
     _sun.eulerAngles=SCNVector3Make(_day.sunPitch,_day.sunYaw,0);
-    _sun.light.castsShadow=_day.sun>2;
+    _sun.light.castsShadow=!_metal && _day.sun>2;
     LCWeatherFactors f=LCWeatherFactorsAt(_weather,1-baseline.street);
     BOOL clear=_weather.clouds==0&&_weather.haze==0;
     if(weatherChanged){
@@ -270,19 +174,126 @@ static LCPaint *ClockColor(simd_float3 rgb) {
     simd_float3 horizon=simd_mix(_horizonRGB,_overcastHorizonRGB,_weather.clouds);
     _scene.fogColor=original?_dayFog:ClockColor(LCGradeSkyColor(requested.sky,horizon,1));
     _scene.fogStartDistance=_day.fogStart;_scene.fogEndDistance=_day.fogEnd;_scene.fogDensityExponent=_day.fogExponent;
-    [_scenery.signals setFogStart:_day.fogStart end:_day.fogEnd exponent:_day.fogExponent];
-    [_scenery updateNight:_day.street reflection:_day.reflection windows:_day.windows];
+    if (_metal) {
+        _view.ambient=LinearColor(_ambient.light.color,_day.ambient*.001f);
+        _view.sun=LinearColor(_sun.light.color,_day.sun*.001f);
+        _view.fill=LinearColor(_fill.light.color,_day.fill*.001f);
+        _view.sunWorld=_sun.simdWorldTransform;
+        _view.fillDirection=simd_make_float4(-_fill.simdWorldFront,0);
+        _view.fogColor=LinearColor(_scene.fogColor,1);
+        _view.fog=(simd_float4){_day.fogStart,_day.fogEnd,_day.fogExponent,
+                                _day.sun>2 ? (clear ? .95f : f.shadowOpacity) : 0};
+        _view.night=_day.street; _view.windows=_day.windows; _view.reflection=_day.reflection;
+        _view.shadowDistance=_sun.light.maximumShadowDistance;
+        _view.shadowRadius=f.shadowRadius;
+        _view.viewDistance=self.viewDistance;
+        _view.sky[0]=simd_make_float4(requested.sky.scale,_weather.clouds);
+        _view.sky[1]=simd_make_float4(requested.sky.horizonLift,0);
+        _view.sky[2]=simd_make_float4(_horizonRGB,0);
+        _view.sky[3]=simd_make_float4(_overcastHorizonRGB,0);
+        return;
+    }
+    [_reference updateDay:_day clouds:desired.clouds];
 }
 
 - (float)nightLighting { return _day.street; }
-- (float)viewDistance { return _scenery.viewDistance; }
+- (float)viewDistance { return LCCityViewDistance(); }
 
-- (simd_float3)shadowDirection {
-    return _sun.light.castsShadow ? _sun.simdWorldFront : (simd_float3){0};
+- (SCNNode *)node { return nil; }
+
+- (void)setHeadlightSockets:(const simd_float3 *)points direction:(simd_float3)direction strength:(float)strength {
+    if (!_metal) return;
+    _Static_assert((int)HCityHeadlightCount==(int)LCMetalHeadlightCount,"headlight sockets");
+    if (!points || strength<.005f) {
+        _headlights[0].intensity=0;
+        return;
+    }
+    for (NSUInteger i=0;i<LCMetalHeadlightCount;++i)
+        _headlights[i]=(LCMetalLamp){points[i],direction,850.f*strength,LCMetalLampHeadlight};
 }
 
+- (void)updateActorLights:(const LCMetalLampList *)list {
+    if (!_actorLights && list->count) _actorLights=[NSMutableArray arrayWithCapacity:LCMetalStreetLightLimit];
+    while (_actorLights.count<list->count) {
+        SCNNode *node=SCNNode.node;
+        node.name=@"CityMap:actor-local-light";
+        node.light=SCNLight.light;
+        node.light.castsShadow=NO;
+        node.light.categoryBitMask &= ~RenderCategoryBackground;
+        [_actorLightParent addChildNode:node];
+        [_actorLights addObject:node];
+    }
+    for (NSUInteger i=0;i<_actorLights.count;++i) {
+        SCNNode *node=_actorLights[i];
+        node.hidden=i>=list->count;
+        if (node.hidden) continue;
+        LCMetalLamp lamp=list->lamps[i];
+        if (_actorLightKinds[i]!=lamp.kind+1) {
+            _actorLightKinds[i]=lamp.kind+1;
+            LCMetalLampStyle style=LCMetalStyleForLamp(lamp.kind);
+            simd_float3 c=style.color;
+            SCNLight *light=node.light;
+            light.type=style.outer>0 ? SCNLightTypeSpot : SCNLightTypeOmni;
+            light.color=[LCPaint colorWithRed:c.x green:c.y blue:c.z alpha:1];
+            light.attenuationStartDistance=style.start;
+            light.attenuationEndDistance=style.end;
+            light.attenuationFalloffExponent=style.exponent;
+            if (style.outer>0) {
+                light.spotInnerAngle=style.inner;
+                light.spotOuterAngle=style.outer;
+            }
+        }
+        node.simdWorldPosition=lamp.point;
+        if (lamp.kind==LCMetalLampSpot)
+            node.simdWorldOrientation=simd_quaternion((simd_float3){0,0,-1},-lamp.direction);
+        node.light.intensity=lamp.intensity;
+    }
+}
+
+- (void)encodeWorld:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass camera:(SCNNode *)camera {
+    SCNCamera *lens=camera.camera;
+    id<MTLTexture> output=pass.colorAttachments[0].texture;
+    float aspect=(float)output.width/output.height;
+    float half=tanf((float)lens.fieldOfView*((float)M_PI/360));
+    float y=lens.projectionDirection==SCNCameraProjectionDirectionVertical ? half : half/aspect;
+    float z=lens.zNear,f=lens.zFar;
+    _view.projection=(simd_float4x4){.columns={{1/(y*aspect),0,0,0},{0,1/y,0,0},
+        {0,0,z/(f-z),-1},{0,0,z*f/(f-z),0}}};
+    _view.eye=camera.simdWorldTransform;
+    [_localLights updateEye:_view.eye.columns[3].xyz time:_view.clock strength:_view.night lamps:&_view.lamps];
+    [self updateActorLights:&_view.lamps];
+    if (_actorLights.count) [SCNTransaction flush];
+    if (_headlights[0].intensity>0) {
+        for (NSUInteger i=0;i<LCMetalHeadlightCount;++i) _view.lamps.lamps[_view.lamps.count++]=_headlights[i];
+    }
+    [_metal render:commands pass:pass view:_view];
+}
+
+- (double)prepassGPUTime { return _metal.visibilityGPUTime; }
+
+- (NSDictionary *)metalGeometryStats {
+    RCPStats s=_metal.stats;
+    return @{@"vertices":@(s.vertices),@"indices":@(s.indices),@"geometry":@(s.geometry),
+             @"heap":@(s.heaps),@"textures":@(s.textures),@"shadow":@(s.shadow),
+             @"draws":@(s.drawCalls),@"shadowDraws":@(s.shadowCalls),@"triangles":@(s.colorTriangles),
+             @"shadowTriangles":@(s.shadowTriangles),@"terrain":@(s.terrain),@"detail":@(s.detail),
+             @"actorShadowDraws":@(_actorShadows.drawCalls),@"actorShadowTriangles":@(_actorShadows.triangles),
+             @"vertexCount":@(s.vertexCount),@"indexCount":@(s.indexCount),@"colorTables":@(s.colorTables),
+             @"targets":@(s.targets),@"textureCount":@(s.textureCount),@"programs":@(s.programs),
+             @"drawList":@(s.drawList),@"uniforms":@(s.uniforms),@"worldIndex":@(s.indexFile)};
+}
+
+- (simd_float3)shadowDirection {
+    return _day.sun>2 ? _sun.simdWorldFront : (simd_float3){0};
+}
+
+- (LCElevatedRail *)motionRail { return _reference.motionRail; }
+- (NSArray<LCCityGarage *> *)motionGarages { return _reference.motionGarages; }
+
 - (simd_float3)fitCamera:(simd_float3)focus boom:(simd_float3)boom {
-    return _rail ? [_rail.cameraClearance fit:focus boom:boom] : boom;
+    if (_metal) return [_metal fitCamera:focus boom:boom];
+    LCRailClearance *clearance=_reference.motionRail.cameraClearance;
+    return clearance ? [clearance fit:focus boom:boom] : boom;
 }
 
 - (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time vehicles:(NSArray<NSValue *> *)vehicles {
@@ -292,17 +303,18 @@ static LCPaint *ClockColor(simd_float3 rgb) {
         HShadow shadow = HShadowValue(vehicles[i]);
         pans[i] = (LCShadePan){shadow.pose,shadow.center,shadow.extent};
     }
-    [_scenery.vehicleOcclusion update:data];
-    [_tileSky trackCamera:camera];
-    simd_float3 eye = camera.simdPosition;
+    [self updateCamera:camera viewport:size time:time floorPans:data];
+}
+
+- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time floorPans:(NSData *)data {
+    if (_metal) {
+        _view.clock=time;
+        [_metal updateVehiclePans:data];
+        [self updateClock:time initial:NO];
+        return;
+    }
     [self updateClock:time initial:NO];
-    [_streetLighting updateEye:eye time:time strength:_day.street];
-    for (LCCityGarage *garage in _garages) [garage updateEye:eye];
-    [_rail update:time eye:eye.xz];
-    [_scenery updateSignals:time];
-    // A validated city can move from a staging scene to the display scene.
-    // Tick this presentation's provider, not the attachment used at init.
-    [_scenery updateForCamera:camera viewport:size time:time];
+    [_reference updateCamera:camera viewport:size time:time pans:data street:_day.street];
 }
 @end
 
@@ -386,8 +398,6 @@ BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^draw)(
 id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNNode *parent,
                                              WorldScene *worldScene,NSArray *gates) {
     LCCityMap *city = (LCCityMap *)map;
-    LCCityPresentationResources *resources = PresentationResources(city,worldScene.device);
-    if (!resources) return nil;
-    return [[LCNativePresentation alloc] initWithCity:city resources:resources scene:scene
+    return [[LCNativePresentation alloc] initWithCity:city scene:scene
                                               parent:parent worldScene:worldScene gates:gates];
 }

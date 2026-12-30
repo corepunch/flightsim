@@ -3,9 +3,6 @@
 #import <Accelerate/Accelerate.h>
 #import "../../buildings/src/LCBuilding.h"
 
-enum { PanSide = 32 };
-static const float PanCell = 8, PanMargin = 1.1f, PanClearance = 1.3f;
-
 static NSString *OcclusionShader(NSString *base, NSString *rail) {
     NSString *arguments = rail ? @"texture2d<float> floorPans;\ntexture2d<float> railCover;" : @"texture2d<float> floorPans;";
     NSString *body = [NSString stringWithFormat:
@@ -34,35 +31,6 @@ static NSString *OcclusionShader(NSString *base, NSString *rail) {
 @"        %@\n"
 @"        _surface.ambient.rgb *= max(0.025,visibility);", rail ?: @""];
     return LCShaderExtension(base,@"#pragma arguments",arguments,body);
-}
-
-static NSData *PanGrid(NSData *poses) {
-    NSMutableData *data = [NSMutableData dataWithLength:(PanSide*PanSide/4)*sizeof(simd_float4)];
-    const LCShadePan *pan = poses.bytes;
-    for (NSUInteger i=0;i<poses.length/sizeof(*pan);++i,++pan) {
-        simd_float4x4 pose = pan->pose;
-        simd_float4 center = simd_mul(pose,(simd_float4){pan->center.x,pan->center.y,pan->center.z,1});
-        simd_float2 reach = pan->extent+PanMargin;
-        simd_float4 radius = simd_abs(pose.columns[0])*reach.x+simd_abs(pose.columns[2])*reach.y+
-                             simd_abs(pose.columns[1])*PanClearance;
-        simd_float4 low = LCFloor4((center-radius)/PanCell), high = LCFloor4((center+radius)/PanCell);
-        simd_float4x4 local = simd_inverse(pose);
-        local.columns[3] -= (simd_float4){pan->center.x,pan->center.y,pan->center.z,0};
-        local.columns[0].w = pan->extent.x;
-        local.columns[2].w = pan->extent.y;
-        for (int z=low.z;z<=high.z;++z) {
-            for (int x=low.x;x<=high.x;++x) {
-                unsigned bucket = (z & (PanSide-1))*PanSide+(x & (PanSide-1));
-                float *heads = data.mutableBytes;
-                local.columns[1].w = heads[bucket];
-                heads[bucket] = data.length/sizeof(simd_float4);
-                [data appendBytes:&local length:sizeof(local)];
-            }
-        }
-    }
-    NSUInteger rowBytes = PanSide*sizeof(simd_float4);
-    data.length = (data.length+rowBytes-1)/rowBytes*rowBytes;
-    return data;
 }
 
 static simd_float2 CoverExtent(LCRailCover cover) {
@@ -174,15 +142,10 @@ static id<MTLTexture> RailShade(NSData *covers,id<MTLDevice> device,simd_float2 
 }
 
 - (void)update:(NSData *)poses {
-    NSData *data = PanGrid(poses);
+    NSData *data = LCBuildFloorPanGrid(poses);
     if ([data isEqual:_previous]) return;
-    NSUInteger rowBytes = PanSide*sizeof(simd_float4), height = data.length/rowBytes;
-    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
-                                                                                            width:PanSide height:height mipmapped:NO];
-    descriptor.usage = MTLTextureUsageShaderRead;
-    id<MTLTexture> texture = [_device newTextureWithDescriptor:descriptor];
+    id<MTLTexture> texture = LCNewFloorPanTexture(_device,data);
     if (!texture) return;
-    [texture replaceRegion:MTLRegionMake2D(0,0,PanSide,height) mipmapLevel:0 withBytes:data.bytes bytesPerRow:rowBytes];
     SCNMaterialProperty *map = [SCNMaterialProperty materialPropertyWithContents:texture];
     for (SCNMaterial *surface in _receivers) [surface setValue:map forKey:@"floorPans"];
     _panMap=map;

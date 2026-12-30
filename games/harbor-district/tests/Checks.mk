@@ -41,23 +41,44 @@ first-frame-memory:
 
 # Keep the historical scene-overlay measurement independently reproducible.
 display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
-.PHONY: first-display-memory first-compact-display-memory display-cycle-memory actor-memory
-actor-memory:
-	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
-	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/ActorStudy/Optimized startup_release=1 empty_models=1 prepare-public-interior-review
-	@python3 -B $(tests)/actor_memory.py --review $(root)/ActorStudy/Optimized/Reviews/GrandMeridianReview/review \
-	    --map "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" --hud "$(display_resources)/shaders/TriangleHUD.metallib" \
-	    --output $(root)/ActorStudy/results/game --rounds $(or $(actor_rounds),4)
+.PHONY: first-display-memory first-compact-display-memory display-cycle-memory actor-memory actor-comparison actor-frames display-interior-memory
+display_map = $(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)
+display_hud = $(display_resources)/shaders/TriangleHUD.metallib
+display_review = $(display_root)/Reviews/GrandMeridianReview
+# Link the game pack once. Frame readback is opt-in and never shares a
+# process with a cost sample. The reference keeps its original depth target.
+define prepare_display
+	@test -s "$(display_hud)" && test -s "$(display_resources)/city/$(notdir $(display_map))/City.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
+	@$(MAKE) -f $(tests)/Checks.mk root=$(display_root) startup_release=1 empty_models=$(empty_models) prepare-public-interior-review
+	@ln -shfn "$(display_resources)/city" "$(display_review)/city"
+endef
+actor-memory actor-comparison actor-frames: display_root = $(root)/ActorStudy/Optimized
+actor-memory actor-comparison actor-frames: empty_models = 1
+actor-memory actor-comparison:
+	$(prepare_display)
+	@python3 -B $(tests)/actor_memory.py --review $(display_review)/review \
+	    --map "$(display_map)" --hud "$(display_hud)" --output $(root)/ActorStudy/results/game \
+	    --rounds $(or $(actor_rounds),4) $(if $(filter actor-comparison,$@),--compare)
+actor-frames:
+	$(prepare_display)
+	@for arm in scene metal; do \
+	    HARBOR_FIXED_HOUR=$(or $(hour),12) HARBOR_FIXED_WEATHER=$(or $(weather),clear) \
+	    HARBOR_DISPLAY_REFERENCE=$$([ "$$arm" = scene ] && echo 1 || echo 0) HARBOR_DISPLAY_LIBRARY="$(display_hud)" \
+	    $(display_review)/review "$(display_map)" $(root)/ActorStudy/frames/$$arm --actor-frames || exit 1; \
+	done
+	@python3 -B $(tests)/actor_frames.py $(root)/ActorStudy/frames/scene $(root)/ActorStudy/frames/metal \
+	    $(root)/ActorStudy/frames/comparison.json
 
 first-compact-display-memory:
 	@CITY_VIEW_METRES=100 $(MAKE) -f $(tests)/Checks.mk root=$(root) first-display-memory
 first-display-memory: display_run = $(root)/DisplayStartup --startup-display
 display-cycle-memory: display_run = $(root)/DisplayCycle --display-cycle
-first-display-memory display-cycle-memory:
-	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
-	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/Optimized startup_release=1 prepare-public-interior-review
-	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_resources)/shaders/TriangleHUD.metallib" \
-	    $(root)/Optimized/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(display_run)
+display-interior-memory: display_run = $(root)/DisplayInterior --resident-display
+first-display-memory display-cycle-memory display-interior-memory: display_root = $(root)/Optimized
+first-display-memory display-cycle-memory display-interior-memory:
+	$(prepare_display)
+	@HARBOR_FIXED_HOUR=12 HARBOR_DISPLAY_LIBRARY="$(display_hud)" \
+	    $(display_review)/review "$(display_map)" $(display_run)
 
 grand-meridian-review: prepare-public-interior-review
 	@HARBOR_FIXED_HOUR=12 HARBOR_REVIEW_INTERIOR=grand-meridian $(root)/Reviews/GrandMeridianReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/GrandMeridian
@@ -219,7 +240,7 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m plugins/city/native/CityPresentation.m,$<),-DHARBOR_NATIVE_REVIEW=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
@@ -258,6 +279,25 @@ chart-triangles: $(build)/chart-triangles
 $(build)/chart-triangles: $(call objects,$(city)/tests/ChartTrianglesReview.m $(city)/native/CityChartTriangles.m)
 	@clang $(frameworks) $^ -o $@
 -include $(build)/$(city)/tests/ChartTrianglesReview.d
+
+.PHONY: metal-motion metal-signals
+metal-motion: $(build)/metal-motion
+	@$<
+metal-signals: $(build)/metal-signals
+	@$<
+
+metal_motion_review := $(call objects,$(addprefix $(city)/,tests/MetalMotionReview.m metal/LCMotion.m metal/LCTransit.m tools/metal/LCCookMotion.m src/RailWalkway.m \
+    render/CityMaterials.m render/CityRender.m render/CityView.m render/ElevatedRailRenderer.m render/GarageRenderer.m render/NightWindowMasks.m \
+    render/RailFinish.m render/RailInstances.m render/RailStationArt.m render/RailSteelwork.m \
+    render/StreetBlockRenderer.m) plugins/mesh/MeshPickableAttributes.m)
+metal_signal_review := $(call objects,$(addprefix $(city)/,tests/MetalSignalReview.m metal/LCSignals.m src/CityRoutes.m src/CityPointPath.m src/CityNavigation.m))
+-include $(metal_motion_review:.o=.d) $(metal_signal_review:.o=.d)
+
+$(build)/metal-motion: $(metal_motion_review) $(build)/libLibertyBuildings.a
+	@clang $(frameworks) $^ -o $@
+
+$(build)/metal-signals: $(metal_signal_review)
+	@clang -framework Foundation $^ -o $@
 
 # City survey ownership is checked with independent real native clients and
 # temporary alternate package roots, without a presenting renderer.

@@ -1,6 +1,7 @@
 #import "DesktopFinalSurface.h"
 #if TARGET_OS_OSX
 #import "FinalHUD.h"
+#import "../world/World.h"
 #import <QuartzCore/QuartzCore.h>
 
 @implementation DesktopFinalSurface {
@@ -50,7 +51,7 @@
     if (_hud && !_offscreenHUD) hud=[_composer prepareDrawable:output];
     world.colorAttachments[0].storeAction=MTLStoreActionStore;
     world.depthAttachment.storeAction=MTLStoreActionDontCare;
-    [_worldRenderer renderAtTime:time viewport:bounds commandBuffer:cb passDescriptor:world];
+    [_worldScene renderAtTime:time renderer:_worldRenderer bounds:bounds commands:cb pass:world];
     if (_triangles && ![_triangles encodeHUD:_polygonHUD buffer:cb output:output]) {
         NSLog(@"Failed to encode triangle HUD");
     }

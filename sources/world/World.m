@@ -41,7 +41,75 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
     if (_renderer == renderer) return;
     [_renderer.node removeFromParentNode];
     _renderer = renderer;
-    if (renderer) [_parent addChildNode:renderer.node];
+    if (renderer.node) [_parent addChildNode:renderer.node];
+}
+- (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
+              bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
+                pass:(MTLRenderPassDescriptor *)pass {
+    if ([_renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) {
+        NSAssert(_supportsWorldPass && renderer.usesReverseZ,@"A native world requires a reverse-Z display");
+        NSAssert(pass.depthAttachment.texture.storageMode!=MTLStorageModeMemoryless,@"Depth must survive into the actor pass");
+        MTLRenderPassDescriptor *world=[pass copy];
+        world.colorAttachments[0].loadAction=MTLLoadActionClear;
+        world.colorAttachments[0].storeAction=MTLStoreActionStore;
+        world.depthAttachment.loadAction=MTLLoadActionClear;
+        world.depthAttachment.storeAction=MTLStoreActionStore;
+        [_renderer encodeWorld:commands pass:world camera:renderer.pointOfView];
+        pass=[pass copy];
+        pass.colorAttachments[0].loadAction=MTLLoadActionLoad;
+        pass.depthAttachment.loadAction=MTLLoadActionLoad;
+    }
+    [renderer renderAtTime:time viewport:bounds commandBuffer:commands passDescriptor:pass];
+}
+- (CGImageRef)newWorldImageAtTime:(NSTimeInterval)time scene:(SCNScene *)scene
+                           camera:(SCNNode *)camera size:(CGSize)size {
+    // A native world is absent from SCNRenderer.snapshot. Render four
+    // subpixels per photo pixel and let Metal filter the linear colors
+    // into the first sRGB mip. The ordinary drawable remains single-sample.
+    if (!_supportsWorldPass || !_device || !camera.camera || !scene ||
+        ![_renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) return NULL;
+    if (!(size.width>=1 && size.height>=1 && size.width<=8192 && size.height<=8192)) return NULL;
+    NSUInteger w=(NSUInteger)size.width,h=(NSUInteger)size.height,row=(w*4+255)&~(NSUInteger)255;
+    SCNRenderer *actors=[SCNRenderer rendererWithDevice:_device options:nil];
+    actors.scene=scene;actors.pointOfView=camera;actors.usesReverseZ=YES;
+    id<MTLCommandBuffer> commands=[(_commandQueue ?: actors.commandQueue) commandBuffer];
+    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
+                                                                          width:w*2 height:h*2 mipmapped:NO];
+    d.storageMode=MTLStorageModePrivate;
+    d.usage=MTLTextureUsageRenderTarget|MTLTextureUsageShaderRead;
+    d.mipmapLevelCount=2;
+    id<MTLTexture> color=[_device newTextureWithDescriptor:d];
+    d.pixelFormat=MTLPixelFormatDepth32Float;
+    d.usage=MTLTextureUsageRenderTarget;
+    d.mipmapLevelCount=1;
+    id<MTLTexture> depth=[_device newTextureWithDescriptor:d];
+    id<MTLBuffer> pixels=[_device newBufferWithLength:row*h options:MTLResourceStorageModeShared];
+    if (!actors || !commands || !color || !depth || !pixels) return NULL;
+    MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
+    pass.colorAttachments[0].texture=color;
+    pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+    pass.depthAttachment.texture=depth;
+    pass.depthAttachment.clearDepth=0;
+    [self renderAtTime:time renderer:actors bounds:CGRectMake(0,0,w*2,h*2) commands:commands pass:pass];
+    id<MTLBlitCommandEncoder> blit=[commands blitCommandEncoder];
+    if (!blit) return NULL;
+    [blit generateMipmapsForTexture:color];
+    [blit copyFromTexture:color sourceSlice:0 sourceLevel:1 sourceOrigin:MTLOriginMake(0,0,0)
+               sourceSize:MTLSizeMake(w,h,1) toBuffer:pixels destinationOffset:0
+    destinationBytesPerRow:row destinationBytesPerImage:row*h];
+    [blit endEncoding];
+    [commands commit];
+    [commands waitUntilCompleted];
+    if (commands.status!=MTLCommandBufferStatusCompleted) return NULL;
+    NSData *data=[[NSData alloc] initWithBytesNoCopy:pixels.contents length:pixels.length
+        deallocator:^(void *bytes,NSUInteger length){ (void)pixels; }];
+    CGDataProviderRef provider=CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGImageRef image=CGImageCreate(w,h,8,32,row,space,kCGBitmapByteOrder32Little|kCGImageAlphaNoneSkipFirst,
+                                   provider,NULL,false,kCGRenderingIntentDefault);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    return image;
 }
 - (BOOL)takeRendererFrom:(WorldScene *)staging {
     if (!staging || staging == self || !staging.renderer) return NO;

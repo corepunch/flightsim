@@ -12,19 +12,6 @@ static MTLSamplerAddressMode Address(SCNWrapMode wrap) {
     }
 }
 
-simd_float4 RCColor(id value,simd_float4 fallback) {
-    if (![value isKindOfClass:NSColor.class]) return fallback;
-    static NSColorSpace *linear;
-    static dispatch_once_t once;
-    dispatch_once(&once,^{
-        CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
-        linear=[[NSColorSpace alloc] initWithCGColorSpace:space];
-        CGColorSpaceRelease(space);
-    });
-    NSColor *c=[value colorUsingColorSpace:linear];
-    return (simd_float4){c.redComponent,c.greenComponent,c.blueComponent,c.alphaComponent};
-}
-
 static simd_float4 Argument(id value) {
     if ([value isKindOfClass:NSNumber.class]) return (simd_float4){[value floatValue],0,0,0};
     if ([value isKindOfClass:NSValue.class]) {

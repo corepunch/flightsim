@@ -170,7 +170,7 @@ static void AddSegmentBarrier(NSMutableSet *result, simd_float2 p, float radius,
 @implementation LCSignalWire
 @end
 
-typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float time; } WindowHit;
+typedef struct { simd_float2 along; LCFacadeRect pane; simd_float3 point; float time; LCWindowOwner owner; } WindowHit;
 
 @interface LCCityMap (WalkingContact)
 - (BOOL)blocks:(simd_float2)p radius:(float)radius altitude:(float)altitude travelHeight:(NSNumber *)height onWalkway:(LCRailWalkway *)walkway;
@@ -1565,7 +1565,9 @@ static NSString *TransitSite(float x,float z) {
     NSValue *targetPane = nil;
     WindowHit hit = {0};
     for (NSNumber *key in [self facadeCellsNear:origin radius:reach]) {
-        for (LCRegionalBuilding *plan in [_architecture residentPlansForKey:key.integerValue error:NULL]) {
+        NSArray *plans=[_architecture residentPlansForKey:key.integerValue error:NULL];
+        for (NSUInteger iPlan=0;iPlan<plans.count;++iPlan) {
+            LCRegionalBuilding *plan=plans[iPlan];
             if (!(height>plan.bottom && height<plan.top)) continue;
             for (LCBuildingWall *wall in plan.walls) {
                 if (!wall.runs.count) continue;
@@ -1590,7 +1592,7 @@ static NSString *TransitSite(float x,float z) {
                         !LCFacadeRectContains(pane[i],local-(simd_float2){slope*0.035f,0})) continue;
                     nearest = distance;
                     simd_float2 p = origin+direction*(distance+(inset-0.008f)/incidence);
-                    hit = (WindowHit){along,pane[i],{p.x,height,p.y},time};
+                    hit = (WindowHit){along,pane[i],{p.x,height,p.y},time,{key.unsignedIntValue,(uint32_t)iPlan}};
                     targetKey = key;
                     targetBay = LCWindowBayKey(bay,wall);
                     targetPane = LCFacadeRectKey(pane[i]);
@@ -1623,6 +1625,9 @@ static NSString *TransitSite(float x,float z) {
     }
 }
 - (NSInteger)windowHitCount { @synchronized (self) { return _hits.length/sizeof(WindowHit); } }
+- (LCWindowOwner)windowHitOwner:(NSInteger)index {
+    @synchronized (self) { return ((const WindowHit *)_hits.bytes)[index].owner; }
+}
 - (simd_float3)windowHitPoint:(NSInteger)index {
     @synchronized (self) { return ((const WindowHit *)_hits.bytes)[index].point; }
 }

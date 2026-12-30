@@ -6,6 +6,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Indices in the same survey cell and resident plan array used for rendering.
+typedef struct { uint32_t cell,building; } LCWindowOwner;
+
 // File kinds are validated as uint32_t before narrowing. Render variants
 // come from a single byte. Preserve -1 for an unspecified bench finish.
 typedef NS_ENUM(uint8_t, LCFixtureKind) {
@@ -83,6 +86,7 @@ NSDictionary * _Nullable LCRailStationAccess(NSDictionary *station,float height)
 - (nullable LCBuildingDamage *)damageForKey:(NSInteger)key;
 - (nullable LCMesh *)debrisAt:(float)time;
 @property(nonatomic, readonly) NSInteger windowHitCount;
+- (LCWindowOwner)windowHitOwner:(NSInteger)index;
 - (simd_float3)windowHitPoint:(NSInteger)index;
 - (float)windowHitTime:(NSInteger)index;
 @end

@@ -1,6 +1,7 @@
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalCharacterMotion.h"
 #import "SkeletalCompactInfluence.h"
+#import "../mesh/Mesh.h"
 #import <Metal/Metal.h>
 #import <TargetConditionals.h>
 
@@ -381,7 +382,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
 @property(nonatomic,readonly) double height;
 @property(nonatomic,readonly,nullable) NSString *motionSet;
 @property(nonatomic,readonly) SkeletalOffsetSkin *skin;
-@property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
+@property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements, *opaqueTriangles;
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images;
@@ -414,6 +415,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     NSArray *rows = Array(doc[@"elements"]);
     if (!skin || !rows.count || rows.count > LocalElementLimit) return nil;
     NSMutableArray *elements = [NSMutableArray arrayWithCapacity:rows.count], *keys = [NSMutableArray array];
+    NSMutableArray *opaque = [NSMutableArray arrayWithCapacity:rows.count];
     uint8_t slots[LocalElementLimit], recipeFlags[LocalElementLimit];
     NSUInteger triangles = 0;
     NSMutableIndexSet *support = [NSMutableIndexSet indexSet];
@@ -451,6 +453,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
         SCNGeometryElement *element = [SCNGeometryElement geometryElementWithData:packed
             primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:count/3 bytesPerIndex:sizeof(uint16_t)];
         [elements addObject:element];
+        if (!(flags & LocalAlphaBlend)) [opaque addObject:element];
     }
     if (triangles != triangleCount) return nil;
     NSData *positions = nil, *normals = nil;
@@ -469,6 +472,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
         }
         _skin = skin;
         _elements = elements.copy;
+        _opaqueTriangles = opaque.count==elements.count ? _elements : opaque.copy;
         NSMutableArray *contents = [NSMutableArray arrayWithCapacity:keys.count];
         for (id diffuseKey in keys) [contents addObject:DiffuseContents(diffuseKey)];
         _diffuseByRecipe = contents.copy;
@@ -520,6 +524,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
             semantic:SCNGeometrySourceSemanticNormal vertexCount:_vertexCount dataOffset:3*sizeof(float) dataStride:SkinVertexStride],nil];
     [sources addObjectsFromArray:_staticSources];
     SCNGeometry *geometry = [SCNGeometry geometryWithSources:sources elements:_elements];
+    if (geometry) MeshSetSharedVertexBuffer(geometry, buffer, _vertexCount, SkinVertexStride, _opaqueTriangles);
     geometry.materials = materials;
     // GPU buffers have no initial CPU bounds. Cover limb reach, crouches and
     // vertical action tracks without querying the previous frame's vertices.

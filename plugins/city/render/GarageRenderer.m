@@ -188,8 +188,10 @@ typedef struct { simd_float3 center,size; __unsafe_unretained SCNMaterial *finis
     return self;
 }
 
+- (SCNNode *)shutterNode { return _shutter.node; }
+
 - (void)updateEye:(simd_float3)eye {
-    _root.hidden = simd_distance_squared(eye,_root.simdPosition)>220*220;
+    _root.hidden = !LCGarageVisible(eye,_root.simdPosition);
     if (_root.hidden || _lastLift==_gate.lift) return;
     _lastLift = _gate.lift;
     [_shutter setOpen:_lastLift];

@@ -3,6 +3,11 @@
 #import "../../buildings/scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
 
+#ifdef LC_METAL_COOK
+#import <objc/runtime.h>
+static char SignalBankKey;
+#endif
+
 typedef struct { simd_float3 center,right,normal; NSUInteger first; } SignalFace;
 
 static void SignalPlate(LCMeshBatch *batch,SignalFace face,NSInteger slot,const simd_float2 *points,int count,float depth) {
@@ -118,7 +123,12 @@ static simd_float4 LinearPaint(uint32_t rgb) {
 - (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent street:(NSArray<SCNMaterial *> *)street device:(id<MTLDevice>)device {
     if (!(self=[super init])) return nil;
     _banks=[NSMutableData data];
+#ifdef LC_METAL_COOK
+    // Export solid lens materials through the same cooker as the other paints.
+    id<MTLLibrary> library=nil;
+#else
     id<MTLLibrary> library=city.signals.count ? MeshSurfaceLibrary(device) : nil;
+#endif
     if (library) _pages=[NSMutableArray array];
     else if (city.signals.count) {
         _geometry=[NSMutableArray array];
@@ -135,7 +145,12 @@ static simd_float4 LinearPaint(uint32_t rgb) {
             if (!headsByStage[key]) headsByStage[key]=[NSMutableArray array];
             [headsByStage[key] addObject:head];
         }
-        for (NSNumber *key in headsByStage) {
+#ifdef LC_METAL_COOK
+        NSArray *stages=[headsByStage.allKeys sortedArrayUsingSelector:@selector(compare:)];
+#else
+        id<NSFastEnumeration> stages=headsByStage;
+#endif
+        for (NSNumber *key in stages) {
             NSInteger stage=key.integerValue;
             NSUInteger count=stage<0 ? 2 : 3;
             MeshSurfacePalette *page=self->_pages.lastObject;
@@ -155,6 +170,11 @@ static simd_float4 LinearPaint(uint32_t rgb) {
             LCMesh *mesh=batch.mesh;
             if (!mesh) continue;
             SCNNode *node=LCSceneMeshNodeWithIndexPool(mesh,palette,indices);
+#ifdef LC_METAL_COOK
+            node.name=@"CityMap:signal";
+            NSNumber *keyValue=@(((uint64_t)index<<8)|(uint8_t)(stage+1));
+            objc_setAssociatedObject(node,&SignalBankKey,keyValue,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+#endif
             SignalBank bank={.cycle=[city signalCycle:index],.stage=stage,.shown=-1,
                              .page=page ? self->_pages.count-1 : NSNotFound,.first=first};
             if (!page) {
@@ -201,4 +221,35 @@ static simd_float4 LinearPaint(uint32_t rgb) {
         if (_pages) [_pages[bank->page] setRows:rows range:NSMakeRange(bank->first,count)];
     }
 }
+
+#ifdef LC_METAL_COOK
+- (NSArray<SCNMaterial *> *)prepareForMetalCook {
+    const SignalBank *banks=_banks.bytes;
+    for (NSUInteger i=0;i<_geometry.count;i++) {
+        const SignalBank *bank=banks+i;
+        NSUInteger count=bank->stage<0 ? 2 : 3;
+        for (NSUInteger j=0;j<count;j++) {
+            LCSignalAspect lens=bank->stage<0 && j==1 ? LCSignalWalk : (LCSignalAspect)j;
+            [_geometry[i] replaceMaterialAtIndex:bank->group[j] withMaterial:_paint[lens]];
+        }
+    }
+    _banks=nil;
+    _geometry=nil;
+    return _paint[SignalUnlit] ? @[_paint[0],_paint[1],_paint[2],_paint[3],_paint[SignalUnlit]] : @[];
+}
+#endif
 @end
+
+#ifdef LC_METAL_COOK
+BOOL LCMetalCookSignalBank(SCNNode *node, uint32_t *junction, int8_t *stage) {
+    if (!node) return NO;
+    NSNumber *value=objc_getAssociatedObject(node,&SignalBankKey);
+    if (!value) return NO;
+    uint64_t bits=value.unsignedLongLongValue;
+    if ((bits>>8)>UINT32_MAX)
+        [NSException raise:@"CityPack" format:@"Signal junction index is oversized"];
+    *junction=(uint32_t)(bits>>8);
+    *stage=(int8_t)(bits&255)-1;
+    return YES;
+}
+#endif

@@ -3,6 +3,7 @@
 #import <Metal/Metal.h>
 #import <simd/simd.h>
 #include "CityWeather.h"
+#import "../native/CityNative.h"
 
 #if TARGET_OS_OSX
 #import <AppKit/AppKit.h>
@@ -11,15 +12,6 @@ typedef NSColor LCPaint;
 #import <UIKit/UIKit.h>
 typedef UIColor LCPaint;
 #endif
-
-typedef struct { simd_float2 center, along, half; float underside; } LCRailCover;
-typedef struct { simd_float4x4 pose; simd_float3 center; simd_float2 extent; } LCShadePan;
-
-// Read once for the lifetime of a presentation process. Short views also
-// bound ordinary material rasters and shadow resolution. Land-cover samples,
-// cropped images, model UVs and the immutable survey keep their source scale.
-float LCCityViewDistance(void);
-static inline BOOL LCCompactView(float metres) { return metres<=125; }
 
 LCPaint *LCCityPaint(uint32_t rgb, CGFloat alpha);
 SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat);
@@ -47,11 +39,6 @@ float LCStreetTreeTop(NSArray<NSURL *> *roots,NSUInteger variant);
 @end
 SCNGeometrySource *LCVertexAO(NSData *visibility);
 
-@interface LCRailClearance : NSObject
-- (instancetype)initWithCovers:(NSData *)covers;
-- (simd_float3)fit:(simd_float3)focus boom:(simd_float3)boom;
-@end
-
 @interface LCVehicleOcclusion : NSObject
 - (SCNMaterial *)receiverForSurface:(SCNMaterial *)material;
 - (void)bind:(NSMutableArray<SCNMaterial *> *)palette slots:(NSArray<NSNumber *> *)slots;
@@ -59,7 +46,6 @@ SCNGeometrySource *LCVertexAO(NSData *visibility);
 - (void)update:(NSData *)poses;
 @end
 
-static inline simd_float2 LCFloor2(simd_float2 v) { return (simd_float2){floorf(v.x),floorf(v.y)}; }
 static inline simd_float2 LCCeil2(simd_float2 v) { return (simd_float2){ceilf(v.x),ceilf(v.y)}; }
 static inline simd_float4 LCFloor4(simd_float4 v) { return (simd_float4){floorf(v.x),floorf(v.y),floorf(v.z),floorf(v.w)}; }
 
@@ -85,7 +71,6 @@ typedef SCNMaterial *(^LCMaterialRecipe)(NSArray<SCNMaterial *> *slots, NSUInteg
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover);
 LCMaterialSlots *LCCityPaletteWithNightWindows(LCCityMap *city,id landCover,BOOL includeWindowMasks);
 
-#import "../native/CityNative.h"
 
 typedef float (^LCPanelShade)(simd_float3 point,simd_float3 normal);
 @interface LCGaragePanelMesh : NSObject
@@ -105,43 +90,7 @@ typedef float (^LCPanelShade)(simd_float3 point,simd_float3 normal);
 #import "../../../sources/world/World.h"
 @class LCMeshBatch, LCGarage;
 
-static inline simd_float3 LCAtHeight(simd_float2 p,float y) { return (simd_float3){p.x,y,p.y}; }
-static inline simd_float2 LCJSONRenderPoint(NSArray *p) { return (simd_float2){[p[0] floatValue],[p[1] floatValue]}; }
 void LCRenderMember(LCMeshBatch *batch,simd_float3 a,simd_float3 b,float half,NSInteger slot,BOOL capped);
-
-// Physical map/collision does not use this visual demand window. Base and
-// detail are the existing scene rings; prefetch is their one-cell halo.
-typedef NS_OPTIONS(uint8_t, LCCityStreamDemand) {
-    LCStreamBase=1, LCStreamDetail=2, LCStreamPrefetchBase=4, LCStreamPrefetchDetail=8,
-};
-static inline LCCityStreamDemand LCCityStreamDemandAt(simd_int2 offset) {
-    simd_float2 d=__builtin_convertvector(offset,simd_float2);
-    float radius=simd_length_squared(d);
-    float next=simd_length_squared(simd_max((simd_float2){0},simd_abs(d)-1));
-    if(radius>43) return next<=43 ? LCStreamPrefetchBase : 0;
-    if(radius<=8) return LCStreamBase|LCStreamDetail;
-    return LCStreamBase|(next<=8 ? LCStreamPrefetchDetail : 0);
-}
-
-// A cell is 100 metres wide. The nearest point in an offset cell can
-// touch the edge of the current one. Keep everything inside the fog end
-// from *any* camera position in this cell, and one prefetch ring beyond.
-static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metres) {
-    if(metres>=525)return LCCityStreamDemandAt(offset);
-    simd_float2 d=simd_abs(__builtin_convertvector(offset,simd_float2));
-    float cells=metres/100.f;
-    float minDistance=simd_length_squared(simd_max((simd_float2){0},d-1));
-    float adjacent=simd_length_squared(simd_max((simd_float2){0},d-2));
-    if(minDistance>=cells*cells){
-        if(adjacent>=cells*cells)return 0;
-        // At the smallest setting even detail cells touch the outer
-        // edge. Queue their detail together with the base for the next hop.
-        return LCStreamPrefetchBase|(metres<=100 ? LCStreamPrefetchDetail : 0);
-    }
-    float detail=metres<=200?1:2;
-    float axis=fmaxf(d.x,d.y);
-    return LCStreamBase|(axis<=detail?LCStreamDetail:axis<=detail+1?LCStreamPrefetchDetail:0);
-}
 
 // MARK: - Signal presentation
 
@@ -150,6 +99,21 @@ static inline LCCityStreamDemand LCCityDemandForView(simd_int2 offset,float metr
 - (void)update:(float)time;
 - (void)setFogStart:(float)start end:(float)end exponent:(float)exponent;
 @end
+
+#ifdef LC_METAL_COOK
+@class LCCityScenery, RCCookMaterials;
+
+@interface LCSignalRenderer (LCMetalCook)
+- (NSArray<SCNMaterial *> *)prepareForMetalCook;
+@end
+BOOL LCMetalCookSignalBank(SCNNode *node, uint32_t *junction, int8_t *stage);
+
+@interface LCMetalSignalCook : NSObject
+- (instancetype)initWithScenery:(LCCityScenery *)scenery materials:(RCCookMaterials *)materials;
+- (void)recordNode:(SCNNode *)node item:(uint32_t)item;
+- (void)writeToDirectory:(NSString *)directory;
+@end
+#endif
 
 @interface LCCityScenery : NSObject <WorldRenderer>
 @property(nonatomic,readonly) float viewDistance;
@@ -239,17 +203,6 @@ void LCRailStationBuild(NSDictionary *station,float height,LCRailSteelwork *stee
 - (void)update:(float)time eye:(simd_float2)eye;
 @end
 
-typedef struct { simd_float2 center,travel; } RailTruckPose;
-
-@interface LCRailTrack : NSObject
-@property(nonatomic,readonly) NSData *pointsData,*stationData;
-@property(nonatomic,readonly) float length;
-- (instancetype)initWithPoints:(NSArray *)points halfGauge:(float)halfGauge;
-- (simd_float2)point:(float)station;
-- (simd_float2)head:(float)station side:(int)side;
-- (RailTruckPose)truck:(float)station axleSpacing:(float)spacing;
-@end
-
 void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCRailTrack *> *paths,SCNNode *parent);
 
 // Palette-construction scope only. One native texture per exact quantized
@@ -259,4 +212,36 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
 - (instancetype)initWithDevice:(id<MTLDevice>)device;
 - (instancetype)initWithDevice:(id<MTLDevice>)device illuminated:(BOOL)illuminated;
 - (SCNMaterialProperty *)propertyForRecord:(LCPhotoRecord *)record fittedGrid:(NSDictionary *)grid;
+@end
+
+// MARK: - City motion
+
+@interface LCCityGarage (MotionCook)
+- (SCNNode *)shutterNode;
+@end
+
+@interface LCElevatedRail (MotionCook)
+- (LCRailCoachMotion)coachMotion;
+- (void)enumerateCoachAnchors:(void (^)(SCNNode *body,SCNNode *frontTruck,SCNNode *rearTruck))visit;
+@end
+
+@protocol LCCityMotionSource <NSObject>
+- (LCElevatedRail *)motionRail;
+- (NSArray<LCCityGarage *> *)motionGarages;
+@end
+
+@interface LCMetalMotionCook : NSObject
+- (instancetype)initWithPresentation:(id<HCityPresentation>)presentation city:(LCCityMap *)city;
+- (BOOL)recordNode:(SCNNode *)node item:(uint32_t)index;
+- (BOOL)writeToDirectory:(NSString *)directory;
+@end
+
+// MARK: - Offline city authoring and scene comparison
+@interface LCSceneReference : NSObject <LCCityMotionSource>
+- (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent scene:(SCNScene *)scene
+                  worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates
+                        tile:(NSURL *)tile horizon:(simd_float3)horizon overcast:(simd_float3)overcast;
+- (void)updateDay:(LCDayState)day clouds:(float)clouds;
+- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time
+                pans:(NSData *)pans street:(float)street;
 @end

@@ -3,13 +3,22 @@
 #import "App.h"
 #import "Refresh.h"
 #import "UI.h"
+#import "World.h"
+#import <MetalKit/MetalKit.h>
 
 #if TARGET_OS_IOS
-@interface GameView () <UIGestureRecognizerDelegate>
+@interface MobileGameControls () <UIGestureRecognizerDelegate>
 @end
 #endif
 
-@implementation GameView {
+static CGFloat MobileWorldScale(UIView *view) {
+    Cvar *ratio=[Cvar get:@"r_pixelRatio" defaultValue:@"2" flags:CVAR_ARCHIVE
+                     help:@"3D pixels per view point; 0 uses native resolution (HUD stays native)"];
+    CGFloat native=view.window.screen.scale ?: UIScreen.mainScreen.scale;
+    return ratio.value>0 ? MIN(native,MAX(1,ratio.value)) : native;
+}
+
+@implementation MobileGameControls {
     SKView *_overlayView;
 #if TARGET_OS_IOS
     // The one touch a front-end screen is following: a tap becomes a click,
@@ -46,13 +55,9 @@
     [self sizeOverlayScene:self.overlayScene];
     [self updateOverlayInsets];
 #endif
-    Cvar *ratio = [Cvar get:@"r_pixelRatio" defaultValue:@"2" flags:CVAR_ARCHIVE
-                      help:@"3D pixels per view point; 0 uses native resolution (HUD stays native)"];
     Cvar *hudRatio = [Cvar get:@"r_hudPixelRatio" defaultValue:@"2" flags:CVAR_ARCHIVE
                          help:@"HUD and menu pixels per view point, capped at the display's native scale; 0 uses native"];
     CGFloat native = self.window.screen.scale ?: UIScreen.mainScreen.scale;
-    CGFloat scale = ratio.value > 0 ? MIN(native, MAX(1, ratio.value)) : native;
-    if (self.contentScaleFactor != scale) self.contentScaleFactor = scale;
     // The overlay is a second full-screen drawable chain; its scale is the
     // trade between crisp text and the memory of three more frame buffers.
     CGFloat hudScale = hudRatio.value > 0 ? MIN(native, MAX(1, hudRatio.value)) : native;
@@ -130,15 +135,6 @@
     if (scene && !CGSizeEqualToSize(scene.size, size)) scene.size = size;
 }
 #endif
-
-- (UIImage *)snapshotWithOverlay {
-    UIImage *world = [super snapshot];
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithBounds:self.bounds];
-    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        [world drawInRect:self.bounds];
-        [self.overlayView drawViewHierarchyInRect:self.bounds afterScreenUpdates:YES];
-    }];
-}
 
 - (void)updateOverlayInsets { [self applySafeAreaTo:self.overlayScene]; }
 
@@ -286,5 +282,113 @@
     [super touchesCancelled:touches withEvent:event];
 }
 #endif
+// A legacy SCNView leaves non-overlay gestures with SceneKit.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+#if TARGET_OS_IOS
+    if ([self.superview isKindOfClass:SCNView.class] && ![self screenShown]) return nil;
+#endif
+    return [super hitTest:point withEvent:event];
+}
+@end
+
+@implementation GameView {
+    MobileGameControls *_controls;
+}
+
+- (MobileGameControls *)controls {
+    if (!_controls) {
+        _controls=[[MobileGameControls alloc] initWithFrame:self.bounds];
+        _controls.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+#if TARGET_OS_TV
+        _controls.userInteractionEnabled=NO;
+#endif
+        [self addSubview:_controls];
+    }
+    return _controls;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat scale=MobileWorldScale(self);
+    if (self.contentScaleFactor!=scale) self.contentScaleFactor=scale;
+}
+
+- (Input *)input { return self.controls.input; }
+- (void)setInput:(Input *)input { self.controls.input=input; }
+- (SKView *)overlayView { return self.controls.overlayView; }
+- (SKScene *)overlayScene { return self.controls.overlayScene; }
+- (void)setOverlayScene:(SKScene *)scene { self.controls.overlayScene=scene; }
+- (void)applySafeAreaTo:(SKScene *)scene { [self.controls applySafeAreaTo:scene]; }
+
+- (UIImage *)snapshotWithOverlay {
+    UIImage *world = [super snapshot];
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithBounds:self.bounds];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [world drawInRect:self.bounds];
+        [self.overlayView drawViewHierarchyInRect:self.bounds afterScreenUpdates:YES];
+    }];
+}
+
+@end
+
+@interface MobileGameSurface () <MTKViewDelegate>
+@end
+
+@implementation MobileGameSurface {
+    MTKView *_metalView;
+    NSTimeInterval _timestamp;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device {
+    if (!(self=[super initWithFrame:frame]) || !device) return nil;
+    _worldRenderer=[SCNRenderer rendererWithDevice:device options:nil];
+    if (!_worldRenderer) return nil;
+    _worldRenderer.usesReverseZ=YES;
+    _worldRenderer.playing=YES;
+    _metalView=[[MTKView alloc] initWithFrame:self.bounds device:device];
+    _metalView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    _metalView.userInteractionEnabled=NO;
+    _metalView.colorPixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
+    _metalView.depthStencilPixelFormat=MTLPixelFormatDepth32Float;
+    _metalView.depthStencilStorageMode=MTLStorageModePrivate;
+    _metalView.clearDepth=0;
+    _metalView.sampleCount=1;
+    _metalView.paused=YES;
+    _metalView.delegate=self;
+    [self addSubview:_metalView];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat scale=MobileWorldScale(self);
+    _metalView.contentScaleFactor=scale;
+    CGSize pixels=CGSizeMake(round(self.bounds.size.width*scale),round(self.bounds.size.height*scale));
+    if (pixels.width>0 && pixels.height>0 && !CGSizeEqualToSize(_metalView.drawableSize,pixels))
+        _metalView.drawableSize=pixels;
+}
+
+- (void)drawWorldAtTime:(NSTimeInterval)time {
+    _timestamp=time;
+    [_metalView draw];
+}
+
+- (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {}
+
+- (void)drawInMTKView:(MTKView *)view { @autoreleasepool {
+    if (!self.window || !_worldRenderer.scene || !self.bounds.size.width || !self.bounds.size.height) return;
+    MTLRenderPassDescriptor *pass=view.currentRenderPassDescriptor;
+    id<CAMetalDrawable> drawable=view.currentDrawable;
+    if (!pass || !drawable || pass.colorAttachments[0].texture!=drawable.texture) return;
+    id<MTLCommandBuffer> commands=[_worldRenderer.commandQueue commandBuffer];
+    if (!commands) return;
+    CGRect pixels=CGRectMake(0,0,drawable.texture.width,drawable.texture.height);
+    if (_advance) _advance(_timestamp,self.bounds.size,pixels.size);
+    pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+    pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    [_worldScene renderAtTime:_timestamp renderer:_worldRenderer bounds:pixels commands:commands pass:pass];
+    [commands presentDrawable:drawable];
+    [commands commit];
+}}
 @end
 #endif

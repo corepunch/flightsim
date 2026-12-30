@@ -9,25 +9,32 @@ supplies the building meshes and textures. Both plugins link without startup hoo
 1. Open a survey with [HCityOpen](native/CityNative.h). Pass the compiled
    map directory, game data search paths and layout data. [LCCityMap](src/CityMap.m)
    owns the terrain, collisions, building plans, rail, traffic and window damage.
-2. Call [HCityPresentationCreate](native/CityPresentation.m) with the survey,
-   scene, local parent, WorldScene and garage gates in survey order.
-   It loads the map images and rail coach, then installs
-   [LCCityScenery](render/CityMapRenderer.m) as the world renderer.
-3. Call `updateCamera:viewport:time:vehicles:` each frame with the camera,
-   viewport, simulation time and vehicle floor pans. The renderer streams cells
-   and updates signals, garages, rail and glass. A cold camera can install up
-   to 137 base cells and 25 detail cells in one update. Completed scene nodes
-   and background jobs own their immutable geometry; temporary decoder,
-   building and SceneKit conversion objects have one-cell/one-job lifetime,
-   not a lifetime spanning an entire ring or frame. Compute the next visual
-   demand window before changing the scene: cancel work outside that window,
-   detach obsolete nodes and clear their queued LOD uploads before building
-   newly visible cells. The one-cell prefetch halo and synchronous fallback
-   still install the entire requested base/detail ring in that update. This
-   does not evict the terrain, route or collision survey used by simulation.
-   Visible building-cell consumers and transient window-hit queries share the
-   Buildings plugin's weak resident plan view; damage remains separate in
-   each city instance.
+2. Set `presentation.metalCity` to true. The display host gives
+   [WorldScene](../../sources/world/World.m) the Metal device and command
+   queue. Call [HCityPresentationCreate](native/CityPresentation.m) with the
+   survey, actor scene and parent, WorldScene and gates in survey order.
+   It installs [LCMetalCity](metal/LCMetalCity.m) through the native world
+   pass. A missing pack fails the load. Production games exclude the
+   SceneKit scenery provider.
+3. Pass camera, viewport, time and a packed array of vehicle floor pans to
+   `updateCamera:viewport:time:floorPans:`. The simulation also supplies
+   headlight sockets and window hits. The world pass selects the cell and
+   building LOD window, generates terrain and houses from plans, and streams
+   rigid meshes and texture mip levels on demand. A visibility pass can defer
+   hidden buildings. Color occlusion never removes a required sun caster.
+   Releasing a mesh leaves simulation and collision data intact.
+4. The shadow pass shares the current skinned vertex buffers and vehicle
+   poses with [MeshShadow](../mesh/MeshShadow.m). The city encodes color and
+   depth before the actor scene loads them. The sky, signals, garage doors,
+   rail, glass, contact shading and local lighting use Metal data directly.
+
+[stage.py](tools/metal/stage.py) builds the offline authoring executable on
+macOS and compiles the Metal library for the target SDK. The map pack in
+`city/<map>/` contains the world index, reusable geometry, plan palettes,
+material and texture tables, motion and signal records, and `City.metallib`.
+No runtime shader compilation or SceneKit mesh conversion is needed for the
+city. The separate [reference adapter](render/CityReference.m) is available
+to native reviews and the cooker. See the [matched game comparison](../../games/harbor-district/tests/actor_memory.py).
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
 presents actors and controls the camera. Harbor supplies the
@@ -95,7 +102,7 @@ exclusive bin boundaries. Use a fresh process for footprint comparisons;
 the probe instantiates no SceneKit renderer or GPU scene. Its memory
 numbers are not whole-game memory.
 
-### Visual demand-window review
+### SceneKit reference demand-window review
 
 Run the native City renderer without a presenting GPU, using the same cooked
 map and packaged game assets in both fresh release-optimization processes:
@@ -153,7 +160,7 @@ digests must remain identical. Memory reports include both live malloc bytes
 and physical footprint; allocators may retain freed pages for future reuse.
 Do not treat removed live allocations as an immediate reduction in RSS.
 
-### Material resource ownership
+### Reference and authoring material ownership
 
 [CityMaterials](render/CityMaterials.m) resolves the fixed packet slots on
 the scene thread when a mesh requests each finish. A glaze can request its
