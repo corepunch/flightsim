@@ -19,6 +19,34 @@ The optional reference test uses the complete US Fight Night Champion PS3 build 
 FNC_BLUS30608=/path/to/game.iso python3 -B -m unittest discover -s tools/animation/ant
 ```
 
+## Play local Fight Night clips on Harbor's test floor
+
+On macOS, supply a readable Fight Night Champion PS3 disc image or its complete gameplay BIG. The [preview tool](preview.py) builds the [test-only player](../../../games/harbor-district/tests/LocomotionClips.m) and pipes samples directly to it. No bank, motion file or clip decoder enters the game bundle. The game and the ordinary `locomotion-play` target keep their existing procedural controller.
+
+```sh
+python3 -B tools/animation/ant/preview.py /path/to/game.iso
+python3 -B tools/animation/ant/preview.py /path/to/game.iso --clip fn5_ref_Loco_Slow_D1 --view side
+python3 -B tools/animation/ant/preview.py /path/to/game.iso --check > /tmp/patrol-contacts.csv
+python3 -B tools/animation/ant/preview.py /path/to/game.iso --view front --movie /tmp/patrol-front.mp4
+```
+
+The nine default takes cover referee idle and walk, boxing guard, forward and lateral steps, pivot, weave, straight and hook. Each cut starts a separate take. Repeated cycles carry the terminal trajectory displacement forward. Choose up to nine absolute VBR or VBR2 body clips at 60 Hz with repeated `--clip` arguments. The reader needs both calibrated rigs and the source T pose. Partial tracks, additive poses, other clocks and arbitrary layered controllers fall outside this playback path.
+
+| Control | Action |
+| --- | --- |
+| 1–9, L | Select a take, toggle looping |
+| Space, left and right arrows, S | Pause, step individual frames, toggle quarter speed |
+| Tab, V | Switch between the pair and each officer, cycle fixed views |
+| Drag, scroll, R | Orbit, zoom, reset the current take and camera |
+| G | Switch between the measured sole correction and the original scaled vertical curve |
+
+[Pose reconstruction](pose.py) reads named scale, rotation and translation defaults, traverses the actual parent chain and applies local clip rotations. The boxer and referee use separate hand hierarchies. Tagged single-body sequences with two unwarped hand layers use their authored bounds, scales and overlapping relaxed and tense poses. The observed type-3 overlap is approximated with shortest-path normalized interpolation. The optional Fight Night test checks all 13 marked joints at four events in each of two punches, including fractional times, with limits of 1° and 0.015 source units.
+
+The preview converts world rotations into changes from the authored calibration pose, combines the shorter target spine and neck chains, and shares the glove flexion channels across the four bare fingers. A little-endian `LCP1` pipe carries the named channel map and a single set of samples for both officers. Each sample has five float32 values for planar travel and hip displacement in leg lengths, then signed normalized 16-bit XYZW rotations. The player rotates bind offsets and preserves the proportions of each officer. It does not evaluate the original game's full controller, hand physics or foot IK.
+
+The default grounded view moves the whole mesh vertically by the lowest skinned shoe point each frame. It preserves horizontal travel and joint angles. Use G when assessing airborne frames. The headless check validates both posed rigs and the rendered vertices. Its CSV reports joint positions and foot clearances in metres, with positive Z forward and the side-by-side presentation offsets omitted. The `support` column is the signed shoe height before correction. Each shoe's heel and toe regions are assigned once in the bind pose and tracked through deformation.
+
+
 ## What is checked
 
 - [Source](source.py) reads Joliet directory entries for `PS3_GAME/USRDIR/databigs/ps3/be_gp.big`, an EB version 3 directory and the version 2 chunkzip blocks. A standalone CBA can already be expanded. Each bank is processed in memory.

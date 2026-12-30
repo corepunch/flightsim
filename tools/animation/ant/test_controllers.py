@@ -46,10 +46,10 @@ class ControllerTests(unittest.TestCase):
         catalog.slots[2] = (("root.t", 12, 2), ("root.q", 13, 3))
         catalog.maps[3] = bytes([1, 0])
         clip, base = Asset("clip", Target=1), Asset("base", ChannelToDofAsset=3)
-        self.assertEqual(catalog._bind(clip, base, (1, 1, 0)), {"root.q": (0, 0), "root.t": (1, 0)})
+        self.assertEqual(catalog.bind(clip, base, (1, 1, 0)), {"root.q": (0, 0), "root.t": (1, 0)})
         catalog.maps[3] = bytes([0, 1])
         with self.assertRaises(ValueError):
-            catalog._bind(clip, base, (1, 1, 0))
+            catalog.bind(clip, base, (1, 1, 0))
 
     @unittest.skipUnless(os.environ.get("FNC_BLUS30608"), "optional local PS3 reference")
     def test_complete_local_reference(self):
