@@ -56,8 +56,8 @@ Asphalt pavement(texture2d<half> detail, float2 metres, float rough) {
     float2 grit=float2(detail.sample(stone,metres*.32f).rg)-.5f;
     float2 pores=float2(detail.sample(stone,metres*.023f).rg)-.5f;
     float grain=grit.x+.18f*pores.x;
-    float basin=pores.y+.20f*grit.y-.065f*grain+(.52f-rough)*.48f;
-    return {grain,smoothstep(.055f,.17f,basin),float2(grit.y+.4f*pores.x,pores.x+.6f*grit.x)};
+    float basin=pores.y+.14f*grit.y-.045f*grain+(.52f-rough)*.48f;
+    return {grain,smoothstep(.005f,.225f,basin),float2(grit.y+.4f*pores.x,pores.x+.6f*grit.x)};
 }
 // Dry bitumen has a faint sheen. In rain the hollows fill first, while
 // the roof keeps the tunnel deck dry through the portal transition.
@@ -113,7 +113,7 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
         Asphalt road=pavement(detail,in.world.xz,rough);
         float coverage=asphaltCoverage(e.a);
         float wet=wetness(road,f.atmosphere.z,in.shelter)*coverage;
-        albedo*=max(.25f,1+road.grain*(.82f-.47f*wet)*coverage)*(1-.36f*wet);
+        albedo*=max(.25f,1+road.grain*(.82f-.30f*wet)*coverage)*(1-.18f*wet);
         rough=mix(rough,.12f,wet);
         // Scattered light on the aggregate between pools. Retain the dark
         // tyre paths and let the existing lights illuminate the paint.
@@ -170,7 +170,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     float grazing=1-saturate(incidence);
     // Only the water film has a sharp reflection. A short ray suffices
     // for the dim, broad glints from nearby lamps on exposed aggregate.
-    float strength=mix(.031f,.69f,wet)*(.49f+.51f*grazing*grazing)*
+    float strength=mix(.031f,.38f,wet)*(.49f+.51f*grazing*grazing)*
                    coverage*(1-smoothstep(35.f,68.f,distance));
     float2 offset=road.ripple*mix(float2(.010f,.039f),float2(.004f,.015f),wet);
     float reach=min(64.f,distance*4.5f);
@@ -181,7 +181,8 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     float lo=0;
     half3 hit=0;
     float confidence=0;
-    uint steps=wet>.02f ? 14 : 7;
+    // Keep the wider damp fringe on the short trace.
+    uint steps=wet>.18f ? 14 : 7;
     for (uint i=1;i<=steps;++i) {
         float hi=float(i*(i+3))/238.f;
         float2 uv=start+dir*hi;
@@ -212,7 +213,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     }
     // Beyond the short trace, reproject the distant skyline. Reject nearby
     // silhouettes and fade smoothly to the same panorama that lit the road.
-    float environment=(1-confidence)*wet*.68f;
+    float environment=(1-confidence)*wet*.42f;
     half3 radiance=hit*half(confidence);
     if (environment>0) {
         float3 ray=(float4(r,0)*f.view).xyz;
