@@ -45,24 +45,31 @@ def record(plates, profile, clips, simulator, reuse, app, weather=None):
                 print(f"Reusing {profile} {clip['name']}", flush=True)
                 continue
         source.parent.mkdir(parents=True, exist_ok=True)
-        command = [
-            "xcrun", "simctl", "launch", "--console", "--terminate-running-process",
-            simulator, "com.corepunch.arcline",
-            "-recordVideos", source.parent, "-recordRace", "YES", "-recordClip", "YES", "-recordClean", "YES",
-            "-recordTracks", str(clip["track"]), "-recordStart", str(clip["start"]),
-            "-recordSeconds", str(clip["frames"] / FPS), "-recordCamera", clip["camera"],
-            "-recordWidth", str(width), "-recordHeight", str(height),
-        ]
-        if weather:
-            command += ["-raceWeather", weather]
-        log_path = source.parent / "capture.log"
-        with log_path.open("w") as log:
-            result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
-        if result.returncode or not source.is_file() or not telemetry.is_file():
-            raise RuntimeError(f"Capture failed for {profile} {clip['name']}. See {log_path}")
-        if len(json.loads(telemetry.read_text())) != clip["frames"]:
-            raise RuntimeError(f"Capture frame count mismatch for {source}")
-        metadata.write_text(json.dumps(expected))
+        # A failed recorder launch must never certify footage from an older build.
+        # Keep the existing take until its replacement has been fully validated.
+        with TemporaryDirectory(dir=source.parent) as scratch:
+            pending = Path(scratch) / source.name
+            pending_telemetry = pending.with_suffix(".json")
+            command = [
+                "xcrun", "simctl", "launch", "--console", "--terminate-running-process",
+                simulator, "com.corepunch.arcline",
+                "-recordVideos", scratch, "-recordRace", "YES", "-recordClip", "YES", "-recordClean", "YES",
+                "-recordTracks", str(clip["track"]), "-recordStart", str(clip["start"]),
+                "-recordSeconds", str(clip["frames"] / FPS), "-recordCamera", clip["camera"],
+                "-recordWidth", str(width), "-recordHeight", str(height),
+            ]
+            if weather:
+                command += ["-raceWeather", weather]
+            log_path = source.parent / "capture.log"
+            with log_path.open("w") as log:
+                result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
+            if result.returncode or not pending.is_file() or not pending_telemetry.is_file() or not pending.stat().st_size:
+                raise RuntimeError(f"Capture failed for {profile} {clip['name']}. See {log_path}")
+            if len(json.loads(pending_telemetry.read_text())) != clip["frames"]:
+                raise RuntimeError(f"Capture frame count mismatch for {pending}")
+            pending.replace(source)
+            pending_telemetry.replace(telemetry)
+            metadata.write_text(json.dumps(expected))
         print(f"Captured {profile} {clip['name']}", flush=True)
 
 
