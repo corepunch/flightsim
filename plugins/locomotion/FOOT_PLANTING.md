@@ -20,7 +20,7 @@ Run `make -f plugins/Checks.mk locomotion` for state transitions, sync, masks, s
 4. Adjust pelvis height according to weighted support errors and both legs’ remaining reach. Preserve a small knee bend under load. Solve each leg with the authored knee plane and preserve twist by applying minimal world-space rotations. Keep the root path, upper-body rotation and link lengths unchanged.
 5. After solving, record the achieved contact on entry and during partial release. Hold firm contacts in world space until the corresponding marker releases. Remove actor travel once when writing the render-local pose. Applying a second whole-body floor correction would undo this solve.
 
-The runtime makes no allocations and requires no knowledge of the donor game or archive format. The support callback supplies one local plane per shoe. The authored-motion comparison uses the flat 50 m stage. The separate procedural planner handles multi-sample step edges. The synthetic checks exercise both pivot directions, support loss, grade, time discontinuities, a nearly straight supporting knee and free swing at 30, 60 and 120 Hz.
+The runtime makes no allocations and requires no knowledge of the donor game or archive format. When a support callback is present, the solver samples the calibrated sole extrema at their own positions. It releases incompatible contacts across tread edges and reports them through the foot's `blocked` flag. These are discrete surface samples and do not provide swept collision against risers or overhangs. The synthetic checks exercise both pivot directions, support loss, grade, time discontinuities, a nearly straight supporting knee and free swing at 30, 60 and 120 Hz.
 
 ## Ground controller
 
