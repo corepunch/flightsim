@@ -1,8 +1,10 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
 import texture_sets as ts
@@ -36,35 +38,43 @@ class TextureSets(unittest.TestCase):
                 self.assertEqual((out / name).read_bytes(),
                                  (ts.ROOT / 'games/harbor-district/data/vehicles/shared/wheels' / name).read_bytes())
 
+    def assert_rgb_tiles(self, set_id, expected):
+        # Product selection runs on a clean Python installation. Verify the
+        # PNG header, chunk checksums and uncompressed RGB row sizes here.
+        assets = ts.files(self.catalog[set_id])
+        self.assertEqual(set(assets), set(expected))
+        self.assertEqual(len({digest(p) for p in assets.values()}), len(assets))
+        for name, path in assets.items():
+            with self.subTest(tile=name), path.open('rb') as image:
+                self.assertEqual(image.read(8), b'\x89PNG\r\n\x1a\n')
+                width, height = expected[name]
+                self.assertEqual(image.peek(8)[:8], struct.pack('>I4s', 13, b'IHDR'))
+                data = bytearray()
+                while True:
+                    length, kind = struct.unpack('>I4s', image.read(8))
+                    payload = image.read(length)
+                    self.assertEqual(image.read(4), struct.pack('>I', zlib.crc32(kind + payload)))
+                    if kind == b'IHDR':
+                        self.assertEqual(struct.unpack('>IIBBBBB', payload), (width, height, 8, 2, 0, 0, 0))
+                    elif kind == b'IDAT':
+                        data.extend(payload)
+                    elif kind == b'IEND':
+                        break
+                self.assertEqual(len(zlib.decompress(data)), height * (1 + width * 3))
+
     def test_meridian_prepainted_walls(self):
-        from PIL import Image
-        assets = ts.files(self.catalog['ts_meridian_facades'])
-        self.assertEqual(set(assets), {'indigo.png', 'bronze.png', 'service.png'})
-        for path in assets.values():
-            with Image.open(path) as image:
-                self.assertEqual((image.size, image.mode), ((256, 256), 'RGB'))
-                image.verify()
+        names = ('indigo.png', 'bronze.png', 'service.png')
+        self.assert_rgb_tiles('ts_meridian_facades', dict.fromkeys(names, (256, 256)))
 
     def test_race_surfaces(self):
-        from PIL import Image
-        assets = ts.files(self.catalog['ts_race_surfaces'])
-        self.assertEqual(set(assets), {'asphalt.png', 'ember.png', 'cryo.png', 'acid.png', 'trim.png'})
-        self.assertEqual(len({digest(p) for p in assets.values()}), len(assets))
-        for path in assets.values():
-            with Image.open(path) as image:
-                self.assertEqual((image.size, image.mode), ((256, 256), 'RGB'))
-                image.verify()
+        names = ('asphalt.png', 'ember.png', 'cryo.png', 'acid.png', 'trim.png')
+        self.assert_rgb_tiles('ts_race_surfaces', dict.fromkeys(names, (256, 256)))
 
     def test_meridian_signs(self):
-        from PIL import Image
-        assets = ts.files(self.catalog['ts_meridian_signs'])
-        expected = {'boards.png': (256, 256), 'sponsors.png': (256, 128),
-                    'gantry.png': (256, 256), 'digits.png': (128, 64)}
-        self.assertEqual(set(assets), set(expected))
-        for name, path in assets.items():
-            with Image.open(path) as image:
-                self.assertEqual((image.size, image.mode), (expected[name], 'RGB'))
-                image.verify()
+        self.assert_rgb_tiles('ts_meridian_signs', {
+            'boards.png': (256, 256), 'sponsors.png': (256, 128),
+            'gantry.png': (256, 256), 'digits.png': (128, 64),
+        })
 
     def test_any_game_can_select_facades_without_city_code(self):
         with tempfile.TemporaryDirectory() as tmp:

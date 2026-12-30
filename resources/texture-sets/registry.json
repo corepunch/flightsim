@@ -49,27 +49,27 @@
     },
     "ts_meridian_facades": {
       "kind": "surface-library",
-      "source": "resources/texture-sets/ts_meridian_facades",
+      "source": "resources/texture-sets/ts-meridian-facades",
       "mount": "MeridianFacades",
       "include": ["indigo.png", "bronze.png", "service.png"],
       "exclude": [],
-      "provenance": {"fallback": "Original Arcline facade art; see resources/texture-sets/ts_meridian_facades/README.md for provenance."}
+      "provenance": {"fallback": "Original Arcline facade art; see resources/texture-sets/ts-meridian-facades/README.md for provenance."}
     },
     "ts_meridian_signs": {
       "kind": "surface-library",
-      "source": "resources/texture-sets/ts_meridian_signs",
+      "source": "resources/texture-sets/ts-meridian-signs",
       "mount": "MeridianSigns",
       "include": ["boards.png", "sponsors.png", "gantry.png", "digits.png"],
       "exclude": [],
-      "provenance": {"fallback": "Original Arcline signage art; see resources/texture-sets/ts_meridian_signs/README.md for provenance."}
+      "provenance": {"fallback": "Original Arcline signage art; see resources/texture-sets/ts-meridian-signs/README.md for provenance."}
     },
     "ts_race_surfaces": {
       "kind": "surface-library",
-      "source": "resources/texture-sets/ts_race_surfaces",
+      "source": "resources/texture-sets/ts-race-surfaces",
       "mount": "RaceSurfaces",
       "include": ["asphalt.png", "ember.png", "cryo.png", "acid.png", "trim.png"],
       "exclude": [],
-      "provenance": {"fallback": "Original ImageGen road and edge art. See resources/texture-sets/ts_race_surfaces/README.md."}
+      "provenance": {"fallback": "Original ImageGen road and edge art. See resources/texture-sets/ts-race-surfaces/README.md."}
     },
     "ts_people_civilian": {
       "kind": "character-sources",
