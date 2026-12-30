@@ -34,6 +34,7 @@
             {.902f, .974f, TracksideBridge}, {.981f, 1, TracksideStreet},
         };
         TrackDefinition *meridian = m.firstObject;
+        meridian.signDirectory = @"MeridianSigns";
         meridian.facadeImages = @[@"MeridianFacades/indigo.png", @"MeridianFacades/bronze.png",
                                   @"MeridianFacades/service.png"];
         meridian.enclosures = [NSData dataWithBytes:covered length:sizeof(covered)];

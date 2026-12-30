@@ -54,6 +54,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
 @end
 
 @implementation TrackWorldMetal {
+    SCNMaterial *_startSignal;
     __weak SCNNode *_root;
     id<MTLDevice> _device;
     id<MTLRenderPipelineState> _skyPSO,_surface,_trace,_highlights,_combine;
@@ -246,7 +247,8 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     _frame.sun=(simd_float4){sinf(y)*cosf(x),-sinf(x),cosf(y)*cosf(x),0};
     @autoreleasepool {
         NSMutableData *pairs=[NSMutableData data];
-        _node=[CityScenery buildPath:path lampPairs:pairs];
+        if (path.definition.signDirectory) _startSignal = [SCNMaterial material];
+        _node=[CityScenery buildPath:path lampPairs:pairs startSignal:_startSignal];
         NSMutableData *rows=[NSMutableData data],*ends=[NSMutableData data];
         MeshBuilder *mesh=[TrackMeshBuilder courseMesh:path shelteredRows:rows shadowEnds:ends];
         _shadows=[[TrackVolumes alloc] initWithLibrary:lib sun:_frame.sun.xyz mesh:mesh ends:ends lampPairs:pairs];
@@ -263,6 +265,8 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
           (unsigned long)(_indices.length/6), _reflect ? @"on" : @"off");
     return self;
 }
+
+- (SCNMaterial *)startSignal { return _startSignal; }
 
 // MARK: - Race weather
 

@@ -20,7 +20,7 @@ class TextureSets(unittest.TestCase):
         for g, expected in {
             'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky'},
             'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
-            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels','ts_meridian_facades'}
+            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels','ts_meridian_facades','ts_meridian_signs'}
         }.items():
             self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
         self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
@@ -43,6 +43,17 @@ class TextureSets(unittest.TestCase):
         for path in assets.values():
             with Image.open(path) as image:
                 self.assertEqual((image.size, image.mode), ((128, 128), 'RGB'))
+                image.verify()
+
+    def test_meridian_signs(self):
+        from PIL import Image
+        assets = ts.files(self.catalog['ts_meridian_signs'])
+        expected = {'boards.png': (256, 256), 'sponsors.png': (256, 128),
+                    'gantry.png': (256, 256), 'digits.png': (128, 64)}
+        self.assertEqual(set(assets), set(expected))
+        for name, path in assets.items():
+            with Image.open(path) as image:
+                self.assertEqual((image.size, image.mode), (expected[name], 'RGB'))
                 image.verify()
 
     def test_any_game_can_select_facades_without_city_code(self):

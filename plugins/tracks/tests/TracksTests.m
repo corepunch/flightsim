@@ -40,8 +40,10 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
     const TracksideSpan spans[] = {{0, .125f, TracksideStreet}, {.5f, .75f, TracksideBridge}};
     definition.tracksideSpans = [NSData dataWithBytes:spans length:sizeof(spans)];
     definition.facadeImages = @[@"a.png", @"b.png", @"base.png"];
+    definition.signDirectory = @"Signs";
     TrackPath *alternate = [[TrackPath alloc] initWithDefinition:[definition copy] spacing:2];
     assert(!path.definition.facadeImages && [alternate.definition.facadeImages isEqual:definition.facadeImages]);
+    assert(!path.definition.signDirectory && [alternate.definition.signDirectory isEqual:@"Signs"]);
     assert(alternate.definition.theme.compactSurfaces && !path.definition.theme.compactSurfaces);
     assert(alternate.stepCount == path.stepCount && alternate.totalLength == path.totalLength);
     NSData *other = TrackSectionsPlan(alternate);

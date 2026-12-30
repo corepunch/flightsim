@@ -128,6 +128,8 @@ typedef struct {
 @property(nonatomic, copy, nullable) NSData *tracksideSpans;
 // Optional bundle-relative PNGs for the two upper walls and the service base, in that order.
 @property(nonatomic, copy, nullable) NSArray<NSString *> *facadeImages;
+// Optional bundle directory with boards, sponsors, gantry and digit atlases.
+@property(nonatomic, copy, nullable) NSString *signDirectory;
 - (instancetype)initWithName:(NSString *)name
                         seed:(uint64_t)seed
                        curve:(TrackCurve *)curve

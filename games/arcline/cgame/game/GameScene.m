@@ -348,10 +348,16 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
 - (BOOL)autoDrive {
     return _autoDrive;
 }
+- (void)setStartPhase:(RacePhase)phase {
+    _phase = phase;
+    SCNMaterial *lights = [(id<TrackWorldRenderer>)_worldScene.renderer startSignal];
+    if (lights) lights.multiply.contents = phase == RaceRacing ? [UIColor colorWithRed:.10 green:1 blue:.32 alpha:1]
+                                                             : [UIColor colorWithRed:1 green:.09 blue:.04 alpha:1];
+}
 - (void)setAutoDrive:(BOOL)value {
     _autoDrive = value;
     if (!value) return;
-    _phase = RaceRacing;
+    [self setStartPhase:RaceRacing];
     [_countdownDisplay clear];
     [self.player setDemo:YES];
     for (NSUInteger i = 1; i < _cars.count; i++) _cars[i].node.hidden = YES;
@@ -476,7 +482,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     _hasCameraForward = NO;
     _cameraLead = 0;
     _lastTick = 0;
-    _phase = _autoDrive ? RaceRacing : RaceCountdown;
+    [self setStartPhase:_autoDrive ? RaceRacing : RaceCountdown];
     _countdown = 3.6;
     [_countdownDisplay clear];
     _didProbePhysics = NO;
@@ -566,7 +572,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         if ((int)ceilf(now) != (int)ceilf(_countdown) && now > 0 && now <= 3)
             [self emit:[RaceEvent countdown:(NSInteger)ceilf(now)]];
         if (now <= 0) {
-            _phase = RaceRacing;
+            [self setStartPhase:RaceRacing];
             [self emit:[RaceEvent countdown:0]];
         } else
             _countdown = now;
@@ -666,7 +672,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         }
     } else if (phase.kind == NetPhaseKindRacing) {
         if (_phase == RaceCountdown) {
-            _phase = RaceRacing;
+            [self setStartPhase:RaceRacing];
             [self emit:[RaceEvent countdown:0]];
         }
         _raceTime = now - phase.time;
