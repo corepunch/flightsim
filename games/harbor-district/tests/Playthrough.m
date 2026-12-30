@@ -68,6 +68,55 @@ static void CheckSuspension(void) {
     HCheck(car.speed < -2 && reverse.columns[2].y > 0.005);
 }
 
+static void SelectCars(HCarPhysics *physics, HPhysicsStreet *street, NSArray<HCar *> *cars, HCar *parked) {
+    HCarObstacle fleet[cars.count];
+    for (NSUInteger i=0;i<cars.count;i++) {
+        HCar *car=cars[i];
+        fleet[i]=(HCarObstacle){car.position,car.model.halfSize,car,NAN};
+    }
+    street.obstacles=fleet;
+    [physics step:cars dt:dt driver:nil street:street gates:@[] controls:^BOOL(HCar *car,HCarControls *out) {
+        *out=HControls(0,0,0);
+        return car!=parked;
+    }];
+    street.obstacles=NULL;
+}
+
+static void CheckBodySelection(void) {
+    HPhysicsStreet *street=[HPhysicsStreet new];
+    street.city=HTestSurvey().city;
+    street.playerPosition=(simd_float2){-120,62};
+    street.maxChassis=12;
+    NSMutableArray<HCar *> *cars=[NSMutableArray array];
+    // Two equidistant cars compete for the last slot. The seat transition
+    // must keep its slot even outside the ordinary activation range.
+    for (int i=0;i<12;i++) {
+        float x=i==11 ? -30.f : 3.f*i;
+        [cars addObject:Car([NSString stringWithFormat:@"car-%d",i],
+                            street.playerPosition+(simd_float2){x,0},0,0,0)];
+    }
+    HCar *seat=Car(@"seat",street.playerPosition+(simd_float2){110,0},0,0,0);
+    [cars addObject:seat];
+    street.suspensionVehicle=seat.identifier;
+    HCarPhysics *physics=[HCarPhysics new];
+    SelectCars(physics,street,cars,nil);
+    for (int i=0;i<=10;i++) HCheck([physics rideFor:cars[i].identifier]);
+    HCheck(![physics rideFor:cars[11].identifier] && [physics rideFor:seat.identifier]);
+
+    // A parked car just beyond the bumper has no controller. It outranks
+    // ordinary traffic even if the controlled car is closer to the player.
+    HCar *driver=Car(@"driver",street.playerPosition,0,4,0);
+    float gap=2*driver.model.halfSize.y+.1f;
+    HCar *parked=Car(@"parked",driver.position+(simd_float2){0,-gap},0,0,0);
+    HCar *passing=Car(@"passing",driver.position+(simd_float2){4,0},0,0,0);
+    street.suspensionVehicle=nil;
+    street.driving=driver.identifier;
+    street.maxChassis=2;
+    SelectCars(physics,street,@[passing,driver,parked],parked);
+    HCheck([physics rideFor:driver.identifier] && [physics rideFor:parked.identifier]);
+    HCheck(![physics rideFor:passing.identifier] && ![physics rideFor:seat.identifier]);
+}
+
 static NSData *DamageJSON(uint32_t damage) {
     return [NSJSONSerialization dataWithJSONObject:@(damage) options:NSJSONWritingFragmentsAllowed error:nil];
 }
@@ -465,6 +514,7 @@ static void CheckCampaign(void) {
 void HCheckPlaythrough(void) {
     CheckCorner();
     CheckSuspension();
+    CheckBodySelection();
     CheckImpacts();
     CheckTimedRoute();
     CheckCampaign();

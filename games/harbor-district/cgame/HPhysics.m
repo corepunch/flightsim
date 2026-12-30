@@ -286,22 +286,50 @@ static SCNVector3 HSceneVector(simd_float3 v) { return SCNVector3Make(v.x, v.y, 
 // the same positions throughout the tick, before any remote car can move.
 typedef struct {
     HCarControls input;
-    bool controlled, physical, colliding;
+    bool controlled, physical, colliding, candidate;
 } HPhysicsStep;
 typedef struct { NSUInteger index; float distance; unsigned priority; } HPhysicsCandidate;
 enum { HMaximumChassis=32 };
 
-static float ActivationRange(HCar *car,BOOL resident) {
+static const float HMaxApproachSpeed=30.f;
+static float ActivationDistance(float speed,float halfLength,BOOL resident) {
     // At traffic speed, allow about a second of approach before entering
     // the inner 42 m. The outer 16 m absorb small reversals at the boundary.
-    return HCarLocalMetres+fminf(30.f,fabsf(car.speed))*1.05f+car.model.halfSize.y+(resident?16.f:0);
+    return HCarLocalMetres+fminf(HMaxApproachSpeed,fabsf(speed))*1.05f+halfLength+(resident?16.f:0);
+}
+static float ActivationRange(HCar *car,BOOL resident) {
+    return ActivationDistance(car.speed,car.model.halfSize.y,resident);
 }
 
 static float RouteCurvature(HCar *car, HCarControls controls) {
     return tanf(controls.steering) / fmaxf(.5f, car.model.wheelbase);
 }
 
+// The worker owns an empty world until the first suspension tick. It never
+// touches a car, a live scene, the simulation clock or the renderer delegates.
+@interface HSolverPreparation : NSObject
+@property(nonatomic,readonly) SCNScene *scene;
+@property(nonatomic,readonly) SCNRenderer *renderer;
+- (void)prepare;
+@end
+
+@implementation HSolverPreparation
+- (void)prepare {
+    _scene = [SCNScene scene];
+    _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+    SCNNode *road = [SCNNode nodeWithGeometry:[SCNFloor floor]];
+    road.physicsBody = [SCNPhysicsBody staticBody];
+    road.physicsBody.categoryBitMask = HLayerRoad;
+    [_scene.rootNode addChildNode:road];
+    _scene.physicsWorld.timeStep = 1.0 / 60;
+    _renderer.scene = _scene;
+    [SCNTransaction flush];
+}
+@end
+
 @implementation HCarPhysics {
+    HSolverPreparation *_preparation;
+    dispatch_group_t _pending;
     SCNScene *_scene;
     SCNRenderer *_renderer;
     NSMutableDictionary<NSString *, HChassis *> *_chassis;
@@ -318,19 +346,29 @@ static float RouteCurvature(HCar *car, HCarControls controls) {
     return self;
 }
 
-// Walking through a quiet district only needs the route integrator. Never
-// advance an empty SceneKit world or charge it for elapsed idle time.
+- (void)prepareForEntry {
+    if (_scene || _preparation) return;
+    HSolverPreparation *task = _preparation = [HSolverPreparation new];
+    _pending = dispatch_group_create();
+    dispatch_group_async(_pending,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool { [task prepare]; }
+    });
+}
+
 - (void)startSolver {
-    _scene = [SCNScene scene];
-    _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
+    // Never block a simulation tick on a worker. Restored drivers, traffic,
+    // or an early request can need a body before preparation has finished.
+    // In that case the worker releases its own unused world on completion.
+    if (!_pending || dispatch_group_wait(_pending,DISPATCH_TIME_NOW)!=0) {
+        _preparation = [HSolverPreparation new];
+        [_preparation prepare];
+    }
+    _pending = nil;
+    _scene = _preparation.scene;
+    _renderer = _preparation.renderer;
+    _preparation = nil;
     _time = 1;
-    SCNNode *road = [SCNNode nodeWithGeometry:[SCNFloor floor]];
-    road.physicsBody = [SCNPhysicsBody staticBody];
-    road.physicsBody.categoryBitMask = HLayerRoad;
-    [_scene.rootNode addChildNode:road];
-    _scene.physicsWorld.timeStep = 1.0 / 60;
     _scene.physicsWorld.contactDelegate = self;
-    _renderer.scene = _scene;
     _renderer.delegate = self;
     _renderer.playing = YES;
     [SCNTransaction flush];
@@ -361,33 +399,50 @@ static float RouteCurvature(HCar *car, HCarControls controls) {
     // contact for the driver, nearby service work, impacts and their neighbors.
     HPhysicsCandidate best[HMaximumChassis];
     NSUInteger count=0,limit=MIN(street.maxChassis ?: 12,(NSUInteger)HMaximumChassis);
-    for(NSUInteger i=0;i<cars.count;i++) {
-        HCar *car=cars[i];
-        HChassis *body=_chassis[car.identifier];
-        BOOL driver=[car.identifier isEqual:street.driving];
-        BOOL service=[car.identifier isEqual:street.serviceVehicle];
-        if(!driver && !service && body.settling<=0)continue;
-        if(!driver && simd_distance(car.position,street.playerPosition)>ActivationRange(car,body!=nil))continue;
+    const HCarObstacle *fleet=street.obstacles;
+    simd_float2 player=street.playerPosition;
+    NSString *driving=street.driving, *suspension=street.suspensionVehicle, *service=street.serviceVehicle;
+    NSUInteger total=cars.count;
+    for(NSUInteger i=0;i<total;i++) {
+        HCar *car=fleet ? fleet[i].car : cars[i];
+        NSString *identifier=car.identifier;
+        BOOL driver=driving && [identifier isEqual:driving];
+        BOOL required=driver || (suspension && [identifier isEqual:suspension]);
+        // A far car can still be marked by a nearby contact below. Only skip
+        // its own activation test, never a required chassis or contact partner.
+        if (fleet && !required) {
+            float reach=ActivationDistance(HMaxApproachSpeed,fleet[i].halfSize.y,YES);
+            if (simd_distance(fleet[i].position,player)>reach) continue;
+        }
+        HChassis *body=_chassis[identifier];
+        BOOL source=driver || (service && [identifier isEqual:service]) || body.settling>0;
+        if(!source && !steps[i].controlled)continue;
+        simd_float2 position=fleet ? fleet[i].position : car.position;
+        BOOL inRange=driver || simd_distance(position,player)<=ActivationRange(car,body!=nil);
+        steps[i].candidate=steps[i].controlled && (required || inRange);
+        if(!source || !inRange)continue;
+        simd_float2 halfSize=car.model.halfSize;
         steps[i].colliding=YES;
         BOOL moving=fabsf(car.speed)>.05f || body.moving;
-        for(NSUInteger j=0;j<cars.count;j++){
-            HCar *other=cars[j];
-            if(i==j || (!moving && fabsf(other.speed)<=.05f) || ![car overlaps:other margin:1.5f])continue;
-            float level=[street.city surface:car.position from:[street referenceFor:car]];
+        for(NSUInteger j=0;j<total;j++){
+            if(i==j)continue;
+            if(fleet && !HFootprintsInReach(fleet[j].position-position,halfSize,fleet[j].halfSize,1.5f))continue;
+            HCar *other=fleet ? fleet[j].car : cars[j];
+            if((!moving && fabsf(other.speed)<=.05f) || ![car overlaps:other margin:1.5f])continue;
+            float level=[street.city surface:position from:[street referenceFor:car]];
             float otherLevel=[street.city surface:other.position from:[street referenceFor:other]];
             if(fabsf(level-otherLevel)<2)steps[j].colliding=YES;
         }
     }
-    for(NSUInteger i=0;i<cars.count;i++) {
-        if(!steps[i].controlled && !steps[i].colliding)continue;
-        HCar *car=cars[i];
-        HChassis *body=_chassis[car.identifier];
-        BOOL required=[car.identifier isEqual:street.driving] || [car.identifier isEqual:street.suspensionVehicle];
-        float distance=simd_distance(car.position,street.playerPosition);
-        if(!required && !steps[i].colliding && distance>ActivationRange(car,body!=nil))continue;
+    for(NSUInteger i=0;i<total;i++) {
+        if(!steps[i].candidate && !steps[i].colliding)continue;
+        HCar *car=fleet ? fleet[i].car : cars[i];
+        NSString *identifier=car.identifier;
+        BOOL required=(driving && [identifier isEqual:driving]) || (suspension && [identifier isEqual:suspension]);
+        float distance=simd_distance(fleet ? fleet[i].position : car.position,player);
         unsigned priority=required?0:steps[i].colliding?1:2;
         // A small preference for residents limits swaps at the count cap.
-        if(body)distance-=3;
+        if(_chassis[identifier])distance-=3;
         NSUInteger at=count;
         while(at && (best[at-1].priority>priority ||
                      (best[at-1].priority==priority && best[at-1].distance>distance)))at--;

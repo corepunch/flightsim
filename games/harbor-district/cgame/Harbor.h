@@ -414,7 +414,16 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @property(nonatomic) BOOL sittingDown;
 @end
 
+// A read-only view of the fleet and walkers for one synchronous physics step.
+typedef struct {
+    simd_float2 position, halfSize;
+    __unsafe_unretained HCar *car;
+    float level;
+} HCarObstacle;
+
 @interface HPhysicsStreet : NSObject
+// Borrowed in fleet order for the synchronous step, before any car moves.
+@property(nonatomic,assign,nullable) const HCarObstacle *obstacles;
 @property(nonatomic, strong) id<HCity> city;
 @property(nonatomic, copy, nullable) NSString *driving;
 @property(nonatomic, copy, nullable) NSString *serviceVehicle; // additional bounded physical participation, not player input
@@ -433,19 +442,13 @@ static inline HCarControls HControls(float steering, float drive, float brake) {
 @end
 
 @interface HCarPhysics : NSObject
+- (void)prepareForEntry;
 @property(nonatomic, readonly, nullable) HPhysicsStrike *strike;
 - (nullable HCarRide *)rideFor:(NSString *)identifier;
 - (void)step:(NSArray<HCar *> *)cars dt:(float)dt driver:(nullable HPhysicsDriver *)driver
       street:(nullable HPhysicsStreet *)street gates:(NSArray<HGarageGate *> *)gates
     controls:(BOOL (^)(HCar *, HCarControls *))controls;
 @end
-
-// A read-only view of the fleet and walkers for one synchronous physics step.
-typedef struct {
-    simd_float2 position, halfSize;
-    __unsafe_unretained HCar *car;
-    float level;
-} HCarObstacle;
 
 typedef struct {
     const HCarObstacle * _Nullable cars;
@@ -566,6 +569,10 @@ HDamageZone HCarDoorZone(HCarSide side);
 - (float)speedLimitFor:(HPatrol *)path rear:(simd_float2)rear nose:(simd_float2)nose speed:(float)speed dt:(float)dt;
 @end
 
+static inline BOOL HFootprintsInReach(simd_float2 delta,simd_float2 own,simd_float2 theirs,float margin) {
+    float reach = simd_length(own) + simd_length(theirs) + margin;
+    return simd_length_squared(delta) < reach * reach;
+}
 BOOL HFootprintsOverlap(simd_float2 first,float firstYaw,simd_float2 own,
                          simd_float2 second,float secondYaw,simd_float2 theirs,float margin);
 
