@@ -2,7 +2,6 @@
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
-#import "Locomotion.h"
 
 NSURL *HCharacterPackURL(void) {
     NSString *directory = HCharacterRoster.shared.directory;
@@ -54,7 +53,8 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 @interface HPatrolMotion : NSObject <SkeletalLocalGroundMotion>
 @property(nonatomic) simd_float2 position;
 @property(nonatomic) float yaw;
-@property(nonatomic,readonly) unsigned plantedMask;
+@property(nonatomic,readonly) LocomotionBipedPose pose;
+@property(nonatomic,readonly) simd_float3 landing;
 @end
 
 @implementation HPatrolMotion {
@@ -121,10 +121,8 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     // Left swing ends half a cycle after its lift.
     return _state.phase < .5f ? _state.phase + .5f : _state.phase - .5f;
 }
-- (unsigned)plantedMask {
-    const LocomotionBipedPose pose = LocomotionBipedEvaluate(&_state, &_body.config);
-    return pose.soles[0].planted | (pose.soles[1].planted << 1);
-}
+- (LocomotionBipedPose)pose { return LocomotionBipedEvaluate(&_state, &_body.config); }
+- (simd_float3)landing { return _state.landing.position; }
 - (NSData *)worldPose {
     if (!_pose) {
         NSMutableData *pose = [NSMutableData dataWithLength:_bind.length];
@@ -181,8 +179,15 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     NSDictionary *receipt = _character.animationReceipt;
     if (!_motion || ![receipt[@"procedural"] boolValue]) return receipt;
     NSMutableDictionary *result = receipt.mutableCopy;
-    result[@"plantedMask"] = @(_motion.plantedMask);
+    LocomotionBipedPose pose = _motion.pose;
+    result[@"plantedMask"] = @(pose.soles[0].planted | (pose.soles[1].planted << 1));
     return result;
+}
+- (BOOL)readBipedPose:(LocomotionBipedPose *)pose landing:(simd_float3 *)landing {
+    if (!_motion || ![_character.animationReceipt[@"procedural"] boolValue]) return NO;
+    *pose = _motion.pose;
+    *landing = _motion.landing;
+    return pose->valid;
 }
 - (double)verticalMotionDuration:(NSString *)semantic { return [_character verticalMotionDuration:semantic]; }
 @end
