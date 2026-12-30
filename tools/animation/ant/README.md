@@ -40,20 +40,42 @@ The nine default takes cover referee idle and walk, boxing guard, forward and la
 | Drag, scroll, R | Orbit, zoom, reset the current take and camera |
 | G | Switch between the measured sole correction and the original scaled vertical curve |
 
+Use `--source-height` to start either preview, record a movie or run the shoe checks with the original scaled vertical curve. A negative clearance means the skinned sole passed through the floor. Grounding and source height share the same rotations and horizontal travel.
+
 [Pose reconstruction](pose.py) reads named scale, rotation and translation defaults, traverses the actual parent chain and applies local clip rotations. The boxer and referee use separate hand hierarchies. Tagged single-body sequences with two unwarped hand layers use their authored bounds, scales and overlapping relaxed and tense poses. The observed type-3 overlap is approximated with shortest-path normalized interpolation. The optional Fight Night test checks all 13 marked joints at four events in each of two punches, including fractional times, with limits of 1° and 0.015 source units.
 
 The preview converts world rotations into changes from the authored calibration pose, combines the shorter target spine and neck chains, and shares the glove flexion channels across the four bare fingers. A little-endian `LCP1` pipe carries the named channel map and a single set of samples for both officers. Each sample has five float32 values for planar travel and hip displacement in leg lengths, then signed normalized 16-bit XYZW rotations. The player rotates bind offsets and preserves the proportions of each officer. It does not evaluate the original game's full controller, hand physics or foot IK.
 
-The default grounded view moves the whole mesh vertically by the lowest skinned shoe point each frame. It preserves horizontal travel and joint angles. Use G when assessing airborne frames. The headless check validates both posed rigs and the rendered vertices. Its CSV reports joint positions and foot clearances in metres, with positive Z forward and the side-by-side presentation offsets omitted. The `support` column is the signed shoe height before correction. Each shoe's heel and toe regions are assigned once in the bind pose and tracked through deformation.
+The default grounded view moves the whole mesh vertically by the lowest skinned shoe point each frame. It preserves horizontal travel and joint angles. Use G when assessing airborne frames. The headless check validates both posed rigs and the rendered vertices. Its CSV reports joint positions and foot clearances in metres, with positive Z forward and the side-by-side presentation offsets omitted. The `support` column is the signed shoe height before correction. Each shoe's heel and toe regions are assigned once in the bind pose and tracked through deformation. For each region, the appended `*Step` column measures horizontal travel in metres of the previous frame’s lowest skinned vertex. It is zero at the start of a take. Compare travel with clearance to distinguish a moving shoe near the floor from a stationary plant.
 
-## Inspect NBA Live 08 banks
+## Play local NBA Live 08 movement
 
-The [NBA inspector](nba.py) reads the PS3 BIG4 indexes, RefPack members and little-endian EBO v23 tables. It checks the combined and split bodies and tables against one another, then resolves the XML names and GUIDs for `common` and `newlocomotion`. The output counts table records, including controllers and supporting assets. The EBO scalar and quaternion tracks need independent decoding and rig verification before use in the player.
+Use a readable local PS3 ISO or its complete `data3.big`. The [NBA inspector](nba.py) checks BIG4, RefPack and the EBO v23 asset tables against the split bank and XML indexes. The [body decoder](ebo.py) uses the combined banks. The native player, controls, shader, cameras and shoe checks are shared with the Fight Night preview.
 
 ```sh
 python3 -B tools/animation/ant/nba.py /path/to/nba-live-08.iso --list
+python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --view side
+python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --source-height --view side --movie /tmp/nba-height.mp4
+python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --clip mg_referee0walk --clip mg_defuprightpivot90l
+python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --check > /tmp/nba-contacts.csv
 NBALIVE08=/path/to/nba-live-08.iso python3 -B -m unittest discover -s tools/animation/ant
 ```
+
+| Key | Motion | Source | 60 Hz review interval |
+| --- | --- | --- | --- |
+| 1 | Referee walk | `mg_referee0walk` | 3 cycles |
+| 2 | Turn, brake and stop | `cp_walkon_01` | 256–480 |
+| 3 | 90° left pivot | `mg_defuprightpivot90l` | 0–34 |
+| 4 | 180° right pivot | `mg_defuprightpivot180r` | 0–42 |
+| 5–7 | Slow, brisk and lateral defense | `mg_defupright0walkslow`, `mg_defupright0walkfast`, `mg_defupright270walkslow` | 2 cycles each |
+| 8 | Walk away | `cp_walkoff_01` | 0–128 |
+| 9 | Referee idle | `mg_refstandidle` | 0–120 |
+
+Takes 2 and 8 come from `createplayer`. The rest come from `newlocomotion`. The stop is continuous motion from the entrance sequence, including its turn. The final bound supplies the endpoint for interpolation and loop travel. Use `--clip` for the whole source take. Use `--movie output.mp4` for a silent recording. Keep source banks, motion data and recordings private.
+
+The reader resolves the parent hierarchy, bind transforms and 178 named AnimRig channels from `common`. The 69 vector channels account for 207 of the 316 scalar or quaternion slots. The body is big endian with a little-endian catalog. Each differential block begins with an absolute key and holds up to seven deltas. Rotation components use 12 bits at anchors and 6 bits for deltas. The decoder estimates quantized deltas at the cell centre and interpolates sparse times at the controller clock. It reads only the needed joint channels for playback. It does not evaluate the original rig operations, ball effectors, hand-only overlays or runtime foot planting.
+
+The opt-in test decodes the patrol joint chains across 524 full-body clips and compares both ankles with separate effector poses and foot/toe heights at 800 stored samples from the nine takes. Acceptance limits are 0.8% of source leg length for ankle position, 1.25° for orientation and 0.6% of leg length for height. These checks cover source reconstruction. Shoe shape, bind pose and limb proportions can still change ground contact on a target rig.
 
 ## What is checked
 

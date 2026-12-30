@@ -218,6 +218,8 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
     SkeletalLocalCharacter *_actor[2];
     HClipMotion *_motion[2];
     NSData *_regions[2];
+    NSUInteger _contactIndex[2][4];
+    simd_float2 _contactXZ[2][4];
     simd_float3 _right;
     float _scale[2];
 }
@@ -292,6 +294,7 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
             HCheck(src.vectorCount==_regions[i].length);
             const uint8_t *region=_regions[i].bytes;
             float height[4]={INFINITY,INFINITY,INFINITY,INFINITY}, forward[4]={0};
+            NSUInteger lowest[4]={0};
             float low=INFINITY;
             const uint8_t *vertices=(const uint8_t *)src.data.bytes+src.dataOffset;
             for (NSUInteger j=0; j<src.vectorCount; ++j) {
@@ -303,6 +306,7 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
                 if (patch>=0 && v[1]<height[patch]) {
                     height[patch]=v[1];
                     forward[patch]=v[2];
+                    lowest[patch]=j;
                 }
             }
             HCheck(fabsf(low*actor.node.simdScale.x-support)<.0001f);
@@ -319,6 +323,21 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
             for (int j=0; j<4; ++j) {
                 HCheck(isfinite(height[j]));
                 printf(",%.6f,%.6f",height[j]*actor.node.simdScale.y+pos.y,forward[j]*actor.node.simdScale.z+path.z*_scale[i]);
+            }
+            // Follow the same skinned point through each interval. Subtracting
+            // successive minima would count a heel-to-toe roll as shoe slip.
+            for (int j=0; j<4; ++j) {
+                simd_float2 travel=path.xz*_scale[i], scale=actor.node.simdScale.xz;
+                float v[3], distance=0;
+                if (frame) {
+                    memcpy(v,vertices+src.dataStride*_contactIndex[i][j],sizeof(v));
+                    simd_float2 next=travel+scale*(simd_float2){v[0],v[2]};
+                    distance=simd_distance(next,_contactXZ[i][j]);
+                }
+                _contactIndex[i][j]=lowest[j];
+                memcpy(v,vertices+src.dataStride*lowest[j],sizeof(v));
+                _contactXZ[i][j]=travel+scale*(simd_float2){v[0],v[2]};
+                printf(",%.6f",distance);
             }
             printf("\n");
         }
@@ -347,7 +366,8 @@ static int Evaluate(HClipScene *scene, NSURL *out) {
         [scene prepareChecks];
         puts("clip,frame,actor,support,hx,hy,hz,headx,heady,headz,lwx,lwy,lwz,rwx,rwy,rwz,"
              "lax,lay,laz,rax,ray,raz,ltx,lty,ltz,rtx,rty,rtz,"
-             "lHeelY,lHeelZ,lToeY,lToeZ,rHeelY,rHeelZ,rToeY,rToeZ");
+             "lHeelY,lHeelZ,lToeY,lToeZ,rHeelY,rHeelZ,rToeY,rToeZ,"
+             "lHeelStep,lToeStep,rHeelStep,rToeStep");
     }
     NSUInteger total=0;
     for (NSUInteger i=0; i<scene.clips.count; ++i) {
@@ -467,6 +487,8 @@ static int Evaluate(HClipScene *scene, NSURL *out) {
 @end
 
 int main(int argc, const char **argv) { @autoreleasepool {
+    BOOL sourceHeight=argc>2 && !strcmp(argv[argc-1],"--source-height");
+    if (sourceHeight) --argc;
     BOOL check=argc==3 && !strcmp(argv[2],"--check");
     BOOL record=argc==4 && !strcmp(argv[2],"--movie");
     if (argc!=2 && !check && !record) return 2;
@@ -475,6 +497,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
     float angle=!strcmp(argv[1],"side")?M_PI_2:!strcmp(argv[1],"rear")?M_PI:!strcmp(argv[1],"front")?0:.68;
     HClipScene *scene=[[HClipScene alloc] initWithAngle:angle];
     if (!scene) { fprintf(stderr,"Cannot read the motion stream or bind the patrol rigs\n"); return 1; }
+    scene.sourceHeight=sourceHeight;
     if (check || record) return Evaluate(scene,record?[NSURL fileURLWithPath:@(argv[3])]:nil);
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     HClipApplication *delegate=[HClipApplication new];

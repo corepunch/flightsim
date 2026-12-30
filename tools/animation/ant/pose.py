@@ -35,26 +35,8 @@ def unit(q):
     return tuple(x / norm for x in q)
 
 
-class Rig:
-    def __init__(self, rig, skeleton):
-        self.parents = {}
-        self.defaults = {}
-        joints = tuple(skeleton.joints())
-        for name, parent in joints:
-            if not name or name in self.parents:
-                raise ValueError("missing or duplicate joint")
-            self.parents[name] = joints[parent][0] if parent >= 0 else None
-        for label, value in rig.rig_defaults():
-            _, sep, slot = label.partition(".")
-            name, _, kind = slot.rpartition(".")
-            if not sep or name not in self.parents or slot in self.defaults:
-                raise ValueError("invalid default joint binding")
-            if (kind not in ("s", "q", "t") or len(value) != (4 if kind == "q" else 3)):
-                raise ValueError("invalid default joint type")
-            self.defaults[slot] = unit(value) if kind == "q" else value
-        if len(self.defaults) != 3 * len(joints):
-            raise ValueError("incomplete joint defaults")
-
+class Hierarchy:
+    """Named local defaults and a parent-first hierarchy shared by the readers."""
     def chain(self, names):
         """Keep only requested joints and their ancestors in parent-first order."""
         keep = set()
@@ -77,6 +59,27 @@ class Rig:
             delta = rotate(rotation, pos)
             pose[name] = (tuple(x+y for x, y in zip(point, delta)), multiply(rotation, q))
         return pose
+
+
+class Rig(Hierarchy):
+    def __init__(self, rig, skeleton):
+        self.parents = {}
+        self.defaults = {}
+        joints = tuple(skeleton.joints())
+        for name, parent in joints:
+            if not name or name in self.parents:
+                raise ValueError("missing or duplicate joint")
+            self.parents[name] = joints[parent][0] if parent >= 0 else None
+        for label, value in rig.rig_defaults():
+            _, sep, slot = label.partition(".")
+            name, _, kind = slot.rpartition(".")
+            if not sep or name not in self.parents or slot in self.defaults:
+                raise ValueError("invalid default joint binding")
+            if (kind not in ("s", "q", "t") or len(value) != (4 if kind == "q" else 3)):
+                raise ValueError("invalid default joint type")
+            self.defaults[slot] = unit(value) if kind == "q" else value
+        if len(self.defaults) != 3 * len(joints):
+            raise ValueError("incomplete joint defaults")
 
 
 def blend(a, b, weight):
@@ -147,6 +150,10 @@ class Clip:
         for hand in self.hands:
             raw.update(hand.sample(tick))
         return raw
+
+    def frames(self, start, stop):
+        for tick in range(start, stop+1):
+            yield self.sample(tick)
 
 
 def _sequences(objects, selected):

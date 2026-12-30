@@ -25,7 +25,7 @@ REVIEW = (
 SIDES = ("Left", "Right")
 
 
-def binding(secondary):
+def binding(secondary=False, *, bare_hands=False):
     # Both targets have three spinal links and one neck. Match the top of
     # each chain so that shoulders and head inherit the full source turn.
     result = {n: (n, n) for n in ("Hips", "Spine", "Spine1", "Head")}
@@ -35,6 +35,13 @@ def binding(secondary):
             name = side + part
             result[name] = name, name
         hand = side + "Hand"
+        if bare_hands:
+            result[hand] = hand, hand
+            for finger in ("Index", "Middle", "Ring", "Pinky", "Thumb"):
+                for i in range(1, 4):
+                    name = hand + finger + str(i)
+                    result[name] = name, name
+            continue
         prefix = "secondary_" if secondary else ""
         result[hand] = prefix + hand, hand
         # The glove supplies one common knuckle chain. The referee supplies
@@ -63,10 +70,8 @@ def label(text):
     return bytes([len(raw)]) + raw
 
 
-def encode(rigs, reference, clip, repeats):
-    secondary = "secondary_LeftHand.q" in clip.keys
-    rig = rigs["rig_cornerman" if secondary else "rig_boxer"]
-    mapping = binding(secondary)
+def encode(rig, reference, clip, repeats, mapping, start=0, stop=None):
+    stop = clip.end if stop is None else stop
     channels = list(dict.fromkeys(mapping.values()))
     chain = rig.chain(n for n, _ in channels)
     for name, _ in chain:
@@ -76,17 +81,16 @@ def encode(rigs, reference, clip, repeats):
     # each actor keeps its own bind lengths, heel height and proportions.
     leg = sum(math.dist(reference[s + part][0], reference[s + child][0])
               for s in SIDES for part, child in (("UpLeg", "Leg"), ("Leg", "Foot"))) / 2
-    start = clip.sample(0)
-    heading = facing(start["AITrajectory.q"])
-    origin = start["AITrajectory.t"]
     data = bytearray(label(clip.name))
-    data.extend(struct.pack("<HBBB", clip.end, repeats, len(mapping), len(channels)))
+    data.extend(struct.pack("<HBBB", stop-start, repeats, len(mapping), len(channels)))
     for name, channel in mapping.items():
         data.extend(label(name))
         data.append(channels.index(channel))
     frame = struct.Struct("<5f" + "4h" * len(channels))
-    for tick in range(clip.end + 1):
-        samples = clip.sample(tick) if tick else start
+    for tick, samples in enumerate(clip.frames(start, stop)):
+        if tick == 0:
+            heading = facing(samples["AITrajectory.q"])
+            origin = samples["AITrajectory.t"]
         pose = rig.evaluate(chain, samples)
         travel = rotate(heading, tuple(x-y for x, y in zip(samples["AITrajectory.t"], origin)))
         hips = rotate(heading, tuple(x-y for x, y in zip(pose["Hips"][0], samples["AITrajectory.t"])))
@@ -107,19 +111,65 @@ def stream(path, selection):
     reference = rig.evaluate(rig.chain(n for n, _ in binding(False).values()), clips[CALIBRATION].sample(0))
     yield b"LCP1" + bytes([len(selection)])
     for name, count in selection:
-        yield encode(rigs, reference, clips[name], count)
+        clip = clips[name]
+        secondary = "secondary_LeftHand.q" in clip.keys
+        actor = rigs["rig_cornerman" if secondary else "rig_boxer"]
+        yield encode(actor, reference, clip, count, binding(secondary))
+
+
+# Name, repetitions and inclusive 60 Hz review bounds. The stop is a
+# continuous excerpt of the entrance, including its turn and weight shift.
+NBA_REVIEW = (
+    ("mg_referee0walk", 3, 0, None),
+    ("cp_walkon_01", 1, 256, 480),
+    ("mg_defuprightpivot90l", 1, 0, None),
+    ("mg_defuprightpivot180r", 1, 0, None),
+    ("mg_defupright0walkslow", 2, 0, None),
+    ("mg_defupright0walkfast", 2, 0, None),
+    ("mg_defupright270walkslow", 2, 0, None),
+    ("cp_walkoff_01", 1, 0, 128),
+    ("mg_refstandidle", 1, 0, 120),
+)
+
+
+def nba_stream(path, selection):
+    import ebo
+    if not 1 <= len(selection) <= 9:
+        raise ValueError("select one to nine clips")
+    rig = ebo.PlayerRig(ebo.Bank(path, "common"))
+    mapping = binding(bare_hands=True)
+    chain = rig.chain(n for n, _ in mapping.values())
+    reference = rig.evaluate(chain, {})
+    joints = {n for n, _ in chain}
+    banks = [ebo.Bank(path, "newlocomotion")]
+    if any(n not in banks[0].assets for n, *_ in selection):
+        banks.append(ebo.Bank(path, "createplayer"))
+    yield b"LCP1" + bytes([len(selection)])
+    for name, repeats, start, stop in selection:
+        bank = next((b for b in banks if name in b.assets), None)
+        if bank is None:
+            raise ValueError(f"unknown NBA body clip {name}")
+        clip = ebo.Clip(bank, rig, name, joints=joints)
+        yield encode(rig, reference, clip, repeats, mapping, start, stop)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Local PS3 ISO or complete gameplay BIG")
+    parser.add_argument("--nba", action="store_true", help="Use NBA Live 08 EBO body clips from a local PS3 ISO")
+    parser.add_argument("--source-height", action="store_true", help="Keep scaled source height without sole alignment")
     parser.add_argument("--clip", action="append", help="Exact absolute clip name, repeat for multiple takes")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", action="store_true", help="Evaluate both skinned officers without a window")
     action.add_argument("--movie", type=Path, help="Silent 60 fps MP4 output")
     parser.add_argument("--view", choices=("front", "three-quarter", "side", "rear"), default="three-quarter")
     args = parser.parse_args()
-    selection = [(n, 1) for n in args.clip] if args.clip else REVIEW
+    if args.nba:
+        selection = [(n, 1, 0, None) for n in args.clip] if args.clip else NBA_REVIEW
+        packets = nba_stream(args.source, selection)
+    else:
+        selection = [(n, 1) for n in args.clip] if args.clip else REVIEW
+        packets = stream(args.source, selection)
     command = [str(PLAYER), args.view]
     if args.check:
         command.append("--check")
@@ -127,9 +177,10 @@ def main():
         if args.movie.exists():
             parser.error("output already exists")
         command.extend(["--movie", str(args.movie.resolve())])
+    if args.source_height:
+        command.append("--source-height")
     subprocess.run(["make", "-j3", "-f", "games/harbor-district/tests/LocomotionReview.mk",
                     "locomotion-clips"], cwd=ROOT, check=True)
-    packets = stream(args.source, selection)
     header = next(packets)
     with subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE) as player:
         with player.stdin as pipe:
