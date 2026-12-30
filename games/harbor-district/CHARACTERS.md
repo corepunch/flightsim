@@ -16,9 +16,9 @@ The default root is `~/Desktop/basemesh`. The upstream pack is produced with:
 cd ~/Desktop/basemesh && FLIGHTSIM_ROOT=/path/to/engine make pack
 ```
 
-If no ZIP is present, an already installed valid pack is checked offline.
+The [restore tool](../../tools/characters/fetch_pack.py) checks the selected schema-3 runtime pack offline when it is already installed. On a clean install it restores the exact schema-2 export identified by `authoredSourceManifestSHA256` under `LocalCharacterPacks/harbor-district`. An existing authored source is verified in place. The cooker checks skin error across every profile and the derived manifest against `manifestSHA256` before publishing a versioned directory under `~/Library/Application Support/CorePunch/LocalCharacterPacks/`. The checkout library links to that directory.
 
-The [restore tool](../../tools/characters/fetch_pack.py) assembles the shared characters and Harbor actions in a temporary directory, verifies the manifest and every packet, then publishes the directory. When a local release has a new manifest, it updates only `manifestSHA256` in this cast file after the full pack verifies. The payload is installed under the checkout's ignored `LocalCharacterPacks/` directory. Invalid existing packs are left in place for inspection.
+Keep the two pins and the versioned directory together when changing releases. The cook never overwrites the authored export or an existing runtime pack.
 
 ## Cast and controls
 
@@ -49,7 +49,7 @@ Vehicle entry, exit, seated motion, punch and public bench actions are already b
 - Keep one bind pose per family. Check the body signature, shoulders, sleeve seams, soles and hand placement against the native walk. Check both atlas sizes, including badge proportions and mirrored seams.
 - Use `animations/<family>/mixamo/sources.json` to identify the original FBX and sampling data. The sibling `actions/index.json` pins the bind pose and each action file. Preserve the source attribution for adapted actions.
 - Run `cd ~/Desktop/basemesh && FLIGHTSIM_ROOT=/path/to/engine make pack` to verify both rosters and write the private release. The standalone `characters/` roster contains meshes, textures, bind rigs and five base clips per family; `harbor-district/` contains the game manifest and additional actions. Keep source art and workshop studies outside the release.
-- Restore it with `make characters BASEMESH_ROOT=/path/to/basemesh`; this verifies the release before updating the cast manifest pin.
+- Restore the active format with `make characters BASEMESH_ROOT=/path/to/basemesh`; for Harbor this also preserves the separately pinned authored schema-2 source.
 
 ## Verification
 

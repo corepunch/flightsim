@@ -1,7 +1,8 @@
 {
   "privateLocalOnly": true,
-  "manifestSHA256": "e497087975878766207027bf207752e5e3634701176634cb266a648f659af71b",
-  "directory": "harbor-district",
+  "manifestSHA256": "92f608290352cb4a59ea124704291196581ba8472f2489e796b85ad25684c0fd",
+  "directory": "harbor-district-compact-v1",
+  "authoredSourceManifestSHA256": "e497087975878766207027bf207752e5e3634701176634cb266a648f659af71b",
   "player": "male",
   "families": {
     "male": {
