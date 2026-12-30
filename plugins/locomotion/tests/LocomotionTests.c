@@ -1,3 +1,4 @@
+#include "../review/LocomotionReview.h"
 #include "../Locomotion.h"
 #include <assert.h>
 #include <math.h>
@@ -229,12 +230,50 @@ static void CheckStrideDistance(void) {
     assert(fabsf((state.contactSequence - start) - expected) < 1.5f);
 }
 
+static void CheckTerrainBalance(const char *course, int rate, int lead) {
+    LocomotionBipedConfig config = BipedFixture();
+    config.strideLength = 1.15f;
+    LocomotionBiped state = {.nextFoot=lead};
+    LocomotionBipedInput input = {.grounded=true,.query=LocomotionReviewSupport,.context=(void *)course};
+    bool loaded[2] = {false,false};
+    bool rose = false, lowered = false;
+    float previous = 0;
+    for (int i=0; i<=12*rate; ++i) {
+        const LocomotionReviewSample sample = LocomotionReviewAt(course,(double)i/rate);
+        input.position = sample.position;
+        input.yaw = sample.yaw;
+        input.dt = 1.f/rate;
+        LocomotionBipedAdvance(&state,&config,&input);
+        const LocomotionBipedPose pose = LocomotionBipedEvaluate(&state,&config);
+        assert(pose.valid && !pose.slip && (pose.soles[0].planted || pose.soles[1].planted));
+        assert(pose.leftLoad>=0 && pose.leftLoad<=1);
+        assert(isfinite(simd_length(pose.supportPoint-pose.balancePoint)));
+        if (state.stepping && state.swing>.2f && state.swing<.8f) {
+            const int stance = 1-state.swingFoot;
+            assert(pose.leftLoad == (stance==0 ? 1 : 0));
+            assert(simd_distance(pose.supportPoint,pose.soles[stance].position)<.0001f);
+            if (pose.supportPoint.y>.1f && pose.pelvisOffset.z*(stance ? 1 : -1)>.005f) loaded[stance] = true;
+        }
+        const float elevation = input.position.y+pose.pelvisOffset.y;
+        if (elevation>.16f) rose=true;
+        if (rose && elevation<.02f) lowered=true;
+        assert(fabsf(elevation-previous)<.09f);
+        previous=elevation;
+    }
+    assert(loaded[0] && loaded[1] && rose && lowered);
+    assert(!state.stepping && fabsf(state.leftLoad-.5f)<.0001f);
+}
+
 int main(void) {
     CheckTiming();
     CheckWaypoints();
     CheckPairedGait();
     CheckAnalyticLeg();
     CheckStrideDistance();
+    CheckTerrainBalance("stairs",30,0);
+    CheckTerrainBalance("stairs",120,1);
+    CheckTerrainBalance("ramp",60,0);
+    CheckTerrainBalance("platforms",60,1);
     const uint64_t contacts30 = CheckBipedWalk(30), contacts60 = CheckBipedWalk(60), contacts120 = CheckBipedWalk(120);
     assert(contacts30 <= contacts60 + 2 && contacts60 <= contacts30 + 2);
     assert(contacts60 <= contacts120 + 2 && contacts120 <= contacts60 + 2);

@@ -53,6 +53,7 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 @interface HPatrolMotion : NSObject <SkeletalLocalGroundMotion>
 @property(nonatomic) simd_float2 position;
 @property(nonatomic) float yaw;
+- (void)setGroundHeight:(float)y query:(LocomotionSupportQuery)query context:(void *)context;
 @property(nonatomic,readonly) LocomotionBipedPose pose;
 @property(nonatomic,readonly) simd_float3 landing;
 @end
@@ -64,6 +65,9 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     double _seconds;
     BOOL _located;
     NSInteger _footContacts;
+    float _groundHeight;
+    LocomotionSupportQuery _supportQuery;
+    void *_supportContext;
 }
 - (BOOL)bindRig:(SkeletalOffsetRig *)rig basis:(simd_double4x4)basis support:(SkeletalBindSupport)support {
     // Both patrol families publish bind coordinates in scene metres.
@@ -99,16 +103,21 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     LocomotionBipedAdvance(&_state, &_body.config, &input);
     return _state.initialized;
 }
+- (void)setGroundHeight:(float)y query:(LocomotionSupportQuery)query context:(void *)context {
+    _groundHeight = y;
+    _supportQuery = query;
+    _supportContext = context;
+}
 - (BOOL)advanceSeconds:(double)seconds restarting:(BOOL)restart {
-    if (!isfinite(_position.x) || !isfinite(_position.y) || !isfinite(_yaw)) return NO;
+    if (!isfinite(_position.x) || !isfinite(_position.y) || !isfinite(_groundHeight) || !isfinite(_yaw)) return NO;
     if (!_located || restart) _state = (LocomotionBiped){0};
     _located = YES;
     uint64_t before = _state.contactSequence;
-    // The world owns elevation. Solve in the horizontal support frame with
-    // the same +Z to Harbor -Z rotation as the scene and direct renderers.
+    // The world owns root elevation and optional terrain sampling.
+    // Match the +Z to Harbor -Z rotation of both renderers.
     LocomotionBipedInput input = {
-        .position={_position.x,0,_position.y}, .yaw=(float)M_PI-_yaw,
-        .dt=(float)seconds, .grounded=true
+        .position={_position.x,_groundHeight,_position.y}, .yaw=(float)M_PI-_yaw,
+        .dt=(float)seconds, .grounded=true, .query=_supportQuery, .context=_supportContext
     };
     LocomotionBipedAdvance(&_state, &_body.config, &input);
     _footContacts = _state.contactSequence - before;
@@ -188,6 +197,9 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     *pose = _motion.pose;
     *landing = _motion.landing;
     return pose->valid;
+}
+- (void)setGroundHeight:(float)y query:(LocomotionSupportQuery)query context:(void *)context {
+    [_motion setGroundHeight:y query:query context:context];
 }
 - (double)verticalMotionDuration:(NSString *)semantic { return [_character verticalMotionDuration:semantic]; }
 @end

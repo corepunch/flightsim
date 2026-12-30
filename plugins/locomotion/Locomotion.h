@@ -179,6 +179,8 @@ typedef struct {
     simd_float3 position, velocity, swingTangent;
     uint64_t supportID, contactSequence;
     float yaw, swing, phase, speed, stepDuration, retargetPhase;
+    float leftLoad, lateralShift, forwardShift, supportHeight, trunkLean;
+    float liftHeight, landHeight;
     uint8_t swingFoot, nextFoot, contactFoot, probes;
     bool initialized, stepping, settling, miss, retargeted, touchedDown;
 } LocomotionBiped;
@@ -187,6 +189,9 @@ typedef struct {
     LocomotionSole soles[LocomotionBipedFeet];
     LocomotionLegPose legs[LocomotionBipedFeet];
     simd_float3 pelvisOffset;
+    // World-space load centre and ground projection of the torso/pelvis proxy.
+    simd_float3 supportPoint, balancePoint;
+    float leftLoad, trunkLean;
     float phase, speed, pelvisYaw;
     bool valid, slip;
 } LocomotionBipedPose;
