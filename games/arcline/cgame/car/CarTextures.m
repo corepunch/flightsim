@@ -2,7 +2,6 @@
 
 const simd_float2 ProceduralTexturesCarTile = {4, 2}, ProceduralTexturesCarBlank = {.5f, .75f};
 const float ProceduralTexturesCarFlank = 1.1f;
-const float ProceduralTexturesTyreTreadPitch = 0.13f, ProceduralTexturesTyreLugPitch = 0.26f;
 const NSInteger ProceduralTexturesCarLiveryStyles = 3;
 
 static TextureSet *CarDetail(BOOL panels, float rough, uint64_t seed) {
@@ -50,45 +49,6 @@ static simd_float3 Livery(float a, float z, simd_float3 paint, simd_float3 ink, 
     return BlendRGB(coat, ink, tab * (1 - cutout));
 }
 
-static TextureSet *Tyre(void) {
-    return [ProceduralTextures bakeWidth:128 height:256 bump:3 shade:^Texel(float u, float v) {
-        float c = fabsf(v - .5f),
-              chev = TextureBand(TextureFract(u + c * 1.1f) - .5f, .11f, .03f) * (1 - smoothstep(.36f, .4f, c)),
-              channel = TextureBand(c - .14f, .022f, .012f),
-              slot = TextureBand(TextureFract(u * 2) - .5f, .14f, .04f) * smoothstep(.38f, .42f, c),
-              groove = fmaxf(chev, fmaxf(channel, slot));
-        Texel t = TexelMake();
-        t.albedo = simd_make_float3(1 - groove * .6f, 1 - groove * .6f, 1 - groove * .6f);
-        t.rough = .8f + groove * .15f;
-        t.height = -groove;
-        return t;
-    }];
-}
-// Mud lugs for the wide tyre: one tile is two bars, each reaching from its own shoulder past the
-// middle and leaning back, so a turn of the wheel reads as a row of open chevrons. Distances are
-// in metres on a tile one pitch long and a tyre half a metre wide, which keeps corners round.
-static TextureSet *TyreLugs(void) {
-    return [ProceduralTextures bakeWidth:256 height:256 bump:4 shade:^Texel(float u, float v) {
-        const float pitch = ProceduralTexturesTyreLugPitch, width = .52f, corner = .012f;
-        float gap = 1, cut = 0;
-        for (int i = 0; i < 2; i++) {
-            float lean = i ? -.35f : .35f, y = (v - (i ? .67f : .33f)) * width,
-                  x = (u - (i ? .75f : .25f)) * pitch - lean * y;
-            x -= pitch * roundf(x / pitch);
-            float qx = fabsf(x) - .034f + corner, qy = fabsf(y) - .156f + corner,
-                  d = hypotf(fmaxf(qx, 0), fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - corner;
-            gap = fminf(gap, d);
-            cut = fmaxf(cut, TextureBand(x, .002f, .002f) * TextureBand(y, .11f, .01f));
-        }
-        float top = smoothstep(.01f, 0, gap), floor = .38f + .14f * smoothstep(0, .03f, gap),
-              shade = mix(floor, 1, top) * (1 - .35f * cut);
-        Texel t = TexelMake();
-        t.albedo = simd_make_float3(shade, shade, shade);
-        t.rough = mix(.93f, .78f, top);
-        t.height = top * (1 - .5f * cut) - 1;
-        return t;
-    }];
-}
 static UIImage *Studio(void) {
     // A dark floor under a pale wall wash gives lacquer a horizon to mirror; the light panels
     // above it draw the highlights that run along a body.
@@ -146,18 +106,6 @@ static UIImage *Studio(void) {
             return texel;
         }];
     });
-    return v;
-}
-+ (TextureSet *)tyreTread {
-    static TextureSet *v;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ v = Tyre(); });
-    return v;
-}
-+ (TextureSet *)tyreLugs {
-    static TextureSet *v;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ v = TyreLugs(); });
     return v;
 }
 + (UIImage *)canopy {

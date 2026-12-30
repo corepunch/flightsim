@@ -103,3 +103,28 @@ both ways on the Siri Remote touch surface with the car row focused. Check
 that the selected number, car, price and stats track each other, and that Up
 returns to the toolbar. See [publishing](../../../PUBLISHING.md#arcline-on-apple-tv)
 for the device checks and screenshot capture.
+
+## Car textures
+
+Slick, Aero and Wide Track use Harbor District wheel maps 4, 3 and 8 from
+`ts_vehicle_wheels`. Each 128 px image contains the face and repeating tread.
+The shared mesh uses 20 segments up close and 10 at distance. Only the rim
+takes the player's wheel paint.
+
+Run from the repository root on macOS with Xcode and uv. The first command
+verifies the checked-in assets and builds the cars headlessly. Run the second
+after changing shell geometry or triangle order, then check again.
+
+```sh
+uv run --python 3.12 games/arcline/tools/car-art/bake.py --check
+uv run --python 3.12 games/arcline/tools/car-art/bake.py
+```
+
+The exporter uses the native garage mesh builder. Paint and liveries retain
+UV0. xatlas unwraps UV1, stored as little-endian UNORM16 pairs per vertex.
+Nine frame and wheel combinations use 256 px grayscale maps and 13 removable
+parts use 128 px maps. Each part occludes itself so swapping parts leaves no
+shadow from the old part. Wheels, decals and neighboring parts are excluded.
+The offline bake samples 48 cosine-weighted rays out to 0.55 m per sample,
+fills mip gutters and stores white for open areas. The manifest checks geometry,
+UVs and image bytes together. Only the maps and UVs ship with the game.

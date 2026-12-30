@@ -293,6 +293,7 @@ GarageBuild *GarageBuildFromJSONObject(id json) {
             motor = CarPartPulse, splitter, wing;
     [build partAt:CarSlotFrame result:&frame];
     [build partAt:CarSlotWheels result:&wheels];
+    _wheelPart = wheels;
     [build partAt:CarSlotFront result:&front];
     [build partAt:CarSlotRear result:&rear];
     [build partAt:CarSlotMotor result:&motor];
