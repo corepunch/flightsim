@@ -14,6 +14,10 @@ build/HarborChecks/locomotion-play
 
 Use WASD or arrows to walk, Shift to walk briskly, drag to orbit and scroll to zoom. The camera uses world yaw and local pitch with zero roll. The orbit check sweeps four turns and verifies both the horizon and the target. Keys 1–4 select flat ground, stairs, ramp and platforms. Tab swaps officers, B toggles diagnostics in place, R resets the route and camera, and Escape closes the window.
 
+## Inspect authored foot contacts
+
+The [local clip player](../../../tools/animation/ant/README.md#review-both-officers-with-foot-ik) can use the same flat stage to inspect ankle and toe curves. Start with `--nba --foot-ik`. Pause with Space, step with the arrows and press **I** to compare raw and planted poses. **V** switches cameras, **Tab** isolates a rig, **S** changes speed and **L** loops the take. The player runs the supplied clips only in the local test tool.
+
 ## Repeat a comparison
 
 Run from the repository root on macOS with the Harbor character pack available. Use a new private directory for each run. Keep captures and CSVs outside Git.

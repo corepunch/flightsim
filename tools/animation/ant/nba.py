@@ -216,7 +216,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=pathlib.Path, help="NBA Live 08 PS3 ISO")
     parser.add_argument("--list", action="store_true", help="Include named assets in the two indexes")
+    parser.add_argument("--foot-ik", action="store_true", help="Inspect the ordered player foot plant bindings")
     args = parser.parse_args()
+    if args.foot_ik:
+        from ebo import Bank, PlayerRig, operator_stack, plant_settings
+        bank = Bank(args.source, "common")
+        for i, (name, _, channels) in enumerate(operator_stack(bank, PlayerRig(bank)), 1):
+            if "foot" in name.lower() or name in ("IkRigToHIkRig", "HumanIK"):
+                print(f"{i:2}  {name}   " + ", ".join(channels))
+        for stage, values in zip(("pre", "post"), plant_settings(bank)):
+            print(f"Unlabelled {stage} values  " + ", ".join(f"{x:g}" for x in values))
+        return
     extensions = Counter(pathlib.PureWindowsPath(e.name).suffix.lower()
                          for i in range(1, 6) for e in big4_entries(args.source, f"data{i}.big"))
     print(f"{sum(extensions.values())} members, {extensions['.cba']} CBA, {extensions['.ebo']} EBO")

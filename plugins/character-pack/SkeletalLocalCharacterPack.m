@@ -437,6 +437,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
 @property(nonatomic,readonly,nullable) NSString *motionSet;
 @property(nonatomic,readonly) SkeletalOffsetSkin *skin;
 @property(nonatomic,readonly) SkeletalBindSupport bindSupport;
+@property(nonatomic,readonly) NSData *supportVertices;
 @property(nonatomic,readonly) simd_double4x4 basis;
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
@@ -915,6 +916,23 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSMutableSet<NSString *> *_missingActions;
 }
 @synthesize node = _node;
+- (void)enumerateSupportForJoint:(NSUInteger)joint usingBlock:(void (^)(uint16_t, float))visit {
+    NSData *indices=_profile.supportVertices;
+    const uint16_t *vertices=indices.bytes;
+    SkeletalOffsetSkin *skin=_profile.skin;
+    const uint32_t *starts=skin.starts.bytes;
+    const FSSkinInfluence16 *small=skin.ranges ? skin.records.bytes : NULL;
+    const FSSkinInfluence32 *full=small ? NULL : skin.records.bytes;
+    for (NSUInteger k=0; k<indices.length/sizeof(uint16_t); ++k) {
+        uint16_t i=vertices[k];
+        float weight=0;
+        for (uint32_t j=starts[i]; j<starts[i+1]; ++j) {
+            if ((small ? small[j].bone : full[j].bone)==joint)
+                weight+=small ? small[j].weight : full[j].weight;
+        }
+        visit(i,weight);
+    }
+}
 - (double)height { return _profile.height * _scale; }
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
                         identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented

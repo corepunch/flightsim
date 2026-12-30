@@ -70,7 +70,12 @@ def label(text):
     return bytes([len(raw)]) + raw
 
 
-def encode(rig, reference, clip, repeats, mapping, start=0, stop=None):
+def leg_length(reference):
+    return sum(math.dist(reference[s + part][0], reference[s + child][0])
+               for s in SIDES for part, child in (("UpLeg", "Leg"), ("Leg", "Foot"))) / 2
+
+
+def encode(rig, reference, clip, repeats, mapping, start=0, stop=None, plant=None):
     stop = clip.end if stop is None else stop
     channels = list(dict.fromkeys(mapping.values()))
     chain = rig.chain(n for n, _ in channels)
@@ -79,13 +84,15 @@ def encode(rig, reference, clip, repeats, mapping, start=0, stop=None):
             raise ValueError(f"{clip.name} has no {name} rotation")
     # Height change and planar movement are expressed in leg lengths so
     # each actor keeps its own bind lengths, heel height and proportions.
-    leg = sum(math.dist(reference[s + part][0], reference[s + child][0])
-              for s in SIDES for part, child in (("UpLeg", "Leg"), ("Leg", "Foot"))) / 2
+    leg = leg_length(reference)
     data = bytearray(label(clip.name))
     data.extend(struct.pack("<HBBB", stop-start, repeats, len(mapping), len(channels)))
     for name, channel in mapping.items():
         data.extend(label(name))
         data.append(channels.index(channel))
+    if plant:
+        fps = 60*clip.rate
+        data.extend(plant.header(fps))
     frame = struct.Struct("<5f" + "4h" * len(channels))
     for tick, samples in enumerate(clip.frames(start, stop)):
         if tick == 0:
@@ -100,6 +107,8 @@ def encode(rig, reference, clip, repeats, mapping, start=0, stop=None):
             q = unit(multiply(heading, multiply(pose[source][1], inverse(reference[neutral][1]))))
             rotations.extend(round(x * 32767) for x in q)
         data.extend(frame.pack(*(x / leg for x in root), *rotations))
+        if plant:
+            data.extend(plant.pack(samples, fps))
     return data
 
 
@@ -132,41 +141,50 @@ NBA_REVIEW = (
 )
 
 
-def nba_stream(path, selection):
+def nba_stream(path, selection, *, foot_ik=False):
     import ebo
     if not 1 <= len(selection) <= 9:
         raise ValueError("select one to nine clips")
-    rig = ebo.PlayerRig(ebo.Bank(path, "common"))
+    common = ebo.Bank(path, "common")
+    rig = ebo.PlayerRig(common)
     mapping = binding(bare_hands=True)
     chain = rig.chain(n for n, _ in mapping.values())
     reference = rig.evaluate(chain, {})
     joints = {n for n, _ in chain}
+    plant = None
+    if foot_ik:
+        plant = ebo.PlantCurves(ebo.plant_settings(common), reference, leg_length(reference))
+    del common
     banks = [ebo.Bank(path, "newlocomotion")]
     if any(n not in banks[0].assets for n, *_ in selection):
         banks.append(ebo.Bank(path, "createplayer"))
-    yield b"LCP1" + bytes([len(selection)])
+    yield (b"LCP2" if plant else b"LCP1") + bytes([len(selection)])
     for name, repeats, start, stop in selection:
         bank = next((b for b in banks if name in b.assets), None)
         if bank is None:
             raise ValueError(f"unknown NBA body clip {name}")
-        clip = ebo.Clip(bank, rig, name, joints=joints)
-        yield encode(rig, reference, clip, repeats, mapping, start, stop)
+        clip = ebo.Clip(bank, rig, name, joints=joints, extra=ebo.PLANT_CURVES if plant else ())
+        yield encode(rig, reference, clip, repeats, mapping, start, stop, plant)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Local PS3 ISO or complete gameplay BIG")
     parser.add_argument("--nba", action="store_true", help="Use NBA Live 08 EBO body clips from a local PS3 ISO")
-    parser.add_argument("--source-height", action="store_true", help="Keep scaled source height without sole alignment")
+    height = parser.add_mutually_exclusive_group()
+    height.add_argument("--foot-ik", action="store_true", help="Drive the shared foot solver from NBA marker curves")
+    height.add_argument("--source-height", action="store_true", help="Keep scaled source height without sole alignment")
     parser.add_argument("--clip", action="append", help="Exact absolute clip name, repeat for multiple takes")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", action="store_true", help="Evaluate both skinned officers without a window")
     action.add_argument("--movie", type=Path, help="Silent 60 fps MP4 output")
     parser.add_argument("--view", choices=("front", "three-quarter", "side", "rear"), default="three-quarter")
     args = parser.parse_args()
+    if args.foot_ik and not args.nba:
+        parser.error("--foot-ik needs an NBA bank with foot marker curves")
     if args.nba:
         selection = [(n, 1, 0, None) for n in args.clip] if args.clip else NBA_REVIEW
-        packets = nba_stream(args.source, selection)
+        packets = nba_stream(args.source, selection, foot_ik=args.foot_ik)
     else:
         selection = [(n, 1) for n in args.clip] if args.clip else REVIEW
         packets = stream(args.source, selection)

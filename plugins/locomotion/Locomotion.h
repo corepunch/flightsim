@@ -248,6 +248,71 @@ LocomotionUpdate LocomotionBipedAdvance(LocomotionBiped *state, const Locomotion
 LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
                                            const LocomotionBipedConfig *config);
 
+// MARK: - Authored motion foot planting
+
+// Heights are above the corresponding resting joint, in leg lengths.
+// Speeds are leg lengths per second. Index zero is the left leg.
+enum { LocomotionPlantAnkle, LocomotionPlantToe, LocomotionPlantMarkers };
+enum { LocomotionPlantProbeCount = 15 };
+typedef struct { float height, speed; } LocomotionPlantMarker;
+typedef struct { float ankleHeight, toeHeight, speed; } LocomotionPlantLimits;
+
+// Bind offsets down the chain, starting at the pelvis. Probe XYZ is
+// relative to the ankle. W is the fraction following the toe hinge.
+typedef struct {
+    simd_float3 hip, knee, ankle, toe;
+    simd_float4 probes[LocomotionPlantProbeCount];
+    float upperLength, lowerLength;
+    uint8_t count, heel, ball;
+} LocomotionPlantLeg;
+bool LocomotionPlantCalibrate(LocomotionPlantLeg *leg, simd_float3 hip, simd_float3 knee,
+                              simd_float3 ankle, simd_float3 toe, const simd_float4 *points,
+                              uint32_t count);
+
+// Absolute changes from world bind rotations, before skinning. The
+// caller supplies the actor's travel in hips and removes it once on output.
+typedef struct { simd_quatf upper, lower, foot, toe; } LocomotionPlantRotation;
+typedef struct {
+    simd_float3 hips;
+    simd_quatf pelvis;
+    LocomotionPlantRotation legs[2];
+} LocomotionPlantPose;
+typedef struct {
+    LocomotionPlantMarker curves[2][LocomotionPlantMarkers];
+    LocomotionPlantLimits limits;
+    float dt, floorY;
+    bool grounded;
+    uint64_t supportID;
+    LocomotionSupportQuery query;
+    void *context;
+} LocomotionPlantInput;
+
+typedef struct {
+    simd_float3 anchor;
+    float weight;
+    bool active;
+} LocomotionPlantLock;
+typedef struct {
+    LocomotionPlantLock locks[LocomotionPlantMarkers];
+    simd_float3 offset, bend;
+    float turn;
+    uint64_t surface;
+    bool valid;
+} LocomotionPlantFoot;
+typedef struct {
+    LocomotionPlantFoot feet[2];
+    simd_float3 previousHips;
+    float hipsDelta;
+    bool initialized;
+} LocomotionPlantState;
+
+// Zero state on a new timeline. The pose must be fresh FK each tick.
+// A missing support releases that leg. No root path or bone lengths change.
+// Returns false without editing the pose on invalid input or a paused
+// tick after initialization. Reuse the last solved pose while paused.
+bool LocomotionPlantApply(LocomotionPlantState *state, const LocomotionPlantLeg legs[2],
+                          const LocomotionPlantInput *input, LocomotionPlantPose *pose);
+
 // MARK: - Procedural humanoid
 
 typedef struct {

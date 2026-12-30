@@ -382,7 +382,144 @@ static void CheckTerrainBalance(const char *course, int rate, int lead) {
     assert(!state.stepping && fabsf(state.leftLoad-.5f)<.0001f);
 }
 
+// MARK: - Authored motion contacts
+
+static simd_float3 PlantPoint(const LocomotionPlantLeg *leg, LocomotionPlantPose pose, int side, bool toe) {
+    LocomotionPlantRotation q=pose.legs[side];
+    simd_float3 hip=pose.hips+simd_act(pose.pelvis,leg->hip);
+    simd_float3 thigh=simd_act(q.upper,leg->knee), shin=simd_act(q.lower,leg->ankle);
+    assert(fabsf(simd_length(thigh)-leg->upperLength)<1.e-5f);
+    assert(fabsf(simd_length(shin)-leg->lowerLength)<1.e-5f);
+    simd_float3 ankle=hip+thigh+shin;
+    simd_float4 p=leg->probes[toe?leg->ball:leg->heel];
+    return ankle+simd_mix(simd_act(q.foot,p.xyz),simd_act(q.foot,leg->toe)+simd_act(q.toe,p.xyz-leg->toe),p.w);
+}
+
+static bool PlantSlope(void *context, simd_float3 p, float yaw, uint64_t id, LocomotionSupport *surface) {
+    (void)context;
+    (void)yaw;
+    if (p.x<0) return false;
+    *surface=(LocomotionSupport){.point={p.x,.1f*p.z,p.z},.normal={0,1,-.1f},.id=id};
+    return true;
+}
+
+static void CheckPlanting(int rate) {
+    const simd_float4 sole[]={{-.04f,-.10f,-.06f,0},{.04f,-.10f,-.06f,0},
+                              {-.04f,-.10f,.20f,.6f},{.04f,-.10f,.20f,.6f}};
+    const simd_float3 knee={0,-.43f,.10f}, ankle={0,-.43f,-.10f}, toe={0,-.07f,.14f};
+    LocomotionPlantLeg legs[2];
+    assert(!LocomotionPlantCalibrate(legs,(simd_float3){0},knee,ankle,toe,sole,2));
+    for (int i=0; i<2; ++i)
+        assert(LocomotionPlantCalibrate(&legs[i],(simd_float3){i?-.1f:.1f,0,0},knee,ankle,toe,sole,4));
+    simd_quatf unit=simd_quaternion(0.f,(simd_float3){0,1,0});
+    LocomotionPlantPose fk={.hips={0,.96f,0},.pelvis=unit,.legs={{unit,unit,unit,unit},{unit,unit,unit,unit}}};
+    LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},.dt=1.f/rate};
+    LocomotionPlantState state={0};
+    LocomotionPlantPose posed=fk;
+    assert(LocomotionPlantApply(&state,legs,&in,&posed));
+    simd_float3 fixed[2]={PlantPoint(legs,posed,0,false),PlantPoint(legs,posed,0,true)};
+    // Body travel and a small change of heading must not move either planted patch.
+    for (int frame=1; frame<=rate; ++frame) {
+        posed=fk;
+        posed.hips.z=.02f*frame/rate;
+        posed.legs[0].foot=simd_quaternion(.08f*frame/rate,(simd_float3){0,1,0});
+        assert(LocomotionPlantApply(&state,legs,&in,&posed));
+        for (int k=0; k<2; ++k)
+            assert(simd_distance(fixed[k],PlantPoint(legs,posed,0,k))<.00002f);
+    }
+    // Pivot around each patch independently. An ankle or toe origin by
+    // itself is not a stationary point on a rolling shoe.
+    for (int k=0; k<2; ++k) {
+        LocomotionPlantState roll=state;
+        LocomotionPlantInput pivot=in;
+        pivot.curves[0][1-k]=(LocomotionPlantMarker){.08f,2};
+        posed=fk;
+        posed.hips.z=.03f;
+        posed.legs[0].foot=simd_quaternion(k?.3f:-.3f,(simd_float3){1,0,0});
+        posed.legs[0].toe=posed.legs[0].foot;
+        assert(LocomotionPlantApply(&roll,legs,&pivot,&posed));
+        assert(roll.feet[0].locks[k].active && !roll.feet[0].locks[1-k].active);
+        assert(simd_distance(fixed[k],PlantPoint(legs,posed,0,k))<.00002f);
+        assert(PlantPoint(legs,posed,0,1-k).y>.015f);
+    }
+
+    // The following tick inherits the achieved plant even when the
+    // entering sample had a vertical retargeting error.
+    LocomotionPlantState land={0};
+    posed=fk;
+    posed.hips.y+=.028f;
+    assert(LocomotionPlantApply(&land,legs,&in,&posed));
+    for (int k=0; k<2; ++k)
+        assert(simd_distance(land.feet[0].locks[k].anchor,PlantPoint(legs,posed,0,k))<.00002f);
+    // A very straight supporting knee must keep its pole as the target
+    // settles. A high, unconstrained swing follows the same pelvis.
+    LocomotionPlantInput mixed=in;
+    mixed.curves[1][0]=mixed.curves[1][1]=(LocomotionPlantMarker){.25f,2};
+    for (int j=0; j<rate; ++j) {
+        posed=fk;
+        posed.hips.y+=.04f*j/rate;
+        posed.legs[0].upper=simd_quaternion(atan2f(.10f,.43f),(simd_float3){1,0,0});
+        posed.legs[0].lower=simd_inverse(posed.legs[0].upper);
+        posed.legs[1].upper=simd_quaternion(-.9f,(simd_float3){1,0,0});
+        simd_quatf swing=posed.legs[1].upper;
+        assert(LocomotionPlantApply(&land,legs,&mixed,&posed));
+        assert(fabsf(PlantPoint(legs,posed,0,false).y)<.00002f);
+        assert(simd_act(posed.legs[0].upper,knee).z>.01f);
+        assert(simd_equal(swing.vector,posed.legs[1].upper.vector));
+    }
+
+    // A changed support or timeline acquires new anchors, even when both
+    // samples are quiet. A hole in the floor releases only the affected leg.
+    ++in.supportID;
+    fk.hips.z=.06f;
+    posed=fk;
+    assert(LocomotionPlantApply(&state,legs,&in,&posed));
+    assert(fabsf(PlantPoint(legs,posed,0,false).z-fixed[0].z-.06f)<.00002f);
+    in.dt=.3f;
+    fk.hips.z=.09f;
+    posed=fk;
+    assert(LocomotionPlantApply(&state,legs,&in,&posed));
+    assert(fabsf(PlantPoint(legs,posed,0,false).z-fixed[0].z-.09f)<.00002f);
+    in.dt=1.f/rate;
+    fk.hips.z+=2;
+    posed=fk;
+    assert(LocomotionPlantApply(&state,legs,&in,&posed));
+    assert(fabsf(PlantPoint(legs,posed,0,false).z-fixed[0].z-2.09f)<.00002f);
+    in.query=PlantSlope;
+    posed=fk;
+    posed.hips.z=0;
+    assert(LocomotionPlantApply(&state,legs,&in,&posed));
+    assert(state.feet[0].valid && !state.feet[1].valid);
+    for (int k=0; k<2; ++k) {
+        simd_float3 p=PlantPoint(legs,posed,0,k);
+        assert(fabsf(p.y-.1f*p.z)<.00002f);
+    }
+    in.query=NULL;
+    in.grounded=false;
+    posed=fk;
+    assert(LocomotionPlantApply(&state,legs,&in,&posed) && !state.initialized);
+    assert(simd_equal(posed.hips,fk.hips));
+    in.grounded=true;
+    for (int i=0; i<2; ++i)
+        for (int k=0; k<2; ++k) in.curves[i][k]=(LocomotionPlantMarker){.04f,2};
+    assert(LocomotionPlantApply(&state,legs,&in,&posed));
+    assert(!state.feet[0].locks[0].active && !state.feet[1].locks[1].active);
+    assert(PlantPoint(legs,posed,0,false).y>.005f);
+    posed=fk;
+    in.dt=0;
+    assert(!LocomotionPlantApply(&state,legs,&in,&posed));
+    in.dt=1.f/rate;
+    in.curves[1][1].speed=NAN;
+    assert(!LocomotionPlantApply(&state,legs,&in,&posed) && simd_equal(posed.hips,fk.hips));
+    in.curves[1][1].speed=0;
+    in.limits.toeHeight=0;
+    assert(!LocomotionPlantApply(&state,legs,&in,&posed));
+}
+
 int main(void) {
+    CheckPlanting(30);
+    CheckPlanting(60);
+    CheckPlanting(120);
     CheckTiming();
     CheckFlow();
     CheckController(30);

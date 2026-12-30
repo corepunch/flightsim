@@ -128,13 +128,105 @@ def _mix(a, b, weight):
     return tuple(x + weight*(y-x) for x, y in zip(a, b))
 
 
+PLANT_CURVES = tuple(side + part + field for side in ("Left", "Right")
+                     for part in ("Foot", "ToeBase") for field in (".height", ".vel"))
+
+
+def operator_stack(common, rig):
+    """Resolve the NBAPlayer stack in file order. Slots may hold non-channel tokens."""
+    player = common.assets["NBAPlayer"]
+    dofs, groups, _, _, stack = common.read(player+28, "5I")
+    total, count = common.read(player+72, "II")
+    table, length, bindings = common.read(stack+24, "3I")
+    if table != groups or not 1 <= length <= 256:
+        raise ValueError("invalid player operator stack")
+    matrices = {}
+    joints = tuple(rig.parents)
+    for group in range(groups, groups+60*count, 60):
+        name = common.string(common.read(group+24, "I")[0])
+        if name in ("LocalMatrix", "GlobalMatrix"):
+            first, = common.read(group+36, "I")
+            index, remainder = divmod(first-dofs, 32)
+            if remainder or not 0 <= index < total:
+                raise ValueError("invalid matrix group")
+            matrices[index] = name
+
+    def label(slot, offset):
+        if slot >= total:
+            return "-" if slot == 0xffff else f"#{slot}"
+        if slot in matrices:
+            joint, remainder = divmod(offset, 64)
+            if remainder or joint >= len(joints):
+                raise ValueError("invalid operator matrix binding")
+            return matrices[slot] + ("." + joints[joint] if offset else "")
+        name = common.string(common.read(dofs+slot*32+4, "I")[0])
+        return name + (f"+{offset}" if offset else "")
+
+    for b in common.read(bindings, f"{length}I"):
+        ptr, asset, width, slots, offsets = common.read(b+20, "IIH2xII")
+        if not 1 <= width <= 256:
+            raise ValueError("invalid operator binding width")
+        name = common.string(ptr)
+        indices = common.read(slots, f"{width}I")
+        offsets = common.read(offsets, f"{width}I")
+        yield name, asset, tuple(map(label, indices, offsets))
+
+
+def plant_settings(common):
+    """Check the paired operator records. Their parameter names are not stored."""
+    def pair(stage, width):
+        keys = [common.assets[f"Footplant{stage}_{s}"] for s in ("Left", "Right")]
+        a, b = [common.read(k+32, f"{width}f") for k in keys]
+        if a != b or not all(math.isfinite(x) and x > 0 for x in a):
+            raise ValueError(f"unrecognized foot plant {stage} settings")
+        return a
+
+    pre, post = pair("pre", 4), pair("post", 1)
+    return pre, post
+
+
+class PlantCurves:
+    """Calibrate source-space signals once. Keep the runtime format title-independent."""
+    def __init__(self, settings, reference, leg):
+        # The first three pre-IK values track the two low-height plateaus
+        # and a velocity gate. This is an interpretation, not a field schema.
+        (ankle, toe, speed, _), _ = settings
+        self.rest = [reference[side+part][0][1] for side in ("Left", "Right") for part in ("Foot", "ToeBase")]
+        if not math.isfinite(leg) or leg <= 0:
+            raise ValueError("invalid source leg length")
+        self.leg = leg
+        self.limits = ((ankle - .5*(self.rest[0]+self.rest[2]))/leg,
+                       (toe - .5*(self.rest[1]+self.rest[3]))/leg, speed/leg)
+        if not all(0 < x < 1 for x in self.limits):
+            raise ValueError("unrecognized foot plant calibration")
+
+    def header(self, fps):
+        foot, toe, speed = self.limits
+        return struct.pack("<3f", foot, toe, speed*fps)
+
+    def pack(self, samples, fps):
+        # Velocities follow the displacement to the next source sample.
+        # Quantization can put a stationary marker just below zero.
+        values = []
+        for i, y in enumerate(self.rest):
+            h, v = samples[PLANT_CURVES[2*i]], samples[PLANT_CURVES[2*i+1]]
+            if not math.isfinite(h) or not math.isfinite(v):
+                raise ValueError("nonfinite contact curve")
+            height = round((h-y)*8192/self.leg)
+            speed = round(max(0., v)*fps*1024/self.leg)
+            if not -32768 <= height <= 32767 or not 0 <= speed <= 65535:
+                raise ValueError("unsupported contact range")
+            values.extend((height, speed))
+        return struct.pack("<hHhHhHhH", *values)
+
+
 class Clip:
     """An absolute SkelAnim. Only two bracketing sparse poses are needed for playback."""
-    def __init__(self, bank, rig, name, *, joints=None):
+    def __init__(self, bank, rig, name, *, joints=None, extra=()):
         self.name = name
         self.data = bank.data
         self.keys = rig.channels if joints is None else {
-            k: v for k, v in rig.channels.items() if k.endswith((".q", ".t")) and k[:-2] in joints}
+            k: v for k, v in rig.channels.items() if k in extra or (k.endswith((".q", ".t")) and k[:-2] in joints)}
         controller = bank.assets[name]
         skel, duration, fps, scale = bank.read(controller + 56, "Ifff")
         if (skel != controller + 84 or bank.read(skel+12, "4sI") != (b"SKEL", rig.signature)

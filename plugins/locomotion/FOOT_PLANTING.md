@@ -10,6 +10,18 @@ The [team’s animation references](https://docs.google.com/document/d/1_i_VsEaL
 
 Run `make -f plugins/Checks.mk locomotion` for state transitions, sync, masks, support, cadence and IK tests. Run `games/harbor-district/tests/check.sh character-actions character-animation` with the pinned local cast and Metal for both patrol rigs and CPU/direct parity. The following design includes later milestones.
 
+## Foot planting on authored motion
+
+[FootPlant.m](client/FootPlant.m) accepts the motion source’s two height and speed curves per foot. The [local NBA Live 08 test](../../tools/animation/ant/README.md#follow-the-runtime-foot-bindings) provides one example. It uses the pre-solve and post-solve pattern visible in the player rig. The implementation uses the same analytic two-link leg solver as the other locomotion paths. The procedural patrol and paired spider controllers keep their existing support planners.
+
+1. Calibrate each leg once with bind-space offsets and shoe points relative to the ankle. Store the toe influence and up to 15 directional extrema per shoe, including the heel and forefoot probes. This assumes a rigid foot plus a weighted toe hinge with +Y up and +Z forward.
+2. Advance one `LocomotionPlantState` per actor on the simulation clock. Pass fresh absolute rotations relative to world bind, the pelvis in world space including travel, and curves normalized by source leg length. Zero the state on a new timeline. Airborne poses discard contact history. A changed support ID, large time gap or teleport reacquires anchors. A missing or unsuitable surface releases its leg.
+3. Before solving, use height and speed separately for floor contact and horizontal grip. A low moving shoe can rotate on one region. Two stationary regions also constrain heading. Project the rotated weighted probes onto the support plane and allow a free swing to follow the pelvis until it needs clearance.
+4. Adjust pelvis height according to weighted support errors and both legs’ remaining reach. Preserve a small knee bend under load. Solve each leg with the authored knee plane and preserve twist by applying minimal world-space rotations. Keep the root path, upper-body rotation and link lengths unchanged.
+5. After solving, record the achieved contact on entry and during partial release. Hold firm contacts in world space until the corresponding marker releases. Remove actor travel once when writing the render-local pose. Applying a second whole-body floor correction would undo this solve.
+
+The runtime makes no allocations and requires no knowledge of the donor game or archive format. The support callback supplies one local plane per shoe. The authored-motion comparison uses the flat 50 m stage. The separate procedural planner handles multi-sample step edges. The synthetic checks exercise both pivot directions, support loss, grade, time discontinuities, a nearly straight supporting knee and free swing at 30, 60 and 120 Hz.
+
 ## Ground controller
 
 [EA's account of ANT in MMA](https://mcvuk.com/development-news/ea-diaries-how-we-built-mma/) describes layering controllers and state machines and applying contact corrections. The [shared flow evaluator](client/Flow.m) and [humanoid controller](client/Controller.m) implement that general approach with original data. Both patrol rigs use the same graph. No CBA reader, external motion, or EA runtime is linked to the game.
