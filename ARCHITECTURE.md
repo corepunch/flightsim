@@ -196,12 +196,14 @@ the same `TrackPath`.
 
 [Harbor District](games/harbor-district/ARCHITECTURE.md) uses the optional
 native world pass. [LCMetalCity](plugins/city/metal/LCMetalCity.m) renders
-the streamed outdoor city, moving infrastructure and sun shadows directly
-into the display attachments. [WorldScene](sources/world/World.m) loads
+the streamed outdoor city and moving infrastructure into the display
+attachments. [LCVolumePass](plugins/city/metal/LCVolumePass.m) resolves
+directional shadows with depth-fail stencil volumes from building plans,
+mounted props, posed characters and vehicle hulls. [WorldScene](sources/world/World.m) loads
 that color and reverse-Z depth for SceneKit actors, then the host draws
 the HUD. The city owns no scene nodes. Its simulation and renderer share
 the immutable survey. The [offline pack builder](plugins/city/tools/metal/stage.py)
-and reference checks still use the SceneKit material recipes.
+and authoring checks still use the SceneKit material recipes.
 
 The [BSP plugin](plugins/bsp) reads the
 static world model in Quake III IBSP v46 and Quake II

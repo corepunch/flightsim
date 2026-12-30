@@ -2,7 +2,7 @@
 # scene reviews. Only the resulting packed tables and metallib go in a game.
 root ?= build/HarborChecks/Optimized
 startup_release := 1
-review := CityGameReference
+review := CityAuthoring
 include games/harbor-district/tests/Checks.mk
 
 metal_tools := plugins/city/tools/metal
@@ -14,7 +14,7 @@ cook_flags := -fobjc-arc -Wall -O2 -Isources/audio -Isources/skeletal -Iplugins/
 
 $(out)/%.o: %.m $(metal_tools)/Makefile $(build)/toolchain
 	@mkdir -p $(@D)
-	@clang -DRC_COOK -DLC_METAL_COOK $(cook_flags) -MMD -MP -c $< -o $@
+	@clang -DLC_METAL_COOK $(cook_flags) -MMD -MP -c $< -o $@
 
 $(out)/cook: $(cook_objects) $(filter-out %/CityMapRenderer.o %/SignalRenderer.o,$(support) $(libraries))
 	@mkdir -p $(@D)

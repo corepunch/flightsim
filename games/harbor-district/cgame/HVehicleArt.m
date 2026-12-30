@@ -622,7 +622,132 @@ static void AppendRange(NSMutableDictionary *groups, NSData *indices, NSInteger 
 }
 @end
 
-static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, NSSet *hinges,
+// MARK: - Shared vehicle silhouette
+
+// A small convex shell follows the cabin and the ends of the vehicle. Sample
+// the far body while importing the model, before interleaving its attributes.
+// Selecting the outermost points at several elevations also fits long coaches.
+enum { ShadowBands=8, ShadowDirections=16, ShadowSamples=ShadowBands*ShadowDirections };
+typedef struct {
+    simd_float2 directions[ShadowDirections];
+    simd_float3 points[ShadowSamples];
+    float scores[ShadowSamples];
+} HShadowSupport;
+
+static void VehicleSupportInit(HShadowSupport *support) {
+    for (unsigned i=0;i<ShadowDirections;i++) {
+        float a=i*(2.f*(float)M_PI/ShadowDirections);
+        support->directions[i]=(simd_float2){cosf(a),sinf(a)};
+    }
+    for (unsigned i=0;i<ShadowSamples;i++) support->scores[i]=-INFINITY;
+}
+
+static void VehicleSupportAdd(HShadowSupport *support,simd_float3 p) {
+    static const float slopes[ShadowBands]={-4,-1,-.25f,0,.25f,.75f,1.5f,5};
+    for (unsigned i=0;i<ShadowDirections;i++) {
+        float d=simd_dot(p.xz,support->directions[i]);
+        for (unsigned j=0;j<ShadowBands;j++) {
+            float score=d+p.y*slopes[j];
+            unsigned k=i*ShadowBands+j;
+            if (score>support->scores[k]) {
+                support->scores[k]=score;
+                support->points[k]=p;
+            }
+        }
+    }
+}
+
+typedef struct { uint16_t a,b,c; } HShadowFace;
+typedef struct { uint16_t a,b; } HShadowEdge;
+static int ShadowEdgeOrder(const void *x,const void *y) {
+    HShadowEdge a=*(const HShadowEdge *)x,b=*(const HShadowEdge *)y;
+    int first=(int)MIN(a.a,a.b)-MIN(b.a,b.b);
+    return first ?: (int)MAX(a.a,a.b)-MAX(b.a,b.b);
+}
+static double ShadowSide(const simd_double3 *points,HShadowFace f,simd_double3 p) {
+    simd_double3 a=points[f.a];
+    return simd_dot(simd_cross(points[f.b]-a,points[f.c]-a),p-a);
+}
+
+static BOOL VehicleShadowHull(const HShadowSupport *support,NSData **positions,NSData **triangles) {
+    // The source is bounded to +/-12 m. On a 1/4096 m grid the triple
+    // products fit the exact integer range of a double, including coplanar
+    // panels. This prevents a crack at the rim of a nearly flat roof.
+    simd_double3 points[ShadowSamples];
+    uint16_t count=0;
+    for (unsigned i=0;i<ShadowSamples;i++) {
+        if (!isfinite(support->scores[i])) continue;
+        simd_float3 q=support->points[i]*4096;
+        simd_double3 p={roundf(q.x),roundf(q.y),roundf(q.z)};
+        unsigned n=0;
+        while (n<count && simd_any(p!=points[n])) n++;
+        if (n==count) points[count++]=p;
+    }
+    if (count<4) return NO;
+    // Incremental hull. Start with a tetrahedron, retain non-visible
+    // triangles and stitch each exposed horizon edge to the new point.
+    uint16_t c=2,d=0;
+    while (c<count && !simd_any(simd_cross(points[1]-points[0],points[c]-points[0])!=0)) c++;
+    if (c==count) return NO;
+    HShadowFace base={0,1,c};
+    while (d<count && ShadowSide(points,base,points[d])==0) d++;
+    if (d==count) return NO;
+    simd_double3 inside=(points[0]+points[1]+points[c]+points[d])*.25;
+    enum { Capacity=2*ShadowSamples-4 };
+    HShadowFace faces[Capacity]={base,{0,d,1},{1,d,c},{c,d,0}};
+    HShadowEdge edges[Capacity*3];
+    unsigned used=4;
+    for (unsigned i=0;i<used;i++) {
+        HShadowFace t=faces[i];
+        if (ShadowSide(points,t,inside)>0) faces[i]=(HShadowFace){t.a,t.c,t.b};
+    }
+    for (uint16_t p=2;p<count;p++) {
+        if (p==c || p==d) continue;
+        unsigned active=0,edgeCount=0;
+        for (unsigned i=0;i<used;i++) {
+            HShadowFace t=faces[i];
+            if (ShadowSide(points,t,points[p])<=0) {
+                faces[active++]=t;
+                continue;
+            }
+            edges[edgeCount++]=(HShadowEdge){t.a,t.b};
+            edges[edgeCount++]=(HShadowEdge){t.b,t.c};
+            edges[edgeCount++]=(HShadowEdge){t.c,t.a};
+        }
+        if (!edgeCount) continue;
+        qsort(edges,edgeCount,sizeof(*edges),ShadowEdgeOrder);
+        for (unsigned j=0;j<edgeCount;) {
+            HShadowEdge edge=edges[j++];
+            if (j<edgeCount && !ShadowEdgeOrder(&edge,edges+j)) { j++; continue; }
+            if (active==Capacity) return NO;
+            faces[active++]=(HShadowFace){edge.a,edge.b,p};
+        }
+        used=active;
+    }
+
+    // Some original support points lie inside the final hull.
+    uint16_t ids[ShadowSamples]={0},vertices=0;
+    simd_float3 compact[ShadowSamples];
+    for (unsigned i=0;i<used;i++) {
+        HShadowFace f=faces[i];
+        uint16_t indices[3]={f.a,f.b,f.c};
+        for (unsigned k=0;k<3;k++) {
+            uint16_t v=indices[k];
+            if (!ids[v]) {
+                compact[vertices]=__builtin_convertvector(points[v],simd_float3)/4096;
+                ids[v]=++vertices;
+            }
+            indices[k]=ids[v]-1;
+        }
+        faces[i]=(HShadowFace){indices[0],indices[1],indices[2]};
+    }
+    if (used!=2*vertices-4) return NO;
+    *positions=[NSData dataWithBytes:compact length:vertices*sizeof(*compact)];
+    *triangles=[NSData dataWithBytes:faces length:used*sizeof(*faces)];
+    return YES;
+}
+
+static HArtPart *BuildPart(NSDictionary *part, HShadowSupport *support, BOOL bus, NSMutableSet *moving, NSSet *hinges,
                            NSDictionary *textures, NSArray *environment, id tint, BOOL smoked,
                            NSMutableDictionary *palette, NSHashTable<NSData *> *pool) {
     if (![part isKindOfClass:NSDictionary.class]) return nil;
@@ -681,8 +806,10 @@ static HArtPart *BuildPart(NSDictionary *part, BOOL bus, NSMutableSet *moving, N
     SCNVector3 *p = vertices.mutableBytes, *n = normals.mutableBytes;
     simd_float3 low = {INFINITY,INFINITY,INFINITY}, high = -low;
     simd_float3 crown = {0,-INFINITY,0};
+    BOOL caster=support && (surface==Body || surface==Ivory || surface==Window || surface==Fascia || surface==Tail);
     for (NSUInteger i = 0; i < count; i++) {
         simd_float3 point = Vector(pos,3*i);
+        if (caster) VehicleSupportAdd(support,point);
         p[i] = S(point);
         n[i] = S(Vector(norms,3*i));
         low = simd_min(low,point);
@@ -791,6 +918,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
     // only lamp-bearing materials differ. Weak variants follow live mounts.
     NSMapTable<SCNGeometry *,SCNGeometry *> *_lampOnVariants,*_lampOffVariants;
     NSMapTable<SCNMaterial *,SCNMaterial *> *_oppositeLampMaterials;
+    NSData *_shadowPositions, *_shadowFaces;
 }
 
 - (instancetype)initWithModelURL:(NSURL *)model materials:(NSURL *)materials error:(NSError **)error {
@@ -993,6 +1121,8 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
 
     NSMutableDictionary *palette = [NSMutableDictionary dictionary];
     NSSet *panelNames = [NSSet setWithArray:_hinges.allKeys];
+    HShadowSupport support;
+    VehicleSupportInit(&support);
     for (int lod = 0; lod < 2; lod++) {
         NSArray *parts = mesh[lod ? @"farParts" : @"parts"];
         if (![parts isKindOfClass:NSArray.class] || parts.count > 16) {
@@ -1004,7 +1134,7 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         NSMutableSet *materials = [NSMutableSet set];
         NSInteger trims = 0;
         for (NSDictionary *part in parts) {
-            HArtPart *built = BuildPart(part,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library.indices16);
+            HArtPart *built = BuildPart(part,lod ? &support : NULL,bus,moving,panelNames,textures,environment,_glassTint,smoked,palette,library.indices16);
             if (!built) { ArtError(error,MalformedMesh,url); return nil; }
             [geometries addObject:built];
             [materials addObject:part[@"material"]];
@@ -1021,6 +1151,13 @@ static SCNMaterialProperty *RoadGrain(NSURL *directory) {
         else { _body = geometries; _nearTrim = trims; }
     }
 
+    NSData *vertices=nil,*faces=nil;
+    if (!VehicleShadowHull(&support,&vertices,&faces)) {
+        ArtError(error,MalformedMesh,url);
+        return nil;
+    }
+    _shadowPositions=vertices;
+    _shadowFaces=faces;
     uint32_t cabin=CabinTint(url.lastPathComponent.stringByDeletingPathExtension);
     if(cabin!=0xFFFFFF)
         ((SCNMaterial *)palette[@"interior"]).multiply.contents=Paint(cabin);
@@ -1420,6 +1557,7 @@ static SCNNode *Install(SCNNode *root, NSArray<SCNGeometry *> *geometries, NSStr
     return [self mountOn:root finish:finish lazyNear:NO];
 }
 - (HVehicleMounted *)mountOn:(SCNNode *)root finish:(HVehicleFinish)finish lazyNear:(BOOL)lazyNear {
+    MeshSetShadowHull(root,_shadowPositions,_shadowFaces);
     HVehicleMounted *m = [HVehicleMounted new];
     finish.wear = AllowedWear(finish.wear,finish.livery);
     m.finish = finish;

@@ -34,8 +34,8 @@ in separate processes and compares 240 physics ticks byte for byte.
 `SESSION_MEMORY` reports physical footprint and malloc bytes before startup,
 after construction, after draining startup temporaries, after the ticks and
 after release. Neither arm draws a frame. Use `first-display-memory` for
-the desktop HUD and cooked stock tracks. The older `first-frame-memory`
-probe uses a SpriteKit overlay.
+the desktop HUD and cooked stock tracks. All frame measurements use the
+same Metal city, character library and triangle HUD as the game.
 
 ## One frame
 
@@ -422,19 +422,20 @@ it as a matched control.
 [WorldScene](../../sources/world/World.m) encodes the outdoor color and
 reverse-Z depth before SceneKit draws moving actors and effects on the
 same attachments. Characters skin on the display queue from the pinned
-[compact animation pack](CHARACTERS.md). Their position buffers and the
-vehicles also feed the Metal sun map. The frame ends with the HUD.
+[compact animation pack](CHARACTERS.md). [MeshShadow](../../plugins/mesh/MeshShadow.m)
+uses their live position buffers and vehicle geometry for receiver depth.
+The frame ends with the HUD.
 Photo mode uses the world and actor passes without the HUD, filters four
 samples per pixel in linear light and releases its temporary targets.
 Entering a public interior retires the outdoor world. The BSP renderer
 and the restored city each take the same WorldScene slot.
 
-The default view covers 525 m with one 1536 × 1536 sun map over 84 m.
+The default view covers 525 m with 84 m of directional shadows.
 `presentation.cityViewMetres` sets the default on every client.
 `CITY_VIEW_METRES` overrides it once at startup. Distances from 96 to
 525 m scale the fog, building LOD and 100 m cell demand. A 100 m view
-keeps a 3 × 3 window of base and detail cells. At 125 m or less the sun
-map is 768 × 768 over 42 m. Texture demand follows projected size.
+keeps a 3 × 3 window of base and detail cells. At 125 m or less the shadow
+range is 42 m. Texture demand follows projected size.
 Traffic and missions continue across the entire survey.
 
 Build with `GAME=harbor-district ./build.sh`. With `CITY_VIEW_METRES`
@@ -466,18 +467,16 @@ warm-up frames, advances the game for 120 ticks while turning 360 degrees,
 then checks that the session and renderers are released. The runner compares
 the camera path and initial and final world traces and checks mounted models.
 
-The `actor-comparison` target interleaves those cases with the original
-SceneKit city. Both arms load the same compact cast. Use `actor-frames`
-with `hour=12 weather=clear` to capture matching images separately.
+Use `actor-frames` with `hour=12 weather=clear` to capture display frames
+separately. Run the same command in another checkout and pass the two
+capture directories and an output path to [actor_frames.py](tests/actor_frames.py).
+It checks the camera path, actors, lighting range and world traces before
+measuring RGB differences. Both executables run their own production world pass.
 `display-interior-memory` walks through the hotel, checks the frozen
 street state on return and takes a HUD-free photo after sampling.
 
-The [frame comparison](tests/actor_frames.py) checks for matching world
-state, cameras, actor counts and lighting configuration before measuring
-RGB error. Under
-`build/HarborChecks/ActorStudy/results/game/`, `actors.json` covers the
-game, `scene.json` the reference and `metal-minus-scene.json` the paired
-differences. Each arm measures a separate cold load of the shared cast.
+`build/HarborChecks/ActorStudy/results/game/actors.json` contains measurements
+for the current checkout and a separate cold load of the shared cast.
 The player needs that library even with no NPCs present. Four rounds
 balance the order of the four cases. Set `actor_rounds=8` for two blocks.
 Compare sampled peak footprint, live heap and device allocations separately.
@@ -486,7 +485,7 @@ visibility, the city, actors and HUD. Character skinning runs on an earlier
 command buffer. The node census runs after the measured frames and
 includes hidden levels of detail.
 
-#### Rail authoring and the SceneKit reference
+#### Rail geometry and motion
 
 The [rail steelwork builder](../../plugins/city/render/RailSteelwork.m)
 keeps a spatial index of shared construction patterns. Each 16-byte run
@@ -515,12 +514,11 @@ share an instanced draw. Each member writes its own range in survey order,
 preserving triangle IDs even when the draws run in a different order.
 One command buffer completes before CPU contact lighting and publication.
 The resulting position and UV buffer remains pickable for that section.
-SceneKit draws the finished, indexed sections in its color and shadow
-passes. The separate ground shade map uses one instanced triangle draw
-for the line's cover volumes and the existing tent filter. If the compiled
-library or the required buffers are unavailable, the CPU builds the same
-geometry and coverage. Gameplay animates the cooked sections with
-[LCMetalMotion](../../plugins/city/metal/LCMotion.m).
+The offline builder computes ground shade with an instanced triangle draw
+for the cover volumes and a tent filter. Its CPU fallback builds the same
+geometry and coverage. The game loads the cooked sections into Metal and
+animates them with [LCMetalMotion](../../plugins/city/metal/LCMotion.m).
+Opaque rails participate in the same stencil pass as the surrounding city.
 
 #### Ground and street generation
 
@@ -847,7 +845,7 @@ run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check t
 
 | To change | Look here |
 | --- | --- |
-| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill, sun and a single shadow cascade. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
+| Daylight, fog and sky | [CityPresentation](../../plugins/city/native/CityPresentation.m) sets ambient fill and sun direction for stencil shadow volumes. Clear-day haze is fixed across camera movements (115–525 m, exponent 2.4); its colour is averaged from the graded sky panorama’s horizon. The flat and skyline façade LODs keep their actual photographs visible before haze hides the streamed city boundary. [DistanceReview](../../plugins/city/tests/DistanceReview.m) checks distance contrast and captures same-camera street/clear, coastal and open views. [ActorShadows](tests/ActorShadows.m) checks projected pedestrian shadows and ambient-only vehicle shade. |
 | Framing and obstruction | `HarborRenderer.updateCamera` and `followEye` use [HarborCamera](cgame/HCamera.m), which wraps the shared [sandbox follow camera](../../plugins/sandbox/Sandbox.h), plus [LCCityMap.cameraScale](../../plugins/city/src/CityMap.m) and [rail clearance](../../plugins/city/metal/LCTransit.m). |
 | Photo mode, HUD and city map | [HGuidance](cgame/HGuidance.m) owns camera and world markers; [HSession](cgame/HSession.m) saves photos and stops fixed simulation ticks while the map is open. [HPolygonHUD](cgame/HPolygonHUD.m) clips the packed chart to a moving radar window and expands the same polygon layers for the north-up [overview](cgame/HPolygonMap.m), passing only the runtime's already-visible objectives. The City cooker writes ordered RGB layers with closed U16 rings in `radar.bin`. The reference JPEG stays in the cook directory. A personal waypoint stays separate from quest targets; [HNavigationGuide](cgame/HNavigationGuide.m) uses the validated city graph for a shared [HMapRoute](cgame/HMap.m) line, measured road time/distance and authored district labels. The brief recalls expired hints without exposing hidden searches. [NavigationReview](tests/NavigationReview.m) checks native projection, input, pause and compact layout. |
 
@@ -863,46 +861,17 @@ the lamp shadow with the installed cast by default. Hosted checks pass
 occluders at the same actor positions. Both modes use the gameplay renderer,
 the same moving cameras and the same minimum contrast.
 [CityProfile](../../plugins/city/tests/CityProfile.m) measures street and overhead views.
-[Static Smena](../../plugins/city/tests/static/README.md) compares offscreen Metal and
-SceneKit submission, memory and pixels on a shared city snapshot.
-[Streamed Smena](../../plugins/city/tests/route/README.md) compares the Harbor
-SceneKit renderer with an independent Metal executable. Both use the same
-building and terrain generators. The Metal path reads the plans directly,
-builds visible LODs and streams the model library and material mipmaps.
-SceneKit prepares that library offline. The review checks six daylight views,
-streaming counts, frame timings and memory over repeated trips. The
-[`textures` target](../../plugins/city/tests/route/texture_report.py) audits
-per-frame Metal residency, mip levels, uploads and duplicate texture data.
-A saved native run can verify all 121 frame hashes independently of timings.
-The optional [building shadow comparison](../../plugins/city/tests/route/README.md#building-shadows-on-apple-gpus)
-uses the same Metal route for a sun map and stencil volumes on Apple GPUs.
-The [parked-car test](../../plugins/city/tests/route/README.md#parked-cars)
-isolates sedan body shadows in ten matched street views.
-The [street furniture test](../../plugins/city/tests/route/README.md#street-furniture)
-adds instanced lamp and prop shadows. Fixtures use the visible mesh at
-the current level of detail for both map and volume shadows. The lamp
-review checks self-shadowing and the 22 m transition. Buildings, balcony slabs, sedans
-and props share the [silhouette builder](../../plugins/city/tests/route/RCShadow.m).
-The headless `shadow-tests` target checks volume closure on the survey.
-The [walking character comparison](../../plugins/city/tests/route/README.md#walking-character)
-drives the visible skin and a closed shadow proxy from the same Harbor
-walk pose. This private review fixture requires the pinned local pack.
-The [crowd comparison](../../plugins/city/tests/route/README.md#crowd-shadows)
-replays up to 24 independent pedestrians in one stencil draw and measures
-their shadow cost with two fixed cameras.
-The [crossing comparison](../../plugins/city/tests/route/README.md#all-shadows-at-the-crossing)
-replays a moving camera with buildings, balconies, parked sedans, street
-furniture and 24 pedestrians casting shadows together in both modes.
-Its [GPU diagnostics](../../plugins/city/tests/route/README.md#pedestrian-geometry-and-gpu-cost)
-isolate caster groups and compare two skeletal shadow meshes on matched poses.
-The [memory probe](../../plugins/city/tests/route/memory.py) records macOS
-footprint, live heap and Metal resource ownership through startup, motion
-and teardown. The native library uses offline Metal shaders and a typed
-material table. The `vertex-tests` target checks lossless local color tables
-and all 16-bit masks used to cull hidden index ranges on rigid models.
-The [queue study](../../plugins/city/tests/route/queue_study.py) varies
-indexed draw counts and triangle counts independently in a separate
-native executable and follows OS charges through queue release.
+[LCShadow](../../plugins/city/metal/LCShadow.m) extracts caps and silhouette
+edges from the resident building footprints, balconies and opaque prop meshes.
+[LCActorVolumes](../../plugins/city/metal/LCActorVolumes.m) updates vehicle hulls
+and rig-driven limb volumes from mounted actors each frame. The
+[volume pass](../../plugins/city/metal/LCVolumePass.m) keeps a shaded color,
+world depth and a stencil counter in tile memory on Apple GPUs. It restores
+world depth before the scene draw. A one-channel screen-space mask carries
+direct-light coverage to actors. The `metal-shadow` target verifies closed
+volumes over the regional plans and `metal-vertex` checks packed colors
+and all 16-bit index visibility masks. The game and the display checks
+share this implementation.
 
 **Time of day.** [CityTime](../../plugins/city/render/CityTime.m) is driven only
 by world simulation seconds. The game's `data/environment/time-of-day.json`
@@ -998,7 +967,7 @@ frames are unchanged. Garage interiors use a separate depth falloff in
 **Lighting contract.** AO is sky visibility, not paint or a fake sun shadow.
 [LCUseVertexVisibility](../../plugins/buildings/src/LCAmbient.m) removes the
 visibility channel from SceneKit’s automatic vertex tint and scales only
-ambient reflectance. The shadow map determines direct sunlight independently.
+ambient reflectance. Stencil coverage determines direct sunlight independently.
 In mixed light a sunlit surface still receives its share of sky; in a cast
 shadow the sky term and its occlusion become much easier to see. Do not use
 SceneKit's classic `ambientOcclusion` input for this: on Lambert materials it

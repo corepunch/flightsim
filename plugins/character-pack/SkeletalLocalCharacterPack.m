@@ -387,6 +387,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
 - (instancetype)initWithDocument:(NSDictionary *)doc key:(NSString *)key rig:(SkeletalLocalRig *)rig height:(double)height motionSet:(NSString *)motionSet compactSkin:(BOOL)compactSkin images:(NSMutableDictionary<NSData *,id> *)images;
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials supportY:(float *)supportY;
+- (BOOL)copyJointPositionsFromPose:(NSData *)pose scale:(double)scale into:(simd_float3 *)positions capacity:(NSUInteger)capacity;
 @end
 @implementation SkeletalLocalProfile {
     NSArray *_diffuseByRecipe;
@@ -471,6 +472,8 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
             _supportVertices = indices;
         }
         _skin = skin;
+        // Joint queries also run on hosts that skin directly on the CPU.
+        _basis = skin.basis;
         _elements = elements.copy;
         _opaqueTriangles = opaque.count==elements.count ? _elements : opaque.copy;
         NSMutableArray *contents = [NSMutableArray arrayWithCapacity:keys.count];
@@ -511,7 +514,6 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
         _records = records;
         _ranges = ranges;
         _vertexCount = _skin.vertexCount;
-        _basis = _skin.basis;
         _skin = nil;
     }
     return [device newBufferWithLength:_vertexCount*SkinVertexStride options:MTLResourceStorageModeShared];
@@ -565,6 +567,20 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     }
     [encoder setBuffer:vertices offset:0 atIndex:5];
     [encoder dispatchThreads:MTLSizeMake(_vertexCount,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    return YES;
+}
+- (BOOL)copyJointPositionsFromPose:(NSData *)pose scale:(double)scale into:(simd_float3 *)positions capacity:(NSUInteger)capacity {
+    NSUInteger count = _rig.rig.names.count;
+    if (!positions || capacity < count || pose.length != count*sizeof(simd_double4x4) || !isfinite(scale) || scale <= 0) return NO;
+    const uint8_t *bytes = pose.bytes;
+    for (NSUInteger i=0; i<count; ++i) {
+        simd_double4x4 world;
+        memcpy(&world, bytes+i*sizeof(world), sizeof(world));
+        simd_double4 transformed = simd_mul(_basis, (simd_double4){world.columns[3].x,world.columns[3].y,world.columns[3].z,1});
+        simd_float3 point = __builtin_convertvector(transformed.xyz,simd_float3) * (float)scale;
+        if (!isfinite(point.x) || !isfinite(point.y) || !isfinite(point.z)) return NO;
+        positions[i] = point;
+    }
     return YES;
 }
 - (SCNGeometry *)geometry:(NSData *)pose materials:(NSArray<SCNMaterial *> *)materials supportY:(float *)supportY {
@@ -824,6 +840,11 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return YES;
 }
 - (NSArray<SCNMaterial *> *)materials { return _materials; }
+- (NSArray<NSString *> *)posedJointNames { return _profile.rig.rig.names; }
+- (BOOL)copyPosedJointPositions:(simd_float3 *)positions capacity:(NSUInteger)capacity {
+    NSData *pose = _animation.worldPose;
+    return [_profile copyJointPositionsFromPose:pose scale:_scale into:positions capacity:capacity];
+}
 - (int)footContacts { return (int)_animation.footContacts; }
 - (void)setVisible:(BOOL)visible { _visible = visible; }
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt {

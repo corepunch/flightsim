@@ -1,8 +1,36 @@
 #import "Review.h"
 #import "../../../games/harbor-district/cgame/HCharacterVisual.h"
 #import "Common.h"
+#import "../metal/CityMetal.h"
+#import "../../mesh/Mesh.h"
 #import <QuartzCore/QuartzCore.h>
 #include <string.h>
+
+static void SetFixtureActorShadowHull(SCNNode *node,float height,float radius) {
+    static NSData *positions,*faces;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        simd_float3 points[18];
+        RCFace triangles[32];
+        for(unsigned i=0;i<8;i++) {
+            float a=(float)(2*M_PI*i/8);
+            points[i]=(simd_float3){radius*cosf(a),-height*.5f,radius*sinf(a)};
+            points[i+8]=(simd_float3){radius*cosf(a),height*.5f,radius*sinf(a)};
+        }
+        points[16]=(simd_float3){0,-height*.5f,0};
+        points[17]=(simd_float3){0,height*.5f,0};
+        for(unsigned i=0;i<8;i++) {
+            uint16_t j=(i+1)%8;
+            triangles[4*i]=(RCFace){16,(uint16_t)i,j};
+            triangles[4*i+1]=(RCFace){17,(uint16_t)(8+j),(uint16_t)(8+i)};
+            triangles[4*i+2]=(RCFace){(uint16_t)i,(uint16_t)(8+i),j};
+            triangles[4*i+3]=(RCFace){j,(uint16_t)(8+i),(uint16_t)(8+j)};
+        }
+        positions=[NSData dataWithBytes:points length:sizeof(points)];
+        faces=[NSData dataWithBytes:triangles length:sizeof(triangles)];
+    });
+    MeshSetShadowHull(node,positions,faces);
+}
 
 // The lamp test needs moving occluders at the gameplay anchors. A shared
 // opaque capsule keeps those occluders in both renders without any skin data.
@@ -17,6 +45,7 @@
         _node = [SCNNode nodeWithGeometry:_shape];
         _node.simdPosition = (simd_float3){0,self.presentationHeight*.5f,0};
         _node.castsShadow = YES;
+        SetFixtureActorShadowHull(_node,self.presentationHeight,.22f);
     }
     return YES;
 }
@@ -54,13 +83,19 @@
 }
 @end
 
-static double Render(SCNRenderer *r,id<MTLCommandQueue> queue,id<MTLTexture> tex,float time,void *bytes) {
+static double Render(WorldScene *worldScene,SCNRenderer *r,id<MTLCommandQueue> queue,
+                     id<MTLTexture> tex,id<MTLTexture> depth,float time,void *bytes) {
     MTLRenderPassDescriptor *pass=MTLRenderPassDescriptor.renderPassDescriptor;
     pass.colorAttachments[0].texture=tex;
     pass.colorAttachments[0].loadAction=MTLLoadActionClear;
     pass.colorAttachments[0].storeAction=MTLStoreActionStore;
+    pass.depthAttachment.texture=depth;
+    pass.depthAttachment.loadAction=MTLLoadActionClear;
+    pass.depthAttachment.storeAction=MTLStoreActionStore;
+    pass.depthAttachment.clearDepth=0;
     id<MTLCommandBuffer> cb=queue.commandBuffer;
-    [r renderAtTime:time viewport:CGRectMake(0,0,tex.width,tex.height) commandBuffer:cb passDescriptor:pass];
+    [worldScene renderAtTime:time renderer:r bounds:CGRectMake(0,0,tex.width,tex.height)
+                    commands:cb pass:pass];
     [cb commit];[cb waitUntilCompleted];ReviewRequire(cb.status==MTLCommandBufferStatusCompleted,@"No frame");
     [tex getBytes:bytes bytesPerRow:4*tex.width fromRegion:MTLRegionMake2D(0,0,tex.width,tex.height) mipmapLevel:0];
     return (cb.GPUEndTime-cb.GPUStartTime)*1000;
@@ -107,96 +142,237 @@ static float ShaftContrast(SCNNode *camera,simd_float3 first,simd_float3 last,
     return total/24;
 }
 
-static SCNNode *NearestStreetLamp(SCNNode *root,simd_float2 anchor) {
-    __block float distance=INFINITY;
-    __block SCNNode *best=nil;
-    [root enumerateChildNodesUsingBlock:^(SCNNode *node,BOOL *stop){
-        float d=simd_distance(node.simdWorldPosition.xz,anchor);
-        if(d>=distance)return;
-        for(SCNMaterial *m in node.geometry.materials)if([m.name isEqual:@"lampLens"]){
-            best=node;distance=d;break;
+static LCFixture *NearestStreetLamp(LCCityMap *city,simd_float2 anchor) {
+    float distance=INFINITY;
+    LCFixture *best=nil;
+    simd_int2 cell=[city cell:anchor];
+    NSMutableArray<LCFixture *> *fixtures=[NSMutableArray array];
+    for(int z=MAX(0,cell.y-1);z<=MIN((int)city.grid.rows-1,cell.y+1);z++)
+        for(int x=MAX(0,cell.x-1);x<=MIN((int)city.grid.columns-1,cell.x+1);x++)
+        {
+            NSInteger key=LCSurveyGridKey(city.grid,x,z);
+            [fixtures addObjectsFromArray:[city fixturesForKey:key]];
+            [fixtures addObjectsFromArray:[city streetlightsForKey:key]];
         }
-    }];
+    for(LCFixture *fixture in fixtures) {
+        if(fixture.kind!=LCFixtureLamp)continue;
+        float d=simd_distance(fixture.position.xz,anchor);
+        if(d<distance){best=fixture;distance=d;}
+    }
     ReviewRequire(best && distance<60,@"Missing real street lamp");
     return best;
 }
 
+@interface ShadowHarness : NSObject
+@property(nonatomic,strong) HWorld *world;
+@property(nonatomic,strong) WorldScene *worldScene;
+@property(nonatomic,strong) HRenderer *view;
+@property(nonatomic,strong) SCNRenderer *sceneRenderer;
+@end
+@implementation ShadowHarness @end
+
+static ShadowHarness *MakeHarness(NSURL *map,id<MTLDevice> device,id<MTLCommandQueue> queue,BOOL fixtureActors) {
+    ShadowHarness *h=[ShadowHarness new];
+    h.world=ReviewWorld(map);
+    SCNScene *scene=SCNScene.scene;
+    SCNNode *camera=[SCNNode node];
+    [scene.rootNode addChildNode:camera];
+    h.worldScene=[[WorldScene alloc]initWithParent:scene.rootNode device:device];
+    h.worldScene.supportsWorldPass=YES;
+    h.worldScene.commandQueue=queue;
+    h.view=fixtureActors
+        ? [[HRenderer alloc]initWithWorld:h.world scene:scene camera:camera parent:scene.rootNode
+                              worldScene:h.worldScene characters:[ShadowActors new]]
+        : [[HRenderer alloc]initWithWorld:h.world scene:scene camera:camera parent:scene.rootNode worldScene:h.worldScene];
+    ReviewRequire(h.view!=nil,@"Cannot initialize a production Metal city shadow world");
+    ReviewRequire([h.worldScene.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)],
+                  @"The production Metal city world pass is unavailable");
+    h.sceneRenderer=[SCNRenderer rendererWithDevice:device options:nil];
+    h.sceneRenderer.scene=h.view.scene;
+    h.sceneRenderer.pointOfView=h.view.camera;
+    h.sceneRenderer.usesReverseZ=YES;
+    return h;
+}
+
+static void Link(NSURL *source,NSURL *destination) {
+    NSError *error=nil;
+    ReviewRequire([[NSFileManager defaultManager] createSymbolicLinkAtURL:destination
+                                                      withDestinationURL:source error:&error],
+                  [NSString stringWithFormat:@"Cannot link %@: %@",destination.path,error]);
+}
+
+static NSURL *ControlMap(NSURL *sourceMap,NSURL *temporaryRoot,NSArray<LCFixture *> *lamps) {
+    ReviewRequire(lamps.count==2,@"Expected two measured lamp fixtures");
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSURL *map=[[[temporaryRoot URLByAppendingPathComponent:@"data" isDirectory:YES]
+                 URLByAppendingPathComponent:@"maps" isDirectory:YES]
+                URLByAppendingPathComponent:sourceMap.lastPathComponent isDirectory:YES];
+    NSError *error=nil;
+    ReviewRequire([fm createDirectoryAtURL:map withIntermediateDirectories:YES attributes:nil error:&error],
+                  [NSString stringWithFormat:@"Cannot create control map: %@",error]);
+    NSArray<NSURL *> *mapFiles=[fm contentsOfDirectoryAtURL:sourceMap includingPropertiesForKeys:nil
+                                                    options:NSDirectoryEnumerationSkipsHiddenFiles error:&error];
+    ReviewRequire(mapFiles!=nil,[NSString stringWithFormat:@"Cannot read map inputs: %@",error]);
+    for(NSURL *source in mapFiles) {
+        if([source.lastPathComponent isEqual:@"metal"])continue;
+        Link(source,[map URLByAppendingPathComponent:source.lastPathComponent]);
+    }
+
+    NSURL *resource=[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"city" isDirectory:YES];
+    NSURL *sourcePack=[resource URLByAppendingPathComponent:sourceMap.lastPathComponent isDirectory:YES];
+    NSURL *targetPack=[map URLByAppendingPathComponent:@"metal" isDirectory:YES];
+    ReviewRequire([fm createDirectoryAtURL:targetPack withIntermediateDirectories:YES attributes:nil error:&error],
+                  [NSString stringWithFormat:@"Cannot create control pack: %@",error]);
+    NSURL *sourceIndex=[sourcePack URLByAppendingPathComponent:@"world.bin"];
+    NSMutableData *index=[[NSData dataWithContentsOfURL:sourceIndex options:0 error:&error] mutableCopy];
+    ReviewRequire(index!=nil,[NSString stringWithFormat:@"Cannot read packed city index %@: %@",sourceIndex.path,error]);
+    ReviewRequire(index.length>=sizeof(RCPWorld),@"Packed city index is truncated");
+    RCPWorld header;
+    memcpy(&header,index.bytes,sizeof(header));
+    NSUInteger cells=(NSUInteger)header.columns*header.rows;
+    uint64_t expected=sizeof(RCPWorld)+(uint64_t)(cells+1)*sizeof(RCPSlice)+
+        (uint64_t)header.meshCount*sizeof(RCPMeshInfo)+(uint64_t)header.itemCount*sizeof(RCPItem);
+    ReviewRequire(header.magic==RCPMagic && cells && expected==index.length,@"Packed city index is malformed");
+    NSUInteger offset=sizeof(RCPWorld)+(cells+1)*sizeof(RCPSlice)+(NSUInteger)header.meshCount*sizeof(RCPMeshInfo);
+    RCPItem *items=(RCPItem *)((uint8_t *)index.mutableBytes+offset);
+    NSUInteger matched[2]={0},disabled[2]={0};
+    for(NSUInteger i=0;i<header.itemCount;i++) {
+        if(items[i].mesh==UINT32_MAX ||
+           (items[i].layer!=RCPGlobal && items[i].layer!=RCPBase && items[i].layer!=RCPDetail))continue;
+        simd_float3 origin={items[i].transform[3][0],items[i].transform[3][1],items[i].transform[3][2]};
+        BOOL clear=NO,casts=items[i].castsShadow;
+        for(NSUInteger lamp=0;lamp<lamps.count;lamp++) {
+            if(simd_distance(origin,lamps[lamp].position)>.001f)continue;
+            ++matched[lamp];
+            if(casts){++disabled[lamp];clear=YES;}
+        }
+        if(clear)items[i].castsShadow=0;
+    }
+    for(NSUInteger lamp=0;lamp<lamps.count;lamp++)
+        ReviewRequire(matched[lamp]>0 && disabled[lamp]>0,
+                      [NSString stringWithFormat:@"No shadow-enabled packed fixture matched lamp %.2f,%.2f",
+                       lamps[lamp].position.x,lamps[lamp].position.z]);
+    printf("Control pack cleared %lu / %lu fixture shadow item(s) at the measured lamps\n",
+           (unsigned long)disabled[0],(unsigned long)disabled[1]);
+    NSArray<NSURL *> *packFiles=[fm contentsOfDirectoryAtURL:sourcePack includingPropertiesForKeys:nil
+                                                     options:NSDirectoryEnumerationSkipsHiddenFiles error:&error];
+    ReviewRequire(packFiles!=nil,[NSString stringWithFormat:@"Cannot read installed city pack: %@",error]);
+    for(NSURL *source in packFiles) {
+        if([source.lastPathComponent isEqual:@"world.bin"])continue;
+        Link(source,[targetPack URLByAppendingPathComponent:source.lastPathComponent]);
+    }
+    NSURL *targetIndex=[targetPack URLByAppendingPathComponent:@"world.bin"];
+    ReviewRequire([index writeToURL:targetIndex options:NSDataWritingAtomic error:&error],
+                  [NSString stringWithFormat:@"Cannot write control city index: %@",error]);
+    return map;
+}
+
 int main(int argc,char **argv){@autoreleasepool{
-    ReviewRequire(argc>=2&&argc<=5,@"Expected cooked Harbor map [--oblique-only] [--baseline-2560] [--fixture-actors]");
-    BOOL obliqueOnly=NO,baseline=NO,fixtureActors=NO;
+    ReviewRequire(argc>=2&&argc<=4,@"Expected cooked Harbor map [--oblique-only] [--fixture-actors]");
+    BOOL obliqueOnly=NO,fixtureActors=NO;
     for(int i=2;i<argc;i++) {
         if(strcmp(argv[i],"--oblique-only")==0)obliqueOnly=YES;
-        else if(strcmp(argv[i],"--baseline-2560")==0)baseline=YES;
         else if(strcmp(argv[i],"--fixture-actors")==0)fixtureActors=YES;
         else ReviewRequire(NO,@"Unsupported shadow review argument");
     }
     [NSApplication sharedApplication];FSSetGame(@"HarborDistrict");
-    HWorld *world=ReviewWorld([NSURL fileURLWithPath:@(argv[1]) isDirectory:YES]);
-    WorldScene *ws;
-    HRenderer *view=ReviewRendererWithCharacters(world,&ws,fixtureActors ? [ShadowActors new] : nil);
-    ReviewRequire(view!=nil,@"Cannot initialize the city shadow renderer");
-    if (fixtureActors) puts("Testing lamp shadows with rigid actor occluders.");
-    id<MTLDevice> device=MTLCreateSystemDefaultDevice();
-    ReviewRequire(device!=nil,@"Metal unavailable");
-    id<MTLCommandQueue> queue=device.newCommandQueue;
-    SCNRenderer *r=[SCNRenderer rendererWithDevice:device options:nil];
-    r.scene=view.scene;r.pointOfView=view.camera;
-    const int w=960,h=540;CGSize vp={w,h};
-    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB
-        width:w height:h mipmapped:NO];
-    d.usage=MTLTextureUsageRenderTarget;d.storageMode=MTLStorageModeShared;
-    id<MTLTexture> tex=[device newTextureWithDescriptor:d];
-    NSMutableData *lit=[NSMutableData dataWithLength:w*h*4],*control=[NSMutableData dataWithLength:w*h*4];
-    SCNNode *sun=[view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
-    ReviewRequire(sun.light.castsShadow&&sun.simdWorldFront.y<-.5f,@"Expected daytime sun");
-    // Comparison-only override: all other world/caster/range settings remain
-    // actual production values. The default continues testing both routes.
-    if(baseline)sun.light.shadowMapSize=CGSizeMake(2560,2560);
-    printf("Native daylight shadow edge %.0f, oblique only %d\n",sun.light.shadowMapSize.width,obliqueOnly);fflush(stdout);
-    simd_float2 anchors[]={{717,-233},{-120,65}};
-    for(int route=obliqueOnly?1:0;route<2;route++)@autoreleasepool{
-        [world.player enter:HActivityOnFoot vehicle:nil at:anchors[route]];
-        world.cameraYaw=world.player.yaw=M_PI_2;
-        [view updateWorld:world dt:0 viewport:vp];
-        LCCityScenery *scenery=(LCCityScenery *)ws.renderer;
-        for(int k=0;k<200&&!scenery.buildingsReady;k++){
-            [NSThread sleepForTimeInterval:.01];
-            [view updateWorld:world dt:0 viewport:vp];
-        }
-        SCNNode *lamp=NearestStreetLamp(view.scene.rootNode,anchors[route]);
-        simd_float3 foot=lamp.simdWorldPosition,ray=sun.simdWorldFront;
-        ReviewRequire(lamp.castsShadow,@"Physical lamp must cast");
-        simd_float3 first=Receiver(world.city,foot,ray,.85f),last=Receiver(world.city,foot,ray,2.35f);
-        float minimum=255;double gpu=0;
-        for(int f=0;f<42;f++)@autoreleasepool{
-            if(route==0){
-                // Ocean Downtown: the real non-overridden gameplay follow camera,
-                // including the player briefly occluding part of the footprint.
-                world.player.position=foot.xz+(simd_float2){-5.5f+f*.14f,1};
-                [view updateWorld:world dt:0 viewport:vp];
-            }else{
-                // Independent downtown pole, viewing the same receiver on a moving
-                // oblique camera rather than the axis-aligned gameplay route.
-                simd_float3 eye=foot+(simd_float3){-8+f*.065f,3.8,4.0+f*.035f};
-                view.camera.simdPosition=eye;
-                [view.camera simdLookAt:foot+(simd_float3){1,.3,1} up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
-                simd_float4x4 pose=view.camera.simdTransform;
-                world.player.position=eye.xz-(simd_float2){2,0};
-                [view updateWorld:world dt:0 viewport:vp cameraPose:&pose];
+    NSURL *sourceMap=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
+    NSURL *temporaryRoot=[[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+                          URLByAppendingPathComponent:[NSString stringWithFormat:@"HarborShadowControl-%@",NSUUID.UUID.UUIDString]
+                          isDirectory:YES];
+    NSError *cleanupError=nil;
+    @try {
+        ReviewRequire([NSFileManager.defaultManager createDirectoryAtURL:temporaryRoot withIntermediateDirectories:YES
+                                                                  attributes:nil error:&cleanupError],
+                      [NSString stringWithFormat:@"Cannot create temporary shadow control: %@",cleanupError]);
+        @autoreleasepool {
+            id<MTLDevice> device=MTLCreateSystemDefaultDevice();
+            ReviewRequire(device!=nil,@"Metal unavailable");
+            id<MTLCommandQueue> queue=device.newCommandQueue;
+            ReviewRequire(queue!=nil,@"Cannot create the Metal command queue");
+            simd_float2 anchors[]={{717,-233},{-120,65}};
+            ShadowHarness *lit=MakeHarness(sourceMap,device,queue,fixtureActors);
+            LCCityMap *city=(LCCityMap *)lit.world.city;
+            LCFixture *lamps[]={NearestStreetLamp(city,anchors[0]),NearestStreetLamp(city,anchors[1])};
+            NSURL *controlMap=ControlMap(sourceMap,temporaryRoot,@[lamps[0],lamps[1]]);
+            ShadowHarness *control=MakeHarness(controlMap,device,queue,fixtureActors);
+            if(fixtureActors)puts("Testing lamp shadows with rigid actor occluders.");
+
+            const int w=960,h=540;CGSize vp={w,h};
+            MTLTextureDescriptor *colorDescriptor=[MTLTextureDescriptor
+                texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
+            colorDescriptor.usage=MTLTextureUsageRenderTarget;colorDescriptor.storageMode=MTLStorageModeShared;
+            id<MTLTexture> litTexture=[device newTextureWithDescriptor:colorDescriptor];
+            id<MTLTexture> controlTexture=[device newTextureWithDescriptor:colorDescriptor];
+            MTLTextureDescriptor *depthDescriptor=[MTLTextureDescriptor
+                texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:w height:h mipmapped:NO];
+            depthDescriptor.usage=MTLTextureUsageRenderTarget;depthDescriptor.storageMode=MTLStorageModePrivate;
+            id<MTLTexture> litDepth=[device newTextureWithDescriptor:depthDescriptor];
+            id<MTLTexture> controlDepth=[device newTextureWithDescriptor:depthDescriptor];
+            ReviewRequire(litTexture&&controlTexture&&litDepth&&controlDepth,
+                          @"Cannot allocate the Metal shadow review targets");
+            NSMutableData *litPixels=[NSMutableData dataWithLength:w*h*4];
+            NSMutableData *controlPixels=[NSMutableData dataWithLength:w*h*4];
+            SCNNode *sun=[lit.view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
+            SCNNode *controlSun=[control.view.scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES];
+            ReviewRequire(sun&&controlSun&&sun.simdWorldFront.y<-.5f&&
+                          simd_distance(sun.simdWorldFront,controlSun.simdWorldFront)<1e-5f,
+                          @"Expected matched daytime sun");
+            puts("Production Metal world pass, packed fixture shadow control");fflush(stdout);
+
+            for(int route=obliqueOnly?1:0;route<2;route++)@autoreleasepool {
+                simd_float3 foot=lamps[route].position,ray=sun.simdWorldFront;
+                simd_float3 first=Receiver(lit.world.city,foot,ray,.85f);
+                simd_float3 last=Receiver(lit.world.city,foot,ray,2.35f);
+                [lit.world.player enter:HActivityOnFoot vehicle:nil at:anchors[route]];
+                [control.world.player enter:HActivityOnFoot vehicle:nil at:anchors[route]];
+                lit.world.cameraYaw=lit.world.player.yaw=M_PI_2;
+                control.world.cameraYaw=control.world.player.yaw=M_PI_2;
+                float minimum=255;double gpu=0;
+                for(int f=0;f<42;f++)@autoreleasepool {
+                    if(route==0) {
+                        // Ocean Downtown: the real non-overridden gameplay follow camera,
+                        // including the player briefly occluding part of the footprint.
+                        simd_float2 position=foot.xz+(simd_float2){-5.5f+f*.14f,1};
+                        lit.world.player.position=control.world.player.position=position;
+                        [lit.view updateWorld:lit.world dt:0 viewport:vp];
+                        [control.view updateWorld:control.world dt:0 viewport:vp];
+                    } else {
+                        // Independent downtown pole, viewing the same receiver on a moving
+                        // oblique camera rather than the axis-aligned gameplay route.
+                        simd_float3 eye=foot+(simd_float3){-8+f*.065f,3.8,4.0f+f*.035f};
+                        lit.view.camera.simdPosition=eye;
+                        [lit.view.camera simdLookAt:foot+(simd_float3){1,.3,1}
+                                                  up:(simd_float3){0,1,0} localFront:(simd_float3){0,0,-1}];
+                        simd_float4x4 pose=lit.view.camera.simdTransform;
+                        control.view.camera.simdTransform=pose;
+                        simd_float2 player=eye.xz-(simd_float2){2,0};
+                        lit.world.player.position=control.world.player.position=player;
+                        [lit.view updateWorld:lit.world dt:0 viewport:vp cameraPose:&pose];
+                        [control.view updateWorld:control.world dt:0 viewport:vp cameraPose:&pose];
+                    }
+                    ReviewRequire(simd_distance(lit.view.camera.simdWorldPosition,
+                                                control.view.camera.simdWorldPosition)<1e-4f,
+                                  @"Lamp control camera diverged");
+                    if(f==0) {
+                        for(int warm=0;warm<2;warm++) {
+                            Render(lit.worldScene,lit.sceneRenderer,queue,litTexture,litDepth,1,litPixels.mutableBytes);
+                            Render(control.worldScene,control.sceneRenderer,queue,controlTexture,controlDepth,1,controlPixels.mutableBytes);
+                        }
+                    }
+                    gpu+=Render(lit.worldScene,lit.sceneRenderer,queue,litTexture,litDepth,1,litPixels.mutableBytes);
+                    Render(control.worldScene,control.sceneRenderer,queue,controlTexture,controlDepth,1,controlPixels.mutableBytes);
+                    float contrast=ShaftContrast(lit.view.camera,first,last,litPixels.bytes,controlPixels.bytes,w,h);
+                    minimum=fminf(minimum,contrast);
+                    if(contrast<10)fprintf(stderr,"shadow below threshold route %d frame %d contrast %.2f\n",route,f,contrast);
+                }
+                printf("Native lamp %.1f,%.1f: 42 frames, minimum shaft contribution %.1f/255, mean GPU %.2fms\n",
+                       foot.x,foot.z,minimum,gpu/42);fflush(stdout);
+                ReviewRequire(minimum>=10,@"Shaft shadow disappeared during camera motion");
             }
-            lamp.castsShadow=YES;[SCNTransaction flush];
-            if(f==0){Render(r,queue,tex,1,lit.mutableBytes);Render(r,queue,tex,1,lit.mutableBytes);}
-            gpu+=Render(r,queue,tex,1,lit.mutableBytes);
-            lamp.castsShadow=NO;[SCNTransaction flush];
-            Render(r,queue,tex,1,control.mutableBytes);
-            lamp.castsShadow=YES;
-            float contrast=ShaftContrast(view.camera,first,last,lit.bytes,control.bytes,w,h);
-            minimum=fminf(minimum,contrast);
-            if(contrast<10)fprintf(stderr,"shadow below threshold route %d frame %d contrast %.2f\n",route,f,contrast);
         }
-        printf("Native lamp %.1f,%.1f: 42 frames, minimum shaft contribution %.1f/255, mean GPU %.2fms\n",
-            foot.x,foot.z,minimum,gpu/42);fflush(stdout);
-        ReviewRequire(minimum>=10,@"Shaft shadow disappeared during camera motion");
+    } @finally {
+        [NSFileManager.defaultManager removeItemAtURL:temporaryRoot error:NULL];
     }
     return 0;
 }}

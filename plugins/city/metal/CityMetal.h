@@ -8,7 +8,7 @@
 
 // MARK: - City frame and material bindings
 typedef struct {
-    simd_float4x4 viewTransform,inverseViewTransform,projection,light;
+    simd_float4x4 viewTransform,inverseViewTransform,projection;
     simd_float4 ambient,sun,fill,sunDirection,fillDirection,fogColor,fog;
     float time;
     float night,reflection,windows;
@@ -103,13 +103,50 @@ static inline RCPPart RCNextRun(RCPPart part,uint16_t *mask) {
     return part;
 }
 
+// MARK: - Directional light interactions
+typedef struct { uint16_t a,b,c; } RCFace;
+typedef id<MTLBuffer> (^RCShadowAllocate)(NSUInteger);
 @class RCMetalMaterials;
+@interface RCShadowMesh : NSObject
+@property(nonatomic,readonly) NSUInteger vertexCount;
+- (void)updatePositions:(const simd_float3 *)points count:(NSUInteger)n;
++ (instancetype)points:(const simd_float3 *)points count:(NSUInteger)n
+                 faces:(const RCFace *)faces count:(NSUInteger)m closed:(BOOL)closed;
++ (instancetype)packed:(const RCPMeshHeader *)mesh bytes:(NSUInteger)bytes materials:(RCMetalMaterials *)materials;
++ (instancetype)prism:(const simd_float2 *)xz count:(NSUInteger)n roof:(const uint16_t *)roof
+                count:(NSUInteger)indices top:(float)top bottom:(float)bottom;
+@end
+@interface RCSunVolume : NSObject
+@property(nonatomic,readonly) NSUInteger bytes,triangles;
+- (void)draw:(id<MTLRenderCommandEncoder>)encoder;
+@end
+@interface RCShadowBatch : NSObject
+@property(nonatomic,readonly) NSUInteger vertexCount;
+- (void)reset;
+- (void)resetWithSun:(simd_float3)sun;
+- (instancetype)initWithSun:(simd_float3)sun;
+- (void)add:(RCShadowMesh *)mesh transform:(simd_float4x4)transform;
+- (void)add:(RCShadowMesh *)mesh transform:(simd_float4x4)transform shutter:(simd_float2)shutter;
+- (BOOL)isClosed;
+- (RCSunVolume *)upload:(RCShadowAllocate)allocate;
+@end
+
+@interface LCWalkerProxy : NSObject
+@property(nonatomic,readonly) RCShadowMesh *mesh;
+- (instancetype)initWithJointNames:(NSArray<NSString *> *)names;
+- (void)pose:(const simd_float3 *)joints;
+@end
+
 enum { LCWindowShardMaterialSlot=45 };
 @interface RCPlanGeometry : NSObject
 - (BOOL)canDeferWithMaterials:(RCMetalMaterials *)materials;
 - (instancetype)initWithDirectory:(NSString *)directory city:(LCCityMap *)city world:(const RCPWorld *)world;
 - (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
           allocate:(void *(^)(NSUInteger size))allocate;
+- (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
+         shadows:(NSArray<RCShadowMesh *> * __autoreleasing *)shadows
+        allocate:(void *(^)(NSUInteger size))allocate;
+- (NSArray<RCShadowMesh *> *)shadowMeshesForItem:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level;
 - (void)generateWindowShardsAt:(float)time allocate:(void *(^)(NSUInteger size))allocate;
 @end
 uint8_t RCPlanLevel(uint8_t previous,float distance);
@@ -117,12 +154,25 @@ typedef struct {
     uint64_t vertices,indices,heaps,textures,targets,activeMeshes,indexFile;
     uint64_t geometry,heapUsed,skyIndices,shadow,uniforms,drawList,modelBytes;
     uint64_t vertexCount,indexCount,colorTables;
-    uint64_t colorTriangles,shadowTriangles;
+    uint64_t colorTriangles,shadowTriangles,volumeBytes,coverageBytes,vehicleTriangles,personTriangles;
+    uint32_t buildings,props,people,vehicles,cutoutTriangles;
     uint32_t terrain,detail,entered,exited,programs,textureCount,drawCalls,shadowCalls;
 } RCPStats;
+// Shared tile layout for the city, actor depth, volume and resolve pipelines.
+// Only final color, world depth and one byte of direct-light coverage leave the tile.
+static inline void LCCityAttachments(MTLRenderPipelineDescriptor *p) {
+    p.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
+    p.stencilAttachmentPixelFormat=MTLPixelFormatStencil8;
+    p.colorAttachments[0].pixelFormat=p.colorAttachments[1].pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
+    p.colorAttachments[2].pixelFormat=MTLPixelFormatR32Float;
+    p.colorAttachments[3].pixelFormat=MTLPixelFormatR8Unorm;
+    p.colorAttachments[4].pixelFormat=MTLPixelFormatR16Float;
+    for (unsigned i=0;i<5;i++) p.colorAttachments[i].writeMask=MTLColorWriteMaskNone;
+}
+
 // MARK: - Compiled materials
-typedef struct { uint16_t vertex,fragment,cutout; } RCPFunctions;
-_Static_assert(sizeof(RCPFunctions)==6,"Unexpected shader index layout");
+typedef struct { uint16_t vertex,fragment; } RCPFunctions;
+_Static_assert(sizeof(RCPFunctions)==4,"Unexpected shader index layout");
 
 // The Metal material table is little endian. Records follow the header in
 // count order, then packed map indices and a 16-byte aligned uniform pool.
@@ -130,7 +180,7 @@ _Static_assert(sizeof(RCPFunctions)==6,"Unexpected shader index layout");
 #error City pack requires a little-endian host
 #endif
 enum { RCImage=0, RCFloorPans=1, RCWindowMask=2 };
-enum { RCPMaterialMagic=0x314d4352, RCPCullMask=3, RCPBlend=4, RCPCutout=8, RCPWritesDepth=16, RCPDisplaced=32, RCPDiscard=64 };
+enum { RCPMaterialMagic=0x324d4352, RCPCullMask=3, RCPBlend=4, RCPCutout=8, RCPWritesDepth=16, RCPDisplaced=32, RCPDiscard=64 };
 typedef struct {
     uint32_t magic;
     uint16_t textures,programs,samplers,materials,maps,uniforms;
@@ -141,13 +191,13 @@ typedef struct {
     uint8_t type,mips,block,bytes;
     uint16_t role;
 } RCPTexture;
-typedef struct { RCPFunctions functions; uint8_t blend,reserved; } RCPPipeline;
+typedef struct { RCPFunctions functions; uint8_t blend,writesDepth; } RCPPipeline;
 typedef struct { uint8_t wrapS,wrapT,mip,anisotropy; } RCPSampler;
 typedef struct {
     uint16_t pipeline,uniforms,firstMap;
     uint8_t mapCount,sampler,flags,mipLimit;
 } RCPMaterial;
-_Static_assert(sizeof(RCPMaterialHeader)==16 && sizeof(RCPTexture)==24 && sizeof(RCPPipeline)==8 &&
+_Static_assert(sizeof(RCPMaterialHeader)==16 && sizeof(RCPTexture)==24 && sizeof(RCPPipeline)==6 &&
                sizeof(RCPSampler)==4 && sizeof(RCPMaterial)==10 && sizeof(RCUniforms)==304,"Metal table ABI");
 
 // Unused plan slots have no material. A displaced or unknown generated
@@ -165,7 +215,7 @@ static inline BOOL RCPlanPaletteCanDefer(NSData *slots,const RCPMaterial *materi
 }
 
 typedef struct {
-    __unsafe_unretained id<MTLRenderPipelineState> pipeline,cutout;
+    __unsafe_unretained id<MTLRenderPipelineState> pipeline;
     __unsafe_unretained id<MTLSamplerState> sampler;
     const uint16_t *maps;
     id<MTLTexture> __strong const *textures;
@@ -179,7 +229,7 @@ typedef struct {
 - (BOOL)canDeferPalette:(NSData *)slots;
 - (simd_float2)uvPerTexel:(uint32_t)materialID;
 - (void)request:(uint32_t)materialID texelPixels:(float)pixels;
-- (RCBindings)bindings:(uint32_t)materialID shadow:(BOOL)shadow;
+- (RCBindings)bindings:(uint32_t)materialID;
 - (id<MTLTexture>)texture:(uint32_t)textureID;
 - (void)beginFrameWithFloor:(id<MTLTexture>)texture windows:(BOOL)windows;
 - (void)endFrame;
@@ -247,17 +297,59 @@ void LCMetalEncodeLights(const LCMetalLampList *list,simd_float4x4 view,LCMetalL
 
 
 
+// A caster can be out of view. Intersect its swept box with the camera
+// frustum shortened to the directional light's receiver range.
+typedef struct { simd_float4 planes[6]; simd_float3 sun; float floorY; } LCShadowView;
+static inline BOOL LCShadowVisible(const LCShadowView *view,simd_float3 center,simd_float3 extent) {
+    float enter=0,exit=fmaxf(0,(center.y+extent.y-view->floorY+.25f)/fmaxf(view->sun.y,.001f));
+    for (int i=0;i<6;i++) {
+        simd_float4 p=view->planes[i];
+        float distance=simd_dot(p.xyz,center)+simd_dot(simd_abs(p.xyz),extent)+p.w;
+        float rate=-simd_dot(p.xyz,view->sun);
+        if (rate<0) exit=fminf(exit,-distance/rate);
+        else if (distance<0) {
+            if (rate==0) return NO;
+            enter=fmaxf(enter,-distance/rate);
+        }
+        if (enter>exit) return NO;
+    }
+    return YES;
+}
+
+// MARK: - Actor silhouettes
+enum { LCShadowVehicle=0x40, LCShadowPerson=0x80, LCShadowActor=LCShadowVehicle|LCShadowPerson };
+@class SCNNode;
+@interface LCActorVolumes : NSObject
+@property(nonatomic,readonly) RCSunVolume *people,*vehicles;
+@property(nonatomic,readonly) NSUInteger personCount,vehicleCount;
+- (void)beginWithView:(const LCShadowView *)view;
+- (uint32_t)addNode:(SCNNode *)node;
+- (void)finish:(RCShadowAllocate)allocate;
+@end
+
+// MARK: - Directional shadow pass
+@interface LCVolumePass : NSObject
+@property(nonatomic,readonly) id<MTLTexture> coverage;
+- (instancetype)initWithDevice:(id<MTLDevice>)device library:(id<MTLLibrary>)library;
+- (void)prepare:(MTLRenderPassDescriptor *)pass;
+- (void)beginReceivers:(id<MTLRenderCommandEncoder>)encoder;
+- (void)beginLeaves:(id<MTLRenderCommandEncoder>)encoder frame:(const RCFrame *)frame;
+- (void)resolve:(id<MTLRenderCommandEncoder>)encoder actors:(LCActorVolumes *)actors
+          world:(NSArray<RCSunVolume *> *)world clip:(simd_float4x4)clip extrusion:(simd_float4)extrusion;
+@end
+
 // MARK: - Live city
 typedef struct {
-    simd_float4x4 eye,projection,sunWorld;
+    simd_float4x4 eye,projection;
+    simd_float3 sunDirection;
     simd_float4 ambient,sun,fill,fillDirection,fogColor,fog;
     simd_float4 sky[4];
     float clock,night,reflection,windows;
-    float shadowDistance,viewDistance,shadowRadius;
+    float shadowDistance,viewDistance;
     LCMetalLampList lamps;
 } LCMetalView;
 
-typedef void (^LCActorShadowPass)(id<MTLRenderCommandEncoder> encoder,simd_float4x4 light,id<MTLTexture> map,const LCMetalView *view);
+typedef void (^LCActorShadowPass)(id<MTLRenderCommandEncoder> encoder,LCActorVolumes *volumes,id<MTLTexture> coverage,const LCMetalView *view);
 @interface LCMetalCity : NSObject
 @property(nonatomic,readonly) id<MTLLibrary> library;
 @property(nonatomic,readonly) double visibilityGPUTime;

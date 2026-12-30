@@ -6,7 +6,7 @@
 
 @interface LCProgramState : NSObject {
 @public
-    id<MTLRenderPipelineState> pipeline,cutout;
+    id<MTLRenderPipelineState> pipeline;
 }
 @end
 @implementation LCProgramState
@@ -208,30 +208,21 @@ enum { UploadWindow=128*1024 };
     MTLRenderPipelineDescriptor *d=[MTLRenderPipelineDescriptor new];
     d.vertexFunction=[_library newFunctionWithName:[NSString stringWithFormat:@"cityVertex%u",f.vertex]];
     d.fragmentFunction=[_library newFunctionWithName:[NSString stringWithFormat:@"cityPixel%u",f.fragment]];
-    d.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
-    MTLRenderPipelineColorAttachmentDescriptor *color=d.colorAttachments[0];
-    color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
-    if (p.blend) {
-        color.blendingEnabled=YES;
-        color.sourceRGBBlendFactor=color.sourceAlphaBlendFactor=MTLBlendFactorOne;
-        color.destinationRGBBlendFactor=color.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
+    LCCityAttachments(d);
+    if (p.writesDepth) d.colorAttachments[2].writeMask=MTLColorWriteMaskRed;
+    for (unsigned i=0;i<2;i++) {
+        MTLRenderPipelineColorAttachmentDescriptor *color=d.colorAttachments[i];
+        color.writeMask=MTLColorWriteMaskAll;
+        if (p.blend) {
+            color.blendingEnabled=YES;
+            color.sourceRGBBlendFactor=color.sourceAlphaBlendFactor=MTLBlendFactorOne;
+            color.destinationRGBBlendFactor=color.destinationAlphaBlendFactor=MTLBlendFactorOneMinusSourceAlpha;
+        }
     }
     NSError *error=nil;
     LCProgramState *program=[LCProgramState new];
     program->pipeline=[_device newRenderPipelineStateWithDescriptor:d error:&error];
     MaterialCheck(program->pipeline!=nil,error.localizedDescription ?: @"Missing color pipeline");
-    if (f.cutout!=UINT16_MAX) {
-        for (unsigned i=0;i<_count.programs;i++) if (_pipelines[i] && _programs[i].functions.cutout==f.cutout) {
-            program->cutout=_pipelines[i]->cutout;
-            return program;
-        }
-        MTLRenderPipelineDescriptor *shadow=[MTLRenderPipelineDescriptor new];
-        shadow.vertexFunction=[_library newFunctionWithName:@"cutoutVertex"];
-        shadow.fragmentFunction=[_library newFunctionWithName:[NSString stringWithFormat:@"cutoutPixel%u",f.cutout]];
-        shadow.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
-        program->cutout=[_device newRenderPipelineStateWithDescriptor:shadow error:&error];
-        MaterialCheck(program->cutout!=nil,error.localizedDescription ?: @"Missing cutout pipeline");
-    }
     return program;
 }
 
@@ -269,11 +260,11 @@ static uint8_t RequestedMip(RCMipDemand *mip,uint8_t limit) {
     return mip->base=(uint8_t)base;
 }
 
-- (RCBindings)bindings:(uint32_t)materialID shadow:(BOOL)shadow {
+- (RCBindings)bindings:(uint32_t)materialID {
     RCPMaterial m=_materials[materialID];
     RCMipDemand *mip=_demand+materialID;
     const uint16_t *maps=_maps+m.firstMap;
-    unsigned required=shadow ? 1 : m.mapCount;
+    unsigned required=m.mapCount;
     if (mip->bound<required) {
         if (!_pipelines[m.pipeline]) _pipelines[m.pipeline]=[self newProgram:_programs[m.pipeline]];
         if (!_samplers[m.sampler]) _samplers[m.sampler]=[self newSampler:_sampling[m.sampler]];
@@ -292,7 +283,7 @@ static uint8_t RequestedMip(RCMipDemand *mip,uint8_t limit) {
         mip->bound=(uint8_t)required;
     }
     LCProgramState *program=_pipelines[m.pipeline];
-    return (RCBindings){program->pipeline,program->cutout,_samplers[m.sampler],maps,_textures};
+    return (RCBindings){program->pipeline,_samplers[m.sampler],maps,_textures};
 }
 
 - (void)beginFrameWithFloor:(id<MTLTexture>)texture windows:(BOOL)windows {

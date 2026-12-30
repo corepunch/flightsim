@@ -7,7 +7,6 @@
 #import "../../../plugins/bsp/BSP.h"
 #import "TextureImages.h"
 #import "Common.h"
-#import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import <Metal/Metal.h>
 #import "../../../plugins/mesh/MeshPickableAttributes.h"
 #import "../../../sources/render/ReviewModels.h"
@@ -53,7 +52,7 @@ static NSData *Trace(HWorld *w) {
 
 
 static const CGSize ReviewSize={1280,768};
-static BOOL ResidentMode,ResetRendererMode,StartupMode;
+static BOOL ResidentMode,StartupMode;
 static FXTriangleHUD *DisplayHUD;
 static id<MTLDevice> ReviewDevice;
 static id<MTLCommandQueue> ReviewQueue;
@@ -116,14 +115,12 @@ static void RecordStage(NSString *name,SCNScene *scene) {
 static void SampleStartup(NSString *name) {
     @autoreleasepool {ResidentStages[name]=Residency(nil);}
 }
-static void PrepareResidentTarget(id<MTLDevice> device,BOOL srgb,BOOL transientDepth,BOOL allowViews) {
+static void PrepareResidentTarget(id<MTLDevice> device) {
     ReviewDevice=device;ReviewQueue=[device newCommandQueue];HCheck(ReviewQueue);
-    MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
+    MTLTextureDescriptor *color=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
     color.usage=MTLTextureUsageRenderTarget;color.storageMode=MTLStorageModePrivate;
-    if(srgb)color.pixelFormat=MTLPixelFormatBGRA8Unorm_sRGB;
-    if(allowViews)color.usage|=MTLTextureUsagePixelFormatView;
     MTLTextureDescriptor *depth=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:ReviewSize.width height:ReviewSize.height mipmapped:NO];
-    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=transientDepth&&[device supportsFamily:MTLGPUFamilyApple1]?MTLStorageModeMemoryless:MTLStorageModePrivate;
+    depth.usage=MTLTextureUsageRenderTarget;depth.storageMode=MTLStorageModePrivate;
     ReviewPass=[MTLRenderPassDescriptor renderPassDescriptor];
     ReviewPass.colorAttachments[0].texture=[device newTextureWithDescriptor:color];
     ReviewPass.colorAttachments[0].loadAction=MTLLoadActionClear;ReviewPass.colorAttachments[0].storeAction=MTLStoreActionStore;
@@ -136,20 +133,17 @@ static double CompleteFrame(HSession *session,SCNRenderer *renderer) {
     id<MTLCommandBuffer> commands=[ReviewQueue commandBuffer];HCheck(commands);
     [DisplayWorld renderAtTime:session.world.elapsed renderer:renderer
                          bounds:(CGRect){CGPointZero,ReviewSize} commands:commands pass:ReviewPass];
-    if(DisplayHUD){
-        id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
-        HCheck(!renderer.overlaySKScene && !session.hud && [session.hudController isKindOfClass:HPolygonHUD.class]);
-        HCheck([DisplayHUD encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:output]);
-        HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
-    }
+    id<MTLTexture> output=ReviewPass.colorAttachments[0].texture;
+    HCheck(!renderer.overlaySKScene && !session.hud && [session.hudController isKindOfClass:HPolygonHUD.class]);
+    HCheck([DisplayHUD encodeHUD:(HPolygonHUD *)session.hudController buffer:commands output:output]);
+    HCheck(DisplayHUD.vertexCount>0 && DisplayHUD.vertexCount%3==0 && DisplayHUD.batchCount>0);
     [commands commit];[commands waitUntilCompleted];HCheck(commands.status==MTLCommandBufferStatusCompleted);
     id<WorldRenderer> world=DisplayWorld.renderer;
     double prepass=[world respondsToSelector:@selector(prepassGPUTime)] ? [world prepassGPUTime] : 0;
     return (prepass+commands.GPUEndTime-commands.GPUStartTime)*1000;
 }
 static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name) {
-    // Same native SceneKit device, real command-buffer draws, reused targets,
-    // explicit completion. No snapshot, image readback, conversion or PNG.
+    // The game world and HUD draw into reusable targets with no image readback.
     BOOL firstView=StartupMode && !ResidentStages[@"01-first-completed-frame"];
     if (firstView) SampleStartup(@"00-ready-before-draw");
     for(int frame=0;frame<12;frame++) {
@@ -159,30 +153,12 @@ static void ResidentDraw(HSession *session,SCNRenderer *renderer,NSString *name)
     if (StartupMode) SampleStartup(name);
     else RecordStage(name,renderer.scene);
 }
-static void ReplaceDiagnosticRenderer(SCNRenderer *__strong *slot,SCNScene *scene,SCNNode *camera,NSString *phase) {
-    if (!ResetRendererMode)return;
-    __weak SCNRenderer *old=*slot;
-    @autoreleasepool {(*slot).scene=nil;(*slot).pointOfView=nil;*slot=nil;[SCNTransaction flush];}
-    HCheck(!old);RecordStage(phase,scene);
-    @autoreleasepool {*slot=[SCNRenderer rendererWithDevice:ReviewDevice options:nil];(*slot).scene=scene;(*slot).pointOfView=camera;}
-}
 static void ShotAtPose(HSession *session,WorldScene *worldScene,SCNRenderer *renderer,NSURL *out,NSString *name,
                        const simd_float4x4 *pose) {
     @autoreleasepool {
-        // A direct update to the installed WorldScene hides stale provider
-        // ownership. Poll through the same bounds, camera and publishing
-        // path as gameplay without advancing the frozen simulation clock.
-        if (pose && [worldScene.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) {
+        if (pose) {
             HRenderer *active=[session valueForKey:@"renderer"];
             [active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:pose];
-        } else if (!session.insideLocalInterior&&[worldScene.renderer respondsToSelector:@selector(buildingsReady)]) {
-            HRenderer *active=[session valueForKey:@"renderer"];NSUInteger polls=0;
-            while(polls<180 && ((pose && !polls) || ![(id)worldScene.renderer buildingsReady])) {
-                @autoreleasepool { [active publishWorld:session.world dt:0 viewport:ReviewSize cameraPose:pose]; }
-                polls++;[NSThread sleepForTimeInterval:.01];
-            }
-            HCheck([(id)worldScene.renderer buildingsReady]);
-            if(ResidentMode)ResidentStages[[name stringByAppendingString:@"-readiness"]]=@{@"ready":@YES,@"polls":@(polls)};
         }
         [SCNTransaction flush];
         id<WorldMetalSurfaceRenderer> world = [worldScene.renderer conformsToProtocol:@protocol(WorldMetalSurfaceRenderer)]
@@ -198,10 +174,22 @@ static void ShotAtPose(HSession *session,WorldScene *worldScene,SCNRenderer *ren
             }
             return;
         }
-        NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
+        NSBitmapImageRep *bitmap;
+        if ([worldScene.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) {
+            [session.characterLibrary waitForSkinning];
+            CGImageRef photo=[worldScene newWorldImageAtTime:session.world.elapsed scene:renderer.scene
+                                                      camera:renderer.pointOfView size:ReviewSize];
+            HCheck(photo);
+            bitmap=[[NSBitmapImageRep alloc] initWithCGImage:photo];
+            CGImageRelease(photo);
+        } else {
+            // An interior can attach its BSP surface renderer to a scene node.
+            HCheck(session.insideLocalInterior && world);
+            NSImage *image=[renderer snapshotAtTime:session.world.elapsed withSize:ReviewSize antialiasingMode:SCNAntialiasingModeMultisampling2X];
+            bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+        }
         if (world) HCheck([world.metalGeometryStats[@"encodedFrames"] unsignedIntegerValue]>frames &&
                           [world.metalGeometryStats[@"lastDraws"] unsignedIntegerValue]);
-        NSBitmapImageRep *bitmap=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
         HCheck(bitmap);NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         HCheck([png writeToURL:[out URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]] atomically:YES]);
     }
@@ -241,48 +229,8 @@ static void MoveTo(HSession *session,simd_float2 destination,BOOL indoor) {
     _lastProvider=provider;_lastEye=camera.simdWorldPosition;_lastViewport=viewport;++_delivered;
 }
 @end
-static void RecordStreetPrefetch(ReviewedWorldScene *world) {
-    // Let the normal worker queue finish only after the first-frame and
-    // twelfth-frame measurements have been taken.
-    NSOperationQueue *queue = [(id)world.renderer valueForKey:@"streetQueue"];
-    NSDictionary *jobs = [(id)world.renderer valueForKey:@"streetJobs"];
-    HCheck(queue && jobs.count);
-    [queue waitUntilAllOperationsAreFinished];
-    NSUInteger preparedCount = 0, attributeBytes = 0, indexBytes = 0, boundaryMeshBytes = 0, saved = 0;
-    NSUInteger storedAttributeBytes = 0, storedIndexBytes = 0;
-    for (NSOperation *job in jobs.allValues) {
-        HCheck(job.finished && !job.cancelled);
-        LCPreparedSceneMesh *mesh = [job valueForKey:@"prepared"];
-        LCMesh *boundary = [job valueForKey:@"mesh"];
-        if (!mesh) {
-            boundaryMeshBytes += boundary.vertices.length + boundary.colors.length;
-            for(LCMeshGroup *group in boundary.groups) boundaryMeshBytes += group.indices.length;
-            continue;
-        }
-        HCheck(!boundary);
-        preparedCount++;
-        attributeBytes += mesh.attributeBytes;
-        storedAttributeBytes += mesh.storedAttributeBytes;
-        indexBytes += mesh.indexBytes;
-        storedIndexBytes += mesh.storedIndexBytes;
-        saved += mesh.indexBytesSaved;
-    }
-    HCheck(preparedCount && saved);
-    HCheck(storedAttributeBytes <= attributeBytes && storedIndexBytes <= indexBytes);
-    printf("Street prefetch indices: %lu compact bytes, %lu stored bytes\n",
-           (unsigned long)indexBytes,(unsigned long)storedIndexBytes);
-    printf("Street prefetch attributes: %lu logical bytes, %lu stored bytes\n",
-           (unsigned long)attributeBytes,(unsigned long)storedAttributeBytes);
-    printf("Completed street prefetch: %lu jobs, %lu with prepared meshes, %lu logical index bytes saved (%lu to %lu)\n",
-           (unsigned long)jobs.count, (unsigned long)preparedCount, (unsigned long)saved,
-           (unsigned long)(indexBytes + saved), (unsigned long)indexBytes);
-    ResidentStages[@"05-settled-street-prefetch"]=@{@"jobs":@(jobs.count),@"preparedMeshes":@(preparedCount),
-        @"logicalAttributeBytes":@(attributeBytes),@"storedAttributeBytes":@(storedAttributeBytes),
-        @"logicalIndexBytes":@(indexBytes),@"storedIndexBytes":@(storedIndexBytes),
-        @"logicalBoundaryMeshBytes":@(boundaryMeshBytes),@"logicalIndexBytesSaved":@(saved)};
-}
-static NSDictionary *CityGeometryBacking(SCNNode *root) {
-    // Measure the logical data that SceneKit exposes for mounted city
+static NSDictionary *ActorGeometryBacking(SCNNode *root) {
+    // Measure the logical data that SceneKit exposes for mounted actors
     // geometry and reachable LODs. Shared interleaved streams and reused
     // meshes only contribute once per backing object.
     NSHashTable *geometries=[[NSHashTable alloc]initWithOptions:NSPointerFunctionsObjectPointerPersonality capacity:0];
@@ -293,8 +241,7 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
         if(n.geometry) [pending addObject:n.geometry];
     }];
     NSHashTable *shading=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
-    NSHashTable *packed=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
-    uint64_t sourceBytes=0,indexBytes=0,packedBytes=0,packedAllocation=0;
+    uint64_t sourceBytes=0,indexBytes=0;
     while(pending.count) @autoreleasepool {
         SCNGeometry *geometry=pending.lastObject;
         [pending removeLastObject];
@@ -302,14 +249,7 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
         [geometries addObject:geometry];
         for(SCNLevelOfDetail *lod in geometry.levelsOfDetail)
             if(lod.geometry) [pending addObject:lod.geometry];
-        id<MTLBuffer> cell=LCBuildingVertexBuffer(geometry);
-        if (cell && ![packed containsObject:cell]) {
-            [packed addObject:cell];
-            packedBytes+=cell.length;
-            packedAllocation+=cell.allocatedSize;
-            sourceBytes+=cell.length;
-        }
-        if (!cell) for(SCNGeometrySource *source in geometry.geometrySources) {
+        for(SCNGeometrySource *source in geometry.geometrySources) {
             id<MTLBuffer> attributes=MeshAttributeBuffer(geometry,source);
             if (attributes) {
                 if (![shading containsObject:attributes]) {
@@ -332,8 +272,7 @@ static NSDictionary *CityGeometryBacking(SCNNode *root) {
     }
     HCheck(geometries.count && sourceBytes && indexBytes);
     return @{@"uniqueGeometries":@(geometries.count),@"logicalSourceBytes":@(sourceBytes),
-             @"logicalIndexBytes":@(indexBytes),@"packedBuildingCells":@(packed.count),
-             @"packedBuildingBytes":@(packedBytes),@"packedBuildingAllocatedBytes":@(packedAllocation)};
+             @"logicalIndexBytes":@(indexBytes)};
 }
 static void CheckInstalledPatchGrid(id<WorldRenderer> renderer) {
     HCheck([renderer conformsToProtocol:@protocol(WorldMetalSurfaceRenderer)]);
@@ -508,61 +447,51 @@ static void ActorTurn(HSession *session,SCNRenderer *renderer,NSURL *framesFolde
 }
 
 static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autoreleasepool {
-    if(argc==4){
-        ResidentMode=YES;
-        StartupMode=owners||!strcmp(argv[3],"--startup")||!strcmp(argv[3],"--startup-display");
-        ResetRendererMode=!strcmp(argv[3],"--resident-reset");
-        HCheck(StartupMode||ResetRendererMode||!strcmp(argv[3],"--resident")||!strcmp(argv[3],"--resident-display"));
-    }
+    ResidentMode=argc==4;
+    StartupMode=owners || (ResidentMode && !strcmp(argv[3],"--startup-display"));
+    HCheck(!ResidentMode || StartupMode || !strcmp(argv[3],"--resident-display"));
     NSURL *map=[NSURL fileURLWithPath:@(argv[1]) isDirectory:YES];
     HCheck([NSFileManager.defaultManager createDirectoryAtURL:out withIntermediateDirectories:YES attributes:nil error:NULL]);
     SCNScene *scene=SCNScene.scene;SCNNode *cam=SCNNode.node;[scene.rootNode addChildNode:cam];
     id device=MTLCreateSystemDefaultDevice();HCheck(device);
-    float displayDistance=0;
-    BOOL metalJourney=argc==4 && !strcmp(argv[3],"--resident-display");
-    if (owners || metalJourney || (StartupMode && !strcmp(argv[3],"--startup-display"))) @autoreleasepool {
-        NSDictionary *presentation=FSGameManifest(FSGame())[@"presentation"];
-        HCheck([presentation[@"desktopHUD"] isEqual:@"triangles"]);
-        displayDistance=HCityConfigureView(presentation);
-        printf("City view distance %.0f m\n",displayDistance);
+    NSDictionary *config=FSGameManifest(FSGame())[@"presentation"];
+    HCheck([config[@"desktopHUD"] isEqual:@"triangles"] && [config[@"metalCity"] boolValue]);
+    float displayDistance=HCityConfigureView(config);
+    printf("City view distance %.0f m\n",displayDistance);
+    if (ResidentMode) @autoreleasepool {
         NSString *file=NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_LIBRARY"];
         HCheck(file.isAbsolutePath);
         id<MTLLibrary> library=[device newLibraryWithURL:[NSURL fileURLWithPath:file] error:NULL];
         DisplayHUD=[[FXTriangleHUD alloc] initWithDevice:device library:library];
         HCheck(DisplayHUD);
     }
-    // Match the device supplied by SceneKitRefresh in both comparison arms.
     ReviewedWorldScene *presentation=[[ReviewedWorldScene alloc]initWithParent:scene.rootNode device:device];
+    presentation.supportsWorldPass=YES;
     if(ResidentMode){
-        // The shipping game has no SceneKit city. Only this review binary
-        // links the original provider for the matched control.
-        BOOL reference=[NSProcessInfo.processInfo.environment[@"HARBOR_DISPLAY_REFERENCE"] boolValue];
-        presentation.supportsWorldPass=DisplayHUD && !reference;
         DisplayWorld=presentation;
-        PrepareResidentTarget(device,DisplayHUD!=nil,DisplayHUD && reference,NO);
-        if (DisplayHUD) ResidentStages[@"cityRenderer"]=reference ? @"scene" : @"metal";
+        PrepareResidentTarget(device);
+        ResidentStages[@"cityRenderer"]=@"metal";
         // SceneKitRefresh supplies the draw queue before character creation.
         // The local pack must skin on the same queue as the reviewed frames.
         presentation.commandQueue=ReviewQueue;
         ResidentReceiptURL=[out URLByAppendingPathComponent:@"resident-stages.plist"];
         if(StartupMode) SampleStartup(@"00-target-before-world");
         else RecordStage(@"00-target-before-world",scene);
-    }
+    } else presentation.commandQueue=[device newCommandQueue];
     // A native app yields back to the event loop after launch. A command-line
     // review must not keep launch autoreleases alive until the entire route ends.
     HSession *session=nil; @autoreleasepool {
         session=[[HSession alloc]initWithMapDirectory:map questPack:nil checkpoints:NO checkpointDirectory:nil
-            scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:DisplayHUD?HPolygonHUD.class:HHUD.class];
+            scene:scene camera:cam parent:scene.rootNode worldScene:presentation hudClass:HPolygonHUD.class];
     }
     HWorld *w=session.world;HCheck(w&&!session.insideLocalInterior);
     if(StartupMode) SampleStartup(@"00-outdoor-CPU-before-draw");
     else if(ResidentMode) RecordStage(@"00-outdoor-CPU-before-draw",scene);
     SCNRenderer *renderer=nil;@autoreleasepool {renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=cam;}
-    if (presentation.supportsWorldPass) renderer.usesReverseZ=YES;
+    renderer.usesReverseZ=YES;
     if(StartupMode) {
         // Original spawn, selected roster, normal HUD and no input or camera override.
         @autoreleasepool {
-            if(!DisplayHUD)renderer.overlaySKScene=session.hud;
             [session tick:1.f/60 input:(HarborInput){0} viewport:ReviewSize];
         }
         Shot(session,presentation,renderer,out,@"02-twelfth-completed-frame");
@@ -574,34 +503,24 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         if (!owners) @autoreleasepool {
             ResidentStages[@"03-post-measurement-scene-census"]=Residency(scene);
             HCheck([ResidentStages[@"03-post-measurement-scene-census"][@"sceneNodes"] unsignedIntegerValue]>1);
-            if (presentation.renderer.node)
-                ResidentStages[@"04-mounted-city-geometry"]=CityGeometryBacking(presentation.renderer.node);
-            // Rail, garages and actors are siblings of the city renderer.
-            // These nested scopes overlap and must never be added together.
-            ResidentStages[@"06-mounted-scene-geometry"]=CityGeometryBacking(scene.rootNode);
-            if (presentation.renderer.node && [NSProcessInfo.processInfo.environment[@"CITY_PACKED_BUILDINGS"] boolValue])
-                HCheck([ResidentStages[@"04-mounted-city-geometry"][@"packedBuildingCells"] unsignedIntegerValue]>0);
+            ResidentStages[@"06-mounted-scene-geometry"]=ActorGeometryBacking(scene.rootNode);
         }
         printf("Harbor first complete frame: %.2f MB physical (target 300 MB), %.2f MB live heap, %.2f MB Metal, %lu cars, %lu NPCs\n",
             physical/1e6,[first[@"mallocLiveBytes"] doubleValue]/1e6,
             [first[@"deviceAllocatedBytes"] doubleValue]/1e6,(unsigned long)w.cars.count,(unsigned long)w.npcs.count);
-        if (DisplayHUD) {
-            HCheck([presentation.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]==presentation.supportsWorldPass);
-            HCheck((presentation.renderer.node==nil)==presentation.supportsWorldPass);
-            if (presentation.supportsWorldPass)
-                HCheck(![scene.rootNode childNodeWithName:@"CityMap:terrain" recursively:YES]);
-            SCNLight *sun=[scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES].light;
-            HCheck(sun);
-            CGSize size=sun.shadowMapSize;
-            ResidentStages[@"cityView"]=@{@"metres":@(displayDistance),
-                @"shadowWidth":@(size.width),@"shadowHeight":@(size.height),
-                @"shadowMetres":@(sun.maximumShadowDistance),@"castsShadow":@(sun.castsShadow || (presentation.supportsWorldPass && sun.intensity>2))};
-            if (owners || !NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"].length) {
-                HCheck(displayDistance==525 && size.width==1536 && size.height==1536);
-                HCheck(sun.maximumShadowDistance==84);
-            }
-        }
-        ResidentStages[@"presentation"]=DisplayHUD?@"triangles":@"sceneOverlay";
+        HCheck([presentation.renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]);
+        HCheck(!presentation.renderer.node && ![scene.rootNode childNodeWithName:@"CityMap:terrain" recursively:YES]);
+        SCNLight *sun=[scene.rootNode childNodeWithName:@"CityMap:sun" recursively:YES].light;
+        HCheck(sun && !sun.castsShadow);
+        NSDictionary *metal=[(id)presentation.renderer metalGeometryStats];
+        HCheck([metal[@"shadowTechnique"] isEqual:@"stencilVolumes"]);
+        HCheck([metal[@"actorCoverageBytes"] unsignedLongLongValue]>=ReviewSize.width*ReviewSize.height);
+        HCheck(([metal[@"shadowTriangles"] unsignedLongLongValue]>0)==(sun.intensity>2));
+        ResidentStages[@"cityView"]=@{@"metres":@(displayDistance),@"shadowMetres":metal[@"shadowMetres"],
+            @"castsShadow":@(sun.intensity>2)};
+        if (owners || !NSProcessInfo.processInfo.environment[@"CITY_VIEW_METRES"].length)
+            HCheck(displayDistance==525 && [metal[@"shadowMetres"] intValue]==84);
+        ResidentStages[@"presentation"]=@"triangles";
         HCheck(session.characterLibrary && HCharacterRoster.shared);
         HCheck([scene.rootNode childNodeWithName:@"Harbor:character:external" recursively:YES]);
         ResidentStages[@"roster"]=@{@"local":@YES, @"manifestSHA256":HCharacterRoster.shared.manifestSHA256,
@@ -629,15 +548,17 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
                     HCheck(simd_distance(cam.simdTransform.columns[2],pose.columns[2])<1e-5f);
                 }
             }
-            if (presentation.supportsWorldPass) {
-                ResidentStages[@"cityMetal"]=[(id)presentation.renderer metalGeometryStats];
-                HCheck([ResidentStages[@"cityMetal"][@"draws"] unsignedIntegerValue]>0);
-                HCheck(([ResidentStages[@"cityMetal"][@"shadowDraws"] unsignedIntegerValue]>0)==
-                       [ResidentStages[@"cityView"][@"castsShadow"] boolValue]);
-                // The player remains in all four cases. A draw with a zero
-                // index count must not pass the actor shadow regression.
-                HCheck(([ResidentStages[@"cityMetal"][@"actorShadowTriangles"] unsignedIntegerValue]>0)==
-                       [ResidentStages[@"cityView"][@"castsShadow"] boolValue]);
+            NSDictionary *metal=[(id)presentation.renderer metalGeometryStats];
+            ResidentStages[@"cityMetal"]=metal;
+            BOOL daylight=[ResidentStages[@"cityView"][@"castsShadow"] boolValue];
+            HCheck([metal[@"draws"] unsignedIntegerValue]>0);
+            HCheck(([metal[@"shadowDraws"] unsignedIntegerValue]>0)==daylight);
+            HCheck(([metal[@"volumeBytes"] unsignedIntegerValue]>0)==daylight);
+            HCheck(([metal[@"buildingCasters"] unsignedIntegerValue]>0)==daylight);
+            if (ResidentStages[@"actors"]) {
+                // The player remains in all four cases, including no traffic.
+                HCheck(([metal[@"personVolumeTriangles"] unsignedIntegerValue]>0)==daylight);
+                HCheck(([metal[@"vehicleVolumeTriangles"] unsignedIntegerValue]>0)==(daylight && !HReviewSkip(HReviewCars)));
             }
             for (id object in @[session,w,scene,renderer,presentation,presentation.renderer,
                                 [session valueForKey:@"renderer"],session.characterLibrary])
@@ -646,8 +567,7 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
             ReviewPass=nil;ReviewQueue=nil;
             return 0;
         }
-        if (presentation.renderer.node) RecordStreetPrefetch(presentation);
-        else ResidentStages[@"cityMetal"]=[(id)presentation.renderer metalGeometryStats];
+        ResidentStages[@"cityMetal"]=[(id)presentation.renderer metalGeometryStats];
         SaveResidentStages();
         return 0;
     }
@@ -666,7 +586,7 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
     if(![portal allowsEntry:w]) NSLog(@"Public door rejected: %@, stance %.2f/%.2f, player %.2f/%.2f, ground %@ base %.3f",portal.identifier,portal.stance.x,portal.stance.y,w.player.position.x,w.player.position.y,[w.city groundSurfaceAt:w.player.position],w.playerBase);
     HCheck([portal allowsEntry:w]);
     Shot(session,presentation,renderer,out,@"01-actual-public-door");
-    if (metalJourney) HCheck(!presentation.renderer.node && [[(id)presentation.renderer metalGeometryStats][@"draws"] unsignedIntegerValue]);
+    HCheck(!presentation.renderer.node && [[(id)presentation.renderer metalGeometryStats][@"draws"] unsignedIntegerValue]);
     NSData *before=Trace(w);uint64_t exteriorRAM=HReviewProcessMemory().physical;
     __weak id<WorldRenderer> outside=nil;__weak HRenderer *outsideView=nil;__weak SCNNode *outsideRoot=nil;
     NSUInteger beforeEntryCamera=presentation.delivered;
@@ -681,7 +601,6 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
     // Snapshot one committed frame before judging SceneKit's retired node
     // owner. No renderer/device flush or teardown masquerading as gameplay.
     if(ResidentMode)RecordStage(@"01-entered-CPU-before-draw",scene);
-    ReplaceDiagnosticRenderer(&renderer,scene,cam,@"01-entered-old-renderer-released");
     Shot(session,presentation,renderer,out,@"02-vestibule");
     if(ResidentMode){
         @autoreleasepool {
@@ -759,12 +678,9 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         HCheck(lobby!=presentation.renderer);
     }
     if(ResidentMode)RecordStage(@"08-returned-CPU-before-draw",scene);
-    ReplaceDiagnosticRenderer(&renderer,scene,cam,@"08-returned-old-renderer-released");
     Shot(session,presentation,renderer,out,@"09-restored-street");
-    if (metalJourney) {
-        HCheck(!outside && !presentation.renderer.node);
-        HCheck([[(id)presentation.renderer metalGeometryStats][@"draws"] unsignedIntegerValue]);
-    }
+    HCheck(!outside && !presentation.renderer.node);
+    HCheck([[(id)presentation.renderer metalGeometryStats][@"draws"] unsignedIntegerValue]);
     if(ResidentMode){
         @autoreleasepool {
             HCheck(![session valueForKey:@"interior"]&&lobby!=presentation.renderer&&!lobbyActors.parentNode);
@@ -779,10 +695,10 @@ static int ReviewMap(int argc,char **argv,NSURL *out,NSHashTable *owners){@autor
         @autoreleasepool {renderer.scene=nil;renderer.pointOfView=nil;renderer=nil;[SCNTransaction flush];}
         HCheck(!finishedRenderer);RecordStage(@"10-active-exterior-after-renderer-release",scene);
     }
-    NSDictionary *receipt=@{@"entryCameraDistance":@(entryCameraDistance),@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"rendererReset":@(ResetRendererMode),@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"bsp":bspStats};
+    NSDictionary *receipt=@{@"entryCameraDistance":@(entryCameraDistance),@"route":route,@"registeredViews":registeredViews,@"residentStages":ResidentStages?:@{},@"exteriorBytes":@(exteriorRAM),@"interiorBytes":@(interiorRAM),@"restoredBytes":@(restoredRAM),@"frozenStateBytes":@(before.length),@"bsp":bspStats};
     NSData *report=[NSPropertyListSerialization dataWithPropertyList:receipt format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     HCheck([report writeToURL:[out URLByAppendingPathComponent:@"receipt.plist"] atomically:YES]);
-    if (metalJourney) @autoreleasepool {
+    if (ResidentMode) @autoreleasepool {
         // Photo mode has different targets. Keep it outside all scored
         // samples and never touch the user's last photo or evidence state.
         [session.characterLibrary waitForSkinning];

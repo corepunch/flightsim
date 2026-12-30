@@ -10,15 +10,35 @@ from statistics import mean
 from PIL import Image, ImageChops, ImageStat
 
 
-def compare(scene, metal):
-    folders = [arm / "cycle-1" for arm in (scene, metal)]
+def compare(before, after):
+    folders = [arm / "cycle-1" for arm in (before, after)]
     receipts = [plistlib.loads((f / "resident-stages.plist").read_bytes()) for f in folders]
-    if [r["cityRenderer"] for r in receipts] != ["scene", "metal"]:
-        raise ValueError("Expected the SceneKit reference and the Metal game")
-    for key in ("device", "roster", "cityView", "scenario", "actors", "cameraPath",
-                "initialState", "finalState", "presentation"):
+    if any(r["cityRenderer"] != "metal" or "cityMetal" not in r for r in receipts):
+        raise ValueError("Both captures must use the production Metal city")
+    for key in ("device", "roster", "scenario", "cameraPath", "initialState", "finalState", "presentation"):
         if receipts[0][key] != receipts[1][key]:
             raise ValueError(f"Unmatched display captures for {key}")
+    for receipt in receipts:
+        view = receipt["cityView"]
+        if not all(key in view for key in ("metres", "shadowMetres")):
+            raise ValueError("Capture is missing city view distance measurements")
+    view_fields = ("metres", "shadowMetres", "castsShadow")
+    if any(tuple(r["cityView"][key] for key in view_fields) !=
+           tuple(receipts[0]["cityView"][key] for key in view_fields) for r in receipts[1:]):
+        raise ValueError("Unmatched city view or shadow distance")
+
+    # Geometry counters can change when a model's triangulation changes. Match
+    # the actor population and LOD state that determine the captured frames.
+    def actor_state(actors):
+        stable = {key: actors[key] for key in ("traffic", "moving", "peakOccupants") if key in actors}
+        for group in ("cars", "people", "occupants"):
+            if group in actors:
+                stable[group] = {key: actors[group][key] for key in ("views", "mounted", "near")
+                                 if key in actors[group]}
+        return stable
+
+    if actor_state(receipts[0]["actors"]) != actor_state(receipts[1]["actors"]):
+        raise ValueError("Unmatched actor population or LOD state")
     config = receipts[0]["scenario"]
     size = config["width"], config["height"]
     rows = []
@@ -43,10 +63,10 @@ def compare(scene, metal):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("scene", "metal", "output"):
+    for name in ("before", "after", "output"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    result = compare(args.scene, args.metal)
+    result = compare(args.before, args.after)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(f"{len(result['frames'])} matched frames, mean absolute channel error "
           f"{result['averages']['meanAbsoluteRGB']:.3f}/255, "

@@ -34,7 +34,6 @@ void RCCookWorld(LCCityScenery *scenery,LCCityMap *city,SCNNode *root,
 
 @interface RCProgram : NSObject {
 @public
-    id<MTLRenderPipelineState> pipeline,cutout;
     NSArray<NSString *> *maps,*values;
 }
 @end

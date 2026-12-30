@@ -40,18 +40,10 @@ static float4 fetchColor(device const uchar *rows,device const uchar *p,constant
     return float4(value,0,0,1);
 }
 
-vertex float4 castShadow(uint i [[vertex_id]],device const uchar *rows [[buffer(0)]],
+vertex float4 probeDepth(uint i [[vertex_id]],device const uchar *rows [[buffer(0)]],
                          constant float4x4& clip [[buffer(1)]],constant PackedDecode& d [[buffer(3)]]) {
     return clip*float4(fetchPosition(rows+i*d.stride,d),1);
 }
-vertex float4 shutterShadow(uint i [[vertex_id]],device const uchar *rows [[buffer(0)]],
-                           constant float4x4& clip [[buffer(1)]],constant float2& shutter [[buffer(2)]],
-                           constant PackedDecode& d [[buffer(3)]]) {
-    float3 p=fetchPosition(rows+i*d.stride,d);
-    p.y=min(p.y+shutter.x,shutter.y);
-    return clip*float4(p,1);
-}
-
 // Match the two transforms in cityVertex. Combining them on the CPU can
 // change sample coverage at building edges. Building rows are in world space.
 vertex float4 cityDepth(uint i [[vertex_id]],device const uchar *rows [[buffer(0)]],
@@ -60,3 +52,23 @@ vertex float4 cityDepth(uint i [[vertex_id]],device const uchar *rows [[buffer(0
     float4 v=view*float4(fetchPosition(rows+i*d.stride,d),1);
     return projection*v;
 }
+
+// A finite cap below the active ground keeps extruded sides small on
+// screen, even for narrow casters near the camera.
+vertex float4 volumeVertex(uint i [[vertex_id]],device const packed_float3 *points [[buffer(0)]],
+                           constant float4x4& clip [[buffer(1)]],constant float4& extrusion [[buffer(2)]]) {
+    float3 p=float3(points[i>>1]);
+    if (i&1) p-=max(0.f,p.y-extrusion.w)*extrusion.xyz;
+    return clip*float4(p,1);
+}
+vertex float4 resolveVertex(uint i [[vertex_id]]) {
+    return float4(i==1 ? 3.f : -1.f,i==2 ? 3.f : -1.f,0,1);
+}
+struct ShadowResult { half4 color [[color(0)]]; half coverage [[color(3)]]; };
+fragment ShadowResult resolveShadow(half4 shaded [[color(1)]]) {
+    return {shaded,1.h};
+}
+// SceneKit reprojects actor vertices. Restore the exact city depth so that
+// differing rounding of the actor prepass can never clip the final surface.
+struct WorldDepth { float depth [[depth(any)]]; };
+fragment WorldDepth restoreWorldDepth(float z [[color(2)]]) { return {z}; }

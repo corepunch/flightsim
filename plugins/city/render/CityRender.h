@@ -69,8 +69,6 @@ typedef SCNMaterial *(^LCMaterialRecipe)(NSArray<SCNMaterial *> *slots, NSUInteg
 @property(nonatomic,copy) void (^didResolve)(SCNMaterial *material);
 @end
 LCMaterialSlots *LCCityPalette(LCCityMap *city,id landCover);
-LCMaterialSlots *LCCityPaletteWithNightWindows(LCCityMap *city,id landCover,BOOL includeWindowMasks);
-
 
 typedef float (^LCPanelShade)(simd_float3 point,simd_float3 normal);
 @interface LCGaragePanelMesh : NSObject
@@ -236,12 +234,24 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
 - (BOOL)writeToDirectory:(NSString *)directory;
 @end
 
-// MARK: - Offline city authoring and scene comparison
-@interface LCSceneReference : NSObject <LCCityMotionSource>
+// MARK: - City daylight
+// Lighting and weather are shared by the live renderer and the offline cooker.
+@interface LCCityLighting : NSObject {
+    SCNScene *_scene;
+    SCNNode *_ambient,*_sun,*_fill;
+    simd_float3 _horizonRGB,_overcastHorizonRGB;
+    LCDayState _day;
+    LCWeatherState _weather;
+}
+- (instancetype)initWithCity:(LCCityMap *)city scene:(SCNScene *)scene parent:(SCNNode *)parent
+                    skyTile:(NSURL * __autoreleasing *)skyTile;
+- (BOOL)updateClock:(float)time initial:(BOOL)initial;
+@property(nonatomic,readonly) float nightLighting,viewDistance,shadowOpacity;
+@property(nonatomic,readonly) simd_float3 shadowDirection;
+@end
+
+// MARK: - Offline city authoring
+@interface LCCityAuthoring : LCCityLighting <HCityPresentation,LCCityMotionSource>
 - (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent scene:(SCNScene *)scene
-                  worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates
-                        tile:(NSURL *)tile horizon:(simd_float3)horizon overcast:(simd_float3)overcast;
-- (void)updateDay:(LCDayState)day clouds:(float)clouds;
-- (void)updateCamera:(SCNNode *)camera viewport:(CGSize)size time:(float)time
-                pans:(NSData *)pans street:(float)street;
+                  worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates;
 @end
