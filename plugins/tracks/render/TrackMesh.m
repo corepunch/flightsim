@@ -72,22 +72,20 @@ static void BuildEnclosurePieces(EnclosureKind kind, Piece *out) {
     for (int i = 0; i < 7; i++) out[i] = (Piece){a[i], a[i + 1], k[i]};
     for (int i = 0; i < 7; i++) out[i + 7] = (Piece){b[i + 1], b[i], PieceHull};
 }
-static Piece BaseProfile[BasePieceCount];
-static dispatch_once_t profileOnce;
-static void InitProfile(void) {
-    dispatch_once(&profileOnce, ^{
-        ProfilePoint p[BasePieceCount] = {P(-1, 0, 0), P(1, 0, 0), P(1, .4f, 0),
-                              P(1, TrackRailInnerOffset, TrackRailHeight),
-                              P(1, TrackRailOuterOffset, TrackRailHeight),
-                              P(1, TrackMeshBuilderShoulder, -.4f),
-                              P(.4f, 0, -2.6f), P(-.4f, 0, -2.6f),
-                              P(-1, -TrackMeshBuilderShoulder, -.4f),
-                              P(-1, -TrackRailOuterOffset, TrackRailHeight),
-                              P(-1, -TrackRailInnerOffset, TrackRailHeight), P(-1, -.4f, 0)};
-        PieceKind k[BasePieceCount] = {PieceDeck,  PieceGutter, PieceWallRight, PieceHull, PieceHull,     PieceHull,
-                           PieceBelly, PieceHull,   PieceHull,      PieceHull, PieceWallLeft, PieceGutter};
-        for (int i = 0; i < BasePieceCount; i++) BaseProfile[i] = (Piece){p[i], p[(i + 1) % BasePieceCount], k[i]};
-    });
+// The kerb uses the existing coplanar gutter faces. Only the internal
+// split moves, leaving the barrier, underside and collision profile intact.
+static void BuildProfile(Piece out[BasePieceCount], float inset) {
+    ProfilePoint p[BasePieceCount] = {P(-1, inset, 0), P(1, -inset, 0), P(1, .4f, 0),
+                          P(1, TrackRailInnerOffset, TrackRailHeight),
+                          P(1, TrackRailOuterOffset, TrackRailHeight),
+                          P(1, TrackMeshBuilderShoulder, -.4f),
+                          P(.4f, 0, -2.6f), P(-.4f, 0, -2.6f),
+                          P(-1, -TrackMeshBuilderShoulder, -.4f),
+                          P(-1, -TrackRailOuterOffset, TrackRailHeight),
+                          P(-1, -TrackRailInnerOffset, TrackRailHeight), P(-1, -.4f, 0)};
+    PieceKind k[BasePieceCount] = {PieceDeck,  PieceGutter, PieceWallRight, PieceHull, PieceHull,     PieceHull,
+                       PieceBelly, PieceHull,   PieceHull,      PieceHull, PieceWallLeft, PieceGutter};
+    for (int i = 0; i < BasePieceCount; i++) out[i] = (Piece){p[i], p[(i + 1) % BasePieceCount], k[i]};
 }
 static simd_float3 Make3(float x, float y, float z) {
     return simd_make_float3(x, y, z);
@@ -148,12 +146,13 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
 }
 + (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover
                  shadowEnds:(nullable NSMutableData *)shadowEnds {
-    InitProfile();
+    TrackTheme theme = path.definition.theme;
     NSData *sectionData = TrackSectionsPlan(path);
     const TrackSection *sections = sectionData.bytes;
     NSInteger per = TrackPathSectionSamples;
     Piece slice[BasePieceCount + EnclosurePieceCount];
-    memcpy(slice, BaseProfile, sizeof(BaseProfile));
+    BuildProfile(slice, theme.compactSurfaces ? 1.2f : 0);
+    float kerbRepeats = fmaxf(1, roundf(path.step * per / 4.f));
     uint32_t rows[2][2 * (BasePieceCount + EnclosurePieceCount)];
     uint32_t *prev = rows[0], *cur = rows[1];
     MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:CourseSlotCount colors:NO secondUV:NO];
@@ -174,6 +173,21 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                             pb = s.position + s.right * b.x + s.up * b.y;
                 simd_float2 ua = simd_make_float2(0, v), ub = simd_make_float2(1, v);
                 switch (q.kind) {
+                case PieceDeck:
+                    if (theme.compactSurfaces) {
+                        // ReflectRails uses the full width, including the inset.
+                        ua.x = .5f + .5f * a.x / s.halfWidth;
+                        ub.x = .5f + .5f * b.x / s.halfWidth;
+                    }
+                    break;
+                case PieceGutter:
+                    if (theme.compactSurfaces) {
+                        // U runs outwards on both sides. V follows the course.
+                        ua.x = a.x < 0 ? 1 : 0;
+                        ub.x = 1 - ua.x;
+                        ua.y = ub.y = v * kerbRepeats;
+                    }
+                    break;
                 case PieceWallLeft: {
                     simd_float2 t = ua;
                     ua = ub;
@@ -217,7 +231,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                     case PieceDeck:
                         // The apron covers the starting grid and extends past the line
                         // without changing the race section or hiding an active boost pad.
-                        slot = sections[si].deck;
+                        slot = TrackDeckSurface(sections[si].deck, theme.compactSurfaces);
                         if (si == 0 || si >= path.sectionCount - 3)
                             slot = slot == DeckPatternBoost ? CourseApronBoostSlot : DeckPatternStart;
                         break;
@@ -294,6 +308,8 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
         return [ProceduralTextures wall:pattern theme:theme seed:seed + 40 + (uint64_t)pattern label:label];
     }
     switch (slot) {
+    case CourseGutterSlot:
+        return theme.compactSurfaces ? [ProceduralTextures kerbTheme:theme] : nil;
     case CourseHullSlot:
         return CourseHullTexture(theme, seed);
     case CourseBellySlot:
@@ -311,18 +327,16 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
 + (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
     MeshBuilder *mesh = [self courseMesh:path shelteredRows:nil shadowEnds:nil];
     TrackTheme theme = path.definition.theme;
-    NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:CourseSlotCount];
     static NSString *const names[] = {@"hull", @"belly", @"tunnel-wall", @"tunnel-light", @"apron-boost"};
     static const CGFloat glows[] = {1, 1.6, 2.2, 3.2, 3.2};
-    for (NSUInteger slot = 0; slot < CourseSlotCount; slot++) {
-        if (slot == CourseGutterSlot) {
+    SCNGeometry *geometry = [mesh geometryWithMaterialForSlot:^SCNMaterial *(NSInteger slot) {
+        if (slot == CourseGutterSlot && !theme.compactSurfaces) {
             SCNMaterial *gutter = [SCNMaterial material];
             gutter.lightingModelName = SCNLightingModelPhysicallyBased;
             gutter.diffuse.contents = [UIColor colorWithWhite:.62 alpha:1];
             gutter.roughness.contents = @.6;
             gutter.metalness.contents = @0;
-            [materials addObject:gutter];
-            continue;
+            return gutter;
         }
         NSString *name;
         CGFloat glow;
@@ -332,6 +346,9 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
         } else if (slot < CourseGutterSlot) {
             name = [NSString stringWithFormat:@"wall-%lu", (unsigned long)(slot - CourseWallSlot)];
             glow = 1;
+        } else if (slot == CourseGutterSlot) {
+            name = @"kerb";
+            glow = 2.2;
         } else {
             name = names[slot - CourseHullSlot];
             glow = glows[slot - CourseHullSlot];
@@ -340,9 +357,9 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                                                                          tile:simd_make_float2(1, 1)
                                                                          glow:glow];
         if (slot < CourseWallSlot || slot == CourseApronBoostSlot) ReflectRails(material, theme);
-        [materials addObject:material];
-    }
-    SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
+        return material;
+    }];
+    SCNNode *node = [SCNNode nodeWithGeometry:geometry];
     node.name = @"trackMesh";
     node.categoryBitMask |= TrackMeshBuilderHeadlightReceiverMask;
     SCNNode *root = [SCNNode node];

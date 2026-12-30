@@ -178,6 +178,15 @@ static int CompareMeshPositionKey(const void *left, const void *right) {
 - (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials
                           skipping:(NSSet<NSNumber *> *)skipping
                        secondaryUV:(SCNGeometrySource *)secondaryUV {
+    return [self geometryWithMaterialForSlot:^SCNMaterial *(NSInteger slot) {
+        return [skipping containsObject:@(slot)] ? nil : materials[slot];
+    } secondaryUV:secondaryUV];
+}
+- (SCNGeometry *)geometryWithMaterialForSlot:(SCNMaterial *(^)(NSInteger))resolve {
+    return [self geometryWithMaterialForSlot:resolve secondaryUV:nil];
+}
+- (SCNGeometry *)geometryWithMaterialForSlot:(SCNMaterial *(^)(NSInteger))resolve
+                                secondaryUV:(SCNGeometrySource *)secondaryUV {
     NSMutableArray *sources = [NSMutableArray arrayWithArray:@[
         MeshFloatSource(_positions, SCNGeometrySourceSemanticVertex, 3, 0, sizeof(simd_float3)),
         MeshFloatSource(_normals, SCNGeometrySourceSemanticNormal, 3, 0, sizeof(simd_float3)),
@@ -194,10 +203,11 @@ static int CompareMeshPositionKey(const void *left, const void *right) {
     NSMutableArray *els = [NSMutableArray array], *used = [NSMutableArray array];
     for (NSUInteger i = 0; i < _mutableIndices.count; i++) {
         NSData *d = _mutableIndices[i];
-        if (d.length && ![skipping containsObject:@(i)]) {
-            [els addObject:MeshTriangleElement(d)];
-            [used addObject:materials[i]];
-        }
+        if (!d.length) continue;
+        SCNMaterial *material = resolve((NSInteger)i);
+        if (!material) continue;
+        [els addObject:MeshTriangleElement(d)];
+        [used addObject:material];
     }
     SCNGeometry *g = [SCNGeometry geometryWithSources:sources elements:els];
     g.materials = used;
