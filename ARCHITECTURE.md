@@ -85,7 +85,7 @@ Libraries contribute build inputs without a startup hook.
 | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
 | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
 | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
-| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry, wheel rings and collision meshes and chooses index width by the largest referenced vertex per group. [MeshSurface](plugins/mesh/MeshSurface.m) binds a precompiled opaque program and a fixed table of linear base and emission colors. [SignalSurfaceReview](plugins/city/tests/SignalSurfaceReview.m) checks independent phases across pages. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
+| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry with optional secondary UVs, shared textured wheels for Harbor District and Arcline, and collision meshes and chooses index width by the largest referenced vertex per group. [MeshSurface](plugins/mesh/MeshSurface.m) binds a precompiled opaque program and a fixed table of linear base and emission colors. [SignalSurfaceReview](plugins/city/tests/SignalSurfaceReview.m) checks independent phases across pages. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
 
 The game manifest's `providers` map selects a linked implementation by role.
 A child inherits roles it leaves unset. [EngineRegistry](sources/shared/EngineRegistry.m)
@@ -587,7 +587,8 @@ variables. [CONSOLE.md](CONSOLE.md) lists the commands and cvars.
   executable build and skips installation.
 - Build Arcline with `make ios-simulator GAME=arcline` or `make tvos-simulator GAME=arcline`.
   [Apple TV menu tests](games/arcline/tools/README.md#apple-tv-menu-and-shop) cover
-  remote focus, car browsing and the earned-credit explanation.
+  remote focus, car browsing and the earned-credit explanation. The
+  [car art tools](games/arcline/tools/README.md#car-textures) unwrap and bake modular car parts.
 - `make iphone`, `make ipad`, `make racing-iphone` and `make racing-ipad`:
   explicit installation to a paired device, not store distribution.
 - `make archive-ios`, `make archive-macos` and `make racing-archive`: signed App

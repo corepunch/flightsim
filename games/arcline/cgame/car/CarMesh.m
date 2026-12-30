@@ -36,8 +36,7 @@ typedef struct {
 } CarFinish;
 static const CarFinish CarFinishPaint = {.062f, .32f, 1.14f, .22f, .64f},
                        CarFinishTrim = {0.05f, 0, 1.5f, 0.15f, 0.4f}, CarFinishDecal = {0.07f, 0, 1, 0, 0},
-                       CarFinishGlass = {0.28f, .35f, .38f, .15f, .78f}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0},
-                       CarFinishAlloy = {0.3f, 1, 3, 0, 0};
+                       CarFinishGlass = {0.28f, .35f, .38f, .15f, .78f}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0};
 // The studio probe is an eight-bit image whose light panels stop at white, so it is raised to
 // sit with the studios' key lights.
 static const CGFloat CarFinishStudioGain = 2.2;
@@ -150,6 +149,31 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
 @end
 @implementation CarMeshDecal
 @end
+// UV1 is stored as little-endian UNORM16 pairs in original triangle-corner order.
+// A live geometry owns the decoded stream. Paint and livery variants can share it.
+static SCNGeometrySource *OcclusionUV(NSString *path, NSUInteger count) {
+    static NSMapTable<NSString *, SCNGeometrySource *> *streams;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ streams = [NSMapTable strongToWeakObjectsMapTable]; });
+    @synchronized (streams) {
+        SCNGeometrySource *source = [streams objectForKey:path];
+        if (source) return source;
+        NSURL *url = [NSBundle.mainBundle URLForResource:path withExtension:@"uv"];
+        NSData *bytes = url ? [NSData dataWithContentsOfURL:url] : nil;
+        if (bytes.length != count * sizeof(simd_ushort2))
+            [NSException raise:NSInternalInconsistencyException format:@"Invalid car UVs for %@", path];
+        const simd_ushort2 *uv = bytes.bytes;
+        simd_float2 *points = malloc(count * sizeof(*points));
+        if (!points) [NSException raise:NSMallocException format:@"Cannot allocate car UVs for %@", path];
+        for (NSUInteger i = 0; i < count; i++)
+            points[i] = simd_make_float2(uv[i].x, uv[i].y) * (1.0f / 65535.0f);
+        NSData *data = [NSData dataWithBytesNoCopy:points length:count * sizeof(*points) freeWhenDone:YES];
+        source = MeshFloatSource(data, SCNGeometrySourceSemanticTexcoord, 2, 0, sizeof(*points));
+        [streams setObject:source forKey:path];
+        return source;
+    }
+}
+
 @implementation CarMeshShell {
     NSMutableArray<CarMeshDecal *> *_decals;
 }
@@ -160,13 +184,27 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
     }
     return self;
 }
-- (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials {
-    MeshBuilder *smooth = [_mesh copy];
-    [smooth smoothNormalsCreaseCosine:0.8f];
-    return [smooth geometryMaterials:materials skipping:[NSSet set]];
-}
-- (SCNNode *)nodeMaterials:(NSArray<SCNMaterial *> *)materials {
-    SCNNode *node = [SCNNode nodeWithGeometry:[self geometryMaterials:materials]];
+- (SCNNode *)finishNodeWithMaterials:(NSArray<SCNMaterial *> *)materials {
+    MeshBuilder *mesh = _mesh;
+    _mesh = nil;
+    [mesh smoothNormalsCreaseCosine:0.8f];
+    SCNGeometrySource *secondary = nil;
+    if (_occlusionKey) {
+        NSString *path = [@"games/arcline/textures/occlusion" stringByAppendingPathComponent:_occlusionKey];
+        secondary = OcclusionUV(path, mesh.positions.length / sizeof(simd_float3));
+        UIImage *map = [UIImage imageNamed:[path stringByAppendingPathExtension:@"png"]];
+        NSAssert(map.CGImage, @"Missing car occlusion map %@", path);
+        for (SCNMaterial *material in materials) {
+            if (![material.lightingModelName isEqual:SCNLightingModelPhysicallyBased]) continue;
+            SCNMaterialProperty *ao = material.ambientOcclusion;
+            ao.contents = (__bridge id)map.CGImage;
+            ao.mappingChannel = 1;
+            ao.mipFilter = SCNFilterModeLinear;
+            ao.wrapS = ao.wrapT = SCNWrapModeClamp;
+        }
+    }
+    SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials
+                                                            skipping:[NSSet set] secondaryUV:secondary]];
     for (CarMeshDecal *decal in _decals) {
         MeshBuilder *mesh = [[MeshBuilder alloc] initWithMaterialCount:1 colors:NO secondUV:NO];
         uint32_t ids[4];
@@ -422,27 +460,6 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
         for (SCNMaterial *material in node.geometry.materials)
             if ([material valueForKey:@"reflections"]) CarFinishReflect(material, probe, gain);
     }];
-}
-+ (SCNMaterial *)rubber:(TextureSet *)tread pitch:(float)pitch around:(float)radius {
-    SCNMaterial *m = [SCNMaterial material];
-    m.lightingModelName = SCNLightingModelPhysicallyBased;
-    m.diffuse.contents = [UIColor colorWithWhite:0.075 alpha:1];
-    m.roughness.contents = @0.82;
-    m.metalness.contents = @0;
-    if (tread) {
-        float tiles = roundf(2 * (float)M_PI * radius / pitch);
-        [tread overlayOn:m tile:(simd_float2){1 / tiles, 1}];
-    }
-    return m;
-}
-+ (SCNMaterial *)steel {
-    SCNMaterial *m = [SCNMaterial material];
-    m.lightingModelName = SCNLightingModelPhysicallyBased;
-    m.diffuse.contents = [UIColor colorWithWhite:0.62 alpha:1];
-    m.metalness.contents = @0.85;
-    m.roughness.contents = @0.38;
-    CarFinishApply(m, CarFinishAlloy);
-    return m;
 }
 + (SCNMaterial *)glassTint:(simd_float3)light {
     SCNMaterial *m = [SCNMaterial material];

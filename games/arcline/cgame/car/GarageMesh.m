@@ -34,7 +34,7 @@ static NSValue *BoxNozzle(simd_float3 p, float r) {
 static SCNNode *Node(NSString *name, CarMeshShell *shell, GaragePaint paint, BOOL detailed,
                      const CarLivery *livery, simd_float3 light) {
     simd_float3 color = GaragePaintRGB(paint), trim = color * .092f + P(.11, .13, .16);
-    SCNNode *node = [shell nodeMaterials:[CarMesh materialsPaint:color
+    SCNNode *node = [shell finishNodeWithMaterials:[CarMesh materialsPaint:color
                                                           accent:trim
                                                            light:light
                                                         detailed:detailed
@@ -487,13 +487,16 @@ static void Motor(CarPart part, CarMeshShell *shell) {
              endCap:nil];
     }
 }
-static SCNNode *MakePart(CarPart part, GarageDimensions *size, GaragePaint paint, CarPart chassis,
-                         CarMeshMarkings *markings, const CarLivery *livery, simd_float3 light) {
+NSString *GarageShellKey(CarPart part, GarageDimensions *size) {
+    if (CarPartSlot(part) != CarSlotFrame) return CarPartString(part);
+    return [NSString stringWithFormat:@"%@-%@", CarPartString(part), CarPartString(size.wheelPart)];
+}
+
+CarMeshShell *GaragePartShell(CarPart part, GarageDimensions *size, GaragePaint paint,
+                              CarMeshMarkings *markings, simd_float3 ink) {
     CarMeshShell *shell = [CarMeshShell new];
     CarSlot slot = CarPartSlot(part);
-    simd_float3 ink = livery ? livery->color : Graphics(paint);
     BOOL body = slot == CarSlotFrame || slot == CarSlotFront || slot == CarSlotRear;
-    CarLivery bodyLivery = {livery ? livery->style : LiveryStyle(chassis), ink};
     if (body) shell.origin = P(0, 0, slot == CarSlotFront ? -size.end : slot == CarSlotRear ? size.end : 0);
     switch (slot) {
     case CarSlotFrame:
@@ -517,6 +520,16 @@ static SCNNode *MakePart(CarPart part, GarageDimensions *size, GaragePaint paint
     case CarSlotWheels:
         break;
     }
+    shell.occlusionKey = GarageShellKey(part, size);
+    return shell;
+}
+static SCNNode *MakePart(CarPart part, GarageDimensions *size, GaragePaint paint, CarPart chassis,
+                         CarMeshMarkings *markings, const CarLivery *livery, simd_float3 light) {
+    CarSlot slot = CarPartSlot(part);
+    simd_float3 ink = livery ? livery->color : Graphics(paint);
+    BOOL body = slot == CarSlotFrame || slot == CarSlotFront || slot == CarSlotRear;
+    CarLivery bodyLivery = {livery ? livery->style : LiveryStyle(chassis), ink};
+    CarMeshShell *shell = GaragePartShell(part, size, paint, markings, ink);
     return Node(CarPartString(part), shell, paint, YES, body ? &bodyLivery : NULL, light);
 }
 static SCNNode *Suspension(GarageDimensions *size) {
@@ -537,126 +550,43 @@ static SCNNode *Suspension(GarageDimensions *size) {
     }
     return Node(@"suspension", shell, CarSlotFactoryPaint(CarSlotFrame), YES, NULL, P(0.27, 0.87, 1));
 }
-static NSArray<NSValue *> *WheelRing(float x, float radius, int segments) {
-    NSMutableArray *ring = [NSMutableArray arrayWithCapacity:segments];
-    for (int i = 0; i < segments; i++) {
-        float angle = i * 2 * (float)M_PI / segments;
-        [ring addObject:BOX(MeshWheelRingPoint(x, radius, MeshWheelRingDirection(angle)))];
-    }
-    return ring;
+// MARK: - Textured wheels
+
+// The face and tread share Harbor's 128 px map. Only the outer cover takes garage paint.
+static SCNMaterial *WheelTyre(CarPart part) {
+    NSString *file = part == CarPartWideTrack ? @"8" : part == CarPartAero ? @"3" : @"4";
+    NSString *path = [NSString stringWithFormat:@"plugins/mesh/wheels/%@.png", file];
+    UIImage *map = [UIImage imageNamed:path];
+    NSCAssert(map.CGImage, @"Missing wheel map %@", path);
+    SCNMaterial *tyre = [SCNMaterial material];
+    tyre.lightingModelName = SCNLightingModelPhysicallyBased;
+    tyre.diffuse.contents = (__bridge id)map.CGImage;
+    tyre.diffuse.mipFilter = SCNFilterModeLinear;
+    tyre.diffuse.wrapS = tyre.diffuse.wrapT = SCNWrapModeClamp;
+    tyre.roughness.contents = @.82;
+    return tyre;
 }
-// Joins two rings with the faces turned toward the axle, for the inside of a rim.
-static void Bore(CarMeshShell *shell, CarMeshSlot slot, NSArray<NSValue *> *a, NSArray<NSValue *> *b) {
-    MeshRingStrip(a.count, ^(NSUInteger i, NSUInteger j) {
-        simd_float3 p = UNBOX(a[i]), q = UNBOX(a[j]), r = UNBOX(b[j]), t = UNBOX(b[i]),
-                    centre = (p + q + r + t) / 4;
-        [shell quad:slot a:p b:q c:r d:t from:centre + P(0, centre.y, centre.z)];
-    });
+
+static SCNMaterial *WheelCover(SCNMaterial *tyre, GaragePaint paint) {
+    SCNMaterial *cover = [tyre copy];
+    // Leave the machined highlights visible even under the darkest enamel.
+    cover.multiply.contents = [CarMesh color:P(.45f, .45f, .45f) + .55f * GaragePaintRGB(paint)];
+    cover.metalness.contents = @.38;
+    cover.roughness.contents = @.36;
+    return cover;
 }
-static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint, float inboard) {
-    CarMeshShell *shell = [CarMeshShell new], *brake = [CarMeshShell new];
-    const int segments = 32;
-    float back = inboard * width * 0.51f;
-    [brake loft:CarMeshSlotMetal
-          rings:@[
-              WheelRing(back + inboard * 0.030f, radius * 0.60f, segments),
-              WheelRing(back + inboard * 0.052f, radius * 0.60f, segments)
-          ]
-         endCap:nil];
-    [brake loft:CarMeshSlotMetal
-          rings:@[
-              WheelRing(back, radius * 0.27f, segments),
-              WheelRing(back + inboard * 0.13f, radius * 0.21f, segments)
-          ]
-         endCap:nil];
-    for (int side = -1; side <= 1; side += 2) {
-        float inner = side * width * 0.43f, outer = side * width * 0.51f,
-              rim = radius * (part == CarPartAero ? 0.78f : 0.68f);
-        // The barrel ends in a rolled lip, and the face behind it is a shallow dish rising to
-        // the hub, so the wheel shows a turning gradient instead of one flat disc.
-        NSArray *lip = WheelRing(outer + side * 0.008f, rim * 0.93f, segments),
-                *well = WheelRing(outer - side * 0.028f, rim * 0.85f, segments);
-        [shell loft:CarMeshSlotPaint
-              rings:@[ WheelRing(inner, rim, segments), WheelRing(outer, rim * 0.97f, segments), lip ]
-             endCap:nil];
-        Bore(shell, CarMeshSlotPaint, lip, well);
-        [shell loft:CarMeshSlotPaint rings:@[ well, WheelRing(outer, radius * 0.31f, segments) ] endCap:nil];
-        if (side == inboard) continue;
-        Bore(shell, CarMeshSlotGlow, WheelRing(outer + side * .012f, rim * .96f, segments),
-             WheelRing(outer + side * .013f, rim * .91f, segments));
-        [shell loft:CarMeshSlotMetal
-              rings:@[
-                  WheelRing(outer, radius * 0.30f, segments),
-                  WheelRing(outer + side * 0.034f, radius * 0.25f, segments)
-              ]
-             endCap:nil];
-        [shell loft:CarMeshSlotAccent
-              rings:@[
-                  WheelRing(outer + side * 0.034f, radius * 0.15f, 6),
-                  WheelRing(outer + side * 0.066f, radius * 0.12f, 6)
-              ]
-             endCap:nil];
-        int spokes = part == CarPartSlick ? 9 : part == CarPartAero ? 12 : 7;
-        for (int i = 0; i < spokes; i++) {
-            float angle = 2 * (float)M_PI * i / spokes;
-            simd_float3 along = P(0, cosf(angle), sinf(angle)), across = P(0, -sinf(angle), cosf(angle)),
-                        root = along * radius * 0.2f + P(outer + side * 0.022f, 0, 0),
-                        tip = (along * .92f + across * .24f) * rim + P(outer + side * .009f, 0, 0);
-            [shell slab:CarMeshSlotStainless
-                    rootA:root - across * radius * .042f
-                    rootB:root + across * radius * .042f
-                     tipA:tip - across * radius * .085f
-                     tipB:tip + across * radius * .029f
-                thickness:P(0.012, 0, 0)];
-        }
-    }
-    SCNNode *node = Node(CarPartString(part), shell, paint, NO, NULL, P(0.27, 0.87, 1));
-    SCNMaterial *steel = [CarMesh steel];
-    [node
-        addChildNode:[SCNNode
-                         nodeWithGeometry:[brake geometryMaterials:@[ steel, steel, steel, steel, steel ]]]];
-    CarMeshShell *tyre = [CarMeshShell new];
-    tyre.mapping = ^simd_float2(simd_float3 p, simd_float3 n, simd_float3 centre) {
-        float middle = atan2f(centre.z, centre.y), angle = atan2f(p.z, p.y);
-        if (angle - middle > M_PI)
-            angle -= 2 * (float)M_PI;
-        else if (middle - angle > M_PI)
-            angle += 2 * (float)M_PI;
-        return (simd_float2){angle / (2 * (float)M_PI), p.x / width + 0.5f};
-    };
-    // Bead, bulging sidewall, two shoulder bands and the crown: each band turns little enough
-    // from the last for the shell to shade the carcass as one round section. Mud lugs run out
-    // over the upper shoulder; a road tread stays on the crown.
-    BOOL lugged = part == CarPartWideTrack;
-    static const float profile[][2] = {
-        {0.49f, 0.73f}, {0.52f, 0.85f}, {0.47f, 0.935f}, {0.37f, 0.985f}, {0, 1}};
-    const int bands = sizeof(profile) / sizeof(profile[0]) - 1;
-    for (int side = -1; side <= 1; side += 2)
-        for (int k = 0; k < bands; k++) {
-            NSArray *low = WheelRing(side * width * profile[k][0], radius * profile[k][1], segments),
-                    *high = WheelRing(side * width * profile[k + 1][0], radius * profile[k + 1][1], segments);
-            MeshRingStrip(segments, ^(NSUInteger i, NSUInteger j) {
-                [tyre quad:k >= bands - (lugged ? 2 : 1) ? CarMeshSlotPaint : CarMeshSlotMetal
-                         a:UNBOX(low[i])
-                         b:UNBOX(low[j])
-                         c:UNBOX(high[j])
-                         d:UNBOX(high[i])
-                      from:P(0, 0, 0)];
-            });
-        }
-    SCNMaterial *rubber = [CarMesh rubber:nil pitch:0 around:radius],
-                *tread = lugged ? [CarMesh rubber:ProceduralTextures.tyreLugs
-                                            pitch:ProceduralTexturesTyreLugPitch
-                                           around:radius]
-                                : [CarMesh rubber:ProceduralTextures.tyreTread
-                                            pitch:ProceduralTexturesTyreTreadPitch
-                                           around:radius];
-    [node
-        addChildNode:[SCNNode
-                         nodeWithGeometry:[tyre
-                                              geometryMaterials:@[ tread, rubber, rubber, rubber, rubber ]]]];
-    return node;
+
+static SCNGeometry *WheelGeometry(float radius, float width, SCNMaterial *tyre, SCNMaterial *cover,
+                                  SCNGeometry *other) {
+    // A custom finish needs its own material bindings but shares both immutable mesh streams.
+    SCNGeometry *near = other ? [other copy] : MeshWheelGeometry(radius, width, 20, YES, YES, nil);
+    SCNGeometry *far = other ? [other.levelsOfDetail.firstObject.geometry copy] :
+                               MeshWheelGeometry(radius, width, 10, NO, YES, nil);
+    near.materials = far.materials = @[tyre, cover];
+    near.levelsOfDetail = @[[SCNLevelOfDetail levelOfDetailWithGeometry:far screenSpaceRadius:14]];
+    return near;
 }
+
 @implementation GarageMesh
 + (CarModel *)build:(GarageBuild *)build
                glow:(simd_float3)glow
@@ -729,14 +659,31 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
     [car addChildNode:[CarMesh makeTailLights:lamps]];
     [ground addChildNode:Suspension(size)];
     NSMutableArray *wheels = [NSMutableArray array], *radii = [NSMutableArray array];
-    CarPart wheelPart = CarPartSlick;
-    [build partAt:CarSlotWheels result:&wheelPart];
+    SCNMaterial *tyre = WheelTyre(size.wheelPart);
+    SCNMaterial *covers[4] = {nil};
+    GaragePaint paints[4];
+    NSUInteger finishCount = 0;
+    SCNGeometry *axles[2] = {nil};
     for (NSNumber *n in WheelPositionAllCases()) {
         WheelPosition position = (WheelPosition)n.integerValue;
-        float radius = WheelPositionIsFront(position) ? size.frontRadius : size.rearRadius,
-              side = WheelPositionSide(position);
-        SCNNode *wheel =
-            Wheel(wheelPart, radius, size.tyreWidth, [build paintFor:CarSlotWheels wheel:n], -side);
+        BOOL front = WheelPositionIsFront(position);
+        float radius = front ? size.frontRadius : size.rearRadius, side = WheelPositionSide(position);
+        GaragePaint paint = [build paintFor:CarSlotWheels wheel:n];
+        NSUInteger finish = 0;
+        while (finish < finishCount && paints[finish].hex != paint.hex) finish++;
+        if (finish == finishCount) {
+            finishCount++;
+            paints[finish] = paint;
+            covers[finish] = WheelCover(tyre, paint);
+        }
+        // Keep the physics pivot unrotated. The mesh's detailed face points along local +X.
+        SCNGeometry *geometry = axles[front];
+        if (!geometry || geometry.materials.lastObject != covers[finish])
+            geometry = WheelGeometry(radius, size.tyreWidth, tyre, covers[finish], geometry);
+        axles[front] = geometry;
+        SCNNode *wheel = [SCNNode node], *tire = [SCNNode nodeWithGeometry:geometry];
+        if (side < 0) tire.simdEulerAngles = P(0, M_PI, 0);
+        [wheel addChildNode:tire];
         wheel.name = WheelPositionString(position);
         wheel.simdPosition = P(side * size.track, radius - CarMeshAxleHeight,
                                WheelPositionIsFront(position) ? -size.axle : size.axle);
@@ -759,8 +706,11 @@ static SCNNode *Wheel(CarPart part, float radius, float width, GaragePaint paint
     GarageBuild *build = [GarageBuild new];
     [build equip:@(part) at:CarPartSlot(part)];
     GarageDimensions *size = [[GarageDimensions alloc] initWithBuild:build];
-    if (CarPartSlot(part) == CarSlotWheels)
-        return Wheel(part, size.rearRadius, size.tyreWidth, CarSlotFactoryPaint(CarSlotWheels), 1);
+    if (CarPartSlot(part) == CarSlotWheels) {
+        SCNMaterial *tyre = WheelTyre(part);
+        SCNMaterial *cover = WheelCover(tyre, CarSlotFactoryPaint(CarSlotWheels));
+        return [SCNNode nodeWithGeometry:WheelGeometry(size.rearRadius, size.tyreWidth, tyre, cover, nil)];
+    }
     CarPart chassis = CarPartSprint;
     [build partAt:CarSlotFrame result:&chassis];
     SCNNode *node =

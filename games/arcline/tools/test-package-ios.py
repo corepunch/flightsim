@@ -2,6 +2,7 @@
 """Check Arcline's portable bundle contract without an installed Apple SDK."""
 
 import importlib.util
+import json
 from pathlib import Path
 import plistlib
 import subprocess
@@ -35,6 +36,8 @@ class BundleContract(unittest.TestCase):
                     def fake_tools(argv, *, check):
                         if argv[:2] == ["zsh", str(package_ios.STAGE)]:
                             return real_run(argv, check=check)
+                        if argv[:2] == ["python3", str(package_ios.TEXTURE_SETS)]:
+                            return real_run(argv, check=check)
                         self.assertTrue(check)
                         if argv[:2] == ["python3", str(package_ios.STAMP)]:
                             stamped.append(argv[2:])
@@ -61,6 +64,15 @@ class BundleContract(unittest.TestCase):
                     self.assertEqual(info["CFBundleDisplayName"], "Arcline")
                     self.assertEqual(info["FSDefaultGame"], "Arcline")
                     self.assertTrue((app / "games/arcline/game.json").is_file())
+                    wheels = app / "plugins/mesh/wheels"
+                    self.assertEqual({p.name for p in wheels.iterdir()}, {"3.png", "4.png", "8.png"})
+                    shared = package_ios.GAME.parents[1] / "games/harbor-district/data/vehicles/shared/wheels"
+                    for wheel in wheels.iterdir():
+                        self.assertEqual(wheel.read_bytes(), (shared / wheel.name).read_bytes())
+                    shells = json.loads((package_ios.GAME / "tools/car-art/shells.json").read_text())
+                    maps = app / "games/arcline/textures/occlusion"
+                    self.assertEqual({p.name for p in maps.iterdir()},
+                                     {key + ext for key in shells for ext in (".png", ".uv")})
                     scenes = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
                     self.assertEqual(scenes["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"],
                                      "IOSSceneDelegate")

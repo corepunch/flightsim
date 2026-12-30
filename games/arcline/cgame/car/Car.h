@@ -10,15 +10,13 @@ NS_ASSUME_NONNULL_BEGIN
 // MARK: - Car Textures
 
 @interface ProceduralTextures (CarTextures)
-@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel, *tyreTread, *tyreLugs;
+@property(class, nonatomic, readonly) TextureSet *carPanels, *carMetal, *brushedSteel;
 @property(class, nonatomic, readonly) UIImage *canopy, *studio;
 + (UIImage *)carLiveryPaint:(simd_float3)paint graphics:(simd_float3)graphics style:(NSInteger)style;
 @end
 
 extern const simd_float2 ProceduralTexturesCarTile, ProceduralTexturesCarBlank;
 extern const float ProceduralTexturesCarFlank;
-// The length of tread, in metres, that one tile of each tyre texture covers.
-extern const float ProceduralTexturesTyreTreadPitch, ProceduralTexturesTyreLugPitch;
 extern const NSInteger ProceduralTexturesCarLiveryStyles;
 
 // MARK: - CarSlot
@@ -129,6 +127,7 @@ GarageBuild *_Nullable GarageBuildFromJSONObject(id _Nullable json);
 // MARK: - GarageDimensions
 // The same dimensions drive visible parts, wheel placement and collisions.
 @interface GarageDimensions : NSObject
+@property(nonatomic, readonly) CarPart wheelPart;
 @property(nonatomic, readonly) float axle, bodyWidth, deckHeight, track, frontRadius, rearRadius, tyreWidth;
 @property(nonatomic, readonly) float frontExtent, rearExtent, bodyHalfWidth, end;
 @property(nonatomic, readonly) CarSpec *spec;
@@ -242,8 +241,9 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 @property(nonatomic) BOOL plain;
 @property(nonatomic, copy, nullable) simd_float2 (^mapping)
     (simd_float3 point, simd_float3 normal, simd_float3 centre);
-- (SCNGeometry *)geometryMaterials:(NSArray<SCNMaterial *> *)materials;
-- (SCNNode *)nodeMaterials:(NSArray<SCNMaterial *> *)materials;
+@property(nonatomic, copy, nullable) NSString *occlusionKey;
+// Consumes the shell's mesh and smooths its normals once.
+- (SCNNode *)finishNodeWithMaterials:(NSArray<SCNMaterial *> *)materials;
 - (void)decal:(NSString *)text
         color:(simd_float3)color
         plate:(const simd_float3 *_Nullable)plate
@@ -271,6 +271,11 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 - (void)box:(CarMeshSlot)slot centre:(simd_float3)centre size:(simd_float3)size;
 @end
 
+// Shared by the game and the offline occlusion baker. Only frame geometry varies with wheel size.
+NSString *GarageShellKey(CarPart part, GarageDimensions *size);
+CarMeshShell *GaragePartShell(CarPart part, GarageDimensions *size, GaragePaint paint,
+                              CarMeshMarkings *_Nullable markings, simd_float3 ink);
+
 // MARK: - CarMesh
 // Builds car models, bodywork, materials, lights and exhaust effects.
 @interface CarMesh : NSObject
@@ -288,9 +293,6 @@ CarMeshFace CarMeshFaceRoof(NSArray<NSValue *> *a, NSArray<NSValue *> *b);
 + (void)setThrust:(float)amount on:(SCNNode *)car;
 // Bodywork mirrors the studio until a scene hands it another equirectangular probe.
 + (void)setReflections:(UIImage *)probe gain:(CGFloat)gain on:(SCNNode *)car;
-// Tyre rubber, plain or with a tread texture that repeats every `pitch` metres round the tyre.
-+ (SCNMaterial *)rubber:(nullable TextureSet *)tread pitch:(float)pitch around:(float)radius;
-+ (SCNMaterial *)steel;
 + (SCNMaterial *)glassTint:(simd_float3)light;
 + (simd_float3)legible:(simd_float3)ink on:(simd_float3)surface;
 + (UIColor *)color:(simd_float3)color;
