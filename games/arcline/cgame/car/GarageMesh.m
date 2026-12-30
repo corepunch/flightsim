@@ -236,10 +236,14 @@ static simd_float3 TailLampCentre(GarageDimensions *size, float side) {
              size.axle + size.rearRadius + .128f);
 }
 
+static float AeroWaistInset(CarPart chassis) {
+    return chassis == CarPartSprint ? .159f : chassis == CarPartVector ? .235f : .042f;
+}
+
 static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassis) {
     float a = size.axle, x = size.track, width = size.tyreWidth * .5f;
     float outer = FenderWidth(size), inner = HoodHalfWidth(size);
-    float waist = chassis == CarPartSprint ? .159f : chassis == CarPartVector ? .235f : .042f;
+    float waist = AeroWaistInset(chassis);
     float sill = size.deckHeight;
     for (int side = -1; side <= 1; side += 2) {
         NSMutableArray *rings = [NSMutableArray array];
@@ -379,6 +383,14 @@ static CabinProfile CabinFor(CarPart chassis, CarPart wheel) {
     }
 }
 
+static float CabinBelt(GarageDimensions *size) {
+    return fmaxf(size.deckHeight+.169f, size.frontRadius*2-.033f);
+}
+
+static float CabinCowl(GarageDimensions *size) {
+    return size.track - size.tyreWidth*.5f - .035f;
+}
+
 static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, CarMeshMarkings *markings,
                   simd_float3 ink, GaragePaint paint) {
     AeroBody(shell, size, part);
@@ -387,8 +399,8 @@ static void Frame(CarPart part, GarageDimensions *size, CarMeshShell *shell, Car
           S(-end * 0.64, w, 0.24, 0.41), S(end * 0.67, w, 0.24, 0.41), S(end + 0.05, w * 0.62, 0.25, 0.39));
     // A continuous cowl bridges the inner edges of the fenders and carries the windscreen.
     CabinProfile profile = CabinFor(part, size.wheelPart);
-    float belt = fmaxf(h+.169f, size.frontRadius*2-.033f);
-    float cowl = size.track - size.tyreWidth*.5f - .035f;
+    float belt = CabinBelt(size);
+    float cowl = CabinCowl(size);
     float cabin = cowl * profile.width;
     float rise = profile.rise, roof = belt + rise;
     float start = end*profile.screen;
@@ -608,6 +620,15 @@ static void Splitter(CarPart part, CarMeshShell *shell) {
                    tipB:P(side*(span+.016), .263, .119) thickness:P(.021, 0, 0)];
     }
 }
+static void WingBladeStations(float high, float span, Station upper[3], Station lower[3]) {
+    upper[0] = (Station)S(-.11, span*.82, high, high+.07);
+    upper[1] = (Station)S(.05, span, high+.015, high+.09);
+    upper[2] = (Station)S(.40, span*.92, high+.041, high+.07);
+    lower[0] = (Station)S(-.04, .74, .277, .31);
+    lower[1] = (Station)S(.12, .93, .285, .345);
+    lower[2] = (Station)S(.36, .84, .32, .348);
+}
+
 static void Wing(CarPart part, CarMeshShell *shell, CarMeshMarkings *markings, GaragePaint paint) {
     shell.plain = YES;
     float high, span;
@@ -624,9 +645,9 @@ static void Wing(CarPart part, CarMeshShell *shell, CarMeshMarkings *markings, G
                tipA:P(side * span * .978, high + .139, .18)
                tipB:P(side * span * .978, high + .139, .48) thickness:P(.058, 0, 0)];
     }
-    NSArray *blade =
-        PANEL(shell, CarMeshSlotPaint, 0, 1, S(-0.11, span * 0.82, high, high + 0.07),
-              S(0.05, span, high + 0.015, high + 0.09), S(0.40, span * 0.92, high + 0.041, high + 0.07));
+    Station upper[3], lower[3];
+    WingBladeStations(high, span, upper, lower);
+    NSArray *blade = Panel(shell, CarMeshSlotPaint, 0, 1, upper, 3);
     if (markings) {
         CarMeshFace top = CarMeshFaceRoof(blade[blade.count - 2], blade.lastObject);
         [shell decal:markings.maker
@@ -639,8 +660,7 @@ static void Wing(CarPart part, CarMeshShell *shell, CarMeshMarkings *markings, G
             maxWidth:top.rise * 0.7f];
     }
     if (part == CarPartDoubleDeck)
-        PANEL(shell, CarMeshSlotPaint, 0, 1, S(-.04, .74, .277, .31), S(.12, .93, .285, .345),
-              S(.36, .84, .32, .348));
+        Panel(shell, CarMeshSlotPaint, 0, 1, lower, 3);
 }
 static NSArray<NSValue *> *NozzleRing(simd_float3 p, float radius, float depth, float scale) {
     NSMutableArray *ring = [NSMutableArray array];
@@ -795,7 +815,73 @@ static SCNGeometry *WheelGeometry(float radius, float width, SCNMaterial *tyre, 
     return near;
 }
 
+static void ShadowPartBounds(CarModel *model, GarageBuild *build, CarSlot slot, BOOL front,
+                             float *end, float *halfWidth) {
+    CarPart part;
+    if (![build partAt:slot result:&part]) return;
+    SCNNode *node = [model.node childNodeWithName:CarPartString(part) recursively:YES];
+    SCNVector3 lo, hi;
+    if (![node.geometry getBoundingBoxMin:&lo max:&hi]) return;
+    simd_float3 corner = [node simdConvertPosition:P(hi.x, hi.y, front ? lo.z : hi.z) toNode:model.node];
+    *end = front ? fminf(*end, corner.z) : fmaxf(*end, corner.z);
+    *halfWidth = fmaxf(*halfWidth, corner.x);
+}
+
+static CarShadowSection ShadowSection(float z, float bottom, float top, float floorWidth, float roofWidth) {
+    return (CarShadowSection){z, bottom - CarMeshAxleHeight, top - CarMeshAxleHeight, floorWidth, roofWidth};
+}
+
 @implementation GarageMesh
++ (CarShadowProfile)shadowProfileForBuild:(GarageBuild *)build model:(CarModel *)model {
+    GarageDimensions *size = [[GarageDimensions alloc] initWithBuild:build];
+    CarPart chassis = CarPartSprint;
+    [build partAt:CarSlotFrame result:&chassis];
+    CabinProfile cabin = CabinFor(chassis, size.wheelPart);
+    float axle = size.axle, end = size.end, belt = CabinBelt(size), cowl = CabinCowl(size);
+    float fender = FenderWidth(size), tyre = BumperHalfWidth(size);
+    float nose = -axle - size.frontRadius - .129f, tail = axle + size.rearRadius + .062f;
+    float noseWidth = size.bodyWidth * .895f, tailWidth = size.bodyWidth * .62f;
+    ShadowPartBounds(model, build, CarSlotFront, YES, &nose, &noseWidth);
+    ShadowPartBounds(model, build, CarSlotSplitter, YES, &nose, &noseWidth);
+    ShadowPartBounds(model, build, CarSlotRear, NO, &tail, &tailWidth);
+    float waist = fmaxf(cowl, fender - AeroWaistInset(chassis));
+    float roof = belt + cabin.rise, glass = cowl * cabin.width, rail = glass * cabin.rail;
+    CarShadowProfile profile = {
+        .body = {
+            ShadowSection(nose, .11f, HeadlightHeight(size.frontRadius), noseWidth*.78f, noseWidth*.64f),
+            ShadowSection(-axle, 0, 2*size.frontRadius+.082f, tyre, fender*.91f),
+            ShadowSection(-axle*.48f, .24f, belt+.022f, waist*.88f, cowl),
+            ShadowSection(axle*.51f, .24f, belt+.016f, waist*.88f, cowl),
+            ShadowSection(axle, 0, 2*size.rearRadius+.112f, tyre, fender*.91f),
+            ShadowSection(tail, .12f, size.deckHeight*.80f, tailWidth*.84f, tailWidth*.77f)
+        },
+        .cabin = {
+            ShadowSection(end*cabin.screen, belt-.092f, belt+.025f, glass*.84f, rail*.84f),
+            ShadowSection(end*cabin.header, belt-.055f, roof-cabin.camber*.31f, glass, rail),
+            ShadowSection(end*cabin.pillar, belt-.040f, roof-cabin.camber*.26f, glass*.972f, rail*.972f),
+            ShadowSection(end*cabin.back, size.deckHeight-.022f, size.deckHeight+.16f, glass*.74f, rail*.74f)
+        }
+    };
+    CarPart rear, wing;
+    if ([build partAt:CarSlotRear result:&rear] && [build partAt:CarSlotWing result:&wing]) {
+        float high, span;
+        WingSize(wing, &high, &span);
+        Station blades[2][3];
+        WingBladeStations(high, span, blades[0], blades[1]);
+        simd_float3 mount = AddonMount(rear);
+        profile.wingCount = wing == CarPartDoubleDeck ? 2 : 1;
+        for (NSUInteger blade = 0; blade < profile.wingCount; blade++) {
+            for (NSUInteger i = 0; i < 3; i++) {
+                Station s = blades[blade][i];
+                float halfWidth = s.width * tyre;
+                profile.wings[blade][i] = ShadowSection(end+mount.z+s.z, mount.y+s.bottom, mount.y+s.top,
+                                                          halfWidth*.70f, halfWidth*.88f);
+            }
+        }
+    }
+    return profile;
+}
+
 + (CarModel *)build:(GarageBuild *)build
                glow:(simd_float3)glow
            markings:(CarMeshMarkings *)markings

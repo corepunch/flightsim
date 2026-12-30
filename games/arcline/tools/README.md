@@ -16,7 +16,15 @@ mode to include two views of the selected car.
 
 The iOS and tvOS packager compiles `plugins/tracks/render/Track.metal` for
 the selected OS and simulator or device target. In a live race, look for
-`Metal circuit ready` in the log. The offline recorder uses the scene path.
+`Circuit stencil shadows` and `Metal circuit ready` in the log. The first
+reports the static volume count and uploaded payload bytes. The offline
+recorder uses the scene path.
+
+Run `make -f plugins/Checks.mk mesh` at the repository root for hull closure,
+seam welding, silhouette winding, moving instances and index widths. For a
+low sun, use Ember Skyway (`-track 1`) and check the shadow sweeping across
+the bank at the tunnel exit. The car hull should shade the road without
+darkening its own paint. Tunnel shadows should reach both the road and cars.
 
 Live Metal races have a 40% chance of rain. Local restarts pick again.
 Use `-raceWeather dry` or `-raceWeather rain` for repeatable local tests.

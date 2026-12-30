@@ -1,4 +1,5 @@
 #import "../Racing.h"
+#import "../../../../plugins/mesh/Mesh.h"
 #import "../../../../plugins/vehicle/Vehicle.h"
 #import <math.h>
 #include "SteeringModel.h"
@@ -43,8 +44,38 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
     return impact >= 4 ? impact : 0;
 }
 
+// MARK: - Shadow hull
+
+static void AppendShadowLoft(const CarShadowSection *sections, NSUInteger count, simd_float3 *points,
+                             uint16_t *pointCount, MeshShadowFace *faces, NSUInteger *faceCount) {
+    uint16_t first = *pointCount;
+    for (NSUInteger i = 0; i < count; i++) {
+        CarShadowSection section = sections[i];
+        uint16_t ring = *pointCount;
+        points[ring] = (simd_float3){-section.floorWidth, section.bottom, section.z};
+        points[ring+1] = (simd_float3){section.floorWidth, section.bottom, section.z};
+        points[ring+2] = (simd_float3){section.roofWidth, section.top, section.z};
+        points[ring+3] = (simd_float3){-section.roofWidth, section.top, section.z};
+        *pointCount += 4;
+        if (i == 0) continue;
+        for (uint16_t side = 0; side < 4; side++) {
+            uint16_t nextSide = (side + 1) % 4;
+            uint16_t a = ring - 4 + side, b = ring - 4 + nextSide;
+            uint16_t c = ring + nextSide, d = ring + side;
+            faces[(*faceCount)++] = (MeshShadowFace){a, b, c};
+            faces[(*faceCount)++] = (MeshShadowFace){a, c, d};
+        }
+    }
+    uint16_t last = *pointCount - 4;
+    faces[(*faceCount)++] = (MeshShadowFace){first, first+2, first+1};
+    faces[(*faceCount)++] = (MeshShadowFace){first, first+3, first+2};
+    faces[(*faceCount)++] = (MeshShadowFace){last, last+1, last+2};
+    faces[(*faceCount)++] = (MeshShadowFace){last, last+2, last+3};
+}
+
 @implementation Car {
     CarModel *_model;
+    MeshShadowHull *_shadowHull;
     SCNPhysicsVehicle *_vehicle;
     __weak SCNPhysicsWorld *_world;
     BOOL _isDemo, _reversing, _airborne;
@@ -64,6 +95,28 @@ static float Landing(BOOL *airborne, float *previous, float height, float normal
         _skill = 1;
     }
     return self;
+}
+- (MeshShadowHull *)shadowHull {
+    if (_shadowHull) return _shadowHull;
+    CarShadowProfile profile = [GarageMesh shadowProfileForBuild:_design.build model:_model];
+    enum {
+        bodySections = sizeof(profile.body) / sizeof(*profile.body),
+        cabinSections = sizeof(profile.cabin) / sizeof(*profile.cabin),
+        wingCount = sizeof(profile.wings) / sizeof(*profile.wings),
+        wingSections = sizeof(*profile.wings) / sizeof(**profile.wings),
+        maxSections = bodySections + cabinSections + wingCount * wingSections,
+        maxFaces = 8 * maxSections - 4 * (2 + wingCount)
+    };
+    simd_float3 points[4 * maxSections];
+    MeshShadowFace faces[maxFaces];
+    uint16_t pointCount = 0;
+    NSUInteger faceCount = 0;
+    AppendShadowLoft(profile.body, bodySections, points, &pointCount, faces, &faceCount);
+    AppendShadowLoft(profile.cabin, cabinSections, points, &pointCount, faces, &faceCount);
+    for (NSUInteger i = 0; i < profile.wingCount; i++)
+        AppendShadowLoft(profile.wings[i], wingSections, points, &pointCount, faces, &faceCount);
+    _shadowHull = [MeshShadowHull points:points count:pointCount faces:faces count:faceCount closed:YES];
+    return _shadowHull;
 }
 - (float)collisionHalfWidth {
     return _design.halfWidth + 0.15f;

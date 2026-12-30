@@ -9,19 +9,22 @@
 typedef struct { float p[3]; int8_t n[4]; __fp16 uv[2]; } TrackVertex;
 _Static_assert(sizeof(TrackVertex)==20,"Track.metal vertex stride");
 typedef struct {
-    simd_float4x4 view, light;
+    simd_float4x4 view;
+    simd_float4 shadowProjection;
+    simd_float2 shadowRange;
     simd_float4 projection, sun, radiance, atmosphere, horizon, lamps[24];
 } TrackFrame;
 typedef struct { uint32_t first, count, base, slot; simd_float4 sphere; } TrackRange;
-typedef NS_ENUM(unsigned, TrackPass) { SunPass, SurfacePass, ReflectionPass };
+typedef NS_ENUM(unsigned, TrackPass) { ReceiverPass, SurfacePass, ReflectionPass };
 
 static BOOL Deck(unsigned slot) { return slot<CourseWallSlot || slot==CourseApronBoostSlot; }
 static id<MTLRenderPipelineState> Pipeline(id<MTLLibrary> lib, NSString *vs, NSString *fs,
-                                           BOOL depth, MTLBlendFactor destination) {
+                                           MTLPixelFormat depth, MTLBlendFactor destination) {
     MTLRenderPipelineDescriptor *d=[MTLRenderPipelineDescriptor new];
     d.label=fs ?: vs;
     d.vertexFunction=[lib newFunctionWithName:vs];
-    if (depth) d.depthAttachmentPixelFormat=MTLPixelFormatDepth32Float;
+    d.depthAttachmentPixelFormat=depth;
+    if (depth==TrackShadowFormat) d.stencilAttachmentPixelFormat=depth;
     if (fs) {
         d.fragmentFunction=[lib newFunctionWithName:fs];
         MTLRenderPipelineColorAttachmentDescriptor *c=d.colorAttachments[0];
@@ -53,13 +56,14 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
 @implementation TrackWorldMetal {
     __weak SCNNode *_root;
     id<MTLDevice> _device;
-    id<MTLRenderPipelineState> _skyPSO,_surface,_cast,_trace,_highlights,_combine;
-    id<MTLDepthStencilState> _worldDepth,_sunDepth;
+    id<MTLRenderPipelineState> _skyPSO,_surface,_trace,_highlights,_combine;
+    id<MTLDepthStencilState> _worldDepth,_copyDepth,_noDepth;
     id<MTLBuffer> _vertices,_indices;
     id<MTLTexture> _albedo[CourseSlotCount],_glow[CourseSlotCount],_bump[CourseSlotCount];
-    id<MTLTexture> _sky,_sunMap,_reflection,_aggregate;
+    id<MTLTexture> _sky,_reflection,_aggregate;
     NSData *_ranges;
-    MeshShadow *_shadows;
+    TrackVolumes *_shadows;
+    simd_float3 _eye;
     TrackFrame _frame;
     BOOL _reflect;
     id<MTLRenderPipelineState> _rain;
@@ -220,34 +224,35 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     NSError *error=nil;
     id<MTLLibrary> lib=url ? [device newLibraryWithURL:url error:&error] : nil;
     if (!lib) { NSLog(@"Track library unavailable: %@",error); return nil; }
-    _skyPSO=Pipeline(lib,@"trackScreen",@"trackSky",YES,MTLBlendFactorZero);
-    _surface=Pipeline(lib,@"trackSurface",@"trackShade",YES,MTLBlendFactorZero);
-    _cast=Pipeline(lib,@"trackShadow",nil,YES,MTLBlendFactorZero);
-    _trace=Pipeline(lib,@"trackSurface",@"trackReflection",NO,MTLBlendFactorOne);
-    _highlights=Pipeline(lib,@"trackScreen",@"trackHighlights",NO,MTLBlendFactorZero);
-    _rain=Pipeline(lib,@"trackDrop",@"trackRain",NO,MTLBlendFactorOneMinusSourceAlpha);
-    _combine=Pipeline(lib,@"trackScreen",@"trackComposite",NO,MTLBlendFactorOneMinusSourceAlpha);
-    _shadows=[[MeshShadow alloc] initWithDevice:device library:lib];
-    _sunMap=Target(device,MTLPixelFormatDepth32Float,1024,1024);
+    _skyPSO=Pipeline(lib,@"trackScreen",@"trackSky",MTLPixelFormatDepth32Float,MTLBlendFactorZero);
+    _surface=Pipeline(lib,@"trackSurface",@"trackShade",MTLPixelFormatDepth32Float,MTLBlendFactorZero);
+    _trace=Pipeline(lib,@"trackSurface",@"trackReflection",TrackShadowFormat,MTLBlendFactorOne);
+    _highlights=Pipeline(lib,@"trackScreen",@"trackHighlights",TrackShadowFormat,MTLBlendFactorZero);
+    _rain=Pipeline(lib,@"trackDrop",@"trackRain",MTLPixelFormatInvalid,MTLBlendFactorOneMinusSourceAlpha);
+    _combine=Pipeline(lib,@"trackScreen",@"trackComposite",MTLPixelFormatInvalid,MTLBlendFactorOneMinusSourceAlpha);
     MTLDepthStencilDescriptor *depth=[MTLDepthStencilDescriptor new];
     depth.depthWriteEnabled=YES;
     depth.depthCompareFunction=MTLCompareFunctionGreaterEqual;
     _worldDepth=[device newDepthStencilStateWithDescriptor:depth];
-    depth.depthCompareFunction=MTLCompareFunctionLessEqual;
-    _sunDepth=[device newDepthStencilStateWithDescriptor:depth];
+    depth.depthCompareFunction=MTLCompareFunctionAlways;
+    _copyDepth=[device newDepthStencilStateWithDescriptor:depth];
+    depth.depthWriteEnabled=NO;
+    _noDepth=[device newDepthStencilStateWithDescriptor:depth];
     MTKTextureLoader *loader=[[MTKTextureLoader alloc] initWithDevice:device];
     _sky=[loader newTextureWithCGImage:sky.CGImage options:@{MTKTextureLoaderOptionSRGB:@YES} error:&error];
-    if (!_rain || !_skyPSO || !_surface || !_cast || !_trace || !_highlights || !_combine || !_sky || !_worldDepth ||
-        !_sunDepth || !_sunMap || !_shadows) return nil;
+    if (!_rain || !_skyPSO || !_surface || !_trace || !_highlights || !_combine || !_sky || !_worldDepth ||
+        !_copyDepth || !_noDepth) return nil;
+    float x=t.sunAngles.x,y=t.sunAngles.y;
+    _frame.sun=(simd_float4){sinf(y)*cosf(x),-sinf(x),cosf(y)*cosf(x),0};
     @autoreleasepool {
-        NSMutableData *rows=[NSMutableData data];
-        MeshBuilder *mesh=[TrackMeshBuilder courseMesh:path shelteredRows:rows];
+        NSMutableData *rows=[NSMutableData data],*ends=[NSMutableData data];
+        MeshBuilder *mesh=[TrackMeshBuilder courseMesh:path shelteredRows:rows shadowEnds:ends];
+        _shadows=[[TrackVolumes alloc] initWithLibrary:lib sun:_frame.sun.xyz mesh:mesh ends:ends];
+        if (!_shadows) return nil;
         if (![self upload:mesh shelteredRows:rows]) return nil;
     }
     if (![self textures:path queue:queue]) return nil;
     _node=[CityScenery buildPath:path];
-    float x=t.sunAngles.x,y=t.sunAngles.y;
-    _frame.sun=(simd_float4){sinf(y)*cosf(x),-sinf(x),cosf(y)*cosf(x),0};
     _frame.radiance=simd_make_float4(t.sunColor*(float)(t.sunIntensity*.001f),.36f+t.ambient*.001f);
     _frame.atmosphere=(simd_float4){t.fogStart*.36f,t.fogEnd*.55f,0,0};
     _frame.horizon=simd_make_float4(t.skyHorizon*t.skyHorizon,1);
@@ -278,21 +283,17 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
 
 // MARK: - World and shadow passes
 
-static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
-    simd_float3 center=eye.columns[3].xyz-eye.columns[2].xyz*38;
-    simd_float3 right=simd_normalize(simd_cross((simd_float3){0,1,0},sun));
-    simd_float3 up=simd_cross(sun,right);
-    float extent=76.f, step=2*extent/1024.f;
-    float x=roundf(simd_dot(center,right)/step)*step, y=roundf(simd_dot(center,up)/step)*step;
-    return simd_transpose((simd_float4x4){.columns={
-        simd_make_float4(right,-x)/extent,simd_make_float4(up,-y)/extent,
-        simd_make_float4(-sun,simd_dot(center,sun)+240)/480.f,(simd_float4){0,0,0,1}}});
+- (void)registerHull:(MeshShadowHull *)hull node:(SCNNode *)node {
+    [_shadows registerHull:hull node:node];
 }
+
 - (void)draw:(id<MTLRenderCommandEncoder>)encoder pass:(TrackPass)pass {
     [encoder setVertexBuffer:_vertices offset:0 atIndex:0];
     [encoder setVertexBytes:&_frame length:sizeof(_frame) atIndex:1];
-    if (pass!=SunPass) [encoder setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
-    if (pass!=SunPass) [encoder setFragmentTexture:_aggregate atIndex:4];
+    if (pass!=ReceiverPass) {
+        [encoder setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
+        [encoder setFragmentTexture:_aggregate atIndex:4];
+    }
     const TrackRange *ranges=_ranges.bytes;
     unsigned previous=UINT_MAX;
     simd_float2 scale=_frame.projection.xy;
@@ -300,18 +301,14 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
     for (NSUInteger i=0;i<_ranges.length/sizeof(*ranges);i++) {
         TrackRange r=ranges[i];
         unsigned s=r.slot;
-        if (pass==ReflectionPass && !Deck(s)) continue;
+        if (pass!=SurfacePass && !Deck(s)) continue;
         float radius=r.sphere.w;
         simd_float4 center=simd_make_float4(r.sphere.xyz,1);
-        if (pass==SunPass) {
-            simd_float4 clip=simd_mul(_frame.light,center);
-            if (simd_reduce_max(simd_abs(clip.xy))>1+radius/76.f) continue;
-        } else {
-            simd_float3 v=simd_mul(_frame.view,center).xyz;
-            if (v.z>radius || (pass==ReflectionPass && -v.z>68+radius) ||
-                simd_any(simd_abs(v.xy)*scale+v.z>radius*plane)) continue;
-        }
-        if (pass!=SunPass && previous!=s) {
+        simd_float3 v=simd_mul(_frame.view,center).xyz;
+        if (v.z>radius || (pass==ReflectionPass && -v.z>68+radius) ||
+            (pass==ReceiverPass && -v.z>TrackShadowReach+radius) ||
+            simd_any(simd_abs(v.xy)*scale+v.z>radius*plane)) continue;
+        if (pass!=ReceiverPass && previous!=s) {
             [encoder setFragmentTexture:_albedo[s] atIndex:0];
             if (pass==ReflectionPass) [encoder setFragmentTexture:_glow[s] atIndex:5];
             if (pass==SurfacePass) {
@@ -349,7 +346,14 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
         _hasEye=YES;
         _rainStep=0;
     }
-    _frame.light=SunProjection(eye,_frame.sun.xyz);
+    _eye=eye.columns[3].xyz;
+    // Sample 2i+1 in the stored scene depth. The last row/column of an
+    // odd-sized drawable must not stretch the rest of the stencil image.
+    simd_float2 full={(float)target.width,(float)target.height};
+    simd_float2 paired={(float)(target.width+(target.width&1)),(float)(target.height+(target.height&1))};
+    _frame.shadowProjection.xy=_frame.projection.xy*full/paired;
+    _frame.shadowProjection.zw=(full-paired-1)/paired*(simd_float2){1,-1};
+    _frame.shadowRange=(simd_float2){TrackShadowExtrusion,TrackShadowReach};
     SCNNode *root=_root;
     // The race roster and light mounts are fixed when the scene is installed.
     if (!_projectors) {
@@ -372,21 +376,8 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
         if (++count==sizeof(_frame.lamps)/sizeof(_frame.lamps[0])/3) break;
     }
     _frame.sun.w=count;
-    MTLRenderPassDescriptor *sun=MTLRenderPassDescriptor.renderPassDescriptor;
-    sun.depthAttachment.texture=_sunMap;
-    sun.depthAttachment.loadAction=MTLLoadActionClear;
-    sun.depthAttachment.clearDepth=1;
-    sun.depthAttachment.storeAction=MTLStoreActionStore;
-    id<MTLRenderCommandEncoder> enc=[commands renderCommandEncoderWithDescriptor:sun];
-    enc.label=@"Course and vehicle shadows";
-    [enc setDepthStencilState:_sunDepth];
-    [enc setDepthBias:1 slopeScale:1.5 clamp:0];
-    [enc setRenderPipelineState:_cast];
-    [self draw:enc pass:SunPass];
-    [_shadows encodeCasters:root encoder:enc light:_frame.light eye:eye.columns[3].xyz];
-    [enc endEncoding];
     pass.depthAttachment.clearDepth=0;
-    enc=[commands renderCommandEncoderWithDescriptor:pass];
+    id<MTLRenderCommandEncoder> enc=[commands renderCommandEncoderWithDescriptor:pass];
     enc.label=@"Circuit";
     [enc setRenderPipelineState:_skyPSO];
     [enc setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
@@ -411,21 +402,27 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
     out.colorAttachments[0].texture=_reflection;
     out.colorAttachments[0].loadAction=MTLLoadActionDontCare;
     out.colorAttachments[0].storeAction=MTLStoreActionStore;
+    if (![_shadows prepare:out]) return;
     id<MTLRenderCommandEncoder> enc=[commands renderCommandEncoderWithDescriptor:out];
-    enc.label=@"Road reflections";
+    enc.label=@"Circuit shadow volumes and road reflections";
+    [enc setDepthStencilState:_copyDepth];
     [enc setRenderPipelineState:_highlights];
     [enc setFragmentBytes:&_frame length:sizeof(_frame) atIndex:1];
     [enc setFragmentTexture:target atIndex:0];
     [enc setFragmentTexture:pass.depthAttachment.texture atIndex:2];
-    [enc setFragmentTexture:_sunMap atIndex:3];
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [_shadows markDeck:enc];
+    [self draw:enc pass:ReceiverPass];
+    [_shadows encode:enc commands:commands eye:_eye];
     if (_reflect) {
+        [enc setDepthStencilState:_noDepth];
         [enc setRenderPipelineState:_trace];
         [enc setFragmentTexture:target atIndex:1];
         [enc setFragmentTexture:_sky atIndex:6];
         [self draw:enc pass:ReflectionPass];
     }
     [enc endEncoding];
+    out.depthAttachment.texture=out.stencilAttachment.texture=nil;
     out.colorAttachments[0].texture=target;
     out.colorAttachments[0].loadAction=MTLLoadActionLoad;
     enc=[commands renderCommandEncoderWithDescriptor:out];

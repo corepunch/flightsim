@@ -85,7 +85,7 @@ Libraries contribute build inputs without a startup hook.
 | [tracks](plugins/tracks/package.json) | mesh, procedural | [Tracks.h](plugins/tracks/Tracks.h) generates circuits and sampled paths. [TrackRender.h](plugins/tracks/render/TrackRender.h) builds the road, surroundings and collision geometry for UIKit games. |
 | [vehicle](plugins/vehicle/package.json) | — | [Vehicle.h](plugins/vehicle/Vehicle.h) configures SceneKit chassis, wheel suspension and per-wheel controls, and fits a chassis pose to four ground heights. |
 | [grid](plugins/grid/package.json) | — | [Grid.h](plugins/grid/Grid.h) supplies cell indexing, path searches and line of sight for Signal Breach. |
-| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry with optional secondary UVs, shared textured wheels for Harbor District and Arcline, and collision meshes and chooses index width by the largest referenced vertex per group. [MeshSurface](plugins/mesh/MeshSurface.m) binds a precompiled opaque program and a fixed table of linear base and emission colors. [SignalSurfaceReview](plugins/city/tests/SignalSurfaceReview.m) checks independent phases across pages. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
+| [mesh](plugins/mesh/package.json) | — | [Mesh.h](plugins/mesh/Mesh.h) builds procedural SceneKit geometry with optional secondary UVs, shared textured wheels for Harbor District and Arcline, and collision meshes and chooses index width by the largest referenced vertex per group. [MeshVolume](plugins/mesh/MeshVolume.m) welds position seams, indexes face neighbours and builds closed directional shadow volumes. [MeshSurface](plugins/mesh/MeshSurface.m) binds a precompiled opaque program and a fixed table of linear base and emission colors. [SignalSurfaceReview](plugins/city/tests/SignalSurfaceReview.m) checks independent phases across pages. [MeshBuildingVertex.h](plugins/mesh/MeshBuildingVertex.h) defines quantized building streams. Run `make -f games/harbor-district/tests/Checks.mk building-vertex` for the portable codec or `compact-mesh` for the native adapter. |
 
 The game manifest's `providers` map selects a linked implementation by role.
 A child inherits roles it leaves unset. [EngineRegistry](sources/shared/EngineRegistry.m)
@@ -194,10 +194,14 @@ settings for fog, sky, lighting and colour grading. `SceneKitRefresh` attaches
 the result when registration ends. Arcline opts into `presentation.metalWorld`. The mobile
 surface advances its camera and physics once before encoding the frame.
 [TrackMetal](plugins/tracks/render/TrackMetal.m) draws the sky, track,
-barriers, tunnels and shadow map. SceneKit draws the skyline and actors
-against the stored reverse-Z depth. The optional world resolve samples
-the completed scene for half-resolution road reflections and light bloom
-before UIKit draws the HUD. A shared 256×256 RG8 tile controls road grain
+barriers and tunnels. SceneKit draws the skyline and actors against the
+stored reverse-Z depth. [TrackVolumes](plugins/tracks/render/TrackVolumes.m)
+bakes the circuit's directional volumes in four-section spans and batches
+the visible cars' fitted hulls each frame. A half-resolution depth-fail
+stencil test uses the completed scene depth. The top bit restricts car
+shadows to the road while the other bits count crossings. This attachment
+is transient and shares the existing reflection and bloom pass. The
+composite darkens the scene once before UIKit draws the HUD. A shared 256×256 RG8 tile controls road grain
 and local puddles in world space. Matte asphalt traces only the near
 half of the ray steps. Missed rays in puddles can sample the distant skyline
 and sky outside tunnels. The packed normal's fourth byte records shelter
