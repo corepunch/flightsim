@@ -378,9 +378,9 @@ $(review_rail_library): plugins/city/render/RailInstances.metal plugins/city/ren
 	@tools/build-rail-instances-shader.sh macosx "$@"
 endif
 review_frameworks += -framework MetalKit
-render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m)
+render_native := plugins/sky/render/HorizonTileSky.m plugins/vehicle-damage/VehicleDamage.m $(city_render) $(people) $(addprefix $(game)/cgame/,HGuidance.m HRenderer.m HCharacterVisual.m HVehicleArt.m HVehicleDamage.m) plugins/mesh/MeshBuilder.m
 ifneq ($(filter NavigationReview CheckpointSessionReview ServiceResponseReview ClothWorldReview ClothReloadReview ScheduledRideReview OrdinaryTransitJourneyReview SessionStartupReview VehicleLampReview CharacterWorldReview PlayerActionsReview FittedParkingReview GrandMeridianReview LandmarkStreetReview,$(review)),)
-render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m) plugins/mesh/MeshBuilder.m
+render_native += $(addprefix $(game)/cgame/,HMap.m HHUD.m HPolygonMap.m HPolygonHUD.m HPolygonChart.m HSession.m HInterior.m HAudio.m) sources/audio/AudioSession.m sources/common/HUDLayout.m sources/common/HUDCanvas.m sources/common/HUDGlyphs.m sources/app/TriangleHUD.m sources/shared/EngineRegistry.m sources/render/TextureImages.m sources/world/WorldProbeMaterial.m plugins/bsp/BSP.m $(wildcard plugins/bsp/render/*.m)
 endif
 support := $(call objects,$(render_native) sources/world/World.m sources/common/Localization.m)
 ifneq ($(wildcard $(city)/tests/$(review).m),)

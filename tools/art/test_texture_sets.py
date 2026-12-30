@@ -20,11 +20,21 @@ class TextureSets(unittest.TestCase):
         for g, expected in {
             'HarborDistrict': {'ts_urban_facades','ts_urban_graffiti','ts_urban_sky'},
             'Driftline': {'ts_people_crew'}, 'Crosswind1944': {'ts_flight_buildings'},
-            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': set()
+            'SignalBreach': set(), 'KestrelFrontier': set(), 'Arcline': {'ts_vehicle_wheels'}
         }.items():
             self.assertEqual(set(ts.selected([g], self.catalog)), expected, g)
         self.assertEqual(ts.selected(['Driftline','HarborDistrict','HarborDistrict'], self.catalog),
                          ['ts_people_crew','ts_urban_facades','ts_urban_graffiti','ts_urban_sky'])
+
+    def test_vehicle_wheels_stage_only_allowlisted_shared_faces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ts.stage(root, ['ts_vehicle_wheels'], self.catalog)
+            out = root / 'plugins/mesh/wheels'
+            self.assertEqual({p.name for p in out.iterdir()}, {'3.png', '4.png', '8.png'})
+            for name in ('3.png', '4.png', '8.png'):
+                self.assertEqual((out / name).read_bytes(),
+                                 (ts.ROOT / 'games/harbor-district/data/vehicles/shared/wheels' / name).read_bytes())
 
     def test_any_game_can_select_facades_without_city_code(self):
         with tempfile.TemporaryDirectory() as tmp:

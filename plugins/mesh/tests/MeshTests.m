@@ -21,6 +21,60 @@ static void CheckWheelProfile(void) {
     assert(element.primitiveCount == 1 && element.bytesPerIndex == 2);
 }
 
+static void CheckTexturedWheels(void) {
+    NSHashTable<NSData *> *pool = MeshCreateIndexPool16();
+    for (int detail = 0; detail <= 1; detail++) {
+        const int segments = detail ? 24 : 8;
+        SCNGeometry *harbor = MeshWheelGeometry(.4f, .2f, segments, detail, NO, pool);
+        SCNGeometry *split = MeshWheelGeometry(.4f, .2f, segments, detail, YES, nil);
+        assert(harbor.geometryElementCount == 1 && split.geometryElementCount == 2);
+        SCNGeometryElement *full = [harbor geometryElementAtIndex:0];
+        SCNGeometryElement *neutral = [split geometryElementAtIndex:0];
+        SCNGeometryElement *cover = [split geometryElementAtIndex:1];
+        assert(full.primitiveCount == (detail ? 10 : 4) * segments);
+        assert(neutral.primitiveCount == (detail ? 9 : 5) * segments);
+        assert(cover.primitiveCount == segments);
+        assert(full.bytesPerIndex == 2 && neutral.bytesPerIndex == 2 && cover.bytesPerIndex == 2);
+
+        SCNGeometrySource *positions = [split geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        SCNGeometrySource *normals = [split geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
+        SCNGeometrySource *uv = [split geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject;
+        assert(positions.vectorCount == (detail ? 10 : 8) * segments + 2);
+        assert(positions.data == normals.data && positions.data == uv.data);
+        assert(positions.dataStride == 8 * sizeof(float));
+
+        const uint16_t *coverIndices = cover.data.bytes;
+        const uint16_t center = positions.vectorCount - segments - 1;
+        const float *centerPoint = (const float *)((const uint8_t *)positions.data.bytes + center * positions.dataStride);
+        assert(fabsf(centerPoint[0] - (detail ? .068f : .1f)) < .00001f);
+        assert(centerPoint[1] == 0 && centerPoint[2] == 0);
+        for (int i = 0; i < segments; i++) {
+            assert(coverIndices[3 * i] == center);
+            assert(coverIndices[3 * i + 1] == center + 1 + i);
+            assert(coverIndices[3 * i + 2] == center + 1 + (i + 1) % segments);
+        }
+        const uint16_t *neutralIndices = neutral.data.bytes;
+        for (NSInteger i = 0; i < neutral.primitiveCount * 3; i++)
+            assert(neutralIndices[i] < center);
+        if (detail) {
+            const uint8_t *uvBytes = (const uint8_t *)uv.data.bytes + uv.dataOffset;
+            for (int i = 0; i < segments; i++)
+                assert(memcmp(uvBytes + (7 * segments + i) * uv.dataStride,
+                              uvBytes + (center + 1 + i) * uv.dataStride, 2 * sizeof(float)) == 0);
+            assert(memcmp(full.data.bytes, neutralIndices, neutral.data.length) == 0);
+            assert(memcmp((const uint8_t *)full.data.bytes + neutral.data.length, coverIndices, cover.data.length) == 0);
+        } else {
+            // The outer neutral ring meets the painted cover on the flat far face.
+            NSUInteger innerRing = 5 * segments;
+            const uint8_t *bytes = positions.data.bytes;
+            for (int i = 0; i < segments; i++)
+                assert(memcmp(bytes + (innerRing + i) * positions.dataStride,
+                              bytes + (center + 1 + i) * positions.dataStride, 3 * sizeof(float)) == 0);
+        }
+    }
+    assert(MeshWheelGeometry(.4f, .2f, 25, YES, NO, pool) == nil);
+}
+
 static void CheckInterleavedSources(void) {
     // Includes non-unit and negative values. A layout change must be lossless.
     const float p[]={1,2,-3, 4,-5,6}, n[]={0,1,0, -1,0,0};
@@ -124,6 +178,7 @@ static void CheckIndexOwnership(void) {
 int main(void) {
     @autoreleasepool {
         CheckWheelProfile();
+        CheckTexturedWheels();
         CheckInterleavedSources();
         CheckIndexPacking();
         CheckIndexOwnership();
