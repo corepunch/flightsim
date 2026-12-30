@@ -91,12 +91,16 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     _parents = parents;
     _bind = rig.bindWorld;
     if (!LocomotionHumanoidInitialize(&_body, joints, _bind.bytes, indices, rig.names.count, support.floorY)) return NO;
-    // The shoe extends beyond the toe joint. Roll the rigid sole about
-    // its actual front and back edges to keep the overhang above ground.
+    // Use the entire shoe span for tread clearance and the measured
+    // underside for rolling contact on the supporting plane.
     for (int i=0; i<2; ++i) {
         LocomotionBipedLeg *leg = &_body.config.legs[i];
         leg->heel.z = support.backZ - leg->sole.z;
         leg->ball.z = support.frontZ - leg->sole.z;
+        for (int j=0; j<5; ++j) {
+            if (!isfinite(support.outsole[i][j].y)) return NO;
+            leg->outsole[j] = support.outsole[i][j] - (simd_float2){leg->sole.z,support.floorY};
+        }
     }
     // The pack may present an initial pose before the first physical sample.
     LocomotionBipedInput input = {.grounded=true};

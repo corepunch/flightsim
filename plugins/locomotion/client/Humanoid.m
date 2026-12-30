@@ -86,7 +86,7 @@ bool LocomotionHumanoidInitialize(LocomotionHumanoid *humanoid, LocomotionHumano
     LocomotionBipedConfig config = LocomotionBipedDefaults();
     const simd_double3 pelvis = Position(bindWorld, joints.hips) - Up * floorY;
     config.pelvisPivot = Float3(pelvis);
-    config.pelvisYaw = .045f;
+    config.pelvisYaw = .070f;
     float legLength = 0;
     for (int side = 0; side < LocomotionBipedFeet; ++side) {
         if (parents[joints.upperLeg[side]] != joints.hips ||
@@ -176,6 +176,34 @@ static void LegPose(const LocomotionHumanoid *humanoid, const void *bindWorld,
     result[2] = Transform(simd_mul(soleBasis, Basis(MatrixAt(bindWorld, chain[2]))), points[2]);
 }
 
+// Build the moving torso and arms in model space before fitting the legs.
+// Neither hand follows a corrected ankle or a terrain-dependent knee angle.
+typedef struct {
+    simd_double3x3 spine, chest;
+    double pitch, drop, flex;
+} BodyPose;
+
+static BodyPose WalkingPose(const LocomotionBiped *state, const LocomotionBipedPose *pose,
+                            simd_double3 velocity, double seconds) {
+    const double motion = fmin(1.25, simd_length(velocity) / 1.05);
+    const double breath = sin(Turn * .25 * seconds) * (.009 - .006 * motion);
+    // Flex slightly under load and straighten as the body crosses stance.
+    const double load = 2 * state->strideSwing * state->strideSwing - .8 * motion * motion;
+    const double lean = pose->trunkLean + .026 * load + .055 * fmax(0, velocity.z - 1.05);
+    const double bank = -.024 * fmax(-1.5, fmin(1.5, velocity.x)) + .46 * state->lateralShift;
+    // Spread counter-rotation along the spine. Keep the head level while
+    // the shoulders lead the opposite hip.
+    const double twist = -.088 * state->strideSwing - pose->pelvisYaw;
+    return (BodyPose){
+        .spine = simd_mul(Rotation(bank, Forward),
+            simd_mul(Rotation(.45 * twist, Up), Rotation(lean + breath, AxisX))),
+        .chest = simd_mul(Rotation(.55 * twist, Up), Rotation(-.45 * lean, AxisX)),
+        .pitch = .035 - .008 * motion,
+        .drop = 1.425 - .046 * motion,
+        .flex = -.25 - .15 * motion,
+    };
+}
+
 bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *bindWorld,
                                 const int16_t *parents, const LocomotionBiped *state,
                                 double breathingSeconds, void *posedWorld) {
@@ -186,22 +214,12 @@ bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *
 
     const LocomotionHumanoidJoints joints = humanoid->joints;
     const simd_double3x3 modelFromWorld = Rotation(-state->yaw, Up);
+    const simd_double3 pelvisOffset = simd_mul(modelFromWorld, Double3(pose.pelvisOffset));
+    const simd_double3 velocity = simd_mul(modelFromWorld, Double3(state->velocity));
+    const BodyPose body = WalkingPose(state, &pose, velocity, breathingSeconds);
     simd_double4x4 legs[LocomotionBipedFeet][3];
     for (int side = 0; side < LocomotionBipedFeet; ++side)
         LegPose(humanoid, bindWorld, state, &pose, modelFromWorld, side, legs[side]);
-
-    const simd_double3 pelvisOffset = simd_mul(modelFromWorld, Double3(pose.pelvisOffset));
-    const simd_double3 velocity = simd_mul(modelFromWorld, Double3(state->velocity));
-    const double motion = fmin(1.0, simd_length(velocity) / 1.65);
-    // Swing opposite the actual legs, including shortened steps and recovery steps.
-    const double footSeparation = legs[1][2].columns[3].z - legs[0][2].columns[3].z;
-    const double armWave = fmax(-1, fmin(1, footSeparation / (.5 * humanoid->config.strideLength)));
-    const double breath = sin(Turn * .25 * breathingSeconds) * (.009 - .006 * motion);
-    const double lean = pose.trunkLean + .032 * fmax(-2, fmin(2, velocity.z));
-    const double bank = -.024 * fmax(-1.5, fmin(1.5, velocity.x));
-    const simd_double3x3 spine = simd_mul(Rotation(bank, Forward),
-        simd_mul(Rotation(-.60 * pose.pelvisYaw, Up), Rotation(lean + breath, AxisX)));
-    const simd_double3x3 chest = Rotation(-.90 * pose.pelvisYaw, Up);
 
     for (uint16_t joint = 0; joint < humanoid->jointCount; ++joint) {
         const simd_double4x4 bind = MatrixAt(bindWorld, joint);
@@ -220,22 +238,23 @@ bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *
             position = posedParent.columns[3].xyz +
                 simd_mul(parentChange, bind.columns[3].xyz - bindParent.columns[3].xyz);
         }
-        if (joint == joints.spine) basis = simd_mul(spine, basis);
-        if (joint == joints.chest) basis = simd_mul(chest, basis);
+        if (joint == joints.spine) basis = simd_mul(body.spine, basis);
+        if (joint == joints.chest) basis = simd_mul(body.chest, basis);
         if (joint == joints.head) basis = bindBasis;
 
         simd_double4x4 model = Transform(basis, position);
         for (int side = 0; side < LocomotionBipedFeet; ++side) {
             const double sign = side == 0 ? 1 : -1;
-            const double armPitch = .035 - sign * armWave * motion * .37;
-            const double armDrop = -sign * 1.46;
+            const double wave = sign * state->strideSwing;
+            const double armPitch = body.pitch - .29 * wave;
+            const double armDrop = -sign * (body.drop + .068 * wave);
             if (joint == joints.upperArm[side]) {
                 const simd_double3x3 swing = simd_mul(Rotation(armPitch, AxisX), Rotation(armDrop, Forward));
                 model = Transform(simd_mul(basis, simd_mul(simd_transpose(bindBasis),
                                   simd_mul(swing, bindBasis))), position);
             }
             if (joint == joints.lowerArm[side]) {
-                const double flex = -.22 - motion * (.14 + .12 * sign * armWave);
+                const double flex = body.flex - .104 * wave;
                 const simd_double3 axis = simd_mul(Rotation(-armDrop, Forward), AxisX);
                 const simd_double3x3 elbow = simd_mul(Rotation(flex, axis), bindBasis);
                 model = Transform(simd_mul(basis, simd_mul(simd_transpose(bindBasis), elbow)), position);
