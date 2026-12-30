@@ -10,7 +10,7 @@
     if ((self=[super init])) {
         _node=[SCNNode node];
         [_node addChildNode:[TrackMeshBuilder sceneryNodeForPath:track]];
-        [_node addChildNode:[CityScenery buildPath:track]];
+        [_node addChildNode:[CityScenery buildPath:track lampPairs:nil]];
     }
     return self;
 }
@@ -273,7 +273,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
         }
         // A section has its own end rows, so no triangle straddles a range.
         // Keep four sections together for shadow culling (about 64 metres).
-        if (shadowEnds && ((si + 1) % 4 == 0 || si + 1 == path.sectionCount)) {
+        if (shadowEnds && ((si + 1) % TrackShadowSpanSections == 0 || si + 1 == path.sectionCount)) {
             uint32_t end = (uint32_t)(mesh.positions.length / sizeof(simd_float3));
             [shadowEnds appendBytes:&end length:sizeof(end)];
         }

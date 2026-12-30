@@ -60,9 +60,17 @@ extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 @end
 
 // MARK: - CityScenery
+// Temporary, ordered by span. Each roadside pair shares its rendered
+// shaft and arm transforms with the static volume bake.
+enum { TrackShadowSpanSections = 4 };
+typedef struct {
+    NSUInteger span;
+    simd_float4x4 spars[4];
+} TrackLampPair;
+
 // Builds the city around a sampled track.
 @interface CityScenery : NSObject
-+ (SCNNode *)buildPath:(TrackPath *)path;
++ (SCNNode *)buildPath:(TrackPath *)path lampPairs:(nullable NSMutableData *)pairs;
 @end
 
 // MARK: - Stencil shadows
@@ -71,7 +79,7 @@ enum { TrackShadowReach = 135, TrackShadowExtrusion = 200 };
 static const MTLPixelFormat TrackShadowFormat = MTLPixelFormatDepth32Float_Stencil8;
 @interface TrackVolumes : NSObject
 - (nullable instancetype)initWithLibrary:(id<MTLLibrary>)library sun:(simd_float3)sun
-                                    mesh:(MeshBuilder *)mesh ends:(NSData *)ends;
+                                    mesh:(MeshBuilder *)mesh ends:(NSData *)ends lampPairs:(NSData *)pairs;
 - (void)registerHull:(MeshShadowHull *)hull node:(SCNNode *)node;
 - (BOOL)prepare:(MTLRenderPassDescriptor *)pass;
 - (void)markDeck:(id<MTLRenderCommandEncoder>)encoder;
