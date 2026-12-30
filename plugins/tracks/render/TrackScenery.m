@@ -297,8 +297,10 @@ static SCNMaterial *PaintedFacade(NSString *file) {
     material.diffuse.contents = CFBridgingRelease(image);
     material.diffuse.wrapS = material.diffuse.wrapT = SCNWrapModeRepeat;
     material.diffuse.contentsTransform = SCNMatrix4MakeScale(1.f / 48, 1.f / 48, 1);
-    material.diffuse.mipFilter = SCNFilterModeLinear;
-    material.diffuse.maxAnisotropy = 4;
+    material.diffuse.magnificationFilter = SCNFilterModeNearest;
+    material.diffuse.minificationFilter = SCNFilterModeNearest;
+    material.diffuse.mipFilter = SCNFilterModeNearest;
+    material.diffuse.maxAnisotropy = 1;
     return material;
 }
 
