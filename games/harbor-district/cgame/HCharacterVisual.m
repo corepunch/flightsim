@@ -56,13 +56,15 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 - (void)setGroundHeight:(float)y query:(LocomotionSupportQuery)query context:(void *)context;
 @property(nonatomic,readonly) LocomotionBipedPose pose;
 @property(nonatomic,readonly) simd_float3 landing;
+@property(nonatomic,readonly) uint8_t motionNode;
+@property(nonatomic,readonly) float motionWeight;
+@property(nonatomic,readonly) float stepPhase;
 @end
 
 @implementation HPatrolMotion {
     LocomotionHumanoid _body;
-    LocomotionBiped _state;
+    LocomotionHumanoidMotion _motion;
     NSData *_bind, *_parents, *_pose;
-    double _seconds;
     BOOL _located;
     NSInteger _footContacts;
     float _groundHeight;
@@ -105,8 +107,8 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     }
     // The pack may present an initial pose before the first physical sample.
     LocomotionBipedInput input = {.grounded=true};
-    LocomotionBipedAdvance(&_state, &_body.config, &input);
-    return _state.initialized;
+    LocomotionHumanoidAdvance(&_motion, &_body.config, &input);
+    return _motion.gait.initialized;
 }
 - (void)setGroundHeight:(float)y query:(LocomotionSupportQuery)query context:(void *)context {
     _groundHeight = y;
@@ -115,33 +117,36 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 }
 - (BOOL)advanceSeconds:(double)seconds restarting:(BOOL)restart {
     if (!isfinite(_position.x) || !isfinite(_position.y) || !isfinite(_groundHeight) || !isfinite(_yaw)) return NO;
-    if (!_located || restart) _state = (LocomotionBiped){0};
+    if (!_located || restart) _motion = (LocomotionHumanoidMotion){0};
     _located = YES;
-    uint64_t before = _state.contactSequence;
+    uint64_t before = _motion.gait.contactSequence;
     // The world owns root elevation and optional terrain sampling.
     // Match the +Z to Harbor -Z rotation of both renderers.
     LocomotionBipedInput input = {
         .position={_position.x,_groundHeight,_position.y}, .yaw=(float)M_PI-_yaw,
         .dt=(float)seconds, .grounded=true, .query=_supportQuery, .context=_supportContext
     };
-    LocomotionBipedAdvance(&_state, &_body.config, &input);
-    _footContacts = _state.contactSequence - before;
-    _seconds += seconds;
+    LocomotionHumanoidAdvance(&_motion, &_body.config, &input);
+    _footContacts = _motion.gait.contactSequence - before;
     _pose = nil;
-    return _state.initialized;
+    return _motion.gait.initialized;
 }
 - (NSInteger)footContacts { return _footContacts; }
 - (double)phase {
     // Left swing ends half a cycle after its lift.
-    return _state.phase < .5f ? _state.phase + .5f : _state.phase - .5f;
+    const float phase = _motion.gait.phase;
+    return phase < .5f ? phase + .5f : phase - .5f;
 }
-- (LocomotionBipedPose)pose { return LocomotionBipedEvaluate(&_state, &_body.config); }
-- (simd_float3)landing { return _state.landing.position; }
+- (LocomotionBipedPose)pose { return LocomotionBipedEvaluate(&_motion.gait, &_body.config); }
+- (simd_float3)landing { return _motion.gait.landing.position; }
+- (uint8_t)motionNode { return _motion.node; }
+- (float)motionWeight { return _motion.weights[_motion.node]; }
+- (float)stepPhase { return _motion.stepPhase; }
 - (NSData *)worldPose {
     if (!_pose) {
         NSMutableData *pose = [NSMutableData dataWithLength:_bind.length];
-        if (!LocomotionHumanoidEvaluate(&_body, _bind.bytes, _parents.bytes, &_state,
-                                        _seconds, pose.mutableBytes)) return nil;
+        if (!LocomotionHumanoidEvaluate(&_body, _bind.bytes, _parents.bytes, &_motion,
+                                        pose.mutableBytes)) return nil;
         _pose = pose;
     }
     return _pose;
@@ -195,6 +200,9 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
     NSMutableDictionary *result = receipt.mutableCopy;
     LocomotionBipedPose pose = _motion.pose;
     result[@"plantedMask"] = @(pose.soles[0].planted | (pose.soles[1].planted << 1));
+    result[@"motionNode"] = @(_motion.motionNode);
+    result[@"motionWeight"] = @(_motion.motionWeight);
+    result[@"stepPhase"] = @(_motion.stepPhase);
     return result;
 }
 - (BOOL)readBipedPose:(LocomotionBipedPose *)pose landing:(simd_float3 *)landing {
