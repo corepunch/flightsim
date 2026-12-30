@@ -1,0 +1,39 @@
+# Offline ANT checks
+
+Inspect a locally supplied, readable PS3 bank without mounting the disc or writing extracted assets. This tool is independent of every game target. Keep the image, banks and any private captures outside the source tree.
+
+## Usage
+
+Run from the repository root with Python 3.9 or later. The default tests use generated data only.
+
+```sh
+python3 -B -m unittest discover -s tools/animation/ant
+python3 -B tools/animation/ant/inspect_ant.py /path/to/bank.cba
+python3 -B tools/animation/ant/inspect_ant.py --list /path/to/be_gp.big
+python3 -B tools/animation/ant/inspect_ant.py --native --decode /path/to/game.iso
+```
+
+The optional reference test uses the complete US Fight Night Champion PS3 build BLUS30608, supplied as a local image or its gameplay archive. It needs macOS, Clang and the standard SDK. It runs outside the quick suite.
+
+```sh
+FNC_BLUS30608=/path/to/game.iso python3 -B -m unittest discover -s tools/animation/ant
+```
+
+## What is checked
+
+- [Source](source.py) reads Joliet directory entries for `PS3_GAME/USRDIR/databigs/ps3/be_gp.big`, an EB version 3 directory and the version 2 chunkzip blocks. A standalone CBA can already be expanded. Each bank is processed in memory.
+- [Stream](stream.py) uses the big-endian `ANTSTM3b` envelope, `ANTREF2b` field descriptors and `ANTDAT4b` records. The schema gives field offsets and array types. Embedded object bodies are relative to the embedded header. Array addresses refer to the enclosing data chunk. Unknown layouts are outside the verified scope.
+- [Inventory](inspect_ant.py) checks clip references, track endpoints, hierarchy and channel lengths, contacts, transitions, layer counts, synchronization markers and masks. Cross-bank clip and sync targets are reported separately. An isolated bank can legitimately lack its rig or the clips behind a proxy.
+- With `--native`, [the local harness](native.py) compiles [the shared flow evaluator](../../../plugins/locomotion/client/Flow.m) into a temporary library. It projects the ordered transitions, destination conditions and branch windows into independent Boolean inputs. It compares native selection against an independent traversal using sets. It exhausts the relevant combinations for each source state through 17 inputs, including the complete locomotion graph, and samples larger graphs. It checks sync tracks in both directions, including duplicate markers, and applies both layer operations to synthetic values with each real mask.
+- With `--decode`, [the validator](validate.py) makes a second pass. It resolves slot layouts and channel indices across banks. It checks the [VBR and VBR2](vbr.py) and [DCT](dct.py) coefficient streams in eight-key windows, finite values and rotation lengths before normalization. The single observed raw layout contains one rotation, two vectors and one scalar, padded to 16 floats per key. Its target is a procedural camera.
+- A `BoneSeqMarkersTag` contains sparse event samples. The validator follows the actor to its body track and compares decoded pelvis motion to the hip markers. It accounts for sequence bounds, scale, trim, relative trajectory yaw and sequence translation. Position errors are in original source coordinates. Repeated records in different banks count separately.
+
+## Scope of the comparison
+
+The [Harbor controller](../../../plugins/locomotion/client/Controller.m) uses original transitions, masks and procedural pose generation. The private checks exercise the shared routing, synchronization and scalar blending rules. They do not execute EA gameplay code. Signal production, branch-window scheduling, clip authoring, full actor layering, IK targets and every source joint have not been independently reproduced. The pose comparison covers the hips of tagged body sequences. A unit quaternion alone cannot prove that a joint is bound correctly.
+
+The reference test requires the measured build's bank, clip, route, mask, block and comparison counts. It also checks that all requested targets resolve and that the worst hip discrepancy stays below 2° and 0.025 source units. Those are regression limits for this dataset.
+
+## Technical references
+
+[EA's MMA engineering diary](https://mcvuk.com/development-news/ea-diaries-how-we-built-mma/) describes the controller, layering and contact workflow. The [PS3 marker reader](https://github.com/zeljkovranjes/humanoid-retargeter/blob/main/Code/HumanoidRetargeter/Core/Formats/Ant/AntStream.cs) helped identify which data warranted a separate marker check. [Football Tackle Lab's format notes](https://github.com/rblaurent/football-tackle-lab/blob/main/docs/FORMATS.md) and the [FIFA 17 VBR](https://github.com/sadistaaa14-sketch/Frosty-Toolsuite-FIFA-17-edition/blob/8a9868a5649aa5b296b1c6e66c7c583469d7a017/FrostyAnimationEditor/Core/Anim/VbrClip.cs) and [DCT](https://github.com/sadistaaa14-sketch/Frosty-Toolsuite-FIFA-17-edition/blob/8a9868a5649aa5b296b1c6e66c7c583469d7a017/FrostyAnimationEditor/Core/Anim/DctClip.cs) readers informed the coefficient interpretation and transform mathematics. The Python readers use the observed PS3 layouts, including the two-byte VBR block header, centered ranges and overlapping final windows. No external decoder, SDK or game package is installed or bundled.
