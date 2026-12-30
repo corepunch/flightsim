@@ -36,7 +36,7 @@ typedef struct {
 } CarFinish;
 static const CarFinish CarFinishPaint = {.062f, .32f, 1.14f, .22f, .64f},
                        CarFinishTrim = {0.05f, 0, 1.5f, 0.15f, 0.4f}, CarFinishDecal = {0.07f, 0, 1, 0, 0},
-                       CarFinishGlass = {0.28f, .35f, .38f, .15f, .78f}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0};
+                       CarFinishGlass = {.095f, .68f, .68f, .055f, .34f}, CarFinishChrome = {0.55f, 1, 1.5f, 0, 0};
 // The studio probe is an eight-bit image whose light panels stop at white, so it is raised to
 // sit with the studios' key lights.
 static const CGFloat CarFinishStudioGain = 2.2;
@@ -466,7 +466,7 @@ static SCNGeometrySource *OcclusionUV(NSString *path, NSUInteger count) {
     SCNMaterial *m = [SCNMaterial material];
     m.lightingModelName = SCNLightingModelPhysicallyBased;
     m.diffuse.contents =
-        [self color:simd_mix((simd_float3){0.32, 0.46, 0.64}, light, (simd_float3){0.09, 0.09, 0.09})];
+        [self color:simd_mix((simd_float3){0.18, 0.29, 0.43}, light, (simd_float3){0.09, 0.09, 0.09})];
     m.multiply.contents = ProceduralTextures.canopy;
     m.multiply.mipFilter = SCNFilterModeLinear;
     m.metalness.contents = @0.25;
