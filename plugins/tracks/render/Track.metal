@@ -1,9 +1,10 @@
 #include <metal_stdlib>
-#include "../../mesh/shaders/MeshShadow.metal"
 using namespace metal;
 
 struct Frame {
-    float4x4 view, light;
+    float4x4 view;
+    float4 shadowProjection;
+    float2 shadowRange;
     float4 projection, sun, radiance, atmosphere, horizon;
     float4 lamps[24];
 };
@@ -64,9 +65,21 @@ float wetness(Asphalt road, float rain, half shelter) {
     float exposure=rain*(1-float(shelter));
     return road.water*exposure;
 }
-vertex float4 trackShadow(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
+// Closed directional volumes use the same reverse-Z projection as the road.
+// The low index bit selects the extruded endpoint of the stored position.
+float4 shadowClip(float3 world, constant Frame &f) {
+    float3 p=(f.view*float4(world,1)).xyz;
+    return float4(p.xy*f.shadowProjection.xy-p.z*f.shadowProjection.zw,p.z*f.projection.z+f.projection.w,-p.z);
+}
+vertex float4 trackVolume(uint id [[vertex_id]], device const packed_float3 *points [[buffer(0)]],
                           constant Frame &f [[buffer(1)]]) {
-    return f.light * float4(float3(v[id].p),1);
+    float3 p=points[id>>1];
+    if (id&1) p-=f.sun.xyz*f.shadowRange.x;
+    return shadowClip(p,f);
+}
+vertex float4 trackReceiver(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
+                            constant Frame &f [[buffer(1)]]) {
+    return shadowClip(float3(v[id].p),f);
 }
 vertex Surface trackSurface(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
                             constant Frame &f [[buffer(1)]]) {
@@ -217,38 +230,39 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
 }
 // Restore the soft edge of hot lamps and signs after the scene-managed HDR
 // pass is replaced. Share the half-resolution reflection target and upsample.
-fragment half4 trackHighlights(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
-                               texture2d<half> color [[texture(0)]], depth2d<float> depths [[texture(2)]],
-                               depth2d<float> shadow [[texture(3)]]) {
+struct Highlights {
+    half4 color [[color(0)]];
+    float depth [[depth(any)]];
+};
+fragment Highlights trackHighlights(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
+                               texture2d<half> color [[texture(0)]], depth2d<float> depths [[texture(2)]]) {
     float2 step=1.6f/float2(color.get_width(),color.get_height());
     half3 bright=0;
     for (int j=-1;j<=1;j+=2) for (int i=-1;i<=1;i+=2) {
         half3 c=color.sample(screen,in.uv+float2(i,j)*step).rgb;
         bright+=c*smoothstep(.69h,.98h,max(max(c.x,c.y),c.z));
     }
-    // Resolve the shared sun map once for road and racers. The alpha channel
-    // stores occlusion so the final blend attenuates only the underlying colour.
-    float z=distanceAt(in.uv,depths,f.projection);
-    float occlusion=0;
-    if (z<135) {
-        float2 xy=(in.uv-.5f)*float2(2,-2)*z/f.projection.xy;
-        float3 world=(float4(float3(xy,-z)-f.view[3].xyz,0)*f.view).xyz;
-        float3 light=(f.light*float4(world,1)).xyz;
-        float2 tc=light.xy*float2(.5f,-.5f)+.5f;
-        constexpr sampler cmp(filter::linear, address::clamp_to_edge, compare_func::less_equal);
-        float visibility=shadow.sample_compare(cmp,tc,light.z-.00015f);
-        float edge=max(abs(light.x),abs(light.y));
-        half3 hot=color.sample(screen,in.uv).rgb;
-        float luminous=smoothstep(.33f,.92f,float(max(hot.r,max(hot.g,hot.b))));
-        occlusion=.55f*(1-luminous)*(1-visibility)*(1-smoothstep(.86f,1.f,edge));
-    }
+    uint2 pixel=min(uint2(in.position.xy)*2+1,uint2(color.get_width(),color.get_height())-1);
+    float depth=depths.read(pixel);
+    float z=f.projection.w/(depth+f.projection.z);
     // Resolve rain haze once against the final depth, including cars and the
     // skyline. Keep the chase camera and nearby road outside the mist.
     float haze=max(0.f,z-18.f)*.0085f;
     half mist=half(f.atmosphere.z*.73f*haze*haze/(1+haze*haze));
     half3 air=weatherSky(half3(f.horizon.rgb),1)*.84h+half3(.048h,.062h,.08h);
     half3 light=mix(bright*.042h,air,mist);
-    return half4(light,mix(half(occlusion),1.h,mist));
+    return {half4(light,mist),depth};
+}
+
+// The stencil test selects the union of car and course shadows once.
+// Blend occlusion into the free alpha channel without obscuring emissive lamps.
+fragment half4 trackShadeShadow(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
+                                texture2d<half> color [[texture(0)]], depth2d<float> depths [[texture(2)]]) {
+    float z=distanceAt(in.uv,depths,f.projection);
+    half3 hot=color.sample(screen,in.uv).rgb;
+    half luminous=smoothstep(.33h,.92h,max(hot.r,max(hot.g,hot.b)));
+    half fade=half(1-smoothstep(.72f*f.shadowRange.y,f.shadowRange.y,z));
+    return half4(0,0,0,.55h*(1-luminous)*fade);
 }
 fragment half4 trackComposite(Screen in [[stage_in]], texture2d<half> reflections [[texture(0)]]) {
     float2 d=1.f/float2(reflections.get_width(),reflections.get_height());

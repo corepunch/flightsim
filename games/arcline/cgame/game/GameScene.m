@@ -413,6 +413,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         [CarMesh setReflections:reflections gain:theme.environment on:car.node];
         [_scene.rootNode addChildNode:car.node];
         [car installIn:_scene.physicsWorld];
+        if (_course) [_course registerHull:car.shadowHull node:car.node];
         if (_remote[i].boolValue) [car setRemote];
     }
     self.player.node.physicsBody.contactTestBitMask = PhysicsCategoryCar | PhysicsCategoryTrack;

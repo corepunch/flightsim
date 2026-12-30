@@ -5,7 +5,7 @@
 #import "../../../../plugins/procedural/Procedural.h"
 
 NS_ASSUME_NONNULL_BEGIN
-@class TrackPath, MeshBuilder, TextureSet;
+@class TrackPath, MeshBuilder, MeshShadowHull, TextureSet;
 
 // MARK: - Car Textures
 
@@ -315,12 +315,22 @@ typedef struct {
 
 // MARK: - GarageMesh
 // Builds procedural garage cars and individual part previews.
+typedef struct {
+    float z, bottom, top, floorWidth, roofWidth;
+} CarShadowSection;
+
+typedef struct {
+    CarShadowSection body[6], cabin[4], wings[2][3];
+    NSUInteger wingCount;
+} CarShadowProfile;
+
 @interface GarageMesh : NSObject
 + (CarModel *)build:(GarageBuild *)build
                glow:(simd_float3)glow
            markings:(nullable CarMeshMarkings *)markings
              livery:(const CarLivery *_Nullable)livery;
 + (SCNNode *)preview:(CarPart)part;
++ (CarShadowProfile)shadowProfileForBuild:(GarageBuild *)build model:(CarModel *)model;
 @end
 
 // MARK: - Car
@@ -328,6 +338,7 @@ typedef struct {
 @interface Car : NSObject
 @property(nonatomic, readonly) CarDesign *design;
 @property(nonatomic, readonly) SCNNode *node;
+@property(nonatomic, readonly) MeshShadowHull *shadowHull;
 @property(nonatomic, readonly) float s, progress, d, speed, heading, yaw, lateralSpeed, yawRate, upright,
     boost, landingSpeed, lockedWheelSkid;
 @property(nonatomic, readonly) simd_float3 worldPosition, worldForward;

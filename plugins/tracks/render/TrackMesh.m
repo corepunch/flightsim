@@ -146,7 +146,8 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     [root childNodeWithName:@"trackMesh" recursively:NO].physicsBody = [self collisionBodyForPath:path category:category collidesWith:mask];
     return root;
 }
-+ (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover {
++ (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover
+                 shadowEnds:(nullable NSMutableData *)shadowEnds {
     InitProfile();
     NSData *sectionData = TrackSectionsPlan(path);
     const TrackSection *sections = sectionData.bytes;
@@ -270,6 +271,12 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                     }
                 }
         }
+        // A section has its own end rows, so no triangle straddles a range.
+        // Keep four sections together for shadow culling (about 64 metres).
+        if (shadowEnds && ((si + 1) % 4 == 0 || si + 1 == path.sectionCount)) {
+            uint32_t end = (uint32_t)(mesh.positions.length / sizeof(simd_float3));
+            [shadowEnds appendBytes:&end length:sizeof(end)];
+        }
     }
     return mesh;
 }
@@ -302,7 +309,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
     }
 }
 + (SCNNode *)sceneryNodeForPath:(TrackPath *)path {
-    MeshBuilder *mesh = [self courseMesh:path shelteredRows:nil];
+    MeshBuilder *mesh = [self courseMesh:path shelteredRows:nil shadowEnds:nil];
     TrackTheme theme = path.definition.theme;
     NSMutableArray<SCNMaterial *> *materials = [NSMutableArray arrayWithCapacity:CourseSlotCount];
     static NSString *const names[] = {@"hull", @"belly", @"tunnel-wall", @"tunnel-light", @"apron-boost"};

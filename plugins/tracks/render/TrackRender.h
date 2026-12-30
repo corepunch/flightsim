@@ -8,7 +8,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class MeshBuilder;
+@class MeshBuilder, MeshShadowHull;
 
 // MARK: - Track World
 
@@ -33,7 +33,8 @@ enum {
 // Builds track geometry, collision shapes and materials.
 @interface TrackMeshBuilder : NSObject
 // Optional output contains the first vertex index (uint32_t) of each covered deck pair.
-+ (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover;
++ (MeshBuilder *)courseMesh:(TrackPath *)path shelteredRows:(nullable NSMutableData *)rowsUnderCover
+                 shadowEnds:(nullable NSMutableData *)shadowEnds;
 + (nullable TextureSet *)courseTexture:(NSUInteger)slot path:(TrackPath *)path;
 + (SCNNode *)buildTrackNodePath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
 + (SCNNode *)collisionNodeForPath:(TrackPath *)path category:(NSUInteger)category collidesWith:(NSUInteger)mask;
@@ -64,9 +65,24 @@ extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 + (SCNNode *)buildPath:(TrackPath *)path;
 @end
 
+// MARK: - Stencil shadows
+// The same half-size depth and stencil attachments serve the circuit and cars.
+enum { TrackShadowReach = 135, TrackShadowExtrusion = 200 };
+static const MTLPixelFormat TrackShadowFormat = MTLPixelFormatDepth32Float_Stencil8;
+@interface TrackVolumes : NSObject
+- (nullable instancetype)initWithLibrary:(id<MTLLibrary>)library sun:(simd_float3)sun
+                                    mesh:(MeshBuilder *)mesh ends:(NSData *)ends;
+- (void)registerHull:(MeshShadowHull *)hull node:(SCNNode *)node;
+- (BOOL)prepare:(MTLRenderPassDescriptor *)pass;
+- (void)markDeck:(id<MTLRenderCommandEncoder>)encoder;
+- (void)encode:(id<MTLRenderCommandEncoder>)encoder commands:(id<MTLCommandBuffer>)commands
+           eye:(simd_float3)eye;
+@end
+
 // MARK: - Metal course
 // The native course and its resolve share depth with the scene-managed racers.
 @protocol TrackCourseRenderer <WorldRenderer>
+- (void)registerHull:(MeshShadowHull *)hull node:(SCNNode *)node;
 - (void)beginRaceWithRain:(float)intensity;
 - (void)advanceRain:(float)dt track:(TrackPath *)track sections:(const TrackSection *)sections distance:(float)s;
 @end
