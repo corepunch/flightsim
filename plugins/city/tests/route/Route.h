@@ -170,7 +170,9 @@ typedef id<MTLBuffer> (^RCShadowAllocate)(NSUInteger);
 typedef void (^RCVolumeUpload)(RCShadowBatch *batch);
 
 // MARK: - Procedural items
+@class RCMetalMaterials;
 @interface RCPlanGeometry : NSObject
+- (BOOL)canDeferWithMaterials:(RCMetalMaterials *)materials;
 - (instancetype)initWithDirectory:(NSString *)directory map:(NSString *)map world:(const RCPWorld *)world;
 // Returns the number of balcony slabs in the selected building LOD.
 - (uint32_t)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
@@ -288,6 +290,20 @@ _Static_assert(sizeof(RCPMaterialHeader)==16 && sizeof(RCPTexture)==24 && sizeof
                sizeof(RCPSampler)==4 && sizeof(RCPMaterial)==10 && sizeof(RCUniforms)==304,"Metal table ABI");
 
 #ifdef RC_DIRECT
+// Unused plan slots have no material. A displaced or unknown generated
+// surface needs its geometry before testing visibility against its bounds.
+static inline BOOL RCPlanPaletteCanDefer(NSData *slots,const RCPMaterial *materials,NSUInteger count) {
+    NSUInteger length=slots.length;
+    if (!length || length%sizeof(uint32_t)) return NO;
+    const uint8_t *bytes=slots.bytes;
+    for (NSUInteger i=0;i<length;i+=sizeof(uint32_t)) {
+        uint32_t slot;
+        memcpy(&slot,bytes+i,sizeof(slot));
+        if (slot!=UINT32_MAX && (slot>=count || (materials[slot].flags&RCPDisplaced))) return NO;
+    }
+    return YES;
+}
+
 typedef struct {
     __unsafe_unretained id<MTLRenderPipelineState> pipeline,cutout;
     __unsafe_unretained id<MTLSamplerState> sampler;
@@ -300,7 +316,7 @@ typedef struct {
 @property(nonatomic,readonly) NSUInteger uniformStride;
 - (instancetype)initWithDevice:(id<MTLDevice>)device directory:(NSString *)directory volumes:(BOOL)volumes;
 - (RCPMaterial)material:(uint32_t)materialID;
-- (BOOL)hasDisplacement;
+- (BOOL)canDeferPalette:(NSData *)slots;
 - (void)beginFrameProfile;
 - (double)uploadMS;
 - (simd_float2)uvPerTexel:(uint32_t)materialID;

@@ -376,9 +376,11 @@ Texture demand still tracks hidden surfaces to preserve mip history.
 The default `stream` mode also defers missing procedural meshes that
 only the camera could need. Blockers and shadow casters are built first.
 A surviving mesh is ready in the same frame. Already resident meshes
-follow the original retirement rules. Any vertex displacement in the pack
-disables deferral. In this mode the submission time includes deferred
-generation. Skipping a hidden instance can lower a shared map's base
+follow the original retirement rules. A displaced material in the street,
+housing or balcony palettes disables deferral. Displacement on an independently
+loaded model affects only that model's visibility test. In this mode the
+submission time includes deferred generation.
+Skipping a hidden instance can lower a shared map's base
 resolution. The audit requires identical color output and submissions
 between `buildings` and `stream` and lists the changed mip binding count.
 

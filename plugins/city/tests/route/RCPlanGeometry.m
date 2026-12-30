@@ -133,6 +133,11 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
     return self;
 }
 
+- (BOOL)canDeferWithMaterials:(RCMetalMaterials *)materials {
+    return [materials canDeferPalette:_streets] && [materials canDeferPalette:_housing] &&
+           [materials canDeferPalette:_balconies];
+}
+
 - (uint32_t)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
           timing:(RCJobTiming *)timing volume:(RCVolumeUpload)volume allocate:(void *(^)(NSUInteger size))allocate {
     NSError *error=nil;

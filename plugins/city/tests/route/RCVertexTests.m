@@ -121,7 +121,19 @@ static void CheckRanges(void) {
     Check(RCVisibleRanges(edge,&cursor)==UINT16_MAX && !cursor,@"Missing visibility must keep all triangles");
 }
 
+static void CheckPlanPalettes(void) {
+    RCPMaterial materials[3]={{.flags=RCPWritesDepth},{.flags=RCPDisplaced},{.flags=RCPBlend}};
+    uint32_t ids[]={0,UINT32_MAX,2};
+    Check(RCPlanPaletteCanDefer([NSData dataWithBytes:ids length:sizeof(ids)],materials,3),@"A separate model must not disable plan deferral");
+    ids[2]=1;
+    Check(!RCPlanPaletteCanDefer([NSData dataWithBytes:ids length:sizeof(ids)],materials,3),@"A displaced plan part needs full generation");
+    ids[2]=3;
+    Check(!RCPlanPaletteCanDefer([NSData dataWithBytes:ids length:sizeof(ids)],materials,3),@"Out-of-range material ID");
+    Check(!RCPlanPaletteCanDefer([NSData dataWithBytes:ids length:3],materials,3),@"Partial plan slot");
+}
+
 int main(void) {@autoreleasepool {
+    CheckPlanPalettes();
     CheckRanges();
     NSMutableData *wideFloat=FloatColors(8,2);
     CheckCase(@"wide float",8,wideFloat,Channel(wideFloat.bytes,16,4,4,YES),YES,YES,16,2);
