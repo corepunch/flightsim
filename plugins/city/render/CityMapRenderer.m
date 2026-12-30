@@ -514,6 +514,11 @@ static SCNNode *LCLandmarkNode(LCMesh *near,LCMesh *far,NSArray<SCNMaterial *> *
             model=[_streetProps geometryNamed:name];
         }
         SCNNode *node = [SCNNode nodeWithGeometry:model];
+#ifdef RC_COOK
+        // Preserve the source role before the route pack interns and shares geometry.
+        if (kind==LCFixtureLamp || kind==LCFixturePierLight) node.name=@"CityMap:lamp";
+        else if (!tree) node.name=@"CityMap:street-prop";
+#endif
         node.simdPosition = fixture.position;
         node.eulerAngles = SCNVector3Make(0,fixture.yaw,0);
         float s = fixture.scale;

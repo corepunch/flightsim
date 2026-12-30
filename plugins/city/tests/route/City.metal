@@ -22,6 +22,7 @@ struct Raster {
     // @varyings
 };
 struct Surface {
+    float4 reflective;
     float4 ambient,diffuse,multiply,emission;
     float3 position,normal,view;
     float2 diffuseTexcoord;
@@ -89,7 +90,15 @@ static float sunVisibility(float3 p,depth2d<float> depth,float opacity) {
     return mix(1.f,visible*.125f,opacity);
 }
 
-fragment float4 cityPixel(Raster in [[stage_in]], bool front [[front_facing]],
+#ifdef RC_VOLUMES
+// The tile holds both lighting results until the depth-fail stencil chooses
+// one. Apply fog, emission and each material's own response to both.
+struct CityPixel { float4 lit [[color(0)]], shaded [[color(1)]]; };
+#else
+typedef float4 CityPixel;
+#endif
+
+fragment CityPixel cityPixel(Raster in [[stage_in]], bool front [[front_facing]],
     constant Frame& scn_frame [[buffer(1)]], constant Material& mat [[buffer(2)]],
     texture2d<float> albedo [[texture(0)]], depth2d<float> shadow [[texture(1)]],
     sampler diffuseSampler [[sampler(0)]] /* @maps */) {
@@ -107,7 +116,15 @@ fragment float4 cityPixel(Raster in [[stage_in]], bool front [[front_facing]],
     {
         // @surface
     }
+#ifdef RC_VOLUMES
+    CityPixel result;
+    float3 p=in.shadowPosition;
+    bool covered=all(abs(p.xy)<=1.f) && p.z>0 && p.z<1;
+    for (int side=0;side<2;side++) {
+    float shade=side && covered ? 1.f-scn_frame.fog.w : 1.f;
+#else
     float shade=sunVisibility(in.shadowPosition,shadow,scn_frame.fog.w);
+#endif
     Contribution _lightingContribution={float3(0)};
     for (int k=0;k<2;k++) {
         Light _light;
@@ -128,5 +145,12 @@ fragment float4 cityPixel(Raster in [[stage_in]], bool front [[front_facing]],
     float haze=pow(saturate((length(in.viewPosition)-scn_frame.fog.x)/
                              (scn_frame.fog.y-scn_frame.fog.x)),scn_frame.fog.z);
     _output.color.rgb=mix(_output.color.rgb,scn_frame.fogColor.rgb*_output.color.a,haze);
+#ifdef RC_VOLUMES
+    if (side) result.shaded=_output.color;
+    else result.lit=_output.color;
+    }
+    return result;
+#else
     return _output.color;
+#endif
 }

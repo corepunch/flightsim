@@ -61,6 +61,174 @@ Use `texture_run=/path/to/run` to save a reference. On a subsequent
 `textures` run pass `baseline=/path/to/run` with a separate output directory.
 Any differing frame fails the check. The timed runs do no image readback.
 
+## Building shadows on Apple GPUs
+
+Run the two Metal variants on the same daylight route. The environment
+switch limits casters to buildings in both runs. Leave it unset for the
+usual city, including other casters. Capture separately from timing.
+
+```sh
+make -j3 -f plugins/city/tests/route/Makefile building-shadows
+for mode in map volume; do
+    out=build/CityRoute/ShadowReview/$mode
+    mkdir -p "$out"
+    for pass in capture memory; do
+        CITY_BUILDING_SHADOWS=$mode build/CityRoute/native \
+            games/harbor-district/data/maps/smena "$out" --$pass > "$out/$pass.txt"
+    done
+done
+```
+
+`map` draws the regular building meshes into the 1536² sun map. `volume`
+extrudes the surveyed footprint and indexed balcony slabs towards a shared
+point at infinity. Depth-fail stencil selects between two lighting results
+in tile memory. Both use the same light bounds. The simplified walls cover
+window recesses and omit trim. Transparent surfaces share the opaque
+receiver's stencil. This measures the combined geometry and technique change.
+
+Use `gpu_ms` from the 120 positive frame numbers in the memory log. It
+includes visibility. Compare the process high-water mark, live malloc and
+Metal allocations separately. The `shadow` field counts map allocation or
+resident volume payload plus any backed auxiliary targets. For volumes,
+`shadow_draws` counts caster submissions before one full-screen resolve,
+and `balcony_slabs` counts submitted slabs. The six BGRA captures use
+the same poses and dimensions as the standard route.
+
+The [silhouette builder](RCShadow.m) follows the mesh and light interaction
+split in [Doom 3](https://github.com/id-Software/DOOM-3/blob/master/neo/renderer/tr_turboshadow.cpp).
+Position-only edges know both incident faces. An interaction compares their
+facing in model space, emits just the silhouette sides and appends the lit
+cap in a separate index range. For a directional sun the far cap collapses
+to one homogeneous point. Depth clamp and both index ranges keep the
+depth-fail count valid when the camera enters the volume. The pack fixes
+one sun direction. Rebuild the interactions when changing the light.
+
+Run `make -f plugins/city/tests/route/Makefile shadow-tests` without a GPU
+to check opposing edges on the emitted volumes, including an open sheet,
+a roof with a T-junction and all surveyed Smena building plans.
+
+### Parked cars
+
+The optional street fixture uses the same four Harbor panel sedans, contact
+shade and building volumes on both sides. Only the body volumes change. The
+closed 24-vertex, 44-triangle proxy follows the hood, cabin and trunk. Wheels
+and open doors are outside this stationary test. At load time each pose and
+sun direction produce a closed cap and silhouette fan. The test verifies
+opposing edge pairs on the body and the resulting shadow before upload.
+One immutable indexed buffer covers all four parked cars in this block.
+
+```sh
+make -j3 -f plugins/city/tests/route/Makefile build/CityRoute/cook build/CityRoute/native
+out=build/CityRoute/ShadowReview/Cars
+map=games/harbor-district/data/maps/smena
+for view in 1639 1718; do
+    hour=16.65
+    if [ "$view" = 1718 ]; then hour=17.3; fi
+    dir=$out/pack-$view
+    CITY_PARKED_CARS=$view HARBOR_FIXED_HOUR=$hour HARBOR_FIXED_WEATHER=clear \
+        CITY_VIEW_METRES=525 build/CityRoute/cook "$map" "$dir"
+    zsh plugins/city/tests/route/build-library.sh "$dir/CityLibrary.metal" "$dir/Volumes.metallib" -DRC_VOLUMES=1
+    for mode in pairs off on; do
+        CITY_ROUTE_PACK=$dir CITY_BUILDING_SHADOWS=volume build/CityRoute/native \
+            "$map" "$out/frames-$view" --cars "$view" "$mode" > "$out/$view-$mode.txt"
+    done
+done
+```
+
+`pairs` writes view index, frame index, caster state and full GPU milliseconds.
+Each view gets 12 warmup frames and 16 blocks of eight timed frames in
+off/on/on/off then on/off/off/on order. Two extra frames produce BGRA files
+with even numbers for off and odd for on. The 16:39 order is street, crossing,
+avenue, facade, car and overhead. At 17:18 it is street, facade, avenue and
+overhead. Use the separate `off` and `on` runs for memory. Both exclude
+readback, and only `on` allocates the extra geometry.
+
+### Street furniture
+
+Use the parked-car recipe with `out=build/CityRoute/ShadowReview/Props`
+and replace `--cars` with `--props`. Both sides now include the sedan,
+building and balcony shadows. Three additional 16:39 views follow the
+original six and show sunlit lamps in the next block. Standard error lists
+casters, lamps, instanced draws, submitted triangles and resident bytes per
+view. The measured toggle controls sun shadows for individually placed
+street models, including lamps, planters, bins and bike racks. Foliage and
+procedurally merged furniture are outside this test. The lamps do not
+illuminate the scene.
+
+The cook tags the source roles. The direct renderer uses a fixed distant
+mesh when available and welds coincident positions across shading seams.
+Open boundaries of lit triangles also emit sides. Identical meshes with
+the same linear transform reuse a single sun interaction across translations.
+Offscreen casters survive if their shadows can reach the view. The lowest
+visible receiver bounds the sweep for culling and the per-interaction
+scissor rectangle. The stencil geometry still reaches infinity. Unused
+interactions retire when their last instance leaves the view.
+
+### Walking character
+
+The optional fixture requires the pinned owner-local Harbor character pack.
+Keep its cooked files and captures local. From the repository root, build
+`build/CityRoute/cook` and `build/CityRoute/native` as for parked cars.
+
+```sh
+out=build/CityRoute/ShadowReview/Walk
+dir=$out/pack
+map=games/harbor-district/data/maps/smena
+CITY_WALKER=1 CITY_PARKED_CARS=1639 HARBOR_FIXED_HOUR=16.65 HARBOR_FIXED_WEATHER=clear \
+    CITY_VIEW_METRES=525 build/CityRoute/cook "$map" "$dir"
+zsh plugins/city/tests/route/build-library.sh "$dir/CityLibrary.metal" "$dir/Volumes.metallib" -DRC_VOLUMES=1
+for mode in pairs off on capture; do
+    CITY_ROUTE_PACK=$dir CITY_BUILDING_SHADOWS=volume build/CityRoute/native \
+        "$map" "$out/frames" --walk "$mode" > "$out/$mode.txt"
+done
+```
+
+The pedestrian walks four authored cycles in 148 frames at 30 fps. The
+tracking camera changes at frame 74. Both sides include the visible skin
+and all street shadows. The same joint matrices drive CPU skinning and
+the [closed proxy](RCWalkerProxy.m). Its adjacency is fixed. Each pose
+updates the silhouette and caps in one bounded buffer, reused only after
+the previous command completes. Count the pedestrian with depth-fail
+stencil against opaque streets first. Where the visible skin wins depth,
+clear that count to avoid self-shadowing from the proxy. The other
+volumes then shade the skin and street together.
+
+`pairs` writes pose, repetition, caster state, total GPU ms including
+visibility, CPU ms building the shadow, submitted triangles and buffer
+capacity in bytes. Use the median of the 148 paired differences between
+the eight on and eight off samples per pose. `off` and `on` are separate
+memory runs without readback. `capture` checks closure at every pose and
+saves BGRA pairs (even off, odd on). `samples` checks four frames only.
+
+### Crowd shadows
+
+Use the walking recipe with `out=build/CityRoute/ShadowReview/Crowd` and
+`CITY_WALKER=crowd`. Cook once. Replace the native loop with these runs.
+
+```sh
+for n in 1 12 24; do
+    for mode in pairs off on; do
+        CITY_ROUTE_PACK=$dir CITY_BUILDING_SHADOWS=volume build/CityRoute/native \
+            "$map" "$out/frames" --crowd "$n" "$mode" > "$out/$n-$mode.txt"
+    done
+done
+CITY_ROUTE_PACK=$dir CITY_BUILDING_SHADOWS=volume build/CityRoute/native \
+    "$map" "$out/frames" --crowd 24 capture
+```
+
+Each count uses the same two fixed cameras and the first N actors on
+the same crossing. The pack holds eight appearances and two walking clips.
+Opposing groups have individual speeds and starting phases. Playback
+uses the distance travelled and the clip's authored stride. Repeated
+appearances share skin inputs, index buffers and materials. Each actor
+needs its own posed vertex stream.
+
+All pedestrian silhouettes and caps use one indexed depth-fail draw.
+The proxy topology is reused per rig and the batch keeps its scratch
+capacity across frames. Opaque pedestrians clear the group's stencil
+count. They receive shadows from the environment, with self-shadowing
+and shadows between pedestrians excluded from this measurement.
+
 ## Visibility, walls and roads
 
 The native renderer defaults to `CITY_OCCLUSION=stream`. Select `off` for

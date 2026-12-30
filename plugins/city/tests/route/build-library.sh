@@ -15,7 +15,7 @@ fi
 mkdir -p "${output:h}"
 scratch=$(mktemp -d "${output:h}/.CityShaders.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-xcrun --sdk macosx metal -fmodules-cache-path="$scratch/Modules" -std=metal3.0 -c "$source" -o "$scratch/CityShaders.air"
+xcrun --sdk macosx metal -fmodules-cache-path="$scratch/Modules" -std=metal3.0 "${@:3}" -c "$source" -o "$scratch/CityShaders.air"
 xcrun --sdk macosx metal -fmodules-cache-path="$scratch/Modules" -std=metal3.0 -c plugins/sky/shaders/HorizonTileSky.metal -o "$scratch/HorizonTileSky.air"
 xcrun --sdk macosx metallib "$scratch/CityShaders.air" "$scratch/HorizonTileSky.air" -o "$scratch/CityShaders.metallib"
 mv -f -- "$scratch/CityShaders.metallib" "$output"

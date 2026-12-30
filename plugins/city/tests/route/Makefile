@@ -5,15 +5,16 @@ review := CityGameReference
 include games/harbor-district/tests/Checks.mk
 rc := plugins/city/tests/route
 rcout := build/CityRoute
-author := $(call objects,$(addprefix $(rc)/,RCCook.m RCCookWorld.m RCPackGeometry.m RCVertex.m RCWeld.m RCCookMaterials.m RCTextures.m RCPrograms.m RCShader.m))
-author += $(rcout)/cook-city.o
+author := $(call objects,$(addprefix $(rc)/,RCCook.m RCParked.m RCCookWorld.m RCPackGeometry.m RCVertex.m RCWeld.m RCCookMaterials.m RCTextures.m RCPrograms.m RCShader.m))
+author += $(rcout)/cook-city.o $(call objects,$(rc)/RCWalkCook.m)
 hybrid := $(call objects,$(addprefix $(rc)/,RCRenderer.m RCStream.m RCTextures.m RCPrograms.m RCShader.m)) $(rcout)/hybrid-main.o
 reviewflags := -fobjc-arc -Wall -O2 -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion -MMD -MP
-direct := $(addprefix $(rcout)/direct/,RCDirectMain.o RCDirect.o RCPlanGeometry.o RCVertex.o RCMetalMaterials.o RCShader.o)
+direct := $(addprefix $(rcout)/direct/,RCDirectMain.o RCDirect.o RCShadow.o RCCarVolume.o RCWalker.o RCWalkerProxy.o RCPlanGeometry.o RCVertex.o RCMetalMaterials.o RCShader.o)
+direct += $(call objects,sources/skeletal/SkeletalCharacterMotion.m)
 plans := $(call objects,$(addprefix plugins/city/src/,TerrainPlan.m FootwayEdges.m RoadDetails.m)) $(build)/libLibertyBuildings.a
 shaders := $(addprefix $(rc)/,City.metal Cutout.metal Packed.metal) plugins/sky/shaders/HorizonTileSky.metal
 -include $(author:.o=.d) $(direct:.o=.d) $(hybrid:.o=.d)
-.PHONY: binaries views compare residency inventory pack inspect hybrid textures memory vertex-tests
+.PHONY: binaries views compare residency inventory pack inspect hybrid textures memory vertex-tests shadow-tests
 binaries: $(rcout)/native $(rcout)/game
 $(rcout)/game: $(review_dir)/review
 	@mkdir -p $(@D)
@@ -41,6 +42,11 @@ $(rcout)/Pack/City.metallib: $(rcout)/Pack/world.bin $(rc)/build-library.sh
 	@zsh $(rc)/build-library.sh $(@D)/CityLibrary.metal $@
 $(rcout)/Pack/world.bin: $(rcout)/cook $(shaders) $(addprefix games/harbor-district/data/maps/smena/,buildings.plan terrain.plan)
 	@HARBOR_FIXED_HOUR=12 HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525 $< games/harbor-district/data/maps/smena $(@D)
+# Optional second library uses tile-local sunlight selection, with no sun map.
+.PHONY: building-shadows
+building-shadows: $(rcout)/native pack $(rcout)/Pack/Volumes.metallib
+$(rcout)/Pack/Volumes.metallib: $(rcout)/Pack/world.bin $(rc)/build-library.sh
+	@zsh $(rc)/build-library.sh $(@D)/CityLibrary.metal $@ -DRC_VOLUMES=1
 views: binaries pack
 	@python3 $(rc)/compare.py --views-only
 compare: binaries pack
@@ -72,6 +78,12 @@ vertex-tests: $(rcout)/vertex-tests
 
 $(rcout)/vertex-tests: $(rc)/RCVertexTests.m $(rcout)/direct/RCVertex.o $(rc)/Route.h
 	@clang -DRC_DIRECT -fobjc-arc -Wall -O2 -framework Foundation -framework Metal $< $(rcout)/direct/RCVertex.o -o $@
+
+shadow-tests: $(rcout)/shadow-tests
+	@$<
+
+$(rcout)/shadow-tests: $(rc)/RCShadowTests.m $(rcout)/direct/RCShadow.o $(build)/libLibertyBuildings.a $(rc)/Route.h
+	@clang -DRC_DIRECT -fobjc-arc -Wall -O2 -Iplugins/buildings/src -framework Foundation -framework Metal $(filter %.m %.o %.a,$^) -o $@
 
 texture_run ?= $(rcout)/MemoryRun
 textures: $(rcout)/native pack

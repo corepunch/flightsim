@@ -84,7 +84,7 @@ static uint16_t InternStage(NSMutableArray *entries,id key) {
     NSRange rasterClose=RCShaderMarker(base,@"};",NSMaxRange(rasterStart));
     NSRange vertexStart=RCShaderMarker(base,@"#ifdef RC_DIRECT",NSMaxRange(rasterClose));
     NSRange helperStart=RCShaderMarker(base,@"static float sunVisibility",NSMaxRange(vertexStart));
-    NSRange pixelStart=RCShaderMarker(base,@"fragment float4 cityPixel",NSMaxRange(helperStart));
+    NSRange pixelStart=RCShaderMarker(base,@"fragment CityPixel cityPixel",NSMaxRange(helperStart));
     NSString *common=[base substringToIndex:rasterStart.location];
     NSString *rasterTemplate=[base substringWithRange:NSMakeRange(rasterStart.location,NSMaxRange(rasterClose)-rasterStart.location)];
     NSString *declarations=[base substringWithRange:NSMakeRange(NSMaxRange(rasterClose),vertexStart.location-NSMaxRange(rasterClose))];
