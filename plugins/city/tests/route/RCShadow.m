@@ -156,7 +156,7 @@ typedef struct { uint16_t xyz[3],source; } RCPosition;
 static int PositionOrder(const void *p,const void *q) { return memcmp(p,q,6); }
 
 + (instancetype)packed:(const RCPMeshHeader *)h bytes:(NSUInteger)bytes {
-    // Props use the existing far mesh even when the visible LOD switches.
+    // Weld shading seams in the selected render mesh without changing its surface.
     const RCPPart *parts=(const RCPPart *)(h+1);
     const uint8_t *rows=(const uint8_t *)(parts+h->partCount);
     NSUInteger n=h->vertices,base=(rows-(const uint8_t *)h+n*h->stride+3)&~(NSUInteger)3;

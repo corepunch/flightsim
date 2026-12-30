@@ -66,12 +66,10 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
     [batch add:[RCShadowMesh prism:plan.outline.bytes count:plan.outline.length/sizeof(simd_float2)
                             roof:plan.roof.bytes count:plan.roof.length/2 top:plan.top bottom:plan.bottom]
         transform:matrix_identity_float4x4];
-    uint32_t slabs=0;
     // LCBalcony emits LCLedgeAO's top, underside, front and two ends.
     // Read the indexed top quad, since the mesh may have welded vertices.
     const float *rows=balconies.vertices.bytes;
     for (LCMeshGroup *group in balconies.groups) {
-        Check(group.indices.length%(30*sizeof(uint32_t))==0,@"Unexpected balcony slab topology");
         const uint32_t *idx=group.indices.bytes;
         for (NSUInteger i=0;i<group.indices.length/4;i+=30) {
             const float *top=rows+8*idx[i],*under=rows+8*idx[i+6];
@@ -84,10 +82,9 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
             const uint16_t cap[]={0,1,2,0,2,3};
             [batch add:[RCShadowMesh prism:corners count:4 roof:cap count:6 top:top[1] bottom:under[1]]
                 transform:matrix_identity_float4x4];
-            slabs++;
         }
     }
-    upload(batch,slabs);
+    upload(batch);
 }
 
 // MARK: - Plan generation
@@ -136,7 +133,7 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
     return self;
 }
 
-- (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
+- (uint32_t)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
           timing:(RCJobTiming *)timing volume:(RCVolumeUpload)volume allocate:(void *(^)(NSUInteger size))allocate {
     NSError *error=nil;
     if (item->layer!=RCPBuilding) {
@@ -145,7 +142,7 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
         Check(mesh!=nil,error.localizedDescription ?: @"Missing terrain");
         if (timing) timing->built=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         Upload(mesh,_streets,NO,RCPVector(item->low),RCPVector(item->high),allocate);
-        return;
+        return 0;
     }
     NSArray *plans=[_decoded objectForKey:@(cell)];
     if (!plans) {
@@ -157,6 +154,11 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
     if (timing) timing->decoded=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     LCBuildingOutput *geometry=LCBuildingGenerateWithFacadeStyle(@[plans[item->building]],@[@(level)],nil,_garages,_facadeStyle);
     if (timing) timing->built=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    uint32_t slabs=0;
+    for (LCMeshGroup *group in geometry.balconies.groups) {
+        Check(group.indices.length%(30*sizeof(uint32_t))==0,@"Unexpected balcony slab topology");
+        slabs+=group.indices.length/(30*sizeof(uint32_t));
+    }
     if (volume) BuildingVolume(plans[item->building],geometry.balconies,_sun,volume);
     LCMesh *pieces[]={geometry.shell,geometry.upper,geometry.street,geometry.balconies};
     // All parts meeting along a facade edge need the same rounding grid.
@@ -171,5 +173,6 @@ static void BuildingVolume(LCRegionalBuilding *plan,LCMesh *balconies,simd_float
         }
     }
     for (int i=0;i<4;i++) Upload(pieces[i],i==3 ? _balconies : _housing,i==0,low,high,allocate);
+    return slabs;
 }
 @end

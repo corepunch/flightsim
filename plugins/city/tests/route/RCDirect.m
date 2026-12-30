@@ -22,7 +22,8 @@ typedef struct {
 // matching linear transforms of a model use the same light interaction.
 @interface RCPropInteraction : NSObject {
 @public
-    uint32_t mesh;
+    uint32_t mesh,model;
+    BOOL lamp;
     simd_float4x4 basis;
     RCSunVolume *volume;
     NSMutableData *origins;
@@ -158,6 +159,13 @@ static simd_float4x4 ModelTransform(const RCPItem *item) {
     return model;
 }
 
+// Choose once by camera depth, including for offscreen objects whose
+// shadows can reach a receiver. Both passes must agree at the LOD switch.
+static uint32_t ModelMesh(const RCPItem *item,simd_float3 eye,simd_float3 front) {
+    simd_float3 delta=RCPVector(item->transform[3])-eye;
+    return item->distance>0 && simd_dot(delta,front)>item->distance ? item->farMesh : item->mesh;
+}
+
 static void ModelBounds(const RCPMeshHeader *h,simd_float4x4 model,simd_float3 *center,simd_float3 *extent) {
     simd_float3 half=RCPVector(h->extent)*.5f;
     simd_float3 p=RCPVector(h->low)+half;
@@ -260,7 +268,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     NSMutableData *_probes;
     id<MTLBuffer> _visibility;
     double _probeMS;
-    BOOL _defer,_buildingsOnly,_volumes,_crowd;
+    BOOL _defer,_buildingsOnly,_volumes,_crowd,_combined;
     id<MTLRenderPipelineState> _volumePipeline,_resolvePipeline;
     id<MTLDepthStencilState> _countFaces,_inShadow,_clearOwnShadow;
     id<MTLTexture> _stencil,_shaded;
@@ -377,9 +385,12 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
 - (NSUInteger)parkedBytes { return _parked.bytes; }
 - (NSUInteger)parkedTriangles { return _parked.triangles; }
 
-- (void)prepareWalker:(NSString *)directory crowd:(NSUInteger)count {
-    [self prepareParkedShadows:directory];
-    _parkedShadows=_propShadows=YES;
+- (void)prepareWalker:(NSString *)directory crowd:(NSUInteger)count combined:(BOOL)combined {
+    Require(combined ? _buildingsOnly : _volumes,@"Select CITY_BUILDING_SHADOWS for the requested comparison");
+    _combined=combined;
+    if (_volumes) [self prepareParkedShadows:directory];
+    _parkedShadows=_volumes;
+    _propShadows=YES;
     _walker=[[RCWalker alloc] initWithDirectory:directory sun:_world->sunWorld.columns[2].xyz crowd:count
         load:^id<MTLBuffer>(uint32_t mesh) {
             Require(mesh<self->_world->meshCount && !self->_resident[mesh],@"Invalid walk geometry");
@@ -390,8 +401,14 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
 }
 
 - (SCPose)walkFrame:(unsigned)frame shadows:(BOOL)shadows verify:(BOOL)verify {
-    [_walker frame:frame shadows:shadows verify:verify
+    [_walker frame:frame shadows:shadows && _volumes verify:verify
            allocate:^id<MTLBuffer>(NSUInteger bytes){return [self allocate:bytes];}];
+    if (_combined) {
+        // One continuous pass along the crossing. Both renderers replay
+        // the same camera and animation time, independent of GPU speed.
+        float t=frame/(RCWalkFrames-1.f);
+        return (SCPose){{-68.f-7.f*t,4.f+5.f*t,117.f+6.f*t},{-100.f,1.f,120.f}};
+    }
     if (_crowd) {
         if (frame<RCWalkFrames/2)
             return (SCPose){{-95.8f,4.45f,132.5f},{-95.45f,.68f,120.f}};
@@ -419,16 +436,18 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
 - (void)resolveVolumes:(id<MTLRenderCommandEncoder>)encoder {
     [self beginVolumes:encoder];
     const RCDraw *draws=_draws.bytes;
-    for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) if (draws[i].shadow) {
+    if (!(_omit&RCOmitBuildings)) for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) if (draws[i].shadow) {
         RCBuffer *b=_resident[draws[i].mesh];
         Require(b && b->volume,@"Missing building volume");
         [b->volume draw:encoder instances:1];
     }
-    if (_parkedShadows) {
+    if (_parkedShadows && !(_omit&RCOmitParked)) {
         Require(_parked!=nil,@"No parked volumes");
         [_parked draw:encoder instances:1];
     }
-    if (_propShadows) for (RCPropInteraction *item in _interactions) {
+    if (_propShadows && !(_omit&RCOmitProps)) for (RCPropInteraction *item in _interactions) {
+        if (_omit & (item->lamp ? RCOmitLamps : RCOmitOtherProps)) continue;
+        if (_omitPropModel && item->model+1==_omitPropModel) continue;
         NSUInteger left=(1+item->low.x)*(.5f*SCWidth),top=(1-item->high.y)*(.5f*SCHeight);
         NSUInteger right=ceilf((1+item->high.x)*(.5f*SCWidth)),bottom=ceilf((1-item->low.y)*(.5f*SCHeight));
         [encoder setScissorRect:(MTLScissorRect){left,top,right-left,bottom-top}];
@@ -441,6 +460,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         }
     }
     if (_propShadows) [encoder setScissorRect:(MTLScissorRect){0,0,SCWidth,SCHeight}];
+    if (_omit&RCOmitResolve) return;
     [encoder setRenderPipelineState:_resolvePipeline];
     [encoder setDepthStencilState:_inShadow];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
@@ -497,9 +517,9 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
 }
 
 // MARK: - Static prop/light interactions
-- (void)addProp:(const RCPItem *)item floorY:(float)floorY
+- (void)addProp:(const RCPItem *)item mesh:(uint32_t)mesh floorY:(float)floorY
             sun:(const simd_float4 *)sun camera:(const simd_float4 *)camera {
-    uint32_t mesh=item->farMesh!=UINT32_MAX ? item->farMesh : item->mesh;
+    if (mesh==UINT32_MAX) return;
     Require(mesh<_world->meshCount,@"Invalid prop LOD");
     simd_float4x4 model=ModelTransform(item);
     simd_float3 center,extent;
@@ -510,12 +530,23 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     float reach=(center.y+extent.y-floorY)/-ray.y;
     if (reach<=0 || !InView(center,extent,sun) ||
         !ShadowInView(center,extent,ray,reach,camera)) return;
+    _lampInstances+=item->shadowKind==RCLamp;
+    _propInstances++;
+    if (!_volumes) {
+        // Use the same mesh and swept bounds for the map and stencil passes.
+        RCDraw caster={.mesh=mesh,.model=model,.shadow=YES,.rigid=YES};
+        [_next addIndex:mesh];
+        [_draws appendBytes:&caster length:sizeof(caster)];
+        [_probes increaseLengthBy:sizeof(RCPMeshHeader)];
+        return;
+    }
     simd_float3 origin=model.columns[3].xyz;
     model.columns[3]=matrix_identity_float4x4.columns[3];
     if (!_interactions) _interactions=[NSMutableArray array];
     RCPropInteraction *hit=nil;
     for (RCPropInteraction *entry in _interactions)
-        if (entry->mesh==mesh && simd_equal(entry->basis,model)) { hit=entry; break; }
+        if (entry->mesh==mesh && entry->model==item->mesh && entry->lamp==(item->shadowKind==RCLamp) &&
+            simd_equal(entry->basis,model)) { hit=entry; break; }
     if (!hit) @autoreleasepool {
         const RCPMeshInfo *info=_meshes+mesh;
         RCBuffer *resident=_resident[mesh];
@@ -530,6 +561,8 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         [batch add:surface transform:model];
         hit=[RCPropInteraction new];
         hit->mesh=mesh;
+        hit->model=item->mesh;
+        hit->lamp=item->shadowKind==RCLamp;
         hit->basis=model;
         hit->origins=[NSMutableData data];
         hit->volume=[batch upload:^id<MTLBuffer>(NSUInteger bytes){return [self allocate:bytes];}];
@@ -546,11 +579,42 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     hit->low=hit->origins.length ? simd_min(hit->low,lo) : lo;
     hit->high=hit->origins.length ? simd_max(hit->high,hi) : hi;
     [hit->origins appendBytes:&origin length:sizeof(origin)];
-    _lampInstances+=item->shadowKind==RCLamp;
-    _propInstances++;
 }
 - (NSUInteger)propInstances { return _propInstances; }
+// Group both LODs and all orientations by the catalog's close mesh index.
+- (NSData *)propCosts {
+    NSMutableData *rows=[NSMutableData data];
+    for (RCPropInteraction *item in _interactions) if (!item->lamp) {
+        RCPropCost *row=rows.mutableBytes;
+        NSUInteger i=0;
+        while (i<rows.length/sizeof(*row) && row[i].model!=item->model) i++;
+        if (i==rows.length/sizeof(*row)) {
+            [rows increaseLengthBy:sizeof(*row)];
+            row=rows.mutableBytes;
+            row[i].model=item->model;
+        }
+        NSUInteger n=item->origins.length/sizeof(simd_float3);
+        row[i].instances+=n;
+        row[i].draws+=(n+RCShadowInstances-1)/RCShadowInstances;
+        row[i].triangles+=n*item->volume.triangles;
+        row[i].sides+=n*item->volume.sideTriangles;
+        row[i].bytes+=item->volume.bytes;
+    }
+    return rows;
+}
 - (NSUInteger)lampInstances { return _lampInstances; }
+- (NSUInteger)lampTriangles {
+    NSUInteger n=0;
+    for (RCPropInteraction *item in _interactions) if (item->lamp)
+        n+=item->volume.triangles*(item->origins.length/sizeof(simd_float3));
+    return n;
+}
+- (NSUInteger)lampSides {
+    NSUInteger n=0;
+    for (RCPropInteraction *item in _interactions) if (item->lamp)
+        n+=item->volume.sideTriangles*(item->origins.length/sizeof(simd_float3));
+    return n;
+}
 - (NSUInteger)propBytes {
     NSUInteger n=0;
     for (RCPropInteraction *item in _interactions) n+=item->volume.bytes;
@@ -601,15 +665,13 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         .item=index,.cell=cell,.layer=_objects[index].layer,.level=_lod[index]};
     __block RCBuffer *first=nil,*last=nil;
     __block RCSunVolume *volume=nil;
-    __block uint32_t slabs=0;
     RCVolumeUpload upload=nil;
-    if (_volumes) upload=^(RCShadowBatch *batch,uint32_t count) {
+    if (_volumes) upload=^(RCShadowBatch *batch) {
         volume=[batch upload:^id<MTLBuffer>(NSUInteger bytes) {
             @synchronized (self->_heaps) { return [self allocate:bytes]; }
         }];
-        slabs=count;
     };
-    [_plans generate:_objects+index cell:cell level:_lod[index] timing:timing volume:upload allocate:^void *(NSUInteger size) {
+    uint32_t slabs=[_plans generate:_objects+index cell:cell level:_lod[index] timing:timing volume:upload allocate:^void *(NSUInteger size) {
         RCBuffer *buffer=[RCBuffer new];
         @synchronized (self->_heaps) { buffer->data=[self allocate:size]; }
         Require(buffer->data.contents!=NULL,@"Cannot allocate generated mesh");
@@ -708,6 +770,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     float floorY=FLT_MAX;
     _draws.length=0;
     _propInstances=_lampInstances=0;
+    unsigned sedans=0;
     for (RCPropInteraction *item in _interactions) item->origins.length=0;
     _probes.length=0;
     [_next removeAllIndexes];
@@ -725,9 +788,7 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
             RCBuffer *resident=_resident[draw.mesh];
             if (resident && resident->level!=_lod[ordinal]) _resident[draw.mesh]=nil;
         } else {
-            simd_float3 position=RCPVector(item->transform[3]);
-            BOOL far=item->distance>0 && simd_dot(position-pose.eye,front)>item->distance;
-            uint32_t index=far ? item->farMesh : item->mesh;
+            uint32_t index=ModelMesh(item,pose.eye,front);
             if (index==UINT32_MAX) continue;
             Require(index<_world->meshCount,@"Invalid model reference");
             draw.mesh=index;
@@ -736,6 +797,13 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         }
         draw.camera=InView(center,extent,camera);
         draw.shadow=item->castsShadow && (!_buildingsOnly || item->layer==RCPBuilding) && InView(center,extent,sun);
+        if (_combined && item->layer==RCPGlobal && item->shadowKind>=RCFirstSedan && item->castsShadow) {
+            unsigned car=item->shadowKind-RCFirstSedan;
+            Require(car<RCNumberOfSedans,@"Invalid parked car index");
+            BOOL lit=InView(center,extent,sun);
+            if (lit && draw.camera) sedans|=1u<<car;
+            draw.shadow=lit && !_volumes;
+        }
         if (!draw.camera && !draw.shadow) continue;
         RCPMeshHeader box={0};
         if (draw.camera) {
@@ -757,12 +825,17 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
         [_next addIndex:draw.mesh];
         [_draws appendBytes:&draw length:sizeof(draw)];
     }
+    if (_combined) Require(sedans==(1u<<RCNumberOfSedans)-1,@"Expected four parked cars in the crossing view");
     for (unsigned i=0;i<_walker.count;i++) {
         const RCWalkDraw *d=_walker.draws+i;
         RCDraw actor={.mesh=d->mesh,.model=d->model,.camera=YES,.actor=i+1};
         const RCPMeshHeader *h=d->header;
         simd_float3 center,extent;
         ModelBounds(h,actor.model,&center,&extent);
+        if (_combined) {
+            Require(InView(center,extent,camera) && InView(center,extent,sun),@"Pedestrian outside the comparison");
+            actor.shadow=!_volumes;
+        }
         floorY=fminf(floorY,center.y-extent.y);
         float near=simd_dot(front,center-pose.eye)-simd_dot(simd_abs(front),extent);
         actor.pixelsPerMetre=projection/fmaxf(near,.1f);
@@ -772,8 +845,8 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     }
     if (_propShadows) for (NSUInteger i=0;i<_active.length/sizeof(*active);i++) {
         const RCPItem *item=_objects+active[i].index;
-        if (item->layer<RCPBuilding && item->shadowKind && item->castsShadow)
-            [self addProp:item floorY:floorY-.01f sun:sun camera:camera];
+        if (item->layer<RCPBuilding && (item->shadowKind==RCLamp || item->shadowKind==RCStreetProp) && item->castsShadow)
+            [self addProp:item mesh:ModelMesh(item,pose.eye,front) floorY:floorY-.01f sun:sun camera:camera];
     }
     for (NSInteger i=(NSInteger)_interactions.count-1;i>=0;i--)
         if (!_interactions[i]->origins.length) [_interactions removeObjectAtIndex:i];
@@ -1134,6 +1207,13 @@ static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPa
     for (NSUInteger i=first;i<count;i++) {
         const RCDraw *draw=&draws[i];
         if (shadow ? !draw->shadow : (!draw->camera || draw->hidden)) continue;
+        if (shadow && _omit) {
+            // Only the combined map appends the common prop LODs at the end.
+            RCShadowOmission group=draw->actor ? RCOmitPeople :
+                draw->mesh>=_world->meshCount ? RCOmitBuildings :
+                i>=count-_propInstances ? RCOmitProps : RCOmitParked;
+            if (_omit&group) continue;
+        }
         BOOL transformBound=NO;
         const uint64_t *ranges=samples && draw->firstRange ? samples+draw->firstRange : NULL;
         for (RCBuffer *buffer=_resident[draw->mesh];buffer;buffer=buffer->next) {
@@ -1314,7 +1394,9 @@ static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPa
             _clearOwnShadow=[_device newDepthStencilStateWithDescriptor:state];
         }
         [self beginVolumes:color];
-        [_walker.volume draw:color instances:1];
+        if (_omit&RCProbePeopleScissor) [color setScissorRect:(MTLScissorRect){0,0,1,1}];
+        if (!(_omit&RCOmitPeople)) [_walker.volume draw:color instances:1];
+        if (_omit&RCProbePeopleScissor) [color setScissorRect:(MTLScissorRect){0,0,SCWidth,SCHeight}];
         [color setDepthClipMode:MTLDepthClipModeClip];
         [self draw:color shadow:NO translucent:NO walker:YES];
     }
@@ -1394,19 +1476,19 @@ static void StudyDraw(id<MTLRenderCommandEncoder> encoder,RCBuffer *buffer,RCPPa
     stats.drawList=_active.length+_draws.length+_pending.length+_probes.length;
     for (id<MTLHeap> heap in _heaps) stats.heapUsed+=heap.usedSize;
     [_palette collectMemory:&stats];
-    if (_volumes) {
+    if (_volumes || _combined) {
         stats.shadowTriangles+=_walker.volume.triangles;
         if (_parkedShadows) stats.shadowTriangles+=_parked.triangles;
         if (_propShadows) stats.shadowTriangles+=self.propTriangles;
-    }
-    if (_volumes) {
         const RCDraw *draws=_draws.bytes;
         for (NSUInteger i=0;i<_draws.length/sizeof(*draws);i++) {
             const RCDraw *draw=&draws[i];
             if (!draw->shadow || draw->mesh<_world->meshCount) continue;
             RCBuffer *buffer=_resident[draw->mesh];
-            stats.shadowCalls++;
-            stats.shadowTriangles+=buffer->volume.triangles;
+            if (_volumes) {
+                stats.shadowCalls++;
+                stats.shadowTriangles+=buffer->volume.triangles;
+            }
             stats.slabs+=buffer->slabs;
         }
     }

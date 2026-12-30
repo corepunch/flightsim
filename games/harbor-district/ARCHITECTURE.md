@@ -836,7 +836,9 @@ uses the same Metal route for a sun map and stencil volumes on Apple GPUs.
 The [parked-car test](../../plugins/city/tests/route/README.md#parked-cars)
 isolates sedan body shadows in ten matched street views.
 The [street furniture test](../../plugins/city/tests/route/README.md#street-furniture)
-adds instanced lamp and prop shadows. Buildings, balcony slabs, sedans
+adds instanced lamp and prop shadows. Fixtures use the visible mesh at
+the current level of detail for both map and volume shadows. The lamp
+review checks self-shadowing and the 22 m transition. Buildings, balcony slabs, sedans
 and props share the [silhouette builder](../../plugins/city/tests/route/RCShadow.m).
 The headless `shadow-tests` target checks volume closure on the survey.
 The [walking character comparison](../../plugins/city/tests/route/README.md#walking-character)
@@ -845,6 +847,11 @@ walk pose. This private review fixture requires the pinned local pack.
 The [crowd comparison](../../plugins/city/tests/route/README.md#crowd-shadows)
 replays up to 24 independent pedestrians in one stencil draw and measures
 their shadow cost with two fixed cameras.
+The [crossing comparison](../../plugins/city/tests/route/README.md#all-shadows-at-the-crossing)
+replays a moving camera with buildings, balconies, parked sedans, street
+furniture and 24 pedestrians casting shadows together in both modes.
+Its [GPU diagnostics](../../plugins/city/tests/route/README.md#pedestrian-geometry-and-gpu-cost)
+isolate caster groups and compare two skeletal shadow meshes on matched poses.
 The [memory probe](../../plugins/city/tests/route/memory.py) records macOS
 footprint, live heap and Metal resource ownership through startup, motion
 and teardown. The native library uses offline Metal shaders and a typed

@@ -69,7 +69,7 @@ enum { RCPWideUV=1, RCPWhite=2, RCPHalfColor=4, RCPFloatColor=8, RCPByteColor=16
 enum { RCPGlobal=0,RCPBase=1,RCPDetail=2,RCPBuilding=3,RCPGround=4,RCPRoad=5 };
 
 // MARK: - Local city pack, native little-endian layout
-enum { RCNoProp=0,RCLamp=1,RCStreetProp=2 };
+enum { RCNoProp=0,RCLamp=1,RCStreetProp=2,RCFirstSedan=3,RCNumberOfSedans=4 };
 enum { RCPMagic=0x52435032 };
 typedef struct {
     uint32_t magic,columns,rows,sky;
@@ -167,12 +167,13 @@ typedef id<MTLBuffer> (^RCShadowAllocate)(NSUInteger);
 - (BOOL)isClosed;
 - (RCSunVolume *)upload:(RCShadowAllocate)allocate;
 @end
-typedef void (^RCVolumeUpload)(RCShadowBatch *batch,uint32_t slabs);
+typedef void (^RCVolumeUpload)(RCShadowBatch *batch);
 
 // MARK: - Procedural items
 @interface RCPlanGeometry : NSObject
 - (instancetype)initWithDirectory:(NSString *)directory map:(NSString *)map world:(const RCPWorld *)world;
-- (void)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
+// Returns the number of balcony slabs in the selected building LOD.
+- (uint32_t)generate:(const RCPItem *)item cell:(uint32_t)cell level:(uint8_t)level
           timing:(RCJobTiming *)timing volume:(RCVolumeUpload)volume allocate:(void *(^)(NSUInteger size))allocate;
 @end
 uint8_t RCPlanLevel(uint8_t previous,float distance);
@@ -187,7 +188,7 @@ RCSunVolume *RCParkedVolume(NSData *poses,simd_float3 sun,RCShadowAllocate alloc
 // MARK: - Walking character comparison
 @interface RCWalkerProxy : NSObject
 @property(nonatomic,readonly) RCShadowMesh *mesh;
-- (instancetype)initWithJointNames:(NSArray<NSString *> *)names;
+- (instancetype)initWithJointNames:(NSArray<NSString *> *)names simple:(BOOL)simple;
 - (void)pose:(const simd_float3 *)joints;
 @end
 typedef struct {
@@ -201,18 +202,32 @@ typedef struct {
 @property(nonatomic,readonly) id<MTLBuffer> streams;
 @property(nonatomic,readonly) RCSunVolume *volume;
 @property(nonatomic,readonly) double shadowMS;
+@property(nonatomic) BOOL simpleProxy;
 - (instancetype)initWithDirectory:(NSString *)directory sun:(simd_float3)sun crowd:(NSUInteger)count
                              load:(id<MTLBuffer> (^)(uint32_t))load allocate:(RCShadowAllocate)allocate;
 - (void)frame:(unsigned)frame shadows:(BOOL)shadows
        verify:(BOOL)verify allocate:(RCShadowAllocate)allocate;
 @end
+// Diagnostic controls change only GPU submission, after visibility and posing.
+typedef NS_OPTIONS(uint8_t, RCShadowOmission) {
+    RCOmitBuildings=1, RCOmitParked=2, RCOmitProps=4, RCOmitPeople=8,
+    RCOmitCasters=15, RCOmitResolve=16, RCProbePeopleScissor=32,
+    RCOmitLamps=64, RCOmitOtherProps=128
+};
+typedef struct {
+    uint32_t model, instances, draws, triangles, sides, bytes;
+} RCPropCost;
 @interface RCDirect : NSObject
-- (void)prepareWalker:(NSString *)directory crowd:(NSUInteger)count;
+@property(nonatomic) RCShadowOmission omit;
+@property(nonatomic) uint32_t omitPropModel;
+- (NSData *)propCosts;
+- (void)prepareWalker:(NSString *)directory crowd:(NSUInteger)count combined:(BOOL)combined;
 - (SCPose)walkFrame:(unsigned)frame shadows:(BOOL)shadows verify:(BOOL)verify;
 @property(nonatomic,readonly) RCWalker *walker;
 - (void)prepareParkedShadows:(NSString *)directory;
 @property(nonatomic) BOOL parkedShadows,propShadows;
 @property(nonatomic,readonly) NSUInteger propBytes,propInstances,lampInstances,propDraws,propTriangles;
+@property(nonatomic,readonly) NSUInteger lampTriangles,lampSides;
 @property(nonatomic,readonly) NSUInteger parkedBytes;
 @property(nonatomic,readonly) NSUInteger parkedTriangles;
 - (instancetype)initWithDevice:(id<MTLDevice>)device queue:(id<MTLCommandQueue>)queue directory:(NSString *)directory

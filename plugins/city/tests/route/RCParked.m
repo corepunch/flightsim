@@ -46,13 +46,22 @@ static void ParkedMaterial(SCNMaterial *m) {
 
 NSArray *RCParkedCars(SCNNode *root,LCCityMap *city,NSString *directory,NSString *view) {
     BOOL early=[view isEqual:@"1639"];
-    ReviewRequire(early || [view isEqual:@"1718"],@"Expected parked view 1639 or 1718");
+    BOOL crossing=[view isEqual:@"crossing"];
+    ReviewRequire(early || crossing || [view isEqual:@"1718"],@"Expected parked view 1639, 1718 or crossing");
     HVehicleArtLibrary *library=[HVehicleArtLibrary new];
     NSHashTable *visited=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
-    const struct {float x,z,yaw;uint32_t color;} poses[]={
+    struct {float x,z,yaw;uint32_t color;} poses[RCNumberOfSedans]={
         {-113.6f,early ? 36.9f : 30.7f,0,0xffca12}, {-113.6f,early ? 47.7f : 43.2f,0,0x22658b},
         {-126.4f,early ? 46.35f : 44.f,M_PI,0xbe352b}, {-126.4f,26.6f,M_PI,0xd6caac}
     };
+    if (crossing) {
+        // Park along the east-west street, leaving the six walking lanes clear.
+        for (unsigned k=0;k<RCNumberOfSedans;k++) {
+            poses[k].x=(k&1) ? -84.f : -105.f;
+            poses[k].z=k<2 ? 114.8f : 125.2f;
+            poses[k].yaw=k<2 ? -M_PI_2 : M_PI_2;
+        }
+    }
     NSMutableArray *pans=[NSMutableArray array];
     simd_float4x4 transforms[sizeof(poses)/sizeof(*poses)];
     for (unsigned k=0;k<sizeof(poses)/sizeof(*poses);k++) {
