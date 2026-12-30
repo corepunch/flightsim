@@ -118,7 +118,7 @@ def _eb_entries(f, base: int, length: int, file_size: int):
         yield name, base + pos, stored, raw
 
 
-def _iso_file(f, file_size: int) -> tuple[int, int]:
+def _iso_file(f, file_size: int, components=("PS3_GAME", "USRDIR", "databigs", "ps3", "be_gp.big")) -> tuple[int, int]:
     if file_size > _MAX_ISO or file_size < 18 * 2048:
         raise ValueError("unsupported ISO size")
     root = None
@@ -171,14 +171,14 @@ def _iso_file(f, file_size: int) -> tuple[int, int]:
     off, size, flags = rec(root)
     if not flags & 2:
         raise ValueError("invalid ISO root directory")
-    for component in ("PS3_GAME", "USRDIR", "databigs", "ps3", "be_gp.big"):
+    for i, component in enumerate(components):
         matches = [e for e in directory(off, size) if e[0] == component.casefold()]
         if len(matches) != 1:
             raise ValueError("missing or ambiguous PS3 game-data path")
         _name, off, size, flags = matches[0]
-        if component != "be_gp.big" and not flags & 2:
+        if i + 1 < len(components) and not flags & 2:
             raise ValueError("non-directory in PS3 game-data path")
-        if component == "be_gp.big" and flags & 2:
+        if i + 1 == len(components) and flags & 2:
             raise ValueError("game-data BIG path is a directory")
     return off, size
 

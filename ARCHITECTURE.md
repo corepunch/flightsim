@@ -638,7 +638,7 @@ and [PUBLISHING.md](PUBLISHING.md) for the test and distribution boundary.
 `make -f plugins/Checks.mk check` runs the [headless plugin fixtures](plugins/Checks.mk) without game assets.
 `make -f plugins/Checks.mk capture-video` also checks H.264 encode and decode timing with the system codecs.
 
-The [offline ANT checks](tools/animation/ant/README.md) read local PS3 CBA, EB3 and Joliet sources. [Fight Night preview](tools/animation/ant/preview.py) pipes calibrated body and hand tracks to the [Harbor patrol test floor](games/harbor-district/tests/LocomotionClips.m) for playback, recording or headless shoe checks. Synthetic fixtures run with `python3 -B -m unittest discover -s tools/animation/ant`. Reference checks are opt-in. No game target consumes these tools or their inputs.
+The [offline ANT checks](tools/animation/ant/README.md) read local PS3 CBA, EB3 and Joliet sources. [Fight Night preview](tools/animation/ant/preview.py) pipes calibrated body and hand tracks to the [Harbor patrol test floor](games/harbor-district/tests/LocomotionClips.m) for playback, recording or headless shoe checks. The [NBA Live 08 inspector](tools/animation/ant/nba.py) checks BIG4 and EBO metadata separately. Synthetic fixtures run with `python3 -B -m unittest discover -s tools/animation/ant`. Reference checks are opt-in. No game target consumes these tools or their inputs.
 
 [`python3 tools/test_package_selection.py`](tools/test_package_selection.py)
 checks macOS, iOS and tvOS link plans, iPhone install targets, registration order, application hosts
