@@ -1,5 +1,6 @@
 #import "Harbor.h"
 #import "HAction.h"
+#import "../../../plugins/locomotion/Locomotion.h"
 
 NS_ASSUME_NONNULL_BEGIN
 @class SkeletalLocalDirectDrawData;
@@ -19,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)resumePresentation;
 - (float)presentationHeight;
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materialInstances;
+@optional
+// Read-only inspection of the current solve. No advance or animation sampling.
+- (BOOL)readBipedPose:(LocomotionBipedPose *)pose landing:(simd_float3 *)landing;
 @end
 
 // Publish only an accepted pose at the caller's current physical anchor.
