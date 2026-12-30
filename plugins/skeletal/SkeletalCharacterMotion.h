@@ -97,6 +97,15 @@ typedef LocomotionStrideTiming SkeletalMotionTiming;
 @end
 
 // One simulation-driven clock for idle, gait cycles and explicit actions.
+// Optional per-instance generator for grounded idle and walk. One advance
+// consumes the resolved physical transform. Reading the pose is side-effect free.
+@protocol SkeletalGroundMotion <NSObject>
+@property(nonatomic,readonly) NSData *worldPose;
+@property(nonatomic,readonly) double phase; // Unit stride relative to left stance.
+@property(nonatomic,readonly) NSInteger footContacts;
+- (BOOL)advanceSeconds:(double)seconds restarting:(BOOL)restart;
+@end
+
 // Gait phase is relative to each clip's stance landmark, so walk/run
 // transitions do not restart at a different planted foot. Root placement
 // belongs to the calling game simulation and renderer, not to this evaluator.
@@ -118,6 +127,11 @@ typedef LocomotionStrideTiming SkeletalMotionTiming;
                               clips:(NSDictionary<NSString *, SkeletalOffsetClip *> *)clips
                            identity:(NSString *)identity
                               scale:(double)scale;
+- (nullable instancetype)initWithRig:(SkeletalOffsetRig *)rig
+                              clips:(NSDictionary<NSString *, SkeletalOffsetClip *> *)clips
+                           identity:(NSString *)identity scale:(double)scale
+                       groundMotion:(nullable id<SkeletalGroundMotion>)motion;
+@property(nonatomic,readonly) BOOL procedural;
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt;
 // Deferred sampling is exact: the logical timeline advances, transition
 // endpoints are preserved, and worldPose can materialize on demand.

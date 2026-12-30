@@ -60,9 +60,185 @@ static void CheckPairedGait(void) {
         assert(simd_distance(gait.feet[i].planted, position + stance[i]) < .0001f);
 }
 
+static void CheckAnalyticLeg(void) {
+    const simd_float3 hip = {0, 0, 0}, target = {0, -.68f, .14f}, bend = {0, 0, 1};
+    LocomotionLegSolution solution = LocomotionSolveLeg(hip, target, .41f, .37f, bend, (simd_float3){0});
+    assert(solution.reached && simd_distance(solution.pose.foot, target) < .00001f);
+    assert(fabsf(simd_distance(solution.pose.hip, solution.pose.knee) - .41f) < .00001f);
+    assert(fabsf(simd_distance(solution.pose.knee, solution.pose.foot) - .37f) < .00001f);
+    assert(solution.pose.knee.z > .14f);
+    solution = LocomotionSolveLeg(hip, (simd_float3){0, -1, 0}, .41f, .37f, -bend, bend);
+    assert(!solution.reached && fabsf(solution.pose.foot.y + .78f) < .00001f);
+    solution = LocomotionSolveLeg(hip, hip, .4f, .4f, (simd_float3){0, 1, 0}, bend);
+    assert(solution.reached && simd_equal(solution.pose.foot, hip) && solution.pose.knee.z == .4f);
+    solution = LocomotionSolveLeg(hip, hip, .4f, .2f, bend, bend);
+    assert(!solution.reached && fabsf(simd_distance(solution.pose.knee, solution.pose.foot) - .2f) < .00001f);
+}
+
+static LocomotionBipedConfig BipedFixture(void) {
+    LocomotionBipedConfig config = LocomotionBipedDefaults();
+    config.legs[0] = (LocomotionBipedLeg){
+        .hip = {.10f, .99f, -.01f}, .sole = {.13f, 0, .03f},
+        .ankleFromSole = {.006f, .10f, -.05f}, .bend = {0, 0, 1},
+        .heel = {0, 0, -.11f}, .ball = {0, 0, .10f}, .upperLength = .47f, .lowerLength = .44f,
+    };
+    config.legs[1] = (LocomotionBipedLeg){
+        .hip = {-.10f, .99f, 0}, .sole = {-.14f, 0, .02f},
+        .ankleFromSole = {-.008f, .10f, -.05f}, .bend = {0, 0, 1},
+        .heel = {0, 0, -.10f}, .ball = {0, 0, .11f}, .upperLength = .46f, .lowerLength = .45f,
+    };
+    config.pelvisPivot = (simd_float3){0, .99f, 0};
+    config.pelvisYaw = .045f;
+    return config;
+}
+
+typedef struct { int calls; uint64_t id; float height; } FixtureFloor;
+
+static bool QueryFloor(void *context, simd_float3 candidate, float yaw,
+                       uint64_t supportID, LocomotionSupport *support) {
+    (void)yaw;
+    FixtureFloor *floor = context;
+    ++floor->calls;
+    assert(supportID == 7);
+    *support = (LocomotionSupport){
+        .point = {candidate.x, floor->height, candidate.z}, .normal = {0, 1, 0}, .id = floor->id,
+    };
+    return true;
+}
+
+static void CheckBipedPose(LocomotionBipedPose pose, LocomotionBipedPose previous,
+                           const LocomotionBipedConfig *config) {
+    assert(pose.valid && (pose.soles[0].planted || pose.soles[1].planted) && !pose.slip);
+    for (int i = 0; i < LocomotionBipedFeet; ++i) {
+        const LocomotionLegPose leg = pose.legs[i];
+        assert(fabsf(simd_distance(leg.hip, leg.knee) - config->legs[i].upperLength) < .001f);
+        assert(fabsf(simd_distance(leg.knee, leg.foot) - config->legs[i].lowerLength) < .001f);
+        if (pose.soles[i].planted && previous.soles[i].planted) {
+            assert(simd_distance(pose.soles[i].position, previous.soles[i].position) < .005f);
+            assert(simd_distance(pose.soles[i].forward, previous.soles[i].forward) < .00001f);
+        }
+    }
+}
+
+static uint64_t CheckBipedWalk(int frames) {
+    LocomotionBipedConfig config = BipedFixture();
+    LocomotionBiped state = {0};
+    FixtureFloor floor = {.id = 7, .height = 1.5f};
+    LocomotionBipedInput input = {
+        .position = {0, 1.5f, 0}, .grounded = true, .supportID = 7, .query = QueryFloor, .context = &floor,
+    };
+    LocomotionBipedAdvance(&state, &config, &input);
+    LocomotionBipedPose previous = LocomotionBipedEvaluate(&state, &config);
+    assert(floor.calls == 4 && !state.contactSequence && !state.stepping);
+    uint64_t stopped = 0, sequence = 0;
+    float lastYaw = 0;
+    for (int frame = 1; frame <= 8 * frames; ++frame) {
+        const float time = (float)frame / frames;
+        input.dt = 1.f / frames;
+        if (time <= 1) input.yaw = .045f * sinf(time * 16);
+        else if (time <= 2) input.yaw = (time - 1) * 1.57079633f;
+        else if (time <= 3) input.yaw = 1.57079633f;
+        else if (time <= 5) input.position.x += 2.4f / frames;
+        else if (time <= 5.5f) input.position.x -= 2.4f / frames;
+        LocomotionBipedAdvance(&state, &config, &input);
+        const int probes = floor.calls;
+        LocomotionBipedPose pose = LocomotionBipedEvaluate(&state, &config);
+        assert(LocomotionBipedEvaluate(&state, &config).phase == pose.phase && floor.calls == probes);
+        CheckBipedPose(pose, previous, &config);
+        assert(state.contactSequence - sequence <= 1);
+        if (time <= 1) assert(state.contactSequence == 0 && !state.stepping);
+        if (time == 3) {
+            assert(state.contactSequence >= 2 && !state.stepping);
+            for (int i = 0; i < LocomotionBipedFeet; ++i) {
+                lastYaw = atan2f(pose.soles[i].forward.x, pose.soles[i].forward.z);
+                assert(fabsf(lastYaw - input.yaw) < config.turnSettle);
+            }
+        }
+        if (time == 7) stopped = state.contactSequence;
+        previous = pose;
+        sequence = state.contactSequence;
+    }
+    assert(sequence > 10 && sequence == stopped && !state.stepping);
+    assert(previous.soles[0].planted && previous.soles[1].planted);
+    assert(floor.calls <= 4 + 4 * (int)sequence);
+    input.dt = 0;
+    input.position.x += .3f;
+    LocomotionBipedAdvance(&state, &config, &input);
+    assert(simd_distance(LocomotionBipedEvaluate(&state, &config).soles[0].position, previous.soles[0].position) == 0);
+    input.dt = 1.f / frames;
+    input.grounded = false;
+    LocomotionBipedAdvance(&state, &config, &input);
+    assert(!LocomotionBipedEvaluate(&state, &config).valid);
+    input.grounded = true;
+    floor.id = 6;
+    LocomotionBipedAdvance(&state, &config, &input);
+    assert(!LocomotionBipedEvaluate(&state, &config).valid);
+    floor.id = 7;
+    LocomotionBipedAdvance(&state, &config, &input);
+    assert(LocomotionBipedEvaluate(&state, &config).valid && state.contactSequence == sequence);
+    return sequence;
+}
+
+static void CheckExtendedBiped(int frames, float speed) {
+    LocomotionBipedConfig config = BipedFixture();
+    config.legs[0].hip.y = config.legs[1].hip.y = .9314f;
+    config.legs[0].ankleFromSole.y = config.legs[1].ankleFromSole.y = .1049f;
+    config.legs[0].upperLength = .4061f;
+    config.legs[0].lowerLength = .4210f;
+    config.legs[1].upperLength = .4084f;
+    config.legs[1].lowerLength = .4205f;
+    config.pelvisPivot.y = .9314f;
+    config.strideLength = 1.36f * (.4061f + .4210f);
+    LocomotionBiped state = {0};
+    LocomotionBipedInput input = {.position = {81, 20, -42}, .grounded = true};
+    LocomotionBipedAdvance(&state, &config, &input);
+    input.dt = 1.f / frames;
+    input.yaw = 1.57079633f;
+    for (int i = 0; i < frames * 2; ++i) LocomotionBipedAdvance(&state, &config, &input);
+    LocomotionBipedPose previous = LocomotionBipedEvaluate(&state, &config);
+    assert(previous.soles[0].planted && previous.soles[1].planted && state.contactSequence >= 2);
+    const uint64_t turned = state.contactSequence;
+    for (int i = 0; i < frames; ++i) {
+        input.dt = i == frames / 2 ? .11f : 1.f / frames;
+        input.position.x += speed * input.dt;
+        LocomotionBipedAdvance(&state, &config, &input);
+        const LocomotionBipedPose pose = LocomotionBipedEvaluate(&state, &config);
+        // A dropped frame can contain both the lift and landing of a foot.
+        CheckBipedPose(pose, input.dt > .1f ? (LocomotionBipedPose){0} : previous, &config);
+        previous = pose;
+    }
+    assert(state.contactSequence > turned + 2);
+}
+
+// Once walking has settled, a stride advances the body by the configured
+// distance. A reach prediction alone must not trigger a flurry of short steps.
+static void CheckStrideDistance(void) {
+    LocomotionBipedConfig config = BipedFixture();
+    config.strideLength = 1.2f;
+    LocomotionBiped state = {0};
+    LocomotionBipedInput input = {.grounded=true, .dt=1.f/60};
+    uint64_t start = 0;
+    for (int tick=0; tick<=360; ++tick) {
+        input.position.z = 1.4f * tick / 60;
+        LocomotionBipedAdvance(&state, &config, &input);
+        if (tick==60) start = state.contactSequence;
+        const LocomotionBipedPose pose = LocomotionBipedEvaluate(&state, &config);
+        assert(pose.valid && !pose.slip);
+    }
+    const float expected = 2 * 5 * 1.4f / config.strideLength;
+    assert(fabsf((state.contactSequence - start) - expected) < 1.5f);
+}
+
 int main(void) {
     CheckTiming();
     CheckWaypoints();
     CheckPairedGait();
+    CheckAnalyticLeg();
+    CheckStrideDistance();
+    const uint64_t contacts30 = CheckBipedWalk(30), contacts60 = CheckBipedWalk(60), contacts120 = CheckBipedWalk(120);
+    assert(contacts30 <= contacts60 + 2 && contacts60 <= contacts30 + 2);
+    assert(contacts60 <= contacts120 + 2 && contacts120 <= contacts60 + 2);
+    CheckExtendedBiped(30, 1.4f);
+    CheckExtendedBiped(60, 2.4f);
     return 0;
 }

@@ -22,7 +22,7 @@ Keep the two pins and the versioned directory together when changing releases. T
 
 ## Cast and controls
 
-| Selection | Rig | Idle | Walk | Run | Atlas |
+| Selection | Rig | Pack idle | Pack walk | Run | Atlas |
 | --- | --- | --- | --- | --- | --- |
 | `male` | Mixamo Y Bot, 65 joints | Catwalk Idle 01 | Walking | Standard Run | patrol 512, civilian 256 |
 | `female` | Mixamo X Bot, 65 joints | Idle | Female Walk | Run Forward | patrol 512, civilian 256 |
@@ -39,7 +39,9 @@ The seven male civilian roles keep their original first model for actors that us
 
 Each family has its own original Mixamo keys, including Unarmed Jump and Unarmed Jump Running. At 30 Hz, 71 and 43 keys span 70 and 42 intervals respectively. The simulation reads these clocks from `jumps`. The player validates the durations against the selected rig. The jump clip supplies vertical travel.
 
-Distance travelled advances the walk and run cycles with their recorded contact phases. Identity chooses a repeatable starting phase. Actors outside the view continue to advance their animation clocks while their meshes can be released. Shoe support vertices determine terrain placement. The renderer uses authored dimensions and poses.
+The patrol officer uses [procedural locomotion](../../plugins/locomotion/FOOT_PLANTING.md) for idle, walking, stopping and turning, indoors and outdoors. Both families retain their bind rigs. The pack still contains the listed idle and walk tracks for shared use. Patrol playback starts directly from a generated stance and reports actual landing events. The physical root supplies floor height, with no second whole-body shoe correction during procedural stance.
+
+For civilians and authored running, distance travelled advances cycles with their recorded contact phases. Identity chooses a repeatable starting phase. Actors outside the view continue to advance their animation clocks while their meshes can be released. Shoe support vertices determine terrain placement. The renderer uses authored dimensions and poses.
 
 Vehicle entry, exit, seated motion, punch and public bench actions are already bound to each family. Game and pack builds read these tracks directly. [car-entry.json](data/characters/car-entry.json) and [car-entry-right.json](data/characters/car-entry-right.json) describe physical movement around the vehicle doors. The entry paths were authored against Harbor vehicle geometry, with 36 and 48 frames and contact at frames 21 and 46. [Public seating](BENCH_SEATING.md) documents the HOLD recording and attribution. [bench.json](data/characters/bench.json) carries contact paths, source credit and the fixture checksum.
 

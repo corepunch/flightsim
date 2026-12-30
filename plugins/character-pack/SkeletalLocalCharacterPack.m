@@ -436,6 +436,8 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
 @property(nonatomic,readonly) double height;
 @property(nonatomic,readonly,nullable) NSString *motionSet;
 @property(nonatomic,readonly) SkeletalOffsetSkin *skin;
+@property(nonatomic,readonly) SkeletalBindSupport bindSupport;
+@property(nonatomic,readonly) simd_double4x4 basis;
 @property(nonatomic,readonly) NSArray<SCNGeometryElement *> *elements;
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots;
 @property(nonatomic,readonly) NSArray<SCNGeometrySource *> *staticSources;
@@ -556,11 +558,17 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
         _rig = rig;
         _height = height;
         _motionSet = motionSet.copy;
+        _bindSupport = (SkeletalBindSupport){INFINITY, INFINITY, -INFINITY};
         if (support.count) {
             NSMutableData *indices = [NSMutableData dataWithLength:support.count*sizeof(uint16_t)];
             uint16_t *dst = indices.mutableBytes;
-            for (NSUInteger i=support.firstIndex; i!=NSNotFound; i=[support indexGreaterThanIndex:i])
+            for (NSUInteger i=support.firstIndex; i!=NSNotFound; i=[support indexGreaterThanIndex:i]) {
                 *dst++ = (uint16_t)i;
+                const float *v = (const float *)positions.bytes + 3*i;
+                _bindSupport.floorY = fminf(_bindSupport.floorY, v[1]);
+                _bindSupport.backZ = fminf(_bindSupport.backZ, v[2]);
+                _bindSupport.frontZ = fmaxf(_bindSupport.frontZ, v[2]);
+            }
             _supportVertices = indices;
         }
         _skin = skin;
@@ -606,6 +614,7 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     }
     return self;
 }
+- (simd_double4x4)basis { return _basis; }
 - (NSArray<SCNMaterial *> *)makeActorMaterialSlots {
     NSUInteger count = _directElements.count;
     const uint8_t *slots = _materialLayout.bytes, *flags = slots + count;
@@ -732,7 +741,8 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 @interface SkeletalLocalCharacter ()
 - (float)placementY;
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
-                        identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented;
+                        identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented
+                    groundMotion:(id<SkeletalLocalGroundMotion>)motion;
 @end
 @implementation SkeletalLocalPack {
     SkeletalSkinBatch *_batch;
@@ -850,17 +860,18 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return YES;
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
-                                         identity:(NSString *)identity heightOverride:(NSNumber *)height presented:(BOOL)presented {
+                                         identity:(NSString *)identity heightOverride:(NSNumber *)height presented:(BOOL)presented
+                                     groundMotion:(id<SkeletalLocalGroundMotion>)motion {
     NSDictionary *row=_appearances[appearance];NSArray *variants=row[@"variants"];
     if (!variants.count) return nil;
     SkeletalLocalProfile *profile=_profiles[variants[variant%variants.count]];
     NSDictionary *clips=[profile.rig clipsForMotionSet:profile.motionSet actionSet:row[@"actionSet"]];
     return [[SkeletalLocalCharacter alloc] initWithProfile:profile clips:clips identity:identity
-                                            targetHeight:height ? height.doubleValue : profile.height presented:presented];
+                                            targetHeight:height ? height.doubleValue : profile.height presented:presented groundMotion:motion];
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
                                          identity:(NSString *)identity targetHeight:(double)height {
-    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:@(height) presented:YES];
+    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:@(height) presented:YES groundMotion:nil];
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
                                          identity:(NSString *)identity {
@@ -868,7 +879,12 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 }
 - (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
                                          identity:(NSString *)identity presented:(BOOL)presented {
-    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:nil presented:presented];
+    return [self characterForAppearance:appearance variant:variant identity:identity presented:presented groundMotion:nil];
+}
+- (SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance variant:(NSUInteger)variant
+                                         identity:(NSString *)identity presented:(BOOL)presented
+                                     groundMotion:(id<SkeletalLocalGroundMotion>)motion {
+    return [self characterForAppearance:appearance variant:variant identity:identity heightOverride:nil presented:presented groundMotion:motion];
 }
 @end
 
@@ -891,10 +907,14 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 @synthesize node = _node;
 - (double)height { return _profile.height * _scale; }
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
-                        identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented {
+                        identity:(NSString *)identity targetHeight:(double)height presented:(BOOL)presented
+                    groundMotion:(id<SkeletalLocalGroundMotion>)motion {
     if (!profile || !clips || !isfinite(height) || height<1.4 || height>2.2) return nil;
     double scale = height/profile.height;
-    SkeletalOffsetPlayback *animation = [[SkeletalOffsetPlayback alloc] initWithRig:profile.rig.rig clips:clips identity:identity scale:scale];
+    if (motion && (!isfinite(profile.bindSupport.floorY) ||
+        ![motion bindRig:profile.rig.rig basis:profile.basis support:profile.bindSupport])) return nil;
+    SkeletalOffsetPlayback *animation = [[SkeletalOffsetPlayback alloc] initWithRig:profile.rig.rig
+        clips:clips identity:identity scale:scale groundMotion:motion];
     if (!animation) return nil;
     if ((self = [super init])) {
         _profile = profile;
@@ -927,8 +947,9 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return YES;
 }
 - (float)placementY {
-    if (!_onFoot) return 0;
-    return LocomotionSoleOffset(_supportY,_animation.groundContactWeight,_scale);
+    if (!_onFoot || (_animation.procedural && !_animation.transitioning)) return 0;
+    float support = _supportY < 0 ? _supportY : _supportY * _animation.groundContactWeight;
+    return (float)(-support * _scale);
 }
 - (void)selectDirectPresentation { _directMode=YES; }
 - (BOOL)beginDirectPresentation {
@@ -1036,7 +1057,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     return YES;
 }
 - (NSDictionary *)animationReceipt {
-    return @{@"provider":@"external",@"model":_profile.key,@"motionSet":_profile.motionSet?:@"default",@"semantic":_animation.semantic?:@"",
+    return @{@"provider":@"external",@"procedural":@(_animation.procedural),@"model":_profile.key,@"motionSet":_profile.motionSet?:@"default",@"semantic":_animation.semantic?:@"",
         @"phase":@(_animation.sourcePhase),@"blend":@(_animation.blendFraction),
         @"outgoing":_animation.outgoingSemantic?:@"",@"outgoingPhase":@(_animation.outgoingPhase),
         @"transitioning":@(_animation.transitioning),@"footContacts":@(_animation.footContacts),

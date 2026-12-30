@@ -2,6 +2,7 @@
 #import "HCharacterAnimation.h"
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
+#import "Locomotion.h"
 
 NSURL *HCharacterPackURL(void) {
     NSString *directory = HCharacterRoster.shared.directory;
@@ -43,18 +44,114 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
     return actions;
 }
 
+// MARK: - Patrol rig binding
+
+static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
+    NSUInteger index = [rig.names indexOfObject:name];
+    return index == NSNotFound ? -1 : (int16_t)index;
+}
+
+@interface HPatrolMotion : NSObject <SkeletalLocalGroundMotion>
+@property(nonatomic) simd_float2 position;
+@property(nonatomic) float yaw;
+@property(nonatomic,readonly) unsigned plantedMask;
+@end
+
+@implementation HPatrolMotion {
+    LocomotionHumanoid _body;
+    LocomotionBiped _state;
+    NSData *_bind, *_parents, *_pose;
+    double _seconds;
+    BOOL _located;
+    NSInteger _footContacts;
+}
+- (BOOL)bindRig:(SkeletalOffsetRig *)rig basis:(simd_double4x4)basis support:(SkeletalBindSupport)support {
+    // Both patrol families publish bind coordinates in scene metres.
+    if (!simd_equal(basis, matrix_identity_double4x4) || rig.names.count > INT16_MAX) return NO;
+    LocomotionHumanoidJoints joints = {
+        .hips = Joint(rig, @"Hips"), .spine = Joint(rig, @"Spine"),
+        .chest = Joint(rig, @"Spine2"), .head = Joint(rig, @"Head")
+    };
+    for (int i=0; i<2; ++i) {
+        NSString *side = i ? @"Right" : @"Left";
+        joints.upperLeg[i] = Joint(rig, [side stringByAppendingString:@"UpLeg"]);
+        joints.lowerLeg[i] = Joint(rig, [side stringByAppendingString:@"Leg"]);
+        joints.foot[i] = Joint(rig, [side stringByAppendingString:@"Foot"]);
+        joints.toe[i] = Joint(rig, [side stringByAppendingString:@"ToeBase"]);
+        joints.upperArm[i] = Joint(rig, [side stringByAppendingString:@"Arm"]);
+        joints.lowerArm[i] = Joint(rig, [side stringByAppendingString:@"ForeArm"]);
+    }
+    NSMutableData *parents = [NSMutableData dataWithLength:rig.names.count*sizeof(int16_t)];
+    int16_t *indices = parents.mutableBytes;
+    for (NSUInteger i=0; i<rig.names.count; ++i) indices[i] = rig.parents[i].shortValue;
+    _parents = parents;
+    _bind = rig.bindWorld;
+    if (!LocomotionHumanoidInitialize(&_body, joints, _bind.bytes, indices, rig.names.count, support.floorY)) return NO;
+    // The shoe extends beyond the toe joint. Roll the rigid sole about
+    // its actual front and back edges to keep the overhang above ground.
+    for (int i=0; i<2; ++i) {
+        LocomotionBipedLeg *leg = &_body.config.legs[i];
+        leg->heel.z = support.backZ - leg->sole.z;
+        leg->ball.z = support.frontZ - leg->sole.z;
+    }
+    // The pack may present an initial pose before the first physical sample.
+    LocomotionBipedInput input = {.grounded=true};
+    LocomotionBipedAdvance(&_state, &_body.config, &input);
+    return _state.initialized;
+}
+- (BOOL)advanceSeconds:(double)seconds restarting:(BOOL)restart {
+    if (!isfinite(_position.x) || !isfinite(_position.y) || !isfinite(_yaw)) return NO;
+    if (!_located || restart) _state = (LocomotionBiped){0};
+    _located = YES;
+    uint64_t before = _state.contactSequence;
+    // The world owns elevation. Solve in the horizontal support frame with
+    // the same +Z to Harbor -Z rotation as the scene and direct renderers.
+    LocomotionBipedInput input = {
+        .position={_position.x,0,_position.y}, .yaw=(float)M_PI-_yaw,
+        .dt=(float)seconds, .grounded=true
+    };
+    LocomotionBipedAdvance(&_state, &_body.config, &input);
+    _footContacts = _state.contactSequence - before;
+    _seconds += seconds;
+    _pose = nil;
+    return _state.initialized;
+}
+- (NSInteger)footContacts { return _footContacts; }
+- (double)phase {
+    // Left swing ends half a cycle after its lift.
+    return _state.phase < .5f ? _state.phase + .5f : _state.phase - .5f;
+}
+- (unsigned)plantedMask {
+    const LocomotionBipedPose pose = LocomotionBipedEvaluate(&_state, &_body.config);
+    return pose.soles[0].planted | (pose.soles[1].planted << 1);
+}
+- (NSData *)worldPose {
+    if (!_pose) {
+        NSMutableData *pose = [NSMutableData dataWithLength:_bind.length];
+        if (!LocomotionHumanoidEvaluate(&_body, _bind.bytes, _parents.bytes, &_state,
+                                        _seconds, pose.mutableBytes)) return nil;
+        _pose = pose;
+    }
+    return _pose;
+}
+@end
+
+// MARK: - Character presentation
+
 // One stable game-facing visual regardless of the character's skin encoding.
 // Harbor owns only the semantic action, anchor, height and facing convention.
 @interface HCastCharacter : NSObject <HCharacterVisual>
-- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character;
+- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character motion:(HPatrolMotion *)motion;
 @end
 @implementation HCastCharacter {
     SkeletalLocalCharacter *_character;
+    HPatrolMotion *_motion;
 }
-- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character {
+- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character motion:(HPatrolMotion *)motion {
     if (!character) return nil;
     if ((self=[super init])) {
         _character=character;
+        _motion=motion;
         if (character.node) [self configureNode];
     }
     return self;
@@ -76,10 +173,17 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 - (float)presentationHeight { return (float)_character.height; }
 - (void)setVisible:(BOOL)visible { [_character setVisible:visible]; }
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
-    (void)identity; (void)player;
+    _motion.position = action.position;
+    _motion.yaw = action.yaw;
     return [_character applyRequest:HCharacterRequest(action) deltaTime:dt];
 }
-- (NSDictionary *)animationReceipt { return _character.animationReceipt; }
+- (NSDictionary *)animationReceipt {
+    NSDictionary *receipt = _character.animationReceipt;
+    if (!_motion || ![receipt[@"procedural"] boolValue]) return receipt;
+    NSMutableDictionary *result = receipt.mutableCopy;
+    result[@"plantedMask"] = @(_motion.plantedMask);
+    return result;
+}
 - (double)verticalMotionDuration:(NSString *)semantic { return [_character verticalMotionDuration:semantic]; }
 @end
 
@@ -123,19 +227,21 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
     NSString *role = [appearance isEqual:@"player"] ? _patrol : appearance;
-    SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:presented];
+    HPatrolMotion *motion = [role hasPrefix:@"patrol-"] ? [HPatrolMotion new] : nil;
+    SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:presented groundMotion:motion];
     if (!actor) return nil;
     if ([role isEqual:_patrol]) {
         HCharacterRoster *roster = HCharacterRoster.shared;
         if (fabs([actor verticalMotionDuration:@"jump"] - roster.standingJump) > 1e-6 ||
             fabs([actor verticalMotionDuration:@"jump-running"] - roster.runningJump) > 1e-6) return nil;
     }
-    return [[HCastCharacter alloc] initWithCharacter:actor];
+    return [[HCastCharacter alloc] initWithCharacter:actor motion:motion];
 }
 - (id<HCharacterVisual>)directCharacterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                         clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
     NSString *role = [appearance isEqual:@"player"] ? _patrol : appearance;
-    SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:NO];
+    HPatrolMotion *motion = [role hasPrefix:@"patrol-"] ? [HPatrolMotion new] : nil;
+    SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:NO groundMotion:motion];
     if (!actor) return nil;
     [actor selectDirectPresentation];
     if (presented && ![actor beginDirectPresentation]) return nil;
@@ -145,6 +251,6 @@ static NSArray<NSString *> *RequiredActions(NSString *appearance) {
             fabs([actor verticalMotionDuration:@"jump-running"] - roster.runningJump) > 1e-6) return nil;
     }
     [actor setVisible:presented];
-    return [[HCastCharacter alloc] initWithCharacter:actor];
+    return [[HCastCharacter alloc] initWithCharacter:actor motion:motion];
 }
 @end

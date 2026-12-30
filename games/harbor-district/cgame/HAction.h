@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <simd/simd.h>
 
 NS_ASSUME_NONNULL_BEGIN
 @class HPerson,HCarPose,HCarModel;
@@ -29,6 +30,8 @@ typedef struct {
     float progress; // Only normalized/hold clocks use this, in source-forward time.
     float speed;    // Metres/s for distance clock, independent of appearance.
     NSUInteger profileIndex; // Index into the existing physical vehicle profiles.
+    simd_float2 position; // Resolved ground-plane position, including blocked movement.
+    float yaw;
 } HCharacterAction;
 
 HCharacterAction HCharacterActionForActor(HPerson * _Nullable actor);

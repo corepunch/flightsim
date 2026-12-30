@@ -1,6 +1,12 @@
 # Procedural foot planting and human locomotion
 
-Proposed design. The first milestone is a Harbor patrol officer who can stand, turn, walk and stop using a calibrated rest pose and zero sampled motion tracks. The decisive test is a turn in place. The feet must take small steps even when the actor travels zero metres.
+## Implemented scope
+
+Harbor’s two patrol rigs now stand, turn, walk and stop without sampling animation tracks. [LocomotionBipedAdvance and LocomotionBipedEvaluate](client/Locomotion.m) plan support and solve the legs. [Humanoid](client/Humanoid.m) calibrates a T-pose and composes the whole skeleton. [Harbor’s adapter](../../games/harbor-district/cgame/HCharacterVisual.m) maps each rig by joint name, supplies resolved XZ and yaw, and sets heel and toe limits from the skinned bind shoes. Actor elevation supplies one horizontal floor. The optional support query is available to other callers. Harbor per-shoe terrain queries, running and pack removal remain future work.
+
+The [team’s animation references](https://docs.google.com/document/d/1_i_VsEaLOJelM0E-sPA9MqIhfzmyAiybQtkoDf2VHls/edit) compare Sofia City, Volta and Ride Around SF. The first implementation uses separate stance and swing, corrective steps at low speed and a reach limit. The Harbor check tracks the accumulated XZ travel of a skinned shoe vertex during each uninterrupted flat plant and measures minimum support height separately. It excludes pivot and swing intervals from the drift measurement.
+
+Run `make -f plugins/Checks.mk locomotion` for synthetic support, cadence and IK tests. Run `games/harbor-district/tests/check.sh character-actions character-animation` with the pinned local cast and Metal for both patrol rigs and CPU/direct parity. The following design includes later milestones.
 
 ## Evidence and scope
 
