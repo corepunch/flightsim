@@ -66,7 +66,11 @@ extern const NSInteger TrackMeshBuilderHeadlightReceiverMask;
 
 // MARK: - Metal course
 // The native course and its resolve share depth with the scene-managed racers.
-id<WorldRenderer> _Nullable TrackMetalWorld(TrackPath *path, TrackTheme theme, UIImage *sky,
+@protocol TrackCourseRenderer <WorldRenderer>
+- (void)beginRaceWithRain:(float)intensity;
+- (void)advanceRain:(float)dt track:(TrackPath *)track sections:(const TrackSection *)sections distance:(float)s;
+@end
+id<TrackCourseRenderer> _Nullable TrackMetalWorld(TrackPath *path, TrackTheme theme, UIImage *sky,
                                              id<MTLCommandQueue> queue, SCNNode *root);
 
 NS_ASSUME_NONNULL_END

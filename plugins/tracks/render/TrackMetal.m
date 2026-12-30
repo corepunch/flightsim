@@ -10,7 +10,7 @@ typedef struct { float p[3]; int8_t n[4]; __fp16 uv[2]; } TrackVertex;
 _Static_assert(sizeof(TrackVertex)==20,"Track.metal vertex stride");
 typedef struct {
     simd_float4x4 view, light;
-    simd_float4 projection, sun, radiance, fog, horizon, lamps[24];
+    simd_float4 projection, sun, radiance, atmosphere, horizon, lamps[24];
 } TrackFrame;
 typedef struct { uint32_t first, count, base, slot; simd_float4 sphere; } TrackRange;
 typedef NS_ENUM(unsigned, TrackPass) { SunPass, SurfacePass, ReflectionPass };
@@ -46,7 +46,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     return [device newTextureWithDescriptor:d];
 }
 
-@interface TrackWorldMetal : NSObject <WorldRenderer>
+@interface TrackWorldMetal : NSObject <TrackCourseRenderer>
 @property(nonatomic,readonly) SCNNode *node;
 @end
 
@@ -62,6 +62,12 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     MeshShadow *_shadows;
     TrackFrame _frame;
     BOOL _reflect;
+    id<MTLRenderPipelineState> _rain;
+    TrackRainBand _bands[TrackRainBandCount];
+    unsigned _bandCount;
+    simd_float3 _lastEye, _velocity;
+    float _rainStep;
+    BOOL _hasEye;
     NSArray<SCNNode *> *_projectors;
 }
 
@@ -219,6 +225,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     _cast=Pipeline(lib,@"trackShadow",nil,YES,MTLBlendFactorZero);
     _trace=Pipeline(lib,@"trackSurface",@"trackReflection",NO,MTLBlendFactorOne);
     _highlights=Pipeline(lib,@"trackScreen",@"trackHighlights",NO,MTLBlendFactorZero);
+    _rain=Pipeline(lib,@"trackDrop",@"trackRain",NO,MTLBlendFactorOneMinusSourceAlpha);
     _combine=Pipeline(lib,@"trackScreen",@"trackComposite",NO,MTLBlendFactorOneMinusSourceAlpha);
     _shadows=[[MeshShadow alloc] initWithDevice:device library:lib];
     _sunMap=Target(device,MTLPixelFormatDepth32Float,1024,1024);
@@ -230,7 +237,7 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     _sunDepth=[device newDepthStencilStateWithDescriptor:depth];
     MTKTextureLoader *loader=[[MTKTextureLoader alloc] initWithDevice:device];
     _sky=[loader newTextureWithCGImage:sky.CGImage options:@{MTKTextureLoaderOptionSRGB:@YES} error:&error];
-    if (!_skyPSO || !_surface || !_cast || !_trace || !_highlights || !_combine || !_sky || !_worldDepth ||
+    if (!_rain || !_skyPSO || !_surface || !_cast || !_trace || !_highlights || !_combine || !_sky || !_worldDepth ||
         !_sunDepth || !_sunMap || !_shadows) return nil;
     @autoreleasepool {
         NSMutableData *rows=[NSMutableData data];
@@ -242,13 +249,31 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     float x=t.sunAngles.x,y=t.sunAngles.y;
     _frame.sun=(simd_float4){sinf(y)*cosf(x),-sinf(x),cosf(y)*cosf(x),0};
     _frame.radiance=simd_make_float4(t.sunColor*(float)(t.sunIntensity*.001f),.36f+t.ambient*.001f);
-    _frame.fog=(simd_float4){t.fogStart*.36f,t.fogEnd*.55f,0,0};
+    _frame.atmosphere=(simd_float4){t.fogStart*.36f,t.fogEnd*.55f,0,0};
     _frame.horizon=simd_make_float4(t.skyHorizon*t.skyHorizon,1);
     _reflect=![NSUserDefaults.standardUserDefaults objectForKey:@"trackSSR"] ||
         [NSUserDefaults.standardUserDefaults boolForKey:@"trackSSR"];
     NSLog(@"Metal circuit ready, %lu vertices, %lu triangles, SSR %@", (unsigned long)(_vertices.length/sizeof(TrackVertex)),
           (unsigned long)(_indices.length/6), _reflect ? @"on" : @"off");
     return self;
+}
+
+// MARK: - Race weather
+
+- (void)beginRaceWithRain:(float)intensity {
+    // xy are the fog distances. zw hold rainfall and its simulation clock.
+    _frame.atmosphere.z=intensity;
+    _frame.atmosphere.w=0;
+    _hasEye=NO;
+    _velocity=simd_make_float3(0,0,0);
+    _rainStep=0;
+    _bandCount=0;
+}
+- (void)advanceRain:(float)dt track:(TrackPath *)track sections:(const TrackSection *)sections distance:(float)s {
+    if (_frame.atmosphere.z<=0) return;
+    _frame.atmosphere.w=fmodf(_frame.atmosphere.w+dt,8.f);
+    _rainStep+=dt;
+    _bandCount=TrackRainBands(track,sections,s,_bands);
 }
 
 // MARK: - World and shadow passes
@@ -315,6 +340,15 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
     _frame.projection=(simd_float4){1/(y*aspect),1/y,z/(far-z),z*far/(far-z)};
     simd_float4x4 eye=camera.simdWorldTransform;
     _frame.view=simd_inverse(eye);
+    if (_frame.atmosphere.z>0 && _rainStep>0) {
+        simd_float3 delta=eye.columns[3].xyz-_lastEye;
+        // A camera cut is not motion. Keep the last streaks still while paused.
+        _velocity=_hasEye && simd_length_squared(delta)<powf(160*_rainStep,2)
+            ? delta/_rainStep : simd_make_float3(0,0,0);
+        _lastEye=eye.columns[3].xyz;
+        _hasEye=YES;
+        _rainStep=0;
+    }
     _frame.light=SunProjection(eye,_frame.sun.xyz);
     SCNNode *root=_root;
     // The race roster and light mounts are fixed when the scene is installed.
@@ -399,11 +433,23 @@ static simd_float4x4 SunProjection(simd_float4x4 eye,simd_float3 sun) {
     [enc setRenderPipelineState:_combine];
     [enc setFragmentTexture:_reflection atIndex:0];
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    if (_bandCount) {
+        // One instanced draw in the existing composite encoder. No per-drop
+        // buffers or colour copies. The stored scene depth occludes streaks.
+        simd_float4 motion=simd_make_float4(_velocity,2.f/target.height);
+        [enc setRenderPipelineState:_rain];
+        [enc setVertexBytes:_bands length:_bandCount*sizeof(*_bands) atIndex:0];
+        [enc setVertexBytes:&_frame length:sizeof(_frame) atIndex:1];
+        [enc setVertexBytes:&motion length:sizeof(motion) atIndex:2];
+        [enc setFragmentTexture:pass.depthAttachment.texture atIndex:1];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4
+              instanceCount:_bandCount*1024];
+    }
     [enc endEncoding];
 }
 @end
 
-id<WorldRenderer> TrackMetalWorld(TrackPath *path,TrackTheme theme,UIImage *sky,id<MTLCommandQueue> queue,SCNNode *root) {
+id<TrackCourseRenderer> TrackMetalWorld(TrackPath *path,TrackTheme theme,UIImage *sky,id<MTLCommandQueue> queue,SCNNode *root) {
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"legacyTrack"]) return nil;
     TrackWorldMetal *world=[[TrackWorldMetal alloc] initWithPath:path theme:theme sky:sky queue:queue root:root];
     if (!world) NSLog(@"Could not initialize Metal circuit, using scene renderer");

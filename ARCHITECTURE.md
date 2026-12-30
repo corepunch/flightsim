@@ -201,6 +201,10 @@ before UIKit draws the HUD. A shared 256×256 RG8 tile controls road grain
 and wetness in world space. Missed rays can sample the distant skyline
 and sky outside tunnels. The packed normal's fourth byte records shelter
 at deck vertices and fades out sky reflections at portals.
+Each live Metal race picks a single rain intensity for sky tint, road wetness
+and depth-tested streaks. Local restarts roll again. LAN racers derive the
+same seed from the server's loading deadline. The composite pass draws rain
+only on nearby open sections and advances it with the race simulation.
 Offline capture and unsupported devices use
 `RaceTrackWorld`. Both paths build from the same course mesh and `TrackPath`.
 Collision remains a separate physics mesh.

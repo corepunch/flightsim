@@ -14,6 +14,7 @@
     NSNumber *_localID, *_ownCarID;
     MatchSettings _settings;
     NetPhase _reportedPhase;
+    uint64_t _raceSeed;
     NSMutableArray<NetCar *> *_roster;
     NSMutableDictionary<NSNumber *, NSData *> *_loadouts;
     NSMutableArray<NetResult *> *_results;
@@ -175,6 +176,12 @@
     NSArray *v = [self myCarsLocked];
     [_lock unlock];
     return v;
+}
+- (uint64_t)raceSeed {
+    [_lock lock];
+    uint64_t seed = _raceSeed;
+    [_lock unlock];
+    return seed;
 }
 - (NetPhase)reportedPhase {
     [_lock lock];
@@ -494,6 +501,9 @@
             [_finishTimes removeAllObjects];
             [_results removeAllObjects];
         }
+        // All racers receive the same binary64 loading deadline before the
+        // countdown. Keep its bits through later phase changes and slow loads.
+        if (p.kind == NetPhaseKindLoading) memcpy(&_raceSeed, &p.time, sizeof(_raceSeed));
         _reportedPhase = p;
         [_lock unlock];
         return YES;

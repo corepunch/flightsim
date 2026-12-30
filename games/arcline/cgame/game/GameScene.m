@@ -248,6 +248,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     NSArray<NSNumber *> *_carIDs, *_remote;
     NSMutableArray<NSNumber *> *_lapsDone, *_laneTimers;
     NSData *_sections;
+    id<TrackCourseRenderer> _course;
     SplitMix64 _rng;
     NSInteger _lastTick;
     SCNCamera *_camera;
@@ -361,9 +362,9 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     UIImage *sky = [ProceduralTextures skyTheme:theme seed:_track.definition.seed];
     _worldScene = [[WorldScene alloc] initWithParent:_scene.rootNode device:queue.device];
     _worldScene.commandQueue = queue;
-    id<WorldRenderer> course = queue ? TrackMetalWorld(_track, theme, sky, queue, _scene.rootNode) : nil;
-    _worldScene.supportsWorldPass = course != nil;
-    if (!course) {
+    _course = queue ? TrackMetalWorld(_track, theme, sky, queue, _scene.rootNode) : nil;
+    _worldScene.supportsWorldPass = _course != nil;
+    if (!_course) {
         _scene.background.contents = sky;
         _scene.background.wrapT = SCNWrapModeMirror;
     }
@@ -373,13 +374,13 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     _scene.fogStartDistance = theme.fogStart * .36;
     _scene.fogEndDistance = theme.fogEnd * .55;
     _scene.fogDensityExponent = 1.08;
-    _scene.wantsScreenSpaceReflection = !course;
+    _scene.wantsScreenSpaceReflection = !_course;
     _scene.screenSpaceReflectionSampleCount = 12;
     _scene.screenSpaceReflectionMaximumDistance = 32;
     _scene.screenSpaceReflectionStride = 3;
     _scene.fogColor = SceneColor(theme.skyHorizon);
     [self addLighting:theme];
-    _worldScene.renderer = course ?: [[RaceTrackWorld alloc] initWithTrack:_track];
+    _worldScene.renderer = (id<WorldRenderer>)_course ?: [[RaceTrackWorld alloc] initWithTrack:_track];
     [_scene.rootNode addChildNode:[TrackMeshBuilder collisionNodeForPath:_track
                                                                category:PhysicsCategoryTrack
                                                            collidesWith:PhysicsCategoryCar]];
@@ -428,6 +429,17 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
     [_lock lock];
     [_events removeAllObjects];
     [_lock unlock];
+    if (_course) {
+        // Use a separate draw so weather never changes rival driving or physics.
+        uint64_t seed = _config.online ? _config.online.client.raceSeed : arc4random();
+        float rain = TrackRainIntensity(seed);
+        if (!_config.online) {
+            NSString *weather = [NSUserDefaults.standardUserDefaults stringForKey:@"raceWeather"];
+            if ([weather isEqualToString:@"dry"]) rain = 0;
+            if ([weather isEqualToString:@"rain"]) rain = 1;
+        }
+        [_course beginRaceWithRain:rain];
+    }
     NSUInteger count = _cars.count;
     static const float paces[] = {.9, .95, 1}, skills[] = {.6, .78, 1};
     BOOL filming = self.debugDriver && self.debugDriver.integerValue == GameSceneDebugDriverFilming;
@@ -944,6 +956,7 @@ static const float ChaseBehind = 5.7f, ChaseHeight = 1.98f, ChaseBaseFOV = 74;
         runAction:[SCNAction sequence:@[ [SCNAction waitForDuration:1], [SCNAction removeFromParentNode] ]]];
 }
 - (void)updateCamera:(float)dt {
+    [_course advanceRain:dt track:_track sections:_sections.bytes distance:self.player.s];
 #if ARCLINE_LIVE_CAPTURE
     if (_captureCamera != TrackCameraChase && _phase == RaceRacing && _raceTime >= _captureStart) {
         FollowBroadcast(_cameraNode, self, _captureCamera, !_captureCameraStarted);

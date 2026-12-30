@@ -67,3 +67,31 @@ NSData *TrackSectionsPlan(TrackPath *path) {
     free(has);
     return out;
 }
+
+// MARK: - Race weather
+
+float TrackRainIntensity(uint64_t seed) {
+    SplitMix64 rng = SplitMix64Make(seed);
+    if (SplitMix64Bounded(&rng, 5) < 3) return 0;
+    return SplitMix64Float(&rng, .6f, 1.f);
+}
+
+// Cover the chase camera and the next two sections. Anchor the field to
+// the circuit, so camera motion and a lap crossing never reseed a band.
+unsigned TrackRainBands(TrackPath *path, const TrackSection *sections, float distance, TrackRainBand *bands) {
+    NSInteger count = path.sectionCount;
+    NSInteger here = (NSInteger)floorf(distance / (path.step * TrackPathSectionSamples));
+    unsigned used = 0;
+    for (NSInteger i = here - 1; i < here - 1 + MIN(count, TrackRainBandCount); ++i) {
+        NSInteger index = (i % count + count) % count;
+        if (sections[index].hasEnclosure) continue;
+        PathSample a = [path sampleAt:index * TrackPathSectionSamples];
+        PathSample b = [path sampleAt:(index + 1) * TrackPathSectionSamples];
+        bands[used++] = (TrackRainBand){
+            simd_make_float4(a.position, (float)index), simd_make_float4(b.position, 0),
+            simd_make_float4(a.right * (a.halfWidth + 2), 0),
+            simd_make_float4(b.right * (b.halfWidth + 2), 0)
+        };
+    }
+    return used;
+}

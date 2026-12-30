@@ -318,6 +318,8 @@ NSError *NetErrorMakeListenFailed(NSString *reason);
 @property(nonatomic, readonly, copy) NSArray<NetCar *> *cars;
 @property(nonatomic, readonly, copy) NSArray<NSNumber *> *myCarIDs;
 @property(nonatomic, readonly) NetPhase phase, reportedPhase;
+// Shared per-grid randomness for visual effects, independent of local load time.
+@property(nonatomic, readonly) uint64_t raceSeed;
 @property(nonatomic, readonly) double serverTime, ping;
 @property(nonatomic) double interpolationDelay;
 @property(nonatomic, readonly) BOOL canStart;

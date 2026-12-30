@@ -197,6 +197,17 @@ extern const NSInteger TrackPathSectionSamples;
 NSData *TrackSectionsPlan(TrackPath *path);
 extern const float TrackSectionsBendCurvature;
 
+// MARK: - Race weather
+// One value drives rain density and road wetness. Zero is a dry race.
+float TrackRainIntensity(uint64_t seed);
+enum { TrackRainBandCount = 4 };
+typedef struct {
+    simd_float4 start, end; // Centre positions, with stable section index in start.w
+    simd_float4 startEdge, endEdge; // Half-width vectors
+} TrackRainBand;
+unsigned TrackRainBands(TrackPath *path, const TrackSection *sections, float distance,
+                        TrackRainBand *bands);
+
 extern const float TrackMeshBuilderBarrierOffset, TrackMeshBuilderKeelDepth, TrackMeshBuilderShoulder;
 // Top of the guardrail in track-local coordinates, measured from the deck edge.
 extern const float TrackRailInnerOffset, TrackRailOuterOffset, TrackRailHeight;

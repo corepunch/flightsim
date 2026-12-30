@@ -4,7 +4,7 @@ using namespace metal;
 
 struct Frame {
     float4x4 view, light;
-    float4 projection, sun, radiance, fog, horizon;
+    float4 projection, sun, radiance, atmosphere, horizon;
     float4 lamps[24];
 };
 struct Vertex { packed_float3 p; char4 n; half2 uv; };
@@ -28,11 +28,15 @@ vertex Screen trackScreen(uint id [[vertex_id]]) {
 float2 skyUV(float3 ray) {
     return float2(atan2(ray.z,ray.x)*.15915494f,.5f-asin(clamp(ray.y,-1.f,1.f))*.31830989f);
 }
+half3 weatherSky(half3 color, float rain) {
+    half grey=dot(color,half3(.24h,.66h,.10h));
+    return mix(color,grey*half3(.62h,.72h,.86h),half(rain)*.75h);
+}
 fragment half4 trackSky(Screen in [[stage_in]], constant Frame &f [[buffer(1)]],
                         texture2d<half> sky [[texture(0)]]) {
     float2 p = (in.uv * 2 - 1) * float2(1,-1) / f.projection.xy;
     float3 ray = normalize((float4(p, -1, 0) * f.view).xyz);
-    return half4(sky.sample(tile,skyUV(ray)).rgb,1);
+    return half4(weatherSky(sky.sample(tile,skyUV(ray)).rgb,f.atmosphere.z),1);
 }
 
 // TrackDeck stores bare asphalt at 0.08 metalness (20/255). Both paint
@@ -53,6 +57,12 @@ Asphalt pavement(texture2d<half> detail, float2 metres, float rough) {
     float grain=grit.x+.18f*pores.x;
     float basin=pores.y+.26f*grit.y-.105f*grain+(.52f-rough)*.78f;
     return {grain,smoothstep(-.025f,.21f,basin),float2(grit.y+.4f*pores.x,pores.x+.6f*grit.x)};
+}
+// Dry bitumen has a faint sheen. In rain the hollows fill first, while
+// the roof keeps the tunnel deck dry through the portal transition.
+float wetness(Asphalt road, float rain, half shelter) {
+    float exposure=rain*(1-float(shelter));
+    return mix(.075f*road.water,.28f+.72f*road.water,exposure);
 }
 vertex float4 trackShadow(uint id [[vertex_id]], device const Vertex *v [[buffer(0)]],
                           constant Frame &f [[buffer(1)]]) {
@@ -89,7 +99,7 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
     if (material.y>0) {
         Asphalt road=pavement(detail,in.world.xz,rough);
         float coverage=asphaltCoverage(e.a);
-        float wet=road.water*coverage;
+        float wet=wetness(road,f.atmosphere.z,in.shelter)*coverage;
         albedo*=max(.25f,1+road.grain*(.82f-.47f*wet)*coverage)*(1-.36f*wet);
         rough=mix(rough,.12f,wet);
     }
@@ -110,7 +120,7 @@ fragment half4 trackShade(Surface in [[stage_in]], constant Frame &f [[buffer(1)
         float spot=beam*smoothstep(.73f,.84f,axis)*saturate(-dot(dir,n))*saturate(1-d2/(95*95));
         result+=albedo*(float3(.75f,.91f,1)*spot*min(36.f,3000/d2));
     }
-    float fog=smoothstep(f.fog.x,f.fog.y,length(view));
+    float fog=smoothstep(f.atmosphere.x,f.atmosphere.y,length(view));
     return half4(half3(mix(result,f.horizon.xyz,fog)),1);
 }
 
@@ -139,9 +149,9 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     if (distance>68 || incidence<.025f || coverage<.04f || rough>.67f ||
         abs(distanceAt(start,depths,proj)-distance)>.018f+.0025f*distance) discard_fragment();
     float3 r=reflect(normalize(p),n);
-    float wet=road.water;
+    float wet=wetness(road,f.atmosphere.z,in.shelter);
     float grazing=1-saturate(incidence);
-    float strength=mix(.135f,.58f,wet)*(.52f+.48f*grazing*grazing)*
+    float strength=mix(.085f,.64f,wet)*(.52f+.48f*grazing*grazing)*
                    coverage*(1-smoothstep(35.f,68.f,distance));
     float2 offset=road.ripple*mix(float2(.010f,.039f),float2(.004f,.015f),wet);
     float reach=min(64.f,distance*4.5f);
@@ -186,7 +196,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     half3 radiance=hit*half(confidence);
     if (environment>0) {
         float3 ray=(float4(r,0)*f.view).xyz;
-        half3 distant=sky.sample(tile,skyUV(ray)+offset,level(0)).rgb;
+        half3 distant=weatherSky(sky.sample(tile,skyUV(ray)+offset,level(0)).rgb,f.atmosphere.z);
         if (r.z<-.1f) {
             float2 uv=project(r,proj)+offset;
             float2 border=min(uv,1-uv);
@@ -236,4 +246,58 @@ fragment half4 trackComposite(Screen in [[stage_in]], texture2d<half> reflection
         streak+=reflections.sample(screen,in.uv+d*float2(-i*1.14f,i*1.64f)).rgb*.18h;
     }
     return half4(streak,center.a);
+}
+
+// MARK: - Rain
+
+struct RainBand { float4 start, end, startEdge, endEdge; };
+struct Drop {
+    float4 position [[position]];
+    half2 uv;
+    half opacity;
+};
+
+// Integer noise keeps each column fixed on its own section when nearby
+// sections enter or leave the active window.
+uint rainHash(uint x) {
+    x=(x^(x>>16))*0x7feb352du;
+    x=(x^(x>>15))*0x846ca68bu;
+    return x^(x>>16);
+}
+vertex Drop trackDrop(uint corner [[vertex_id]], uint instance [[instance_id]],
+                      constant RainBand *bands [[buffer(0)]], constant Frame &f [[buffer(1)]],
+                      constant float4 &motion [[buffer(2)]]) {
+    RainBand band=bands[instance>>10];
+    uint seed=rainHash((uint(band.start.w)<<10)|(instance&1023u));
+    float along=float(seed&65535u)/65536.f;
+    float across=float(seed>>16)/32768.f-1;
+    float3 ground=mix(band.start.xyz,band.end.xyz,along)+across*mix(band.startEdge.xyz,band.endEdge.xyz,along);
+    uint random=rainHash(seed+1);
+    // Integer speeds over an eight-metre column make the eight-second clock
+    // wrap continuous, including when the game is paused and resumed.
+    float speed=7+float(random&3u);
+    float height=8*fract(float(random>>16)/65536.f-speed*f.atmosphere.w*.125f);
+    float3 head=ground+float3(0,height,0);
+    float3 p=(f.view*float4(head,1)).xyz;
+    float z=-p.z;
+    if (z<1.1f || z>29 || abs(p.x)*f.projection.x>z+2 || abs(p.y)*f.projection.y>z+2)
+        return {float4(2,2,0,1),half2(0),0};
+    // Project the relative velocity over a short shutter. Expand normal to
+    // the streak in pixels so thin drops survive at racing speed.
+    float3 trail=(f.view*float4(motion.xyz+float3(0,speed,0),0)).xyz*.011f;
+    float2 axis=trail.xy+p.xy*(trail.z/z);
+    float2 normal=float2(-axis.y,axis.x)*rsqrt(max(dot(axis,axis),1.e-9f));
+    float side=(corner&1u) ? 1.f : -1.f;
+    float end=float(corner>>1);
+    p+=end*trail;
+    float size=float((random>>2)&255u)/255.f;
+    float4 clip=float4(p.xy*f.projection.xy,p.z*f.projection.z+f.projection.w,-p.z);
+    clip.xy+=normal*side*motion.w*(.68f+.48f*size)*clip.w*float2(f.projection.x/f.projection.y,1);
+    float fade=smoothstep(1.1f,2.4f,z)*(1-smoothstep(13.f,29.f,z))*(1-smoothstep(6.f,8.f,height));
+    return {clip,half2(side,end),half(fade*(.14f+.26f*size)*f.atmosphere.z)};
+}
+fragment half4 trackRain(Drop in [[stage_in]], depth2d<float> depths [[texture(1)]]) {
+    if (in.position.z<depths.read(uint2(in.position.xy))) discard_fragment();
+    half opacity=in.opacity*(1-abs(in.uv.x))*(1-in.uv.y*.88h);
+    return half4(half3(.65h,.81h,1.h)*opacity,opacity);
 }
