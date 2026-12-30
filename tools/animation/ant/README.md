@@ -98,7 +98,13 @@ The reference check compares 1,560 velocity samples with forward displacement ov
 ```sh
 python3 -B tools/animation/ant/nba.py /path/to/nba-live-08.iso --foot-ik
 python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --foot-ik --view side
+python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --foot-ik --play
+python3 -B tools/animation/ant/preview.py /path/to/nba-live-08.iso --nba --foot-ik --play-check
 ```
+
+`--play` opens an experimental interactive course with the NBA referee walk and idle clips. Use WASD to move, drag to orbit, scroll to zoom, 1–4 for the flat floor, stairs, ramp and platforms, Tab to switch officer, and R to reset. Movement speed follows the walk clip's trajectory. Switching between walk and idle currently changes pose immediately. Turns rotate the actor without a separate turn clip.
+
+The solver samples support at the heel and toe and checks the calibrated sole probes against terrain. `--play-check` walks both officers in each direction across stairs and ramps at the interactive walk speed, measures the skinned shoes against the terrain and reports contact gap and movement. It returns failure if any shoe vertex penetrates more than 5 mm. On the eight scripted routes, the check passes with no more than 0.001 mm of penetration. The largest strongly locked contact gap was 11.138 mm on the ramp, and the largest per-frame movement of a strongly locked sole point was 4.829 mm on the stairs. The interactive course remains a local reference experiment, with immediate walk-to-idle changes and actor rotation for turns. Surface sampling does not check swept collisions against stair risers.
 
 Pause with Space and use the arrow keys to step. **I** toggles the [shared contact solve](../../../plugins/locomotion/client/FootPlant.m) at the current frame. The raw pose retains scaled source height. Both modes skip the older whole-mesh alignment. Forward skips consume intermediate contact samples. A backward seek, take change or mode switch rebuilds the contact history from the first tick. **G** is available only in the older player mode.
 

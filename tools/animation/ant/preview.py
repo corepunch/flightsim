@@ -174,14 +174,18 @@ def main():
     height = parser.add_mutually_exclusive_group()
     height.add_argument("--foot-ik", action="store_true", help="Drive the shared foot solver from NBA marker curves")
     height.add_argument("--source-height", action="store_true", help="Keep scaled source height without sole alignment")
+    parser.add_argument("--play", action="store_true", help="Walk on the interactive course with NBA clips")
     parser.add_argument("--clip", action="append", help="Exact absolute clip name, repeat for multiple takes")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", action="store_true", help="Evaluate both skinned officers without a window")
+    action.add_argument("--play-check", action="store_true", help="Check both officers on stairs and ramps")
     action.add_argument("--movie", type=Path, help="Silent 60 fps MP4 output")
     parser.add_argument("--view", choices=("front", "three-quarter", "side", "rear"), default="three-quarter")
     args = parser.parse_args()
     if args.foot_ik and not args.nba:
         parser.error("--foot-ik needs an NBA bank with foot marker curves")
+    if (args.play or args.play_check) and (not args.nba or not args.foot_ik or args.clip or args.check or args.movie or (args.play and args.play_check)):
+        parser.error("--play and --play-check require --nba --foot-ik and the default set of takes")
     if args.nba:
         selection = [(n, 1, 0, None) for n in args.clip] if args.clip else NBA_REVIEW
         packets = nba_stream(args.source, selection, foot_ik=args.foot_ik)
@@ -189,6 +193,10 @@ def main():
         selection = [(n, 1) for n in args.clip] if args.clip else REVIEW
         packets = stream(args.source, selection)
     command = [str(PLAYER), args.view]
+    if args.play:
+        command.append("--play")
+    if args.play_check:
+        command.append("--play-check")
     if args.check:
         command.append("--check")
     if args.movie:

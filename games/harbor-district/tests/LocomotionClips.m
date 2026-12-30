@@ -124,6 +124,15 @@ static simd_quatd Wide(simd_quatf q) {
     return simd_normalize(simd_quaternion(__builtin_convertvector(q.vector,simd_double4)));
 }
 
+typedef struct { const char *course; float scale; } HClipTerrain;
+static bool ClipSupport(void *context, simd_float3 point, float yaw, uint64_t id,
+                        LocomotionSupport *support) {
+    HClipTerrain *terrain=context;
+    if (!LocomotionReviewSupport((void *)terrain->course,point*terrain->scale,yaw,id,support)) return false;
+    support->point/=terrain->scale;
+    return true;
+}
+
 @interface HClipMotion : NSObject <SkeletalLocalGroundMotion>
 @property(nonatomic,readonly) double legLength;
 @property(nonatomic,readonly) NSData *worldPose;
@@ -131,6 +140,7 @@ static simd_quatd Wide(simd_quatf q) {
 @property(nonatomic,readonly) simd_float4 weights;
 - (BOOL)calibrate:(SkeletalLocalCharacter *)actor;
 - (BOOL)sample:(HReviewClip *)clip frame:(NSUInteger)frame planting:(BOOL)planting;
+- (void)setInteractivePosition:(simd_float3)position yaw:(float)yaw scale:(float)scale course:(const char *)course;
 @end
 
 @implementation HClipMotion {
@@ -142,6 +152,17 @@ static simd_quatd Wide(simd_quatf q) {
     LocomotionPlantLeg _legs[2];
     LocomotionPlantState _state;
     double _phase;
+    BOOL _interactive;
+    simd_float3 _position;
+    float _yaw, _actorScale;
+    HClipTerrain _terrain;
+}
+- (void)setInteractivePosition:(simd_float3)position yaw:(float)yaw scale:(float)scale course:(const char *)course {
+    _interactive=YES;
+    _position=position;
+    _yaw=yaw;
+    _actorScale=scale;
+    _terrain=(HClipTerrain){course,scale};
 }
 - (BOOL)bindRig:(SkeletalOffsetRig *)rig basis:(simd_double4x4)basis support:(SkeletalBindSupport)support {
     if (!simd_equal(basis,matrix_identity_double4x4) || rig.names.count>MaxJoints ||
@@ -211,7 +232,7 @@ static simd_quatd Wide(simd_quatf q) {
 }
 - (BOOL)sample:(HReviewClip *)clip frame:(NSUInteger)frame planting:(BOOL)planting {
     BOOL same=_mapped==clip && _planting==planting;
-    if (same && frame==_frame) return YES;
+    if (!_interactive && same && frame==_frame) return YES;
     if (_mapped!=clip) {
         if (![clip mapRig:_rig.names to:_channel]) return NO;
         if (clip.limits.speed>0) {
@@ -223,8 +244,8 @@ static simd_quatd Wide(simd_quatf q) {
     // A backwards seek or a mode change replays only the contact solve.
     // Forward skips still consume every source tick, including loop travel.
     BOOL continuous=same && frame>_frame;
-    NSUInteger first=planting ? (continuous ? _frame+1 : 0) : frame;
-    if (!continuous) _state=(LocomotionPlantState){0};
+    NSUInteger first=_interactive ? frame : (planting ? (continuous ? _frame+1 : 0) : frame);
+    if (!_interactive && !continuous) _state=(LocomotionPlantState){0};
     _frame=frame;
     _planting=planting;
     _phase=(double)(frame%clip.ticks)/clip.ticks;
@@ -240,13 +261,16 @@ static simd_quatd Wide(simd_quatf q) {
                 if (_channel[j]>=0) change[j]=RotationAt(rotations,_channel[j]);
         if (!planting) break;
         LocomotionPlantInput input={.limits=clip.limits,.grounded=true,.dt=1.f/Hz};
+        simd_quatf facing=simd_quaternion(_interactive ? _yaw : 0.f,(simd_float3){0,1,0});
+        if (_interactive) { input.query=ClipSupport; input.context=&_terrain; }
         PackedMarker markers[2][2];
         memcpy(markers,bytes+clip.stride-sizeof(markers),sizeof(markers));
         LocomotionPlantPose sample={
             .hips=__builtin_convertvector(Matrix(bind,0).columns[3].xyz,simd_float3)+
-                  (float)_legLength*(Travel(clip,f)+(simd_float3){root.hip[0],root.hip[1],root.hip[2]}),
-            .pelvis=Narrow(RotationAt(rotations,_channel[0])),
+                  (float)_legLength*((_interactive ? (simd_float3){0} : Travel(clip,f))+(simd_float3){root.hip[0],root.hip[1],root.hip[2]}),
+            .pelvis=simd_mul(facing,Narrow(RotationAt(rotations,_channel[0]))),
         };
+        if (_interactive) sample.hips=_position/_actorScale+simd_act(facing,sample.hips);
         for (int i=0; i<2; ++i) {
             for (int k=0; k<2; ++k) {
                 PackedMarker m=markers[i][k];
@@ -254,13 +278,18 @@ static simd_quatd Wide(simd_quatf q) {
             }
             int8_t *idx=_chain[i];
             sample.legs[i]=(LocomotionPlantRotation){
-                Narrow(RotationAt(rotations,_channel[idx[0]])),Narrow(RotationAt(rotations,_channel[idx[1]])),
-                Narrow(RotationAt(rotations,_channel[idx[2]])),Narrow(RotationAt(rotations,_channel[idx[3]]))};
+                simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[0]]))),simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[1]]))),
+                simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[2]]))),simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[3]])))};
         }
         if (!LocomotionPlantApply(&_state,_legs,&input,&sample)) return NO;
         if (f==frame) for (int i=0; i<2; ++i) {
             int8_t *idx=_chain[i];
             LocomotionPlantRotation q=sample.legs[i];
+            if (_interactive) {
+                simd_quatf inv=simd_inverse(facing);
+                q.upper=simd_mul(inv,q.upper); q.lower=simd_mul(inv,q.lower);
+                q.foot=simd_mul(inv,q.foot); q.toe=simd_mul(inv,q.toe);
+            }
             change[idx[0]]=Wide(q.upper);
             change[idx[1]]=Wide(q.lower);
             change[idx[2]]=Wide(q.foot);
@@ -333,6 +362,10 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
 - (void)resetAngle:(float)angle;
 - (void)prepareChecks;
 - (void)show:(NSUInteger)index frame:(NSUInteger)frame check:(BOOL)check;
+- (void)showInteractive:(NSUInteger)index frame:(NSUInteger)frame position:(simd_float3)position yaw:(float)yaw course:(const char *)course;
+- (void)resetInteractive;
+- (float)walkSpeed;
+- (BOOL)checkInteractive;
 @end
 
 @implementation HClipScene {
@@ -376,6 +409,99 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
 }
 - (void)prepareChecks {
     for (int i=0; i<2; ++i) _regions[i]=SoleRegions(_actor[i]);
+}
+- (void)resetInteractive {
+    for (int i=0; i<2; ++i) _motion[i] = nil;
+    for (int i=0; i<2; ++i) {
+        [_actor[i].node removeFromParentNode];
+        _motion[i]=[HClipMotion new];
+        _actor[i]=[_pack characterForAppearance:i?@"patrol-female":@"patrol-male"
+            variant:0 identity:@"player" presented:YES groundMotion:_motion[i]];
+        HCheck(_actor[i].node && [_motion[i] calibrate:_actor[i]]);
+        _scale[i]=_motion[i].legLength*_actor[i].node.simdScale.x;
+        [_stage.root addChildNode:_actor[i].node];
+    }
+}
+- (float)walkSpeed {
+    HReviewClip *clip=_clips[0];
+    simd_float3 travel=Travel(clip,clip.ticks);
+    return simd_length(travel.xz)*_scale[0]*Hz/clip.ticks;
+}
+- (BOOL)checkInteractive {
+    [self prepareChecks];
+    const char *courses[]={"stairs","ramp"};
+    BOOL passed=YES;
+    for (int c=0; c<2; ++c) for (int a=0; a<2; ++a) for (int direction=0; direction<2; ++direction) {
+        _solo=a+1;
+        [self resetInteractive];
+        float low=INFINITY, high=0, gapMax=0, slipMax=0;
+        int worst=0, worstRegion=0;
+        NSUInteger lastIndex[4]={0};
+        simd_float3 lastPoint[4]={{0}};
+        simd_float4 lastWeights={0};
+        const float speed=[self walkSpeed];
+        const int frames=(int)ceilf(8.f*Hz/speed)+1;
+        for (int f=0; f<frames; ++f) {
+            float distance=fminf(8.f,f*speed/Hz);
+            float x=direction ? 4-distance : -4+distance;
+            float yaw=direction ? -M_PI_2 : M_PI_2;
+            simd_float2 xz={x,0};
+            simd_float3 pos={x,LocomotionReviewRootHeight(courses[c],xz),0};
+            [self showInteractive:0 frame:f position:pos yaw:yaw course:courses[c]];
+            HCheck([_motion[a].rig validWorldPose:_motion[a].worldPose]);
+            SCNGeometrySource *src=[_actor[a].node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+            const uint8_t *base=(const uint8_t *)src.data.bytes+src.dataOffset;
+            const uint8_t *region=_regions[a].bytes;
+            simd_quatf heading=simd_quaternion(yaw,(simd_float3){0,1,0});
+            float gaps[4]={INFINITY,INFINITY,INFINITY,INFINITY};
+            NSUInteger lowest[4]={0};
+            for (NSUInteger j=0; j<src.vectorCount; ++j) {
+                if (!region[j]) continue;
+                float v[3]; memcpy(v,base+j*src.dataStride,sizeof(v));
+                simd_float3 p=pos+simd_act(heading,(simd_float3){v[0],v[1],v[2]}*_actor[a].node.simdScale.x);
+                LocomotionSupport support;
+                HCheck(LocomotionReviewSupport((void *)courses[c],p,yaw,0,&support));
+                if (p.y-support.point.y<low) { low=p.y-support.point.y; worst=f; worstRegion=region[j]; }
+                int k=region[j]-1;
+                if (p.y-support.point.y<gaps[k]) { gaps[k]=p.y-support.point.y; lowest[k]=j; }
+                high=fmaxf(high,p.y-support.point.y);
+            }
+            simd_float4 weights=_motion[a].weights;
+            for (int k=0; k<4; ++k) {
+                if (weights[k]>.9f) gapMax=fmaxf(gapMax,gaps[k]);
+                float v[3];
+                if (f && weights[k]>.9f && lastWeights[k]>.9f) {
+                    memcpy(v,base+lastIndex[k]*src.dataStride,sizeof(v));
+                    simd_float3 p=pos+simd_act(heading,(simd_float3){v[0],v[1],v[2]}*_actor[a].node.simdScale.x);
+                    slipMax=fmaxf(slipMax,simd_distance(p.xz,lastPoint[k].xz));
+                }
+                memcpy(v,base+lowest[k]*src.dataStride,sizeof(v));
+                lastIndex[k]=lowest[k];
+                lastPoint[k]=pos+simd_act(heading,(simd_float3){v[0],v[1],v[2]}*_actor[a].node.simdScale.x);
+            }
+            lastWeights=weights;
+        }
+        printf("%s %s %s lowest %.3f mm frame %d region %d max-locked-gap %.3f mm max-locked-slip %.3f mm highest %.3f mm\n",
+               courses[c],a?"female":"male",direction?"down":"up",low*1000,worst,worstRegion,
+               gapMax*1000,slipMax*1000,high*1000);
+        if (low<-.005f) passed=NO;
+    }
+    return passed;
+}
+- (void)showInteractive:(NSUInteger)index frame:(NSUInteger)frame position:(simd_float3)position yaw:(float)yaw course:(const char *)course {
+    _stage.root.simdPosition=position;
+    _stage.root.simdOrientation=simd_quaternion(yaw,(simd_float3){0,1,0});
+    for (int i=0; i<2; ++i) {
+        SkeletalLocalCharacter *actor=_actor[i];
+        actor.node.hidden=_solo!=i+1;
+        if (actor.node.hidden) continue;
+        [ _motion[i] setInteractivePosition:position yaw:yaw scale:actor.node.simdScale.x course:course];
+        HCheck([_motion[i] sample:_clips[index] frame:frame planting:YES]);
+        SkeletalMotionRequest request={.semantic=@"idle",.clock=SkeletalMotionClockTime,.ground=YES,.resting=YES};
+        HCheck([actor applyRequest:request deltaTime:1./Hz]);
+        actor.node.simdPosition=(simd_float3){0};
+    }
+    [_stage followYaw:_yaw pitch:_pitch distance:_distance];
 }
 - (void)resetAngle:(float)angle {
     _yaw=angle;
@@ -631,6 +757,97 @@ static int Evaluate(HClipScene *scene, NSURL *out) {
 }
 @end
 
+// MARK: - Interactive NBA patrol
+
+static const char *PlayCourses[] = {"patrol","stairs","ramp","platforms"};
+@interface HClipRunView : SCNView
+- (void)start:(HClipScene *)scene;
+@end
+@implementation HClipRunView {
+    HClipScene *_review;
+    BOOL _held[128], _female, _moving;
+    int _course;
+    simd_float2 _position;
+    float _heading;
+    NSUInteger _frame;
+    double _last, _accumulator;
+}
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)start:(HClipScene *)scene {
+    _review=scene;
+    _review.solo=1;
+    _review.yaw=-M_PI_2;
+    _review.pitch=.21;
+    _review.distance=3.8;
+    self.scene=scene.stage.scene;
+    self.pointOfView=scene.stage.camera;
+    self.allowsCameraControl=NO;
+    self.preferredFramesPerSecond=Hz;
+    [self resetCourse];
+    [NSTimer scheduledTimerWithTimeInterval:1./Hz target:self selector:@selector(advance:) userInfo:nil repeats:YES];
+}
+- (void)resetCourse {
+    [_review.stage prepareCourse:PlayCourses[_course]];
+    [_review resetInteractive];
+    _position=(simd_float2){-4,0};
+    _heading=M_PI_2;
+    _frame=0;
+    _moving=NO;
+    _last=0;
+    _accumulator=0;
+    self.window.title=[NSString stringWithFormat:@"NBA Live 08  ·  %s  ·  %@  |  WASD move  ·  Drag orbit  ·  Scroll zoom  ·  1–4 course  ·  Tab officer  ·  R reset",
+                       PlayCourses[_course],_female?@"Female":@"Male"];
+    [self tick];
+}
+- (void)tick {
+    float right=(_held[2]||_held[124])-(_held[0]||_held[123]);
+    float forward=(_held[13]||_held[126])-(_held[1]||_held[125]);
+    simd_float2 direction={right*cosf(_review.yaw)-forward*sinf(_review.yaw),
+                           -right*sinf(_review.yaw)-forward*cosf(_review.yaw)};
+    BOOL moving=right || forward;
+    if (moving) {
+        direction=simd_normalize(direction);
+        float target=atan2f(direction.x,direction.y);
+        float turn=remainderf(target-_heading,2*M_PI);
+        _heading+=fminf(6.f/Hz,fmaxf(-6.f/Hz,turn));
+        float speed=[_review walkSpeed]*fmaxf(0,cosf(turn));
+        _position=simd_clamp(_position+direction*(speed/Hz),(simd_float2){-24.6,-24.6},(simd_float2){24.6,24.6});
+    }
+    if (moving!=_moving) { _frame=0; _moving=moving; }
+    simd_float3 pos={_position.x,LocomotionReviewRootHeight(PlayCourses[_course],_position),_position.y};
+    [_review showInteractive:moving?0:8 frame:_frame++ position:pos yaw:_heading course:PlayCourses[_course]];
+}
+- (void)advance:(NSTimer *)timer {
+    (void)timer;
+    double now=CACurrentMediaTime(), elapsed=_last?fmin(.05,now-_last):0;
+    _last=now;
+    if (!self.window.isKeyWindow) memset(_held,0,sizeof(_held));
+    if (!(self.window.occlusionState & NSWindowOcclusionStateVisible)) return;
+    _accumulator+=elapsed;
+    while (_accumulator>=1./Hz) { [self tick]; _accumulator-=1./Hz; }
+    [self setNeedsDisplay:YES];
+}
+- (void)keyDown:(NSEvent *)event {
+    if (event.isARepeat) return;
+    unsigned key=event.keyCode;
+    if (key<128) _held[key]=YES;
+    switch (key) {
+        case 18: case 19: case 20: case 21: _course=key-18; [self resetCourse]; break;
+        case 48: _female=!_female; _review.solo=_female?2:1; [self resetCourse]; break;
+        case 15: [self resetCourse]; break;
+        case 53: [self.window performClose:nil]; break;
+    }
+}
+- (void)keyUp:(NSEvent *)event { if (event.keyCode<128) _held[event.keyCode]=NO; }
+- (void)mouseDragged:(NSEvent *)event {
+    _review.yaw=remainderf(_review.yaw-event.deltaX*.008,2*M_PI);
+    _review.pitch=fmin(1.48,fmax(.01,_review.pitch+event.deltaY*.008));
+}
+- (void)scrollWheel:(NSEvent *)event {
+    _review.distance=fmin(10,fmax(1.2,_review.distance-event.scrollingDeltaY*.035));
+}
+@end
+
 @interface HClipApplication : NSObject <NSApplicationDelegate>
 @end
 @implementation HClipApplication
@@ -640,14 +857,18 @@ static int Evaluate(HClipScene *scene, NSURL *out) {
 int main(int argc, const char **argv) { @autoreleasepool {
     BOOL sourceHeight=argc>2 && !strcmp(argv[argc-1],"--source-height");
     if (sourceHeight) --argc;
+    BOOL interactive=argc==3 && !strcmp(argv[2],"--play");
+    BOOL interactiveCheck=argc==3 && !strcmp(argv[2],"--play-check");
     BOOL check=argc==3 && !strcmp(argv[2],"--check");
     BOOL record=argc==4 && !strcmp(argv[2],"--movie");
-    if (argc!=2 && !check && !record) return 2;
+    if (argc!=2 && !check && !record && !interactive && !interactiveCheck) return 2;
     FSSetGame(@"HarborDistrict");
     if (!check) [NSApplication sharedApplication];
     float angle=!strcmp(argv[1],"side")?M_PI_2:!strcmp(argv[1],"rear")?M_PI:!strcmp(argv[1],"front")?0:.68;
     HClipScene *scene=[[HClipScene alloc] initWithAngle:angle];
     if (!scene) { fprintf(stderr,"Cannot read the motion stream or bind the patrol rigs\n"); return 1; }
+    if ((interactive || interactiveCheck) && (!scene.planting || scene.clips.count<9)) return 2;
+    if (interactiveCheck) return [scene checkInteractive] ? 0 : 1;
     scene.sourceHeight=sourceHeight || scene.planting;
     if (check || record) return Evaluate(scene,record?[NSURL fileURLWithPath:@(argv[3])]:nil);
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -658,9 +879,10 @@ int main(int argc, const char **argv) { @autoreleasepool {
         NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed=NO;
-    HClipView *view=[[HClipView alloc] initWithFrame:rect options:nil];
+    SCNView *view=interactive ? [[HClipRunView alloc] initWithFrame:rect options:nil] :
+                               [[HClipView alloc] initWithFrame:rect options:nil];
     window.contentView=view;
-    [view start:scene];
+    if (interactive) [(HClipRunView *)view start:scene]; else [(HClipView *)view start:scene];
     [window center];
     [window makeKeyAndOrderFront:nil];
     [window makeFirstResponder:view];
