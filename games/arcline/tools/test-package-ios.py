@@ -86,13 +86,13 @@ class BundleContract(unittest.TestCase):
                     self.assertEqual({p.name for p in maps.iterdir()},
                                      {key + ext for key in shells for ext in (".png", ".uv")})
                     for facade in ("indigo.png", "bronze.png", "service.png"):
-                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts_meridian_facades" / facade
+                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts-meridian-facades" / facade
                         self.assertEqual((app / "MeridianFacades" / facade).read_bytes(), source.read_bytes())
                     for sign in ("boards.png", "sponsors.png", "gantry.png", "digits.png"):
-                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts_meridian_signs" / sign
+                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts-meridian-signs" / sign
                         self.assertEqual((app / "MeridianSigns" / sign).read_bytes(), source.read_bytes())
                     for tile in ("asphalt.png", "ember.png", "cryo.png", "acid.png", "trim.png"):
-                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts_race_surfaces" / tile
+                        source = package_ios.GAME.parents[1] / "resources/texture-sets/ts-race-surfaces" / tile
                         self.assertEqual((app / "RaceSurfaces" / tile).read_bytes(), source.read_bytes())
                     scenes = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
                     self.assertEqual(scenes["UIWindowSceneSessionRoleApplication"][0]["UISceneDelegateClassName"],
