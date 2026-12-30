@@ -124,7 +124,8 @@ typedef struct {
 @property(nonatomic) TrackTheme theme;
 @property(nonatomic) float halfWidth, widthVariation, banking;
 @property(nonatomic, copy, nullable) NSData *enclosures;
-@property(nonatomic, copy, nullable) NSData *tracksideSpans; // TracksideSpan[]
+// Authored TracksideSpan[] replaces the ambient city. Nil keeps the generated skyline and ground.
+@property(nonatomic, copy, nullable) NSData *tracksideSpans;
 - (instancetype)initWithName:(NSString *)name
                         seed:(uint64_t)seed
                        curve:(TrackCurve *)curve
@@ -149,6 +150,10 @@ typedef NS_ENUM(NSInteger, DeckPattern) {
 };
 
 NSArray<NSNumber *> *DeckPatternAllCases(void);
+// Compact decks share one asphalt material between the starting apron and boost pads.
+static inline DeckPattern TrackDeckSurface(DeckPattern deck, BOOL compact) {
+    return compact && deck != DeckPatternBoost && deck != DeckPatternStart ? DeckPatternPlain : deck;
+}
 
 // MARK: - WallPattern
 // Barrier texture of one track section.
