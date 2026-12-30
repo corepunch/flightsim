@@ -170,7 +170,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     float grazing=1-saturate(incidence);
     // Only the water film has a sharp reflection. A short ray suffices
     // for the dim, broad glints from nearby lamps on exposed aggregate.
-    float strength=mix(.031f,.38f,wet)*(.49f+.51f*grazing*grazing)*
+    float strength=mix(.052f,.62f,wet)*(.49f+.51f*grazing*grazing)*
                    coverage*(1-smoothstep(35.f,68.f,distance));
     float2 offset=road.ripple*mix(float2(.010f,.039f),float2(.004f,.015f),wet);
     float reach=min(64.f,distance*4.5f);
@@ -204,7 +204,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
             float2 border=min(uv,1-uv);
             confidence=smoothstep(0.f,.06f,min(border.x,border.y))*(1-smoothstep(.78f,1.f,hi));
             uv+=offset;
-            float2 blur=float2(0,mix(.022f,.007f,wet));
+            float2 blur=float2(0,mix(.022f,.005f,wet));
             hit=color.sample(screen,uv).rgb*.5h+
                 (color.sample(screen,uv+blur).rgb+color.sample(screen,uv-blur).rgb)*.25h;
             break;
@@ -213,7 +213,7 @@ fragment half4 trackReflection(Surface in [[stage_in]], constant Frame &f [[buff
     }
     // Beyond the short trace, reproject the distant skyline. Reject nearby
     // silhouettes and fade smoothly to the same panorama that lit the road.
-    float environment=(1-confidence)*wet*.42f;
+    float environment=(1-confidence)*wet*.46f;
     half3 radiance=hit*half(confidence);
     if (environment>0) {
         float3 ray=(float4(r,0)*f.view).xyz;

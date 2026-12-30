@@ -34,8 +34,7 @@ static Plate Plates(float u, float v, int cols, int rows, simd_float2 size, floa
 }
 static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t seed, BOOL apron) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
-    // A continuous brushed alloy base keeps pattern changes from breaking
-    // the longitudinal wear and reflection bands.
+    // The pavement and wheel paths share a seed across stencil changes.
     static Noise2D *asphaltNoise;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -75,12 +74,14 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         float stain = smoothstep(.25f, .7f,
                                  [asphaltNoise fbm:u * 6 y:v * 2 octaves:3 period:2 gain:.5f] + streak * .3f);
         Texel t = TexelMake();
-        t.albedo = asphaltColor * (1 + streak * .09f + fine * .065f + blotch * .18f + grain * .12f) *
+        t.albedo = asphaltColor * (1 + streak * .09f + fine * .09f + blotch * .23f + grain * .23f) *
                    (1 - rubber * .14f);
         float rust = stain * .4f * .15f;
         t.albedo = simd_mix(t.albedo, V3(.3f, .19f, .11f) * (1 + fine * .3f), V3(rust, rust, rust));
         t.albedo *= (1 - lanes * scrape * .13f) * (1 - shoulder * .18f);
-        t.albedo *= 1 + patch * (.13f + stone * .08f) + stone * .13f;
+        // The small aggregate and porous flecks stay visible through the water film.
+        float flecks = smoothstep(.20f, .46f, grain + .45f * stone);
+        t.albedo *= 1 + patch * (.10f + stone * .12f) + stone * .18f + flecks * .19f;
         float wet = smoothstep(-.4f, .4f, blotch + .33f*streak);
         // Paint and glow attenuate this constant, preserving asphalt coverage in the surface map.
         t.metal = .08f;
@@ -94,14 +95,25 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
 
         float laneDistance = (fabsf(x) - .44f + blotch * .055f) / .19f;
         float laneWear = expf(-laneDistance * laneDistance) * (.88f + blotch * .29f);
-        // Paired tyre paths follow the bend with the road UVs. Keep sections
-        // continuous and break up the rubber deposit with the existing wear.
-        float wheel = fabsf(fabsf(x) - .29f + .022f * blotch) - .115f;
-        float deposit = TextureBand(wheel, .014f, .028f) * (.67f + .31f * fine + .24f * blotch);
-        t.albedo *= (1 - laneWear * .21f) * (1 - deposit * .24f);
-        t.rough -= deposit * .075f;
-        float joint = fmaxf(TextureBand(v, .003f, .001f), TextureBand(v - 1, .003f, .001f));
-        t.albedo *= 1 - joint * .6f;
+        // A broad polished wheel path with narrower, broken rubber streaks.
+        // The drift returns to zero with a flat tangent at both ends of a tile.
+        float bend = v * (1 - v);
+        float drift = bend * bend * (x < 0 ? .50f : -.38f);
+        float wheel = fabsf(fabsf(x - drift) - .30f + .014f * blotch) - .10f;
+        float path = TextureBand(wheel, .036f, .034f);
+        float tread = TextureBand(wheel + fine * .005f, .014f, .007f);
+        float deposit = TextureClamp(.60f + .72f * fine + .85f * blotch + .36f * streak, 0, 1);
+        t.albedo *= (1 - laneWear * .16f) * (1 - path * .12f - tread * deposit * .34f);
+        t.rough -= path * .038f + tread * deposit * .045f;
+
+        // Recessed tar joins between paving strips. Keep the lip narrower
+        // than the dark core and let paint cover the repairs below.
+        float seam = fabsf(x + .028f) - .31f + .029f * blotch + .005f * stone;
+        float joint = fminf(v, 1 - v);
+        float seal = fmaxf(TextureBand(seam, .005f, aa), TextureBand(joint, .0026f, .001f));
+        float lip = fmaxf(TextureBand(seam - .009f, .0025f, aa), TextureBand(v - .005f, .0015f, .001f));
+        t.albedo *= 1 - seal * (.45f + .18f * stone) + lip * .16f;
+        t.rough -= seal * .085f;
         float chips = [n fbm:u * 48 y:v * 48 octaves:2 period:48 gain:.5f],
               wear = 1 - .75f * smoothstep(.5f, .75f, chips * .5f + .3f + blotch * .3f + rubber * .15f),
               e = fminf(u, 1 - u) / .105f;
