@@ -69,11 +69,33 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
 - (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
               bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
                 pass:(MTLRenderPassDescriptor *)pass {
+    [self renderAtTime:time renderer:renderer bounds:bounds commands:commands pass:pass sceneUpdated:NO];
+}
+- (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
+              bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
+                pass:(MTLRenderPassDescriptor *)pass sceneUpdated:(BOOL)updated {
     if (self.rendersCompleteFrame) {
         [_renderer encodeFrame:commands pass:pass bounds:bounds];
         return;
     }
-    [renderer renderAtTime:time viewport:bounds commandBuffer:commands passDescriptor:pass];
+    BOOL resolve = [_renderer respondsToSelector:@selector(resolveWorld:pass:)];
+    if ([_renderer respondsToSelector:@selector(encodeWorld:pass:camera:)]) {
+        NSAssert(_supportsWorldPass && renderer.usesReverseZ,@"A native world requires a reverse-Z display");
+        NSAssert(pass.depthAttachment.texture.storageMode!=MTLStorageModeMemoryless,@"Depth must survive into the actor pass");
+        MTLRenderPassDescriptor *world=[pass copy];
+        world.colorAttachments[0].loadAction=MTLLoadActionClear;
+        world.colorAttachments[0].storeAction=MTLStoreActionStore;
+        world.depthAttachment.loadAction=MTLLoadActionClear;
+        world.depthAttachment.storeAction=MTLStoreActionStore;
+        [_renderer encodeWorld:commands pass:world camera:renderer.pointOfView];
+        pass=[pass copy];
+        pass.colorAttachments[0].loadAction=MTLLoadActionLoad;
+        pass.depthAttachment.loadAction=MTLLoadActionLoad;
+    }
+    if (resolve) pass.depthAttachment.storeAction = MTLStoreActionStore;
+    if (updated) [renderer renderWithViewport:bounds commandBuffer:commands passDescriptor:pass];
+    else [renderer renderAtTime:time viewport:bounds commandBuffer:commands passDescriptor:pass];
+    if (resolve) [_renderer resolveWorld:commands pass:pass];
 }
 - (CGImageRef)newWorldImageAtTime:(NSTimeInterval)time size:(CGSize)size {
     // A native world is absent from SCNRenderer.snapshot. Render four
@@ -93,6 +115,7 @@ void WorldEnumerateStaticMaterials(id<WorldRenderer> renderer, WorldStaticMateri
     d.pixelFormat=MTLPixelFormatDepth32Float;
     if ([_device supportsFamily:MTLGPUFamilyApple1]) d.storageMode=MTLStorageModeMemoryless;
     d.usage=MTLTextureUsageRenderTarget;
+    if ([_renderer respondsToSelector:@selector(resolveWorld:pass:)]) d.usage |= MTLTextureUsageShaderRead;
     d.mipmapLevelCount=1;
     id<MTLTexture> depth=[_device newTextureWithDescriptor:d];
     id<MTLBuffer> pixels=[_device newBufferWithLength:row*h options:MTLResourceStorageModeShared];

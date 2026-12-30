@@ -139,7 +139,8 @@
     Input *input=self.input=[Input new];
     Class hostClass=EngineHostClass();
     NSDictionary *presentation=JSONObject(FSGameManifest(FSGame()),@"presentation");
-    if ([hostClass isSubclassOfClass:LocalHost.class] && JSONBool(presentation,@"metalCity",NO)) {
+    if ([hostClass isSubclassOfClass:LocalHost.class] &&
+        (JSONBool(presentation,@"metalWorld",NO) || JSONBool(presentation,@"metalCity",NO))) {
         self.mobileSurface=[[MobileGameSurface alloc] initWithFrame:self.window.bounds device:MTLCreateSystemDefaultDevice()];
         if (self.mobileSurface) {
             self.mobileSurface.input=input;
@@ -193,11 +194,11 @@
     [self.window makeKeyAndVisible];
 }
 
-// Pause the HUD frame clock while inactive. Only the legacy SceneKit view
-// also has its own drawable loop.
+// Pause the HUD frame clock while inactive. Scene modes resume their own gameplay.
 - (void)setRendering:(BOOL)on {
     if (self.mobileSurface) {
-        self.mobileSurface.overlayView.paused=!on;
+        if (!on) self.mobileSurface.playing=NO;
+        if (!self.host.rootViewController) self.mobileSurface.overlayView.paused=!on;
         return;
     }
     GameView *view = self.gameView;

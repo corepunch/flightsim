@@ -20,6 +20,10 @@ typedef void (^WorldStaticMaterialVisitor)(NSString *sourceName, SCNMaterial *ma
 // The display or capture owner presents the result and composes any HUD.
 - (void)encodeFrame:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass
              bounds:(CGRect)bounds;
+- (void)encodeWorld:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass
+             camera:(SCNNode *)camera;
+// Optional resolve for renderers sampling the completed world and actor attachments.
+- (void)resolveWorld:(id<MTLCommandBuffer>)commands pass:(MTLRenderPassDescriptor *)pass;
 // Completed GPU time in seconds outside the display command buffer.
 - (double)prepassGPUTime;
 // Visit each actual world-owned static material binding once, not resolver prototypes.
@@ -83,6 +87,10 @@ typedef struct { simd_float3 origin; float yaw; } WorldPipeMount;
 - (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
               bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
                 pass:(MTLRenderPassDescriptor *)pass;
+// Split update/render lets physics-driven cameras settle before the native pass.
+- (void)renderAtTime:(NSTimeInterval)time renderer:(SCNRenderer *)renderer
+              bounds:(CGRect)bounds commands:(id<MTLCommandBuffer>)commands
+                pass:(MTLRenderPassDescriptor *)pass sceneUpdated:(BOOL)updated;
 // HUD-free capture through the same world and actor passes. The caller
 // owns the image. No photo surfaces persist between requests.
 - (CGImageRef)newWorldImageAtTime:(NSTimeInterval)time size:(CGSize)size CF_RETURNS_RETAINED;

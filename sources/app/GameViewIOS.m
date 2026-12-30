@@ -332,19 +332,51 @@ static CGFloat MobileWorldScale(UIView *view) {
 
 @end
 
+// A bounded, opt-in measurement of the actual display queue. The simulator
+// may not expose GPU timestamps. Never infer GPU time from callback cadence.
+@interface MobileFrameSample : NSObject
+- (void)record:(id<MTLCommandBuffer>)commands start:(double)start;
+@end
+
+@implementation MobileFrameSample {
+    unsigned _submitted, _completed, _timed;
+    double _first, _last, _cpu, _gpu;
+}
+- (void)record:(id<MTLCommandBuffer>)commands start:(double)start {
+    enum { Warmup = 30, Frames = 120 };
+    if (_submitted>=Warmup+Frames || ++_submitted<=Warmup) return;
+    if (_submitted==Warmup+1) _first=start;
+    _last=start;
+    _cpu+=CACurrentMediaTime()-start;
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> cb) {
+        @synchronized (self) {
+            double elapsed=cb.GPUEndTime-cb.GPUStartTime;
+            if (cb.status==MTLCommandBufferStatusCompleted && elapsed>0) {
+                self->_gpu+=elapsed;
+                self->_timed++;
+            }
+            if (++self->_completed==Frames)
+                NSLog(@"World sample: %u frames, %.2f ms interval, %.2f ms update+encode, %.2f ms GPU (%u timed)",
+                      Frames,1000*(self->_last-self->_first)/(Frames-1),1000*self->_cpu/Frames,
+                      self->_timed ? 1000*self->_gpu/self->_timed : NAN,self->_timed);
+        }
+    }];
+}
+@end
+
 @interface MobileGameSurface () <MTKViewDelegate>
 @end
 
 @implementation MobileGameSurface {
     MTKView *_metalView;
     SCNRenderer *_worldRenderer;
+    id<MTLCommandQueue> _commandQueue;
     NSTimeInterval _timestamp;
+    MobileFrameSample *_sample;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device {
     if (!(self=[super initWithFrame:frame]) || !device) return nil;
-    _commandQueue=[device newCommandQueue];
-    if (!_commandQueue) return nil;
     _metalView=[[MTKView alloc] initWithFrame:self.bounds device:device];
     _metalView.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     _metalView.userInteractionEnabled=NO;
@@ -360,6 +392,41 @@ static CGFloat MobileWorldScale(UIView *view) {
 }
 
 - (id<MTLDevice>)device { return _metalView.device; }
+- (id<MTLCommandQueue>)commandQueue {
+    if (!_commandQueue) _commandQueue=_worldRenderer.commandQueue ?: [self.device newCommandQueue];
+    return _commandQueue;
+}
+
+// Native full-frame games never need to allocate a SceneKit renderer.
+- (SCNRenderer *)worldRenderer {
+    if (!_worldRenderer) {
+        _worldRenderer=[SCNRenderer rendererWithDevice:self.device options:nil];
+        _worldRenderer.usesReverseZ=YES;
+        _worldRenderer.playing=YES;
+    }
+    return _worldRenderer;
+}
+
+- (void)setWorldScene:(WorldScene *)worldScene {
+    _worldScene=worldScene;
+    _sample=worldScene && [NSUserDefaults.standardUserDefaults boolForKey:@"profileWorld"] ? [MobileFrameSample new] : nil;
+    if (worldScene.supportsWorldPass && _worldRenderer.delegate) {
+        _metalView.framebufferOnly=NO;
+        _metalView.depthStencilStorageMode=MTLStorageModePrivate;
+        _metalView.depthStencilAttachmentTextureUsage=MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    }
+}
+
+- (void)setPlaying:(BOOL)playing {
+    _playing=playing;
+    if (_worldRenderer.delegate) _worldRenderer.playing=playing;
+    _metalView.paused=!playing || !self.window;
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    self.playing=self.window && self.isPlaying;
+}
 
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -379,31 +446,40 @@ static CGFloat MobileWorldScale(UIView *view) {
 
 - (void)drawInMTKView:(MTKView *)view { @autoreleasepool {
     SceneKitRefresh *refresh=_refresh;
-    if (!self.window || !refresh || !self.bounds.size.width || !self.bounds.size.height) return;
+    BOOL sceneDriven=_worldRenderer.delegate!=nil;
+    if (!self.window || !self.bounds.size.width || !self.bounds.size.height) return;
+    if (sceneDriven ? (!_playing || !_worldRenderer.scene) : !refresh) return;
+    NSTimeInterval start=(sceneDriven || _sample) ? CACurrentMediaTime() : 0;
+    NSTimeInterval time=sceneDriven ? start : _timestamp;
+    if (sceneDriven) [_worldRenderer updateAtTime:time];
     MTLRenderPassDescriptor *pass=view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable=view.currentDrawable;
     if (!pass || !drawable || pass.colorAttachments[0].texture!=drawable.texture) return;
-    id<MTLCommandBuffer> commands=[_commandQueue commandBuffer];
+    id<MTLCommandBuffer> commands=[self.commandQueue commandBuffer];
     if (!commands) return;
     CGRect pixels=CGRectMake(0,0,drawable.texture.width,drawable.texture.height);
-    if (_advance) _advance(_timestamp,self.bounds.size,pixels.size);
-    WorldScene *worldScene=refresh.worldScene;
-    if (worldScene.rendersCompleteFrame) {
-        _worldRenderer=nil;
-    } else {
-        [worldScene prepareSceneGraph];
-        if (!_worldRenderer) {
-            _worldRenderer=[SCNRenderer rendererWithDevice:view.device options:nil];
-            if (!_worldRenderer) return;
-            _worldRenderer.usesReverseZ=YES;
-            _worldRenderer.playing=YES;
+    WorldScene *worldScene=_worldScene;
+    if (!sceneDriven) {
+        if (_advance) _advance(time,self.bounds.size,pixels.size);
+        worldScene=refresh.worldScene;
+        if (worldScene.rendersCompleteFrame) {
+            _worldRenderer=nil;
+        } else {
+            [worldScene prepareSceneGraph];
+            if (!self.worldRenderer) return;
+            if (_worldRenderer.scene!=refresh.scene) _worldRenderer.scene=refresh.scene;
+            if (_worldRenderer.pointOfView!=refresh.cameraNode) _worldRenderer.pointOfView=refresh.cameraNode;
         }
-        if (_worldRenderer.scene!=refresh.scene) _worldRenderer.scene=refresh.scene;
-        if (_worldRenderer.pointOfView!=refresh.cameraNode) _worldRenderer.pointOfView=refresh.cameraNode;
     }
     pass.colorAttachments[0].storeAction=MTLStoreActionStore;
     pass.depthAttachment.storeAction=MTLStoreActionDontCare;
-    [worldScene renderAtTime:_timestamp renderer:_worldRenderer bounds:pixels commands:commands pass:pass];
+    if (worldScene)
+        [worldScene renderAtTime:time renderer:_worldRenderer bounds:pixels commands:commands pass:pass sceneUpdated:sceneDriven];
+    else if (sceneDriven)
+        [_worldRenderer renderWithViewport:pixels commandBuffer:commands passDescriptor:pass];
+    else
+        [_worldRenderer renderAtTime:time viewport:pixels commandBuffer:commands passDescriptor:pass];
+    if (_sample) [_sample record:commands start:start];
     [commands presentDrawable:drawable];
     [commands commit];
 }}

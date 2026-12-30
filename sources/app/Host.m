@@ -346,10 +346,19 @@
 - (instancetype)initWithMobileSurface:(MobileGameSurface *)surface input:(Input *)input {
     if (!(self=[super initWithView:nil input:input])) return nil;
     Class mode=[EngineRegistry.shared localGameMode:FSGame()];
-    if (!mode || [mode conformsToProtocol:@protocol(SceneGameMode)] ||
-        ![self buildLocalMode:mode renderer:nil device:surface.device queue:surface.commandQueue
-                         size:surface.bounds.size polygon:NO]) return nil;
+    if (!mode) return nil;
     _mobileSurface=surface;
+    if ([mode conformsToProtocol:@protocol(SceneGameMode)]) {
+        if (![mode instancesRespondToSelector:@selector(initWithMobileSurface:)] || !surface.worldRenderer) return nil;
+        surface.worldRenderer.delegate=self;
+        surface.playing=NO;
+        _sceneMode=[[mode alloc] initWithMobileSurface:surface];
+        if (!_sceneMode) return nil;
+        _booted=YES;
+        return self;
+    }
+    if (![self buildLocalMode:mode renderer:nil device:surface.device queue:surface.commandQueue
+                         size:surface.bounds.size polygon:NO]) return nil;
     surface.refresh=_refresh;
 #if TARGET_OS_IOS
     [_input configureTouchLayout:_localMode.touchLayout];
@@ -392,6 +401,7 @@
 
 - (void)applicationResignedActive {
 #if TARGET_OS_IOS || TARGET_OS_TV
+    if (_sceneMode) _mobileSurface.playing=NO;
     [_sceneMode applicationResignedActive];
 #endif
     [_localMode applicationResignedActive];
