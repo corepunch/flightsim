@@ -131,13 +131,14 @@ typedef struct {
 // Predict each path at most once, only for pairs that can actually meet.
 static void FillLanePoints(HTrafficLane *lane, HCar *car, NSDictionary<NSString *, NSNumber *> *signals) {
     if (lane->count) return;
-    HPatrol *path = car.patrol;
-    NSInteger cursor = path.next;
     NSNumber *signal = signals[car.identifier];
     float reach = signal ? fminf(HTrafficLookAhead, signal.floatValue) : HTrafficLookAhead;
-    lane->count = 1;
-    for (int i = 1; i <= (int)(reach / HTrafficSampleStep); ++i)
-        lane->points[lane->count++] = [path lookAheadFrom:lane->points[0] metres:i * HTrafficSampleStep cursor:&cursor];
+    NSUInteger samples = (NSUInteger)(fmaxf(0,reach) / HTrafficSampleStep);
+    lane->count = 1 + samples;
+    if (!samples) return;
+    float distances[HTrafficLookAhead / HTrafficSampleStep];
+    for (NSUInteger i=0;i<samples;i++) distances[i]=(i+1)*HTrafficSampleStep;
+    [car.patrol previewFrom:lane->points[0] distances:distances count:samples points:lane->points+1];
 }
 
 static simd_float2 ConflictHeading(const HTrafficLane *lane,NSUInteger sample,HCar *car){
