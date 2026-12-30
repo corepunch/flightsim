@@ -425,7 +425,17 @@ static void SubmitPart(LCActorBatch *batch,HVehicleArt *art,HVehicleMetalPart *p
     simd_float4x4 body=self.bodyPose;
     [shadows vehicle:_art.shadowHullPositions faces:_art.shadowHullFaces transform:body];
     simd_float3 center=body.columns[3].xyz;
-    if (![batch visible:center radius:simd_length(_model.halfSize)+2.f]) return;
+    float radius=simd_length(_model.halfSize)+2.f;
+    HVehicleFinish finish=_metalState.finish;
+    if (![batch visible:center radius:radius]) {
+        // A cropped badge can still fault in and decode the entire PNG page.
+        if (finish.livery>=0 && [batch visible:center radius:radius+2.f]) {
+            HVehicleMetalMaterial bodyMaterial=[_art metalMaterial:HVehicleMetalBody finish:finish trimOnly:NO];
+            if (bodyMaterial.panelData.columns[0].z>0)
+                [batch prefetchImage:(__bridge CGImageRef)_art.metalSigns[finish.livery]];
+        }
+        return;
+    }
     [_metalState drawsNear:!_distant opening:_opening panel:_panel powered:_powered bus:_car.bus
         block:^(HVehicleMetalPart *part,NSData *v,NSData *ix,NSRange span,simd_float4x4 local,
                 HVehicleMetalMaterial m,id texture,id detail,id sign,BOOL powered) {
@@ -433,7 +443,6 @@ static void SubmitPart(LCActorBatch *batch,HVehicleArt *art,HVehicleMetalPart *p
             SubmitPart(batch,self->_art,part,v,ix,span,simd_mul(beacon?self->_chassis:body,local),
                        m,texture,detail,sign,powered,1);
         }];
-    HVehicleFinish finish=_metalState.finish;
     HVehicleMetalMaterial m=[_art metalMaterial:HVehicleMetalWheel finish:finish trimOnly:NO];
     id disc=_art.metalWheelImages[finish.disc];
     for (unsigned i=0;i<4;i++) {

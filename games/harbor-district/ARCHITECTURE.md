@@ -439,7 +439,11 @@ to the Metal city. [HRenderer](cgame/HRenderer.m) supplies the camera, lamps,
 markers and live actor state. [LCActorBatch](../../plugins/city/metal/LCActorBatch.m)
 instances compatible rigid draws, including wheels, and consumes the skinned
 vertex buffers produced on the display queue from the
-[compact animation pack](CHARACTERS.md). The street uses a common reverse-Z
+[compact animation pack](CHARACTERS.md). Within two metres of the view
+boundary, the batch can prepare one vehicle badge on a worker. The render
+thread generates mips on first use and falls back to the same upload path
+on a miss. An unused badge retires when it leaves the margin.
+The street uses a common reverse-Z
 depth buffer and a single color pass for the city and actors. The HUD follows.
 The host defers SceneKit setup until a scene-based interior needs it.
 Photo mode uses that same frame without the HUD, filters four
