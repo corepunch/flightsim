@@ -111,6 +111,12 @@ Slick, Aero and Wide Track use Harbor District wheel maps 4, 3 and 8 from
 The shared mesh uses 20 segments up close and 10 at distance. Only the rim
 takes the player's wheel paint.
 
+The chassis carries the headlight lenses and beam mounts. The front and rear
+modules use the width across the fitted tires for their lateral scale. Their
+accessories inherit the same scale. The check covers the nine chassis and wheel
+pairs, light placement, splitter and wing bounds, duplicate faces and normals.
+The three longitudinal stripe patterns repeat one row of 256 texels along the car.
+
 Run from the repository root on macOS with Xcode and uv. The first command
 verifies the checked-in assets and builds the cars headlessly. Run the second
 after changing shell geometry or triangle order, then check again.

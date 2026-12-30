@@ -38,15 +38,16 @@ static NSCache *LiveryCache(void) {
 static simd_float3 BlendRGB(simd_float3 a, simd_float3 b, float t) {
     return simd_mix(a, b, simd_make_float3(t, t, t));
 }
-static simd_float3 Livery(float a, float z, simd_float3 paint, simd_float3 ink, NSInteger style) {
-    // A pearlescent shoulder fades into the base coat. The only graphic
-    // is a short identification tab below the side glass.
+static simd_float3 Livery(float a, simd_float3 paint, simd_float3 ink, NSInteger style) {
+    // Keep fine coachlines on the longitudinal centre panels. Flanks use the
+    // other end of the UV range so the lines stay off the sides and air intakes.
     float shoulder = smoothstep(.16f, 1.07f, a);
     simd_float3 coat = paint * (1 - .16f * shoulder) + simd_make_float3(.015f, .027f, .049f) * shoulder;
-    float x = z - .28f * (a - 1.54f);
-    float tab = TextureBox(a - 1.55f, x - .24f, .046f, .13f, .006f);
-    float cutout = TextureBand(x - .18f - .043f * (style % 3), .018f, .005f);
-    return BlendRGB(coat, ink, tab * (1 - cutout));
+    float stripe = style == 0 ? TextureBand(a-.138f, .019f, .006f)
+                 : style == 1 ? TextureBand(a-.091f, .063f, .006f)
+                              : TextureBand(a, .092f, .006f) + TextureBand(a-.128f, .009f, .004f);
+    simd_float3 pigment = BlendRGB(ink, simd_make_float3(.74f,.79f,.84f), .24f);
+    return BlendRGB(coat, pigment, stripe * .86f);
 }
 
 static UIImage *Studio(void) {
@@ -115,7 +116,7 @@ static UIImage *Studio(void) {
         v = [ProceduralTextures imageWidth:256 height:128 shade:^simd_float3(float u, float y) {
             float tint = smoothstep(.13f, .88f, y);
             float frit = 1 - .5f * TextureBand(y - .18f, .034f, .01f) * TextureBand(TextureFract(u * 64) - .5f, .24f, .06f);
-            return BlendRGB(simd_make_float3(.15f, .39f, .61f), simd_make_float3(1, .74f, .41f), tint) * frit;
+            return BlendRGB(simd_make_float3(.15f, .39f, .61f), simd_make_float3(.37f, .66f, .84f), tint) * frit;
         }];
     });
     return v;
@@ -134,9 +135,9 @@ static UIImage *Studio(void) {
                                    (int)(TextureClamp(graphics.z, 0, 1) * 255), (long)style];
     UIImage *cached = [LiveryCache() objectForKey:key];
     if (cached) return cached;
-    UIImage *image = [ProceduralTextures imageWidth:1024 height:512 shade:^simd_float3(float u, float v) {
-        float a = fabsf(TextureFract(u + .5f) - .5f) * 4, z = v * 2;
-        return Livery(a, z, paint, graphics, style);
+    UIImage *image = [ProceduralTextures imageWidth:256 height:1 shade:^simd_float3(float u, float v) {
+        float a = fabsf(TextureFract(u + .5f) - .5f) * 4;
+        return Livery(a, paint, graphics, style);
     }];
     [LiveryCache() setObject:image forKey:key];
     return image;

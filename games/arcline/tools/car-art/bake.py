@@ -117,6 +117,16 @@ def bake(src, dest, check):
         faces = np.fromfile(path.with_suffix('.idx'), '<u4').reshape(-1, 3)
         if not np.array_equal(np.sort(faces.ravel()), np.arange(len(vertices))):
             raise ValueError(f'{key}: expected one vertex per triangle corner')
+        if check:
+            # Mirrored, separately capped panels can leave two faces on the same seam.
+            _, points = np.unique(vertices, axis=0, return_inverse=True)
+            triangles = np.sort(points.ravel()[faces], axis=1)
+            if len(np.unique(triangles, axis=0)) != len(faces):
+                raise ValueError(f'{key}: duplicate triangle on shell')
+            a, b, c = vertices[faces].transpose(1, 0, 2)
+            areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)
+            if not np.isfinite(areas).all() or np.any(areas <= 1e-6):
+                raise ValueError(f'{key}: invalid triangle normal')
         # Ignore submillimetre variation from compiler math when checking native geometry.
         shape = hashlib.sha256(np.rint(vertices*1000).astype('<i2').tobytes()+faces.tobytes())
         size = 256 if len(faces) > 2000 else 128
