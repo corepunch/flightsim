@@ -41,7 +41,14 @@ first-frame-memory:
 
 # Keep the historical scene-overlay measurement independently reproducible.
 display_resources ?= $(abspath build/HarborDistrict.app/Contents/Resources)
-.PHONY: first-display-memory first-compact-display-memory display-cycle-memory
+.PHONY: first-display-memory first-compact-display-memory display-cycle-memory actor-memory
+actor-memory:
+	@test -s "$(display_resources)/shaders/TriangleHUD.metallib" || { echo "Build GAME=harbor-district ./build.sh first"; exit 1; }
+	@$(MAKE) -f $(tests)/Checks.mk root=$(root)/ActorStudy/Optimized startup_release=1 empty_models=1 prepare-public-interior-review
+	@python3 -B $(tests)/actor_memory.py --review $(root)/ActorStudy/Optimized/Reviews/GrandMeridianReview/review \
+	    --map "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" --hud "$(display_resources)/shaders/TriangleHUD.metallib" \
+	    --output $(root)/ActorStudy/results/game --rounds $(or $(actor_rounds),4)
+
 first-compact-display-memory:
 	@CITY_VIEW_METRES=100 $(MAKE) -f $(tests)/Checks.mk root=$(root) first-display-memory
 first-display-memory: display_run = $(root)/DisplayStartup --startup-display
