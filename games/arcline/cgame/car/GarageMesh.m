@@ -229,6 +229,13 @@ static void FrontDuct(CarMeshShell *shell, float side, float z, float inner, flo
     }
 }
 
+// The painted arch, dark lens recess and animated brake lights share this datum.
+static simd_float3 TailLampCentre(GarageDimensions *size, float side) {
+    float span = FenderWidth(size) - ExhaustClearance;
+    return P(side*(ExhaustClearance + span*.515f), 2*size.rearRadius-.128f,
+             size.axle + size.rearRadius + .128f);
+}
+
 static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassis) {
     float a = size.axle, x = size.track, width = size.tyreWidth * .5f;
     float outer = FenderWidth(size), inner = HoodHalfWidth(size);
@@ -240,12 +247,12 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
             float r = end > 0 ? size.rearRadius : size.frontRadius;
             float z = end * a, h = 2 * r + .112f;
             float opening = end < 0 ? inner : ExhaustClearance;
-            float lamp = HeadlightHeight(r);
+            float headlight = HeadlightHeight(r);
             if (end < 0) {
                 float lip = z - r - .062f, span = outer - opening;
                 [rings addObject:FrontArch(side, lip-.067, opening+span*.071, outer-span*.176,
-                                           lamp-.043, lamp+.046)];
-                FrontDuct(shell, side, lip, opening, outer, lamp);
+                                           headlight-.043, headlight+.046)];
+                FrontDuct(shell, side, lip, opening, outer, headlight);
             }
             simd_float3 previous = {0};
             for (int i = -5; i <= 5; i++) {
@@ -253,12 +260,15 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
                 float arch = r * (1 + sqrtf(fmaxf(0, 1 - t*t))) + .035f;
                 if (end < 0) {
                     float tip = fmaxf(0, -t);
-                    float fall = tip*tip*(2*r+.082f - lamp-.11f);
+                    float fall = tip*tip*(2*r+.082f - headlight-.11f);
                     float crown = fmaxf(arch+.044f, 2*r+.082f - fall - .112f*fmaxf(0, t)*t);
                     float inset = (outer-opening)*.074f*tip*tip;
                     [rings addObject:FrontArch(side, station, opening-.028f, outer-inset, arch, crown)];
                 } else {
-                    float crown = h - .18f * t*t + .035f * t;
+                    float sweep = fmaxf(t, 0);
+                    float crown = h - .18f*t*t + .035f*t;
+                    // Lift the trailing hem away from the contact patch.
+                    arch = fmaxf(arch, (2*r-.252f)*sweep*sweep);
                     [rings addObject:Shoulder(side, station, opening, outer - .024f*t*t,
                                               arch, crown, fminf(.16f, (crown - arch)*.66f))];
                 }
@@ -279,9 +289,12 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
                 [rings addObject:Shoulder(side, .14f*a, inner, outer - waist, .20, sill + hip+.029, .076)];
                 continue;
             }
-            float lip = z + r + .062f, span = outer - opening;
-            [shell box:CarMeshSlotMetal centre:P(side*(opening + span*.55), h - .237, lip+.057)
-                  size:P(span*.81, .108, .032)];
+            simd_float3 lamp = TailLampCentre(size, side);
+            float span = outer - opening;
+            [rings addObject:Shoulder(side, lamp.z-.019, opening+span*.045, outer-span*.059,
+                                      lamp.y-.106, lamp.y+.095, .041)];
+            [shell box:CarMeshSlotMetal centre:lamp - P(0, 0, .009)
+                  size:P(span*.831, .159, .038)];
         }
         [shell loft:CarMeshSlotPaint rings:rings endCap:nil];
         float f = size.frontRadius, r = size.rearRadius;
@@ -315,25 +328,14 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
                    tipA:P(side*(belt+.046), sill-.015, rear*.11+dz)
                    tipB:P(side*(belt+.046), sill-.015, rear*.16+dz) thickness:P(.014, 0, 0)];
         }
+        // A diagonal return ties the light shelf into the tub, inboard of the tread.
         float lip = a + r + .062f;
-        float top = 2*r - .07f;
+        float hub = x - width - .034f;
         [shell loft:CarMeshSlotPaint rings:@[
-            Shoulder(side, lip - .022, ExhaustClearance, outer-.043, .162, r+.059, .05),
-            Shoulder(side, lip + .005, ExhaustClearance, outer-.064, .165, top, .042),
-            Shoulder(side, lip + .062, ExhaustClearance, outer-.148, .214, top-.065, .04)
+            Shoulder(side, lip-.131, ExhaustClearance, hub, .258, 2*r-.089, .051),
+            Shoulder(side, lip+.003, ExhaustClearance, hub, .295, 2*r-.114, .044),
+            Shoulder(side, lip+.047, ExhaustClearance+.04, hub, 2*r-.293, 2*r-.145, .031)
         ] endCap:nil];
-        // The dark lower return folds under the sill and carries the cooling slats.
-        [shell slab:CarMeshSlotAccent rootA:P(side*ExhaustClearance, .156, lip+.074)
-              rootB:P(side*ExhaustClearance, .156, lip-.018)
-               tipA:P(side*(outer-.088), .146, lip+.079)
-               tipB:P(side*(outer-.043), .146, lip-.019) thickness:P(0, .043, 0)];
-        float vent = side*(ExhaustClearance+(outer-ExhaustClearance)*.64f);
-        float ventWidth = (outer-ExhaustClearance)*.42f;
-        [shell box:CarMeshSlotMetal centre:P(vent, .318, lip+.059)
-              size:P(ventWidth, .133, .034)];
-        for (int j = -1; j <= 1; j += 2)
-            [shell box:CarMeshSlotAccent centre:P(vent, .319+j*.025, lip+.078)
-                  size:P(ventWidth*.95, .014, .016)];
     }
     for (NSValue *v in FrontLights(size)) {
         CarMeshHeadlightMount light;
@@ -343,12 +345,13 @@ static void AeroBody(CarMeshShell *shell, GarageDimensions *size, CarPart chassi
         [shell box:CarMeshSlotGlow centre:light.centre size:light.size];
     }
     float tail = a + size.rearRadius + .09f;
+    float tub = x - width - .045f;
     PANEL(shell, CarMeshSlotMetal, 0, .96,
-          S(a, inner*1.4, .26, sill), S(tail-.13, outer*.91, .21, sill+.008),
-          S(tail, outer*.88, .325, sill-.043));
+          S(a, tub*.87, .26, sill), S(tail-.13, tub, .21, sill+.008),
+          S(tail, tub*.92, .325, sill-.043));
     for (int i = 0; i < 3; i++)
         [shell box:CarMeshSlotAccent centre:P(0, sill - .058 - .037*i, tail)
-              size:P(outer*1.73, .021, .051)];
+              size:P(tub*1.78, .021, .051)];
 }
 
 // Station positions are fractions of the chassis length from centre to the
@@ -539,7 +542,8 @@ static void Front(CarPart part, CarMeshShell *shell) {
 static void Rear(CarPart part, CarMeshShell *shell) {
     BOOL cut = part == CarPartCutTail, twin = part == CarPartTwinTail;
     float aft = cut ? .39f : twin ? .86f : .76f;
-    float span = cut ? .71f : twin ? .977f : .958f;
+    // Normalized to the outer tyre edge. Keep the diffuser between the wheels.
+    float span = cut ? .582f : twin ? .677f : .649f;
     // Leave a clear channel behind the nozzles, above the diffuser.
     PANEL(shell, CarMeshSlotAccent, 0, .87, S(-.12, .48, .171, .359),
           S(aft*.57, span, .153, .355), S(aft, span*.83, .217, .378));
@@ -556,28 +560,29 @@ static void Rear(CarPart part, CarMeshShell *shell) {
     for (int side = -1; side <= 1; side += 2) {
         // The wing stands on the two rear buttresses, clear of the central exhaust.
         [shell loft:CarMeshSlotPaint rings:@[
-            Shoulder(side, .12, .43, span*.69, .241, .505, .026),
-            Shoulder(side, .33, .452, span*.98, .199, .583, .026),
-            Shoulder(side, .547, .448, span*.99, .212, .641, .021),
-            Shoulder(side, aft, twin ? .552 : .432, span*.832, .274, twin ? .505 : .471, .026)
+            Shoulder(side, .12, .43, span*.826, .241, .505, .026),
+            Shoulder(side, .33, .452, span*.907, .199, .583, .026),
+            Shoulder(side, .547, .448, span*.983, .212, .641, .021),
+            Shoulder(side, aft, twin ? .485 : .432, span*.916, .274, twin ? .505 : .471, .026)
         ] endCap:nil];
-        [shell box:CarMeshSlotMetal centre:P(side*span*.705, .422, aft)
-              size:P(span*.216, .048, .018)];
+        [shell box:CarMeshSlotMetal centre:P(side*span*.815, .422, aft)
+              size:P(span*.154, .048, .018)];
     }
     if (twin) {
-        // Swept outboard fins stay clear of both the wing pylons and the jet plume.
+        // Start the fins on the shoulders ahead of the lamp plane. Sweep them
+        // outboard above the lenses and leave the rear pads free for a wing.
         for (int side = -1; side <= 1; side += 2)
-            [shell slab:CarMeshSlotPaint rootA:P(side*.817, .569, .342)
-                  rootB:P(side*.767, .427, aft-.016)
-                   tipA:P(side*.858, .796, .708)
-                   tipB:P(side*.827, .732, aft-.005) thickness:P(.032, 0, 0)];
+            [shell slab:CarMeshSlotPaint rootA:P(side*.503, .477, .084)
+                  rootB:P(side*.521, .532, .158)
+                   tipA:P(side*.688, 1.086, .236)
+                   tipB:P(side*.659, .971, .354) thickness:P(.032, 0, 0)];
     } else {
         // A low trailing lip wraps the corners of the flight deck.
         for (int side = -1; side <= 1; side += 2)
             [shell slab:CarMeshSlotAccent rootA:P(side*.48, .476, aft-.075)
                   rootB:P(side*.48, .509, aft+.008)
-                   tipA:P(side*.833, .459, aft-.079)
-                   tipB:P(side*.833, .497, aft+.011) thickness:P(0, .028, 0)];
+                   tipA:P(side*.608, .459, aft-.079)
+                   tipB:P(side*.608, .497, aft+.011) thickness:P(0, .028, 0)];
     }
     Pads(shell, AddonMount(part), .548f);
 }
@@ -839,13 +844,13 @@ static SCNGeometry *WheelGeometry(float radius, float width, SCNMaterial *tyre, 
     [build partAt:CarSlotRear result:&rear];
     simd_float3 tailEnd = P(0, -CarMeshAxleHeight, size.end);
     NSMutableArray *lamps = [NSMutableArray array];
-    float inner = ExhaustClearance;
-    float span = FenderWidth(size) - inner;
+    float span = FenderWidth(size) - ExhaustClearance;
     for (int side = -1; side <= 1; side += 2) {
-        float x = side * (inner + span * .55f), y = size.rearRadius * 2 - .125f - CarMeshAxleHeight;
-        float z = size.axle + size.rearRadius + .139f;
-        [lamps addObject:BoxLight(P(x, y, z), P(span * .76, .033, .018))];
-        [lamps addObject:BoxLight(P(x + side * span * .354, y - .026, z), P(.041, .05, .018))];
+        simd_float3 lamp = TailLampCentre(size, side) + P(0, -CarMeshAxleHeight, .018);
+        [lamps addObject:BoxLight(lamp + P(0, .027, 0), P(span*.774, .055, .018))];
+        // The lower blade steps inward on the sports bodies and out on the touring body.
+        float bias = chassis == CarPartAtlas ? .162f : -.162f;
+        [lamps addObject:BoxLight(lamp + P(side*span*bias, -.042, 0), P(span*.45, .033, .018))];
     }
     CarPart wing;
     if ([build partAt:CarSlotWing result:&wing]) {
