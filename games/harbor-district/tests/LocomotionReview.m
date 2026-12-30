@@ -119,7 +119,8 @@ int main(int argc, const char **argv) { @autoreleasepool {
     HCheck(csv);
     fprintf(csv,"tick,action,x_m,z_m,yaw_rad,planted_mask,contacts,left_drift_mm,right_drift_mm,penetration_mm,gap_mm,slip,"
                 "root_y_m,left_load,balance_x_m,balance_y_m,balance_z_m,support_x_m,support_y_m,support_z_m,"
-                "pelvis_x_m,pelvis_y_m,pelvis_z_m\n");
+                "pelvis_x_m,pelvis_y_m,pelvis_z_m,"
+                "support_mask,left_pivot,right_pivot,left_x_m,left_y_m,left_z_m,right_x_m,right_y_m,right_z_m\n");
     HPerson *person = [[HPerson alloc] initWithID:@"player" position:0 yaw:0 appearance:@"player"];
     ShoeTrace shoes[2] = {0};
     float penetration = 0;
@@ -149,12 +150,15 @@ int main(int argc, const char **argv) { @autoreleasepool {
         penetration = fmaxf(penetration,depth);
         contacts += actor.footContacts;
         fprintf(csv,"%d,%s,%.6f,%.6f,%.6f,%u,%d,%.4f,%.4f,%.4f,%.4f,%d,"
-                    "%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",tick,sample.action,
+                    "%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%u,%u,%u,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",tick,sample.action,
             person.position.x,person.position.y,sample.yaw,mask,actor.footContacts,
             1000*shoes[0].drift,1000*shoes[1].drift,1000*depth,1000*fmaxf(0,support),pose.slip,
             sample.position.y,pose.leftLoad,pose.balancePoint.x,pose.balancePoint.y,pose.balancePoint.z,
             pose.supportPoint.x,pose.supportPoint.y,pose.supportPoint.z,
-            pose.pelvisOffset.x,pose.pelvisOffset.y,pose.pelvisOffset.z);
+            pose.pelvisOffset.x,pose.pelvisOffset.y,pose.pelvisOffset.z,
+            LocomotionBipedSupportMask(&pose),pose.soles[0].pivot,pose.soles[1].pivot,
+            pose.contacts[0].x,pose.contacts[0].y,pose.contacts[0].z,
+            pose.contacts[1].x,pose.contacts[1].y,pose.contacts[1].z);
         if (tick%2 || !views.count) continue;
         if (debug) [stage showBiped:pose landing:target];
         for (NSUInteger i=0; i<views.count; ++i) @autoreleasepool {

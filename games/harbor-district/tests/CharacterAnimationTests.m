@@ -487,7 +487,10 @@ static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, fl
         if (!tick) idle = receipt[@"worldPose"];
         if (tick==10) HCheck(![idle isEqual:receipt[@"worldPose"]]);
         unsigned mask = [receipt[@"plantedMask"] unsignedIntValue];
-        HCheck(mask && actor.node.simdPosition.y == 0);
+        LocomotionBipedPose gait;
+        simd_float3 landing;
+        HCheck([actor readBipedPose:&gait landing:&landing] && !gait.slip);
+        HCheck(LocomotionBipedSupportMask(&gait) && actor.node.simdPosition.y == 0);
         if (tick<12 || tick==77 || tick==126) HCheck(mask==3);
         if (tick<78) steps += actor.footContacts;
         else turns += actor.footContacts;
@@ -535,6 +538,7 @@ static double JointForward(NSData *pose, NSUInteger index) {
 // Follow the same shoe vertices throughout a walk. A low vertex somewhere
 // on the character cannot prove the arriving foot reached the floor.
 static void CheckPatrolTransfer(HCharacterVisualLibrary *library, NSString *role, NSArray<NSString *> *names) {
+    NSUInteger hips = [names indexOfObject:@"Hips"];
     NSUInteger left = [names indexOfObject:@"LeftHand"], right = [names indexOfObject:@"RightHand"];
     NSUInteger leftArm = [names indexOfObject:@"LeftArm"], rightArm = [names indexOfObject:@"RightArm"];
     id<HCharacterVisual> actor = [library characterWithIdentity:role appearance:role clothVariant:0];
@@ -542,8 +546,9 @@ static void CheckPatrolTransfer(HCharacterVisualLibrary *library, NSString *role
     NSMutableData *sides = nil;
     float height[3] = {0}, knee[3][2] = {0};
     int landing = -1, trailing = -1, transfers = 0;
-    for (int tick=0; tick<230; ++tick) @autoreleasepool {
-        person.speed = tick>30 ? 1.05f : 0;
+    float toe = 0, span = 0;
+    for (int tick=0; tick<330; ++tick) @autoreleasepool {
+        person.speed = tick>30 && tick<=270 ? 1.05f : 0;
         person.position += HForward(person.yaw)*(person.speed/60);
         HCheck([actor playAction:HCharacterActionForActor(person) identity:role player:YES deltaTime:1.f/60]);
         LocomotionBipedPose pose;
@@ -555,22 +560,37 @@ static void CheckPatrolTransfer(HCharacterVisualLibrary *library, NSString *role
             uint8_t *side = sides.mutableBytes;
             for (NSUInteger i=0; i<source.vectorCount; ++i) {
                 simd_float3 v = Vertex(source,i);
-                if (v.y<.13f) side[i] = v.x<0 ? 2 : 1;
+                // Split each shoe into rear and forefoot patches in the
+                // neutral pose, before direction or foot pitch can change.
+                if (v.y<.13f) side[i] = 1 + 2*(v.x<0) + (v.z>.04f);
             }
         }
         if (actor.footContacts) {
-            float lowest[2] = {INFINITY,INFINITY};
+            simd_float3 low[2][2];
+            for (int i=0; i<2; ++i) low[i][0].y = low[i][1].y = INFINITY;
             const uint8_t *side = sides.bytes;
             HCheck(source.vectorCount==sides.length);
-            for (NSUInteger i=0; i<source.vectorCount; ++i)
-                if (side[i]) lowest[side[i]-1] = fminf(lowest[side[i]-1],Vertex(source,i).y);
-            HCheck(fabsf(lowest[0])<.001f && fabsf(lowest[1])<.001f);
-            if (tick>=90) {
+            for (NSUInteger i=0; i<source.vectorCount; ++i) {
+                if (!side[i]) continue;
+                unsigned patch = side[i]-1;
+                simd_float3 v = Vertex(source,i);
+                if (v.y < low[patch/2][patch%2].y) low[patch/2][patch%2] = v;
+            }
+            for (int i=0; i<2; ++i) HCheck(fabsf(fminf(low[i][0].y,low[i][1].y))<.001f);
+            if (tick>=90 && tick<=270) {
                 landing = tick;
-                trailing = pose.soles[0].planted ? 0 : 1;
-                // With +Z forward the trailing foot's hand and shoulder
-                // should lead at contact, on both sides of the stride.
+                trailing = pose.soles[0].pivot == LocomotionToePivot ? 0 : 1;
+                const int lead = 1-trailing;
+                HCheck(pose.soles[trailing].pivot==LocomotionToePivot && pose.soles[lead].pivot==LocomotionHeelPivot);
+                HCheck(low[trailing][0].y>.012f && low[lead][1].y>.015f);
+                HCheck(fabsf(low[trailing][1].y)<.001f && fabsf(low[lead][0].y)<.001f);
+                // Check the visible pelvis between the two skinned contacts,
+                // independent of the solver's own estimate of balance.
                 NSData *joints = actor.animationReceipt[@"worldPose"];
+                toe = low[trailing][1].z;
+                span = low[lead][0].z - toe;
+                const float fraction = (JointForward(joints,hips)-toe)/span;
+                HCheck(span > .23f && fraction > .20f && fraction < .50f);
                 double sign = trailing == 0 ? 1 : -1;
                 HCheck(sign * (JointForward(joints,left) - JointForward(joints,right)) > .25);
                 HCheck(sign * (JointForward(joints,leftArm) - JointForward(joints,rightArm)) > .015);
@@ -579,16 +599,20 @@ static void CheckPatrolTransfer(HCharacterVisualLibrary *library, NSString *role
         // Three 60 Hz intervals span 50 ms. Catch a second extension
         // immediately after landing, even if neither shoe slid.
         int slot = tick%3;
-        if (tick>=90) HCheck(fabsf(pose.pelvisOffset.y-height[slot]) < .020f);
+        if (tick>=3) HCheck(fabsf(pose.pelvisOffset.y-height[slot]) < .020f);
         height[slot] = pose.pelvisOffset.y;
         for (int i=0; i<2; ++i) {
             LocomotionLegPose leg = pose.legs[i];
             float flex = acosf(fminf(1,simd_dot(simd_normalize(leg.knee-leg.hip),simd_normalize(leg.foot-leg.knee))));
-            if (tick>=90) HCheck(fabsf(flex-knee[slot][i]) < .45f);
+            if (tick>=3) HCheck(fabsf(flex-knee[slot][i]) < .45f);
+            if (tick==landing && i!=trailing) HCheck(flex < .40f);
             knee[slot][i] = flex;
         }
         if (landing>=0 && tick==landing+3) {
-            HCheck(pose.soles[1-trailing].planted && pose.soles[trailing].forward.y < -.02f);
+            HCheck(LocomotionBipedSupportMask(&pose)==3 && pose.soles[trailing].forward.y < -.02f);
+            float travel = 3 * person.speed / 60;
+            float fraction = (JointForward(actor.animationReceipt[@"worldPose"],hips) + travel - toe)/span;
+            HCheck(fraction>.40f && fraction<.60f);
             ++transfers;
         }
     }

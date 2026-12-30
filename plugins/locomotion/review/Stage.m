@@ -233,15 +233,15 @@ static SCNNode *ReviewMarker(SCNNode *parent, SCNGeometry *shape, NSColor *color
         }
     }
     _markers.hidden = NO;
-    _target.hidden = pose.soles[0].planted && pose.soles[1].planted;
+    _target.hidden = LocomotionBipedSupportMask(&pose) == 3;
     _target.simdPosition = landing;
     _balance.hidden = _support.hidden = !pose.valid;
     _balance.simdPosition = pose.balancePoint + (simd_float3){0,.024f,0};
     _support.simdPosition = pose.supportPoint + (simd_float3){0,.014f,0};
     for (int i=0; i<2; ++i) {
-        _shoe[i].simdPosition = pose.soles[i].position;
+        _shoe[i].simdPosition = pose.contacts[i];
         _shoe[i].geometry.firstMaterial.diffuse.contents = pose.soles[i].planted ?
-            NSColor.systemGreenColor : NSColor.systemYellowColor;
+            NSColor.systemGreenColor : pose.soles[i].pivot ? NSColor.systemBlueColor : NSColor.systemYellowColor;
         simd_float3 joints[] = {pose.legs[i].hip,pose.legs[i].knee,pose.legs[i].foot};
         for (int j=0; j<2; ++j) {
             SCNNode *link = _links[i][j];
