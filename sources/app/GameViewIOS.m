@@ -6,6 +6,8 @@
 #import "UI.h"
 #import "World.h"
 #import <MetalKit/MetalKit.h>
+#import <mach/mach.h>
+#import <malloc/malloc.h>
 
 #if TARGET_OS_IOS
 @interface MobileGameControls () <UIGestureRecognizerDelegate>
@@ -339,13 +341,22 @@ static CGFloat MobileWorldScale(UIView *view) {
 @end
 
 @implementation MobileFrameSample {
-    unsigned _submitted, _completed, _timed;
+    unsigned _submitted, _completed, _timed, _warmup, _frames;
     double _first, _last, _cpu, _gpu;
 }
+- (instancetype)init {
+    if ((self=[super init])) {
+        NSUserDefaults *options=NSUserDefaults.standardUserDefaults;
+        NSInteger warmup=[options integerForKey:@"profileWorldWarmup"];
+        NSInteger frames=[options integerForKey:@"profileWorldFrames"];
+        _warmup=warmup>0 ? (unsigned)MIN(warmup,3600) : 30;
+        _frames=frames>1 ? (unsigned)MIN(frames,3600) : 120;
+    }
+    return self;
+}
 - (void)record:(id<MTLCommandBuffer>)commands start:(double)start {
-    enum { Warmup = 30, Frames = 120 };
-    if (_submitted>=Warmup+Frames || ++_submitted<=Warmup) return;
-    if (_submitted==Warmup+1) _first=start;
+    if (_submitted>=_warmup+_frames || ++_submitted<=_warmup) return;
+    if (_submitted==_warmup+1) _first=start;
     _last=start;
     _cpu+=CACurrentMediaTime()-start;
     [commands addCompletedHandler:^(id<MTLCommandBuffer> cb) {
@@ -355,10 +366,20 @@ static CGFloat MobileWorldScale(UIView *view) {
                 self->_gpu+=elapsed;
                 self->_timed++;
             }
-            if (++self->_completed==Frames)
+            if (++self->_completed==self->_frames) {
                 NSLog(@"World sample: %u frames, %.2f ms interval, %.2f ms update+encode, %.2f ms GPU (%u timed)",
-                      Frames,1000*(self->_last-self->_first)/(Frames-1),1000*self->_cpu/Frames,
+                      self->_frames,1000*(self->_last-self->_first)/(self->_frames-1),1000*self->_cpu/self->_frames,
                       self->_timed ? 1000*self->_gpu/self->_timed : NAN,self->_timed);
+                task_vm_info_data_t vm={0};
+                mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+                malloc_statistics_t heap={0};
+                malloc_zone_statistics(NULL,&heap);
+                NSUInteger allocated=cb.device.currentAllocatedSize;
+                if (task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS)
+                    NSLog(@"World sample: footprint %.1f MiB, live heap %.1f MiB, Metal allocations %@",
+                          vm.phys_footprint/1048576.,heap.size_in_use/1048576.,
+                          allocated ? [NSString stringWithFormat:@"%.1f MiB",allocated/1048576.] : @"unavailable");
+            }
         }
     }];
 }
