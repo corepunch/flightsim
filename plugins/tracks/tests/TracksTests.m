@@ -20,6 +20,17 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
     assert(sections.length == (NSUInteger)path.sectionCount * sizeof(TrackSection));
     const TrackSection *plan = sections.bytes;
     assert(plan[3].deck == DeckPatternBoost && plan[3].wall == WallPatternStrip);
+    TrackRainBand bands[TrackRainBandCount];
+    TrackSection *weather = calloc(path.sectionCount, sizeof(*weather));
+    assert(TrackRainBands(path, weather, 0, bands) == TrackRainBandCount);
+    assert(bands[0].start.w == path.sectionCount - 1 && bands[1].start.w == 0);
+    assert(simd_equal(bands[0].end.xyz, bands[1].start.xyz));
+    weather[0].hasEnclosure = YES;
+    assert(TrackRainBands(path, weather, 0, bands) == TrackRainBandCount - 1);
+    assert(bands[1].start.w == 1);
+    for (NSInteger i = 0; i < path.sectionCount; ++i) weather[i].hasEnclosure = YES;
+    assert(TrackRainBands(path, weather, -1, bands) == 0);
+    free(weather);
     PathSample start = [path sampleAt:0], wrap = [path sampleAt:path.stepCount];
     assert(simd_equal(start.position, wrap.position));
     assert(simd_distance([path frameAt:path.totalLength].position, start.position) < .01f);
@@ -27,6 +38,14 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
 
 int main(void) {
     @autoreleasepool {
+        unsigned rainy = 0;
+        for (uint64_t seed = 0; seed < 100; ++seed) {
+            float rain = TrackRainIntensity(seed);
+            assert(rain == TrackRainIntensity(seed));
+            assert(rain == 0 || (rain >= .6f && rain <= 1));
+            rainy += rain > 0;
+        }
+        assert(rainy > 0 && rainy < 100);
         CheckCircuit(11, 10, 1, 2272, 4550.676758f, simd_make_float3(450.028656, 10.623793, -165.612473));
         CheckCircuit(211, 9, .8f, 1904, 3808.290283f, simd_make_float3(303.584503, -26.369459, 161.987091));
         CheckCircuit(789, 10, 1, 2160, 4327.304199f, simd_make_float3(-315.352936, 30.165688, 222.781448));

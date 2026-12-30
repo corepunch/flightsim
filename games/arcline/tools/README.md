@@ -18,7 +18,12 @@ The iOS and tvOS packager compiles `plugins/tracks/render/Track.metal` for
 the selected OS and simulator or device target. In a live race, look for
 `Metal circuit ready` in the log. The offline recorder uses the scene path.
 
-Use `-autostart YES -driver rival -track 0 -car 0 -profileWorld YES`
+Live Metal races have a 40% chance of rain. Local restarts pick again.
+Use `-raceWeather dry` or `-raceWeather rain` for repeatable local tests.
+Omit the argument for random weather. LAN races share the server's grid
+seed and ignore local overrides. Rain affects visuals only.
+
+Use `-autostart YES -driver rival -track 0 -car 0 -profileWorld YES -raceWeather dry`
 for a 120-frame sample after 30 warmup frames. Launch the same build with
 `-trackSSR NO` to isolate the reflection pass or with `-legacyTrack YES`
 to compare the SceneKit course on the same display surface. Keep display

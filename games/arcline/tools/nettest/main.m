@@ -275,6 +275,8 @@ int main(void) {
         server.finishGrace = 1.5;
         [host startRace];
         check(waitFor(2, ^BOOL { return phases(clients, NetPhaseKindLoading, NO); }), @"all clients loading");
+        uint64_t firstGrid = host.raceSeed;
+        check(firstGrid && g1.raceSeed == firstGrid && g2.raceSeed == firstGrid, @"shared grid seed");
         [host reportLoaded];
         [g1 reportLoaded];
         pauseFor(0.5);
@@ -282,6 +284,8 @@ int main(void) {
         [g2 reportLoaded];
         check(waitFor(2, ^BOOL { return phases(clients, NetPhaseKindCountdown, NO); }),
               @"all clients in countdown");
+        check(host.raceSeed == firstGrid && g1.raceSeed == firstGrid && g2.raceSeed == firstGrid,
+              @"countdown preserves the loading seed");
         NSMutableSet *starts = [NSMutableSet set];
         for (RaceClient *c in clients) [starts addObject:@(c.phase.time)];
         check(starts.count == 1 && fabs(host.phase.time - server.time - 4) < 0.1,
@@ -415,6 +419,8 @@ int main(void) {
         [host startRace];
         check(waitFor(2, ^BOOL { return phases(clients, NetPhaseKindLoading, NO); }),
               @"second race is loading on every client");
+        check(host.raceSeed != firstGrid && g1.raceSeed == host.raceSeed && g2.raceSeed == host.raceSeed,
+              @"new race has a fresh shared seed");
         check(hasNoPoses(clients), @"new grids have no remote poses before the first send");
         NetCarState gridPose = truth(g1Car.unsignedCharValue, g1.serverTime);
         [g1 sendStates:@{g1Car : NetCarStateBox(gridPose)}];
