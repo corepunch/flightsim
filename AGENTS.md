@@ -4,6 +4,8 @@
 
 Choose checks by what changed. Reuse passing results and existing tools. Keep routine output quiet.
 
+When replacing functionality, delete superseded code, assets, and temporary files that are no longer used. Git retains tracked history. Check shared consumers and preserve uncommitted user work and irreplaceable source materials.
+
 - **Docs, comments or values** — Check the diff and relevant constraints only.
 - **Routine art** — Aim for under 60 seconds. Reuse selected artwork. Check shared users, dimensions and packing. Run the focused asset validator once.
 - **Logic** — Fix the shared rule. Cover the failure and another case with the same inputs. Never hard-code exceptions. Use source data and leave unknown facts unknown.
