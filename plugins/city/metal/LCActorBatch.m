@@ -39,6 +39,10 @@ static int CompareDraws(const void *pa,const void *pb) {
     id<MTLDepthStencilState> _glass;
     id<MTLTexture> _white,_cube;
     NSMapTable *_assets;
+    dispatch_group_t _prefetch;
+    id _pendingImage;
+    id<MTLTexture> _pendingTexture;
+    BOOL _wanted;
     id<MTLBlitCommandEncoder> _blit;
     id<MTLCommandBuffer> _commands;
     NSMutableData *_draws,*_rows;
@@ -103,11 +107,7 @@ static int CompareDraws(const void *pa,const void *pb) {
     return b;
 }
 
-- (id<MTLTexture>)texture:(id)key cube:(BOOL)cube {
-    if (!key) return cube?_cube:_white;
-    id<MTLTexture> t=[_assets objectForKey:key];
-    if (t) return t;
-    if ([key conformsToProtocol:@protocol(MTLTexture)]) return key;
+static id<MTLTexture> UploadImage(id<MTLDevice> device,id key,BOOL cube) {
     id raster=cube ? [key firstObject] : key;
     CGImageRef ref=(__bridge CGImageRef)raster;
 #if TARGET_OS_OSX
@@ -124,7 +124,7 @@ static int CompareDraws(const void *pa,const void *pb) {
     if (cube) d.textureType=MTLTextureTypeCube;
     d.storageMode=MTLStorageModeShared;
     d.usage=MTLTextureUsageShaderRead;
-    t=[_device newTextureWithDescriptor:d];
+    id<MTLTexture> t=[device newTextureWithDescriptor:d];
     CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef ctx=CGBitmapContextCreate(NULL,w,h,8,w*4,space,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(space);
@@ -137,6 +137,32 @@ static int CompareDraws(const void *pa,const void *pb) {
              bytesPerRow:w*4 bytesPerImage:w*h*4];
     }
     CGContextRelease(ctx);
+    return t;
+}
+
+- (void)prefetchImage:(CGImageRef)image {
+    id key=(__bridge id)image;
+    if (!key) return;
+    if (_pendingImage==key) { _wanted=YES; return; }
+    if (_prefetch || [_assets objectForKey:key]) return;
+    _pendingImage=key;
+    _wanted=YES;
+    _prefetch=dispatch_group_create();
+    dispatch_group_async(_prefetch,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool { self->_pendingTexture=UploadImage(self->_device,key,NO); }
+    });
+}
+
+- (id<MTLTexture>)texture:(id)key cube:(BOOL)cube {
+    if (!key) return cube?_cube:_white;
+    id<MTLTexture> t=[_assets objectForKey:key];
+    if (t) return t;
+    if ([key conformsToProtocol:@protocol(MTLTexture)]) return key;
+    // The worker writes only its own base level. Publish and encode mips on
+    // the render thread, in the consuming command buffer. Never wait on a miss.
+    if (_pendingImage==key && !dispatch_group_wait(_prefetch,DISPATCH_TIME_NOW))
+        t=_pendingTexture;
+    if (!t) t=UploadImage(_device,key,cube);
     if (t.mipmapLevelCount>1) {
         if (!_blit) _blit=[_commands blitCommandEncoder];
         [_blit generateMipmapsForTexture:t];
@@ -182,7 +208,14 @@ static int CompareDraws(const void *pa,const void *pb) {
     _tangent=1.f/(simd_float2){frame->projection.columns[0].x,frame->projection.columns[1].y};
     _normal=(simd_float2){hypotf(1,_tangent.x),hypotf(1,_tangent.y)};
     _commands=commands; _allocate=allocate;
+    _wanted=NO;
     [source submitActors:self shadows:shadows];
+    if (_prefetch && (!_wanted || [_assets objectForKey:_pendingImage]) &&
+        !dispatch_group_wait(_prefetch,DISPATCH_TIME_NOW)) {
+        _pendingTexture=nil;
+        _pendingImage=nil;
+        _prefetch=nil;
+    }
     [_blit endEncoding]; _blit=nil; _commands=nil; _allocate=nil;
     if (!_count) return;
     ActorDraw *draws=_draws.mutableBytes;

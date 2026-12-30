@@ -1,5 +1,6 @@
 #pragma once
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CGImage.h>
 #import <Metal/Metal.h>
 #import <simd/simd.h>
 
@@ -369,6 +370,8 @@ typedef struct {
 - (void)prepare:(id<MTLCommandBuffer>)commands frame:(const RCFrame *)frame
          source:(id<LCActorSource>)source shadows:(LCActorVolumes *)shadows allocate:(RCShadowAllocate)allocate;
 - (BOOL)visible:(simd_float3)center radius:(float)radius;
+// During actor submission, nominate one immutable 2D CGImage near the frustum.
+- (void)prefetchImage:(CGImageRef)image;
 - (void)submit:(NSData *)vertices skin:(id<MTLBuffer>)skin indices:(NSData *)indices range:(NSRange)range
      transform:(simd_float4x4)transform surface:(LCActorSurface)surface maps:(LCActorMaps)maps
       receiver:(uint32_t)receiver;
