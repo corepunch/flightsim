@@ -1,0 +1,48 @@
+{
+  "shots": {
+    "bring-our-car-home": {
+      "plate": "neon-chase.png",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "time": 14.6,
+      "camera": "chase",
+      "character": "mara",
+      "side": "left"
+    },
+    "take-the-inside": {
+      "plate": "neon-inside.png",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "time": 9.8,
+      "camera": "left",
+      "character": "inez",
+      "side": "right"
+    },
+    "through-the-rain": {
+      "plate": "neon-rain.png",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "time": 14.0,
+      "camera": "right",
+      "character": "cass",
+      "side": "left"
+    },
+    "want-a-rematch": {
+      "plate": "neon-city.png",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "time": 23.0,
+      "camera": "chase",
+      "character": "ren",
+      "side": "right"
+    }
+  },
+  "copy": {
+    "en-US": {
+      "bring-our-car-home": "BRING OUR CAR HOME.",
+      "take-the-inside": "TAKE THE INSIDE.",
+      "through-the-rain": "THROUGH THE RAIN.",
+      "want-a-rematch": "I WANT A REMATCH."
+    }
+  }
+}

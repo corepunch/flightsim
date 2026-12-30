@@ -30,7 +30,7 @@ def source_file(plates, profile, clip):
     return plates / profile / clip["name"] / f"{clip['source']}.mp4"
 
 
-def record(plates, profile, clips, simulator, reuse, app):
+def record(plates, profile, clips, simulator, reuse, app, weather=None):
     width, height = PROFILES[profile]
     build = hashlib.sha256((app / "Racing").read_bytes()).hexdigest()
     subprocess.run(["xcrun", "simctl", "install", simulator, app], check=True)
@@ -38,7 +38,7 @@ def record(plates, profile, clips, simulator, reuse, app):
         source = source_file(plates, profile, clip)
         telemetry = source.with_suffix(".json")
         metadata = source.with_suffix(".capture.json")
-        expected = {"clip": clip, "build": build}
+        expected = {"clip": clip, "build": build, "weather": weather}
         if reuse and source.is_file() and telemetry.is_file():
             previous = json.loads(metadata.read_text()) if metadata.is_file() else {}
             if previous == expected and source.stat().st_size and len(json.loads(telemetry.read_text())) == clip["frames"]:
@@ -53,6 +53,8 @@ def record(plates, profile, clips, simulator, reuse, app):
             "-recordSeconds", str(clip["frames"] / FPS), "-recordCamera", clip["camera"],
             "-recordWidth", str(width), "-recordHeight", str(height),
         ]
+        if weather:
+            command += ["-raceWeather", weather]
         log_path = source.parent / "capture.log"
         with log_path.open("w") as log:
             result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
@@ -189,6 +191,7 @@ def main():
     parser.add_argument("--recipe", type=Path, default=ARCLINE / "preview.json")
     parser.add_argument("--profile", choices=tuple(PROFILES), action="append")
     parser.add_argument("--locale", default="en-US")
+    parser.add_argument("--weather", choices=("dry", "rain"))
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--iphone-simulator", help="Record fresh iPhone clips on this booted Simulator")
     parser.add_argument("--ipad-simulator", help="Record fresh iPad clips on this booted Simulator")
@@ -232,7 +235,7 @@ def main():
         for profile in args.profile or ("iPhone", "iPad"):
             simulator, app = simulators[profile]
             if simulator:
-                record(output / "plates", profile, recipe["clips"], simulator, args.reuse_clips, app)
+                record(output / "plates", profile, recipe["clips"], simulator, args.reuse_clips, app, args.weather)
             if args.capture_only:
                 continue
             render(ffmpeg, output / "plates", localized, profile, edit,

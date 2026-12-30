@@ -27,7 +27,7 @@ DEVICES = {
 }
 
 
-def capture_gallery(simulator, size, plates, shots, ffmpeg, app=APP):
+def capture_gallery(simulator, size, plates, shots, ffmpeg, app=APP, weather=None):
     subprocess.run(["xcrun", "simctl", "install", simulator, app], check=True)
     width, height = DEVICES[size][1]
     target = plates / size
@@ -47,6 +47,8 @@ def capture_gallery(simulator, size, plates, shots, ffmpeg, app=APP):
                 "-recordStart", str(start), "-recordSeconds", str(frame_count / 30),
                 "-recordWidth", str(width), "-recordHeight", str(height),
             ]
+            if weather:
+                command += ["-raceWeather", weather]
             subprocess.run(command, check=True)
             movie = Path(scratch) / f'{shot["source"]}.mp4'
             states = json.loads(movie.with_suffix(".json").read_text())
@@ -88,6 +90,8 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build/ArclineBroadcastStore")
     parser.add_argument("--plates", type=Path, help="TrackVideoRecorder output grouped by device size")
     parser.add_argument("--locale", default="all")
+    parser.add_argument("--gallery", type=Path, default=ARCLINE / "gallery.json")
+    parser.add_argument("--weather", choices=("dry", "rain"))
     parser.add_argument("--iphone-simulator", help="Capture fresh 6.9-inch gameplay plates")
     parser.add_argument("--ipad-simulator", help="Capture fresh 13-inch iPad gameplay plates")
     parser.add_argument("--apple-tv-simulator", help="Capture native tvOS plates on this booted Simulator")
@@ -95,7 +99,7 @@ def main():
     parser.add_argument("--device", choices=tuple(DEVICES), action="append")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     args = parser.parse_args()
-    config = json.loads((ARCLINE / "gallery.json").read_text())
+    config = json.loads(args.gallery.read_text())
     shots, copy = config["shots"], config["copy"]
     locales = sorted(copy) if args.locale == "all" else [args.locale]
     for locale in locales:
@@ -118,7 +122,7 @@ def main():
             parser.error("FFmpeg is required when capturing fresh plates")
         for size, simulator, app in captures:
             if simulator:
-                capture_gallery(simulator, size, plates, shots, ffmpeg, app)
+                capture_gallery(simulator, size, plates, shots, ffmpeg, app, args.weather)
     compositor = runpy.run_path(str(CAPTURE / "render-combat-store.py"))
     with TemporaryDirectory(dir=output) as scratch:
         renderer = compositor["compile_headline_renderer"](locales, Path(scratch))

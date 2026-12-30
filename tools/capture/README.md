@@ -51,8 +51,12 @@ The recorder seeks through the live race simulation before each clip and
 saves speed, boost, skid, and contact checks with the footage. The preview
 compositor rejects edit ranges with contact or unstable cars near the player
 and requires equal screen time for the game camera and the broadcast angles.
-It uses the recorded telemetry with the game's audio. Omit the Simulator
-flags to reuse the existing clean plates. The screenshots appear under
+It uses the recorded telemetry with the game's audio. The recorder uses the
+live Metal world and SceneKit actor passes. Use `--weather rain` with
+`--gallery tools/capture/arcline-store/gallery-neon-rain.json` for the wet
+Neon Meridian gallery, and `--recipe tools/capture/arcline-store/preview-neon-rain.json`
+for the matching preview. Omit the Simulator flags to reuse the existing clean
+plates. The screenshots appear under
 `build/ArclineBroadcastStore/en-US/Screenshots` in three sizes. The previews
 and poster frames appear under `build/ArclineBroadcastStore/video/en-US`.
 

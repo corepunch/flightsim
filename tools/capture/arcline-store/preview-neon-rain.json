@@ -1,0 +1,127 @@
+{
+  "clips": [
+    {
+      "name": "wet-streets",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 5,
+      "frames": 190,
+      "camera": "trackside"
+    },
+    {
+      "name": "chase",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 8,
+      "frames": 190,
+      "camera": "chase"
+    },
+    {
+      "name": "skyline",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 12,
+      "frames": 190,
+      "camera": "drone"
+    },
+    {
+      "name": "inside",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 16,
+      "frames": 190,
+      "camera": "chase"
+    },
+    {
+      "name": "roadside",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 20,
+      "frames": 190,
+      "camera": "left"
+    },
+    {
+      "name": "traffic",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 24,
+      "frames": 190,
+      "camera": "chase"
+    },
+    {
+      "name": "city",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 28,
+      "frames": 190,
+      "camera": "right"
+    },
+    {
+      "name": "finish",
+      "track": 0,
+      "source": "1-neon-meridian",
+      "start": 32,
+      "frames": 190,
+      "camera": "chase"
+    }
+  ],
+  "edit": [
+    {
+      "name": "chase",
+      "length": 90,
+      "character": "mara",
+      "quote": "home",
+      "portrait": "left"
+    },
+    {
+      "name": "wet-streets",
+      "length": 90
+    },
+    {
+      "name": "skyline",
+      "length": 61,
+      "offset": 129
+    },
+    {
+      "name": "inside",
+      "length": 76,
+      "character": "cass",
+      "quote": "inside",
+      "portrait": "left",
+      "offset": 91
+    },
+    {
+      "name": "roadside",
+      "length": 84,
+      "character": "inez",
+      "quote": "rain",
+      "portrait": "left",
+      "offset": 68
+    },
+    {
+      "name": "traffic",
+      "length": 75,
+      "offset": 75
+    },
+    {
+      "name": "city",
+      "length": 90,
+      "character": "ren",
+      "quote": "rematch",
+      "portrait": "left"
+    },
+    {
+      "name": "finish",
+      "length": 84,
+      "offset": 0
+    }
+  ],
+  "copy": {
+    "en-US": {
+      "home": "BRING OUR CAR HOME.",
+      "inside": "I\u2019M TAKING THE INSIDE.",
+      "rain": "THROUGH THE RAIN.",
+      "rematch": "I WANT A REMATCH."
+    }
+  }
+}
