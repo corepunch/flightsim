@@ -22,10 +22,14 @@ HCharacterAction HCharacterActionForActor(HPerson *actor) {
     if (actor.jumpElapsed)
         return Action(actor.jumpRunning ? HCharacterActionJumpRunning : HCharacterActionJump,
                       HCharacterClockNormalized,HCharacterAnchorGround,actor.jumpProgress,0,NSNotFound);
+    HCharacterAction action;
     if (actor.gait==HGaitWalk || actor.gait==HGaitRun)
-        return Action(actor.gait==HGaitRun?HCharacterActionRun:HCharacterActionWalk,
+        action = Action(actor.gait==HGaitRun?HCharacterActionRun:HCharacterActionWalk,
                       HCharacterClockDistance,HCharacterAnchorGround,0,actor.speed,NSNotFound);
-    return Action(HCharacterActionIdle,HCharacterClockTime,HCharacterAnchorGround,0,0,NSNotFound);
+    else action = Action(HCharacterActionIdle,HCharacterClockTime,HCharacterAnchorGround,0,0,NSNotFound);
+    action.position = actor.position;
+    action.yaw = actor.yaw;
+    return action;
 }
 
 static HCharacterAction Door(HCarSide side,HCarDirection direction,NSUInteger profile,float progress) {

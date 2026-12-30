@@ -4,6 +4,7 @@
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
 #import <CommonCrypto/CommonDigest.h>
+#import <Metal/Metal.h>
 
 static NSData *Pose(double angle,double shift) {
     simd_double4x4 root=simd_matrix4x4(simd_quaternion(angle,(simd_double3){0,0,1}));
@@ -456,12 +457,117 @@ static void CheckLocalPack(void) {
     HCheck([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
 }
 
+// Accumulate horizontal travel of a real shoe vertex over each uninterrupted
+// planted interval. Test final skinned geometry, independently of IK targets.
+static simd_float3 Vertex(SCNGeometrySource *source, NSUInteger index) {
+    float point[3];
+    memcpy(point, (const uint8_t *)source.data.bytes + source.dataOffset + source.dataStride*index, sizeof(point));
+    return (simd_float3){point[0],point[1],point[2]};
+}
+
+static void CheckPatrolGait(HCharacterVisualLibrary *library, NSString *role, float speed) {
+    id<HCharacterVisual> actor = [library characterWithIdentity:role appearance:role clothVariant:0];
+    HCheck(actor.node && [actor.animationReceipt[@"procedural"] boolValue]);
+    HPerson *person = [[HPerson alloc] initWithID:role position:(simd_float2){35,70} yaw:0 appearance:@"player"];
+    NSUInteger shoes[2] = {NSNotFound,NSNotFound};
+    float drift[2] = {0}, worst = 0, penetration = 0;
+    simd_float2 previous[2] = {0};
+    unsigned lastMask = 0;
+    int steps = 0, turns = 0;
+    NSData *idle = nil;
+    for (int tick=0; tick<=126; ++tick) @autoreleasepool {
+        person.speed = tick>=12 && tick<51 ? speed : 0;
+        person.position += HForward(person.yaw)*(person.speed/30);
+        if (tick>=78 && tick<93) person.yaw += (float)M_PI_2/15;
+        HCharacterAction action = HCharacterActionForActor(person);
+        HCheck([actor playAction:action identity:role player:YES deltaTime:1.f/30]);
+        NSDictionary *receipt = actor.animationReceipt;
+        HCheck([receipt[@"procedural"] boolValue] && ![receipt[@"transitioning"] boolValue]);
+        HCheck([receipt[@"semantic"] isEqual:person.speed ? @"walk" : @"idle"]);
+        if (!tick) idle = receipt[@"worldPose"];
+        if (tick==10) HCheck(![idle isEqual:receipt[@"worldPose"]]);
+        unsigned mask = [receipt[@"plantedMask"] unsignedIntValue];
+        HCheck(mask && actor.node.simdPosition.y == 0);
+        if (tick<12 || tick==77 || tick==126) HCheck(mask==3);
+        if (tick<78) steps += actor.footContacts;
+        else turns += actor.footContacts;
+        penetration = fmaxf(penetration,-[receipt[@"supportY"] floatValue]);
+        SCNGeometrySource *source = [actor.node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        HCheck(source && source.floatComponents && source.bytesPerComponent==sizeof(float));
+        if (!tick) {
+            float lowest[2] = {INFINITY,INFINITY};
+            for (NSUInteger i=0; i<source.vectorCount; ++i) {
+                simd_float3 v = Vertex(source,i);
+                int foot = v.x < 0;
+                if (v.y < lowest[foot]) { lowest[foot] = v.y; shoes[foot] = i; }
+            }
+            HCheck(fabsf(lowest[0])<.005f && fabsf(lowest[1])<.005f);
+        }
+        for (int foot=0; foot<2; ++foot) {
+            if (!(mask & (1u<<foot))) continue;
+            simd_float3 local = simd_act(actor.node.simdOrientation, Vertex(source,shoes[foot]));
+            simd_float2 point = person.position + simd_act(simd_quaternion(-person.yaw,(simd_float3){0,1,0}),local).xz;
+            if (lastMask & (1u<<foot)) drift[foot] += simd_distance(point,previous[foot]);
+            else drift[foot] = 0;
+            worst = fmaxf(worst,drift[foot]);
+            previous[foot] = point;
+        }
+        lastMask = mask;
+    }
+    fprintf(stderr,"%s %.1f m/s: %d walk/stop and %d turn contacts, max drift %.2f mm, penetration %.2f mm\n",
+            role.UTF8String,speed,steps,turns,1000*worst,1000*penetration);
+    HCheck(steps>=3 && turns>=2 && worst<.005f && penetration<.005f);
+    person.speed = 4;
+    HCheck([actor playAction:HCharacterActionForActor(person) identity:role player:YES deltaTime:.1f]);
+    HCheck(![actor.animationReceipt[@"procedural"] boolValue]);
+    person.speed = 0;
+    HCheck([actor playAction:HCharacterActionForActor(person) identity:role player:YES deltaTime:.2f]);
+    HCheck([actor.animationReceipt[@"procedural"] boolValue] && !actor.footContacts);
+}
+
+static void CheckPatrolDirect(HCharacterVisualLibrary *library) {
+    // Capture one mid-step CPU sample before the same profile migrates to Metal.
+    SCNGeometrySource *positions;
+    NSData *pose;
+    for (int direct=0; direct<=1; ++direct) {
+        if (direct) HCheck([library prepareForCommandQueue:[MTLCreateSystemDefaultDevice() newCommandQueue]]);
+        id<HCharacterVisual> actor = direct ?
+            [library directCharacterWithIdentity:@"player" appearance:@"player" clothVariant:0 presented:YES] :
+            [library characterWithIdentity:@"player" appearance:@"player" clothVariant:0];
+        HPerson *person = [[HPerson alloc] initWithID:@"player" position:0 yaw:0 appearance:@"player"];
+        person.speed = 1.4f;
+        for (int i=0; i<10; ++i) {
+            person.position += HForward(person.yaw)*(person.speed/60);
+            HCheck([actor playAction:HCharacterActionForActor(person) identity:@"player" player:YES deltaTime:1.f/60]);
+        }
+        NSDictionary *receipt = actor.animationReceipt;
+        HCheck([receipt[@"procedural"] boolValue] && [receipt[@"plantedMask"] intValue]!=3);
+        if (!direct) {
+            positions = [actor.node.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+            pose = receipt[@"worldPose"];
+        } else {
+            [library waitForSkinning];
+            SkeletalLocalDirectDrawData *data = actor.directDrawData;
+            HCheck([pose isEqual:data.worldPose] && data.placementY==0 && positions.vectorCount==data.vertexCount);
+            const float *vertices = data.vertexBuffer.contents;
+            for (NSUInteger i=0; i<data.vertexCount; ++i) {
+                simd_float3 gpu = {vertices[6*i],vertices[6*i+1],vertices[6*i+2]};
+                HCheck(simd_distance(gpu,Vertex(positions,i))<.00002f);
+            }
+        }
+    }
+}
+
 void HCheckCharacterAnimation(void) {
     HCheckCharacterAnimationCore();
 
     NSError *error = nil;
     HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
     NSCAssert(library && !error, @"Cannot load the installed Harbor cast. %@", error.localizedDescription);
+    for (NSString *role in @[@"patrol-male", @"patrol-female"]) {
+        CheckPatrolGait(library, role, 1.4f);
+        CheckPatrolGait(library, role, 2.4f);
+    }
     id<HCharacterVisual> player = [library characterWithIdentity:@"animation-player" appearance:@"player" clothVariant:0];
     HCheck(player && player.node && player.presentationHeight > 0);
     HCheck([player verticalMotionDuration:@"jump"] > 0);
@@ -484,7 +590,8 @@ void HCheckCharacterAnimation(void) {
         HCheck([walker playAction:step identity:@"walker" player:NO deltaTime:1./30]);
     HCheck([near.animationReceipt[@"worldPose"] isEqual:far.animationReceipt[@"worldPose"]]);
     HCheck([near.animationReceipt[@"phase"] isEqual:far.animationReceipt[@"phase"]]);
-    puts("PASS: installed patrol model, jump, suspension and offscreen walker pose and phase.");
+    CheckPatrolDirect(library);
+    puts("PASS: procedural patrol CPU/Metal poses, jump, suspension and offscreen walker pose and phase.");
 }
 
 void HCheckCharacterAnimationCore(void) {

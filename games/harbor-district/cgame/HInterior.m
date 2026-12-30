@@ -152,6 +152,7 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
 }
 - (void)publishToCamera:(SCNNode *)camera dt:(float)dt {
     _actorRoot.simdPosition=_position;_actorRoot.simdEulerAngles=(simd_float3){0,-_pose.yaw,0};
+    _pose.position=_position.xz;
     HCharacterAction action=HCharacterActionForActor(_pose);
     if(dt>0)action.speed=_travelSincePublish/dt;_travelSincePublish=0;
     [_visual playAction:action identity:_pose.identifier player:YES deltaTime:dt];

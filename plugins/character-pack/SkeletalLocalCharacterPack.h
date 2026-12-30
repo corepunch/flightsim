@@ -57,6 +57,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable SkeletalLocalDirectDrawData *)directDrawData;
 @end
 
+// Source-scale procedural motion binds before any pose is requested.
+typedef struct { float floorY, backZ, frontZ; } SkeletalBindSupport;
+@protocol SkeletalLocalGroundMotion <SkeletalGroundMotion>
+- (BOOL)bindRig:(SkeletalOffsetRig *)rig basis:(simd_double4x4)basis support:(SkeletalBindSupport)support;
+@end
+
 @interface SkeletalLocalPack : NSObject
 // Select the scene's queue before mounting any characters. CPU-only clients
 // can continue to evaluate a pack without a renderer.
@@ -86,6 +92,11 @@ NS_ASSUME_NONNULL_BEGIN
                                                      variant:(NSUInteger)variant
                                                     identity:(NSString *)identity
                                                    presented:(BOOL)presented;
+- (nullable SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance
+                                                     variant:(NSUInteger)variant
+                                                    identity:(NSString *)identity
+                                                   presented:(BOOL)presented
+                                                groundMotion:(nullable id<SkeletalLocalGroundMotion>)motion;
 // Keep this profile at its source scale for both geometry and playback.
 - (nullable SkeletalLocalCharacter *)characterForAppearance:(NSString *)appearance
                                                      variant:(NSUInteger)variant

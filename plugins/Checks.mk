@@ -40,10 +40,9 @@ grid: $(out)/GridTests
 	@$<
 $(out)/GridTests: plugins/grid/tests/GridTests.c plugins/grid/game/Grid.m plugins/grid/Grid.h
 
-locomotion_tests := $(addprefix $(out)/,LocomotionTests StrideTests SolePlacementTests)
-locomotion: $(locomotion_tests)
-	@$(foreach test,$^,$(test) &&) true
-$(locomotion_tests): $(out)/%: plugins/locomotion/tests/%.c $(wildcard plugins/locomotion/client/*.m) plugins/locomotion/Locomotion.h
+locomotion: $(out)/LocomotionTests
+	@$<
+$(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c $(wildcard plugins/locomotion/client/*.m) plugins/locomotion/Locomotion.h
 
 sandbox: $(out)/SandboxTests
 	@$<

@@ -384,12 +384,17 @@ static LocomotionStrideRequest StrideRequest(SkeletalMotionRequest r) {
     }
     return self;
 }
-- (double)sourcePhase { return _stride.sourcePhase; }
-- (double)stridePhase { return _stride.stridePhase; }
-- (NSInteger)footContacts { return _stride.footContacts; }
-- (BOOL)anchorChanged { return _stride.anchorChanged; }
-- (double)stationaryRequestSeconds { return _stride.stationarySeconds; }
-- (double)phaseForTiming:(SkeletalMotionTiming)t { return LocomotionStridePhase(&_stride,t); }
+// A generated walk owns its stance clock. Seed the first distance clip
+// from that clock instead of reviving an earlier run or the identity phase.
+- (void)resumeFromGroundPhase:(double)phase {
+    _stridePhase = phase;
+    _hadDistance = _began = YES;
+    _idleElapsed = 0;
+    _previous = (SkeletalMotionRequest){@"walk",SkeletalMotionClockDistance,0,YES,NO,0,0};
+}
+- (double)phaseForTiming:(SkeletalMotionTiming)t {
+    return UnitPhase(t.stancePhase + _stridePhase / t.stridesPerClip);
+}
 - (SkeletalMotionRequest)resolveRequest:(SkeletalMotionRequest)action deltaTime:(double *)dt {
     if (!LocomotionStrideHolds(&_stride,StrideRequest(action),dt)) return action;
     LocomotionStrideRequest held = _stride.previous;
@@ -432,6 +437,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     double _blendAge, _blendDuration, _normalizedBlendEnd, _fromContact;
     NSData *_blendFrom, *_worldPose;
     BOOL _posePending;
+    id<SkeletalGroundMotion> _groundMotion;
 }
 - (double)verticalMotionDuration:(NSString *)semantic {
     SkeletalOffsetClip *clip = _clips[semantic];
@@ -439,25 +445,32 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
 }
 - (instancetype)initWithRig:(SkeletalOffsetRig *)rig clips:(NSDictionary<NSString *,SkeletalOffsetClip *> *)clips
                    identity:(NSString *)identity scale:(double)scale {
-    if (!rig || !Text(identity) || !isfinite(scale) || scale <= 0 || !clips[@"idle"] ||
-        !clips[@"walk"] || !clips[@"run"]) return nil;
+    return [self initWithRig:rig clips:clips identity:identity scale:scale groundMotion:nil];
+}
+- (instancetype)initWithRig:(SkeletalOffsetRig *)rig clips:(NSDictionary<NSString *,SkeletalOffsetClip *> *)clips
+                   identity:(NSString *)identity scale:(double)scale groundMotion:(id<SkeletalGroundMotion>)motion {
+    if (!rig || !Text(identity) || !isfinite(scale) || scale <= 0 || !clips[@"run"]) return nil;
     for (NSString *semantic in clips) {
         SkeletalOffsetClip *clip = clips[semantic];
         if (![clip isKindOfClass:SkeletalOffsetClip.class] || clip.rig != rig || ![clip.semantic isEqual:semantic]) return nil;
     }
-    if (!clips[@"idle"].looping || clips[@"idle"].distanceMetresPerCycle > 0 ||
-        clips[@"walk"].distanceMetresPerCycle <= 0 || clips[@"run"].distanceMetresPerCycle <= 0) return nil;
+    if (!motion && (!clips[@"idle"].looping || clips[@"idle"].distanceMetresPerCycle > 0 ||
+                    clips[@"walk"].distanceMetresPerCycle <= 0)) return nil;
+    if (clips[@"run"].distanceMetresPerCycle <= 0) return nil;
     if ((self = [super init])) {
         _rig = rig;
         _clips = clips.copy;
         _timeline = [[SkeletalMotionTimeline alloc] initWithIdentity:identity scale:scale];
         _blendFraction = 1;
-        _active = clips[@"idle"];
-        _groundContactWeight = _active.continuousGroundContact;
+        _groundMotion = motion;
+        _procedural = motion != nil;
+        _active = motion ? nil : clips[@"idle"];
+        _groundContactWeight = motion ? 1 : _active.continuousGroundContact;
         _semantic = @"idle";
         _previous = (SkeletalMotionRequest){@"idle",SkeletalMotionClockTime,0,YES,YES,0,0};
-        _worldPose = [_active samplePhase:_timeline.sourcePhase];
-        _sourcePhase = _timeline.sourcePhase;
+        _worldPose = motion ? motion.worldPose : [_active samplePhase:_timeline.sourcePhase];
+        if (!_worldPose) return nil;
+        _sourcePhase = motion ? motion.phase : _timeline.sourcePhase;
     }
     return self;
 }
@@ -466,7 +479,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     // Materialize its exact raw pose only when a transition needs it or a
     // consumer requests it (receipt, visibility return). Never quantize time.
     if (_posePending) {
-        _worldPose = [_active samplePhase:_sourcePhase];
+        _worldPose = _procedural ? _groundMotion.worldPose : [_active samplePhase:_sourcePhase];
         _posePending = NO;
     }
     return _worldPose;
@@ -477,16 +490,26 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
 - (BOOL)applyRequest:(SkeletalMotionRequest)action deltaTime:(double)dt evaluatePose:(BOOL)evaluate {
     if (!Text(action.semantic) || !isfinite(dt) || dt < 0 || !isfinite(action.progress) || !isfinite(action.speed) ||
         action.speed < 0 || action.progress < 0 || action.progress > 1) return NO;
-    action = [_timeline resolveRequest:action deltaTime:&dt];
+    // A generated gait finishes each outstanding step on its own clock,
+    // including the part of a stop that clip settling would otherwise consume.
+    if (!_groundMotion) action = [_timeline resolveRequest:action deltaTime:&dt];
     NSString *semantic = action.semantic;
-    SkeletalOffsetClip *clip = semantic ? _clips[semantic] : nil;
-    if (!clip) return NO;
+    BOOL generated = _groundMotion &&
+        ([semantic isEqual:@"idle"] || [semantic isEqual:@"walk"]);
+    SkeletalOffsetClip *clip = generated ? nil : _clips[semantic];
     BOOL distance = action.clock == SkeletalMotionClockDistance;
-    if (distance && (!clip.looping || clip.distanceMetresPerCycle <= 0)) return NO;
-    if (action.clock == SkeletalMotionClockTime && !clip.looping) return NO;
-    if (!Ordinary(action.clock) && clip.looping) return NO;
-    if (![_timeline advance:action timing:ClipTiming(clip) contactPhases:clip.contactPhases deltaTime:dt]) return NO;
-    _footContacts = _timeline.footContacts;
+    if (generated) {
+        if (!action.ground || action.clock != ([semantic isEqual:@"walk"] ? SkeletalMotionClockDistance : SkeletalMotionClockTime)) return NO;
+        if (![_groundMotion advanceSeconds:dt restarting:!_procedural]) return NO;
+        _footContacts = _groundMotion.footContacts;
+    } else {
+        if (!clip || (distance && (!clip.looping || clip.distanceMetresPerCycle <= 0))) return NO;
+        if (action.clock == SkeletalMotionClockTime && !clip.looping) return NO;
+        if (!Ordinary(action.clock) && clip.looping) return NO;
+        if (_procedural && distance) [_timeline resumeFromGroundPhase:_sourcePhase];
+        if (![_timeline advance:action timing:ClipTiming(clip) contactPhases:clip.contactPhases deltaTime:dt]) return NO;
+        _footContacts = _timeline.footContacts;
+    }
     if (clip != _active || action.anchor != _previous.anchor || action.ground != _previous.ground) {
         // All blends stay in the same authored ground coordinate frame.
         // Finite clips opt into a bounded transition before their physical
@@ -498,25 +521,26 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         BOOL fade = ordinaryFade || actionEntry || actionExit;
         // Walk/run are sampled at the same stride during an ordinary handoff.
         // On interruption (or a finite event), use the actual displayed pose.
-        _blendClip = ordinaryFade && !_transitioning &&
+        _blendClip = ordinaryFade && !_transitioning && !generated && !_procedural &&
                      action.clock == SkeletalMotionClockDistance &&
                      _previous.clock == SkeletalMotionClockDistance ? _active : nil;
         _blendFrom = fade && !_blendClip ? self.worldPose : nil;
         _posePending = NO;
-        _outgoingSemantic = fade ? (_transitioning ? @"evaluated-pose" : _active.semantic) : nil;
+        _outgoingSemantic = fade ? (_transitioning ? @"evaluated-pose" : _semantic) : nil;
         _outgoingPhase = _sourcePhase;
         _blendAge = 0;
         _blendDuration = actionExit ? _active.groundBlendOutSeconds : SkeletalMotionTransitionSeconds;
         _normalizedBlendEnd = actionEntry ? clip.groundBlendInEnd : 0;
         _fromContact = _groundContactWeight;
         _active = clip;
-        _semantic = semantic.copy;
     }
-    double phase = _timeline.sourcePhase;
+    _procedural = generated;
+    _semantic = semantic.copy;
+    double phase = generated ? _groundMotion.phase : _timeline.sourcePhase;
     if (!isfinite(phase)) return NO;
     _sourcePhase = phase;
     if (_blendFrom || _blendClip) {
-        NSData *target = [clip samplePhase:phase];
+        NSData *target = generated ? _groundMotion.worldPose : [clip samplePhase:phase];
         if (!target) return NO;
         _posePending = NO;
         _blendAge += dt;
@@ -535,7 +559,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         if (evaluate && !self.worldPose) return NO;
         _outgoingSemantic = nil;
     }
-    _groundContactWeight = LocomotionContactWeight(_fromContact,clip.continuousGroundContact,_blendFraction);
+    _groundContactWeight = _fromContact + _blendFraction * ((generated ? 1 : clip.continuousGroundContact) - _fromContact);
     _transitioning = _blendFrom || _blendClip;
     _previousSemantic = action.semantic.copy;
     _previous = action;

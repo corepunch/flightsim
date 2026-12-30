@@ -12,7 +12,13 @@ Simulation and visual model are separate contracts.
   Driftline’s walker uses `SandboxWalkForward`; Harbor keeps its own −Z actor
   convention, including vehicle and bench anchors. Ship assets have a
   separate −Z nose convention and do not use character facing.
-- `SkeletalMotionTimeline` is the one ordinary phase controller for both
+- An optional instance of `SkeletalGroundMotion` supplies complete grounded
+  idle and walk poses to `SkeletalOffsetPlayback`, including initial stance,
+  stride phase and landing counts. The local pack binds it at source scale
+  with the rig basis and measured shoe bounds. A generated stance owns its
+  vertical placement. Transitions into authored actions keep their normal
+  blend and anchor rules. Running inherits the generated stance phase.
+- `SkeletalMotionTimeline` controls ordinary clip phase for both
   backends and games. It advances idle from simulation seconds and locomotion
   from measured world travel divided by actual scale and measured stride
   distance. It transfers walk/run by the source stance phase. Transient

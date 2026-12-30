@@ -38,6 +38,14 @@ static float HeadingDelta(float target, float current) {
     return remainderf(target - current, 2 * Pi);
 }
 
+static float KneeAlong(float upper, float lower, float reach) {
+    return (upper * upper - lower * lower + reach * reach) / (2 * reach);
+}
+
+static float KneeBend(float upper, float along) {
+    return sqrtf(fmaxf(0, upper * upper - along * along));
+}
+
 static void SetStance(LocomotionGait *gait, const LocomotionGaitConfig *config, simd_float3 position, float yaw) {
     *gait = (LocomotionGait){.initialized = true, .position = position, .yaw = yaw};
     simd_quatf heading = simd_quaternion(yaw, Up);
@@ -104,8 +112,8 @@ static LocomotionLegPose SolveLeg(const LocomotionGaitConfig *config, simd_float
     }
     const float reach = simd_length(delta);
     const simd_float3 axis = delta / reach;
-    const float along = (config->upperLength * config->upperLength - config->lowerLength * config->lowerLength + reach * reach) / (2 * reach);
-    const float bend = sqrtf(fmaxf(0, config->upperLength * config->upperLength - along * along));
+    const float along = KneeAlong(config->upperLength, config->lowerLength, reach);
+    const float bend = KneeBend(config->upperLength, along);
     const simd_float3 pole = {stance.x, config->kneeHeight, stance.z * config->kneeDepthScale};
     // The leg axis points down and the pole points out and up. Use a plane normal
     // built from the horizontal splay so the bend remains defined even at full reach.
@@ -148,6 +156,458 @@ LocomotionPose LocomotionGaitUpdate(LocomotionGait *gait, const LocomotionGaitCo
     for (int i = 0; i < config->legCount; ++i) {
         const simd_float3 target = simd_act(inverse, FootTarget(gait, config, i) - position);
         pose.legs[i] = SolveLeg(config, pose.chassis, config->stance[i], target);
+    }
+    return pose;
+}
+
+// MARK: - Two-link leg
+
+static float Clamp(float value, float low, float high) {
+    return fminf(high, fmaxf(low, value));
+}
+
+static simd_float3 Orthogonal(simd_float3 vector, simd_float3 axis) {
+    return vector - axis * simd_dot(vector, axis);
+}
+
+LocomotionLegSolution LocomotionSolveLeg(simd_float3 hip, simd_float3 target,
+                                        float upperLength, float lowerLength,
+                                        simd_float3 bend, simd_float3 previousBend) {
+    if (!(upperLength > 0) || !(lowerLength > 0) || !isfinite(upperLength + lowerLength))
+        return (LocomotionLegSolution){.pose = {hip, hip, hip}};
+    const simd_float3 delta = target - hip;
+    const float distance = simd_length(delta);
+    if (!isfinite(distance)) return (LocomotionLegSolution){.pose = {hip, hip, hip}};
+    const float minimum = fabsf(upperLength - lowerLength);
+    const float maximum = upperLength + lowerLength;
+    const simd_float3 axis = distance > 0 ? delta / distance : -Up;
+    const float reach = Clamp(distance, minimum, maximum);
+    simd_float3 pole = Orthogonal(bend, axis);
+    if (simd_length_squared(pole) < .000001f) pole = Orthogonal(previousBend, axis);
+    if (simd_length_squared(pole) < .000001f) {
+        const simd_float3 fallback = fabsf(axis.y) < .8f ? Up : (simd_float3){0, 0, 1};
+        pole = Orthogonal(fallback, axis);
+    }
+    pole = simd_normalize(pole);
+    const float along = reach > 0 ? KneeAlong(upperLength, lowerLength, reach) : 0;
+    return (LocomotionLegSolution){
+        .pose = {hip, hip + axis * along + pole * KneeBend(upperLength, along), hip + axis * reach},
+        .bend = pole,
+        .reached = distance >= minimum - .00001f && distance <= maximum + .00001f,
+    };
+}
+
+// MARK: - Biped foot gait
+
+static const simd_float3 Forward = {0, 0, 1};
+static const float RollEnd = .14f;
+static const float LandStart = .86f;
+
+LocomotionBipedConfig LocomotionBipedDefaults(void) {
+    return (LocomotionBipedConfig){
+        .strideLength = .84f, .stanceFraction = .60f, .swingDuration = .23f, .swingHeight = .065f,
+        .stepTrigger = .075f, .settleDistance = .035f, .turnTrigger = .36f, .turnSettle = .14f,
+        .turnLeadLimit = .45f, .resetDistance = 1.5f, .maximumDelta = .25f, .maxStepHeight = .22f,
+        .pelvisDrop = .15f, .pelvisRise = .035f, .pelvisSway = .025f, .pelvisBob = .022f,
+    };
+}
+
+static float Smooth(float value) {
+    return value * value * (3 - 2 * value);
+}
+
+static simd_float3 SoleOffset(LocomotionSole sole, simd_float3 offset) {
+    return simd_cross(sole.normal, sole.forward) * offset.x +
+        sole.normal * offset.y + sole.forward * offset.z;
+}
+
+static bool SupportPoint(const LocomotionBipedInput *input, simd_float3 candidate, float yaw,
+                         LocomotionSupport *support) {
+    *support = (LocomotionSupport){
+        .point = {candidate.x, input->position.y, candidate.z}, .normal = Up, .id = input->supportID,
+    };
+    if (input->query && !input->query(input->context, candidate, yaw, input->supportID, support)) return false;
+    const float length = simd_length(support->normal);
+    if (support->id != input->supportID || !(length > 0) || !isfinite(length) ||
+        !isfinite(simd_length_squared(support->point))) return false;
+    support->normal /= length;
+    return support->normal.y >= .75f;
+}
+
+static bool BipedSupport(const LocomotionBipedInput *input, const LocomotionBipedConfig *config,
+                         int foot, simd_float3 candidate, float yaw, LocomotionSole *sole) {
+    const LocomotionBipedLeg leg = config->legs[foot];
+    const simd_quatf heading = simd_quaternion(yaw, Up);
+    LocomotionSupport heel, ball;
+    if (!SupportPoint(input, candidate + simd_act(heading, leg.heel), yaw, &heel) ||
+        !SupportPoint(input, candidate + simd_act(heading, leg.ball), yaw, &ball)) return false;
+    const simd_float3 normal = simd_normalize(heel.normal + ball.normal);
+    if (simd_dot(heel.normal, ball.normal) < .94f ||
+        fabsf(simd_dot(ball.point - heel.point, normal) - (leg.ball.y - leg.heel.y)) > .035f) return false;
+    LocomotionSole frame = {
+        .normal = normal,
+        .forward = simd_normalize(Orthogonal(simd_act(heading, Forward), normal)),
+        .planted = true,
+    };
+    frame.position = (heel.point - SoleOffset(frame, leg.heel) +
+                      ball.point - SoleOffset(frame, leg.ball)) * .5f;
+    if (fabsf(frame.position.y - candidate.y) > config->maxStepHeight) return false;
+    *sole = frame;
+    return true;
+}
+
+static void ResetBiped(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                       const LocomotionBipedInput *input) {
+    const uint64_t sequence = state->contactSequence;
+    const uint8_t next = state->nextFoot;
+    *state = (LocomotionBiped){
+        .position = input->position, .yaw = input->yaw, .supportID = input->supportID,
+        .initialized = true, .contactSequence = sequence, .nextFoot = next,
+    };
+    const simd_quatf heading = simd_quaternion(input->yaw, Up);
+    for (int i = 0; i < LocomotionBipedFeet; ++i) {
+        LocomotionBipedFoot *foot = &state->feet[i];
+        const simd_float3 neutral = input->position + simd_act(heading, config->legs[i].sole);
+        foot->sole = (LocomotionSole){.position = neutral, .normal = Up, .forward = simd_act(heading, Forward)};
+        if (!BipedSupport(input, config, i, neutral, input->yaw, &foot->sole)) state->miss = true;
+        foot->bend = simd_act(heading, config->legs[i].bend);
+    }
+}
+
+static bool PlanBipedLanding(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                             const LocomotionBipedInput *input, int foot, float duration, float yawRate) {
+    const LocomotionBipedLeg leg = config->legs[foot];
+    const float angle = Clamp(yawRate * duration, -config->turnLeadLimit, config->turnLeadLimit);
+    const float yaw = state->yaw + angle;
+    const simd_quatf heading = simd_quaternion(yaw, Up);
+    const simd_quatf inverse = simd_inverse(heading);
+    const simd_float3 velocity = state->speed > .06f ? state->velocity : (simd_float3){0};
+    const simd_float3 predicted = state->position + velocity * duration;
+    const float stanceTime = duration * config->stanceFraction / (1 - config->stanceFraction);
+    const simd_float3 lead = velocity * (stanceTime * .5f);
+    simd_float3 local = leg.sole + simd_act(inverse, lead);
+    const float reach = leg.upperLength + leg.lowerLength - .005f;
+    const simd_float3 neutralAnkle = leg.sole + leg.ankleFromSole;
+    const float height = fmaxf(0, leg.hip.y - neutralAnkle.y - config->pelvisDrop);
+    const float radius = sqrtf(fmaxf(0, reach * reach - height * height));
+    const simd_float3 hipOffset = (leg.hip - leg.ankleFromSole) * Ground;
+    const simd_float3 extension = local * Ground - hipOffset;
+    const float span = simd_length(extension);
+    if (span > radius) local += extension * (radius / span - 1);
+    if (leg.sole.x > 0) local.x = fmaxf(local.x, leg.sole.x * .5f);
+    else if (leg.sole.x < 0) local.x = fminf(local.x, leg.sole.x * .5f);
+
+    LocomotionSole landing;
+    const simd_float3 neutral = state->position + simd_act(heading, leg.sole);
+    const simd_float3 goal = predicted + simd_act(heading, local);
+    while (state->probes < 4) {
+        const simd_float3 candidate = state->probes ? simd_mix(neutral, goal, .5f) : goal;
+        state->probes += 2;
+        if (BipedSupport(input, config, foot, candidate, yaw, &landing)) {
+            state->landing = landing;
+            return true;
+        }
+    }
+    return false;
+}
+
+static float BipedSwingDuration(const LocomotionBipedConfig *config, float speed) {
+    return speed > .1f
+        ? Clamp(config->strideLength * (1 - config->stanceFraction) / speed,
+                config->swingDuration * .6f, config->swingDuration * 1.6f)
+        : config->swingDuration;
+}
+
+static float BipedSupportHorizon(const LocomotionBiped *state, const LocomotionBipedConfig *config,
+                                 int foot, simd_float3 velocity, simd_quatf heading) {
+    const LocomotionBipedLeg leg = config->legs[foot];
+    const LocomotionSole sole = state->feet[foot].sole;
+    const simd_float3 hip = state->position + simd_act(heading, leg.hip);
+    const simd_float3 ankle = sole.position + SoleOffset(sole, leg.ankleFromSole);
+    const simd_float3 span = (hip - ankle) * Ground;
+    const float reach = leg.upperLength + leg.lowerLength - .012f;
+    const float height = fmaxf(0, hip.y - ankle.y - config->pelvisDrop);
+    const simd_float3 direction = velocity / state->speed;
+    const float along = simd_dot(span, direction);
+    const float crossSquared = simd_length_squared(Orthogonal(span, direction));
+    const float alongReach = sqrtf(fmaxf(0, reach * reach - height * height - crossSquared));
+    return (alongReach - along) / state->speed;
+}
+
+static bool BipedLanding(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                         const LocomotionBipedInput *input, int foot, float duration, float yawRate) {
+    state->probes = 0;
+    if (!PlanBipedLanding(state, config, input, foot, duration, yawRate)) return false;
+    state->swingFoot = foot;
+    state->stepDuration = duration;
+    state->stepping = true;
+    state->settling = true;
+    state->retargeted = false;
+    state->touchedDown = false;
+    state->retargetPhase = RollEnd;
+    state->swing = 0;
+    state->phase = .5f * foot;
+    return true;
+}
+
+static bool SelectBipedFoot(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                            const LocomotionBipedInput *input, simd_float3 velocity, float yawRate) {
+    const simd_quatf heading = simd_quaternion(state->yaw, Up);
+    const bool walking = state->speed > .1f;
+    const float enter = state->settling && !walking ? config->settleDistance :
+        fmaxf(config->stepTrigger, fminf(config->strideLength * config->stanceFraction * .5f, state->speed * .24f));
+    const float turn = state->settling && !walking ? config->turnSettle : config->turnTrigger;
+    const float duration = BipedSwingDuration(config, state->speed);
+    float error[LocomotionBipedFeet] = {0};
+    float reachError[LocomotionBipedFeet] = {0};
+    float horizon[LocomotionBipedFeet] = {duration, duration};
+    for (int i = 0; i < LocomotionBipedFeet; ++i) {
+        if (!state->feet[1 - i].sole.planted) continue;
+        const LocomotionSole sole = state->feet[i].sole;
+        if (!sole.planted) {
+            error[i] = INFINITY;
+            continue;
+        }
+        const LocomotionBipedLeg leg = config->legs[i];
+        const simd_float3 neutral = state->position + simd_act(heading, leg.sole);
+        simd_float3 displacement = (neutral - sole.position) * Ground;
+        if (state->speed > .32f) {
+            const simd_float3 direction = velocity / state->speed;
+            displacement -= direction * fminf(0, simd_dot(displacement, direction));
+        }
+        const float distance = simd_length(displacement);
+        const float yaw = atan2f(sole.forward.x, sole.forward.z);
+        const float twist = fabsf(HeadingDelta(state->yaw, yaw));
+        const simd_float3 hip = state->position + simd_act(heading, leg.hip);
+        const simd_float3 futureHip = hip + velocity * (duration + 1.f / 60) -
+            Up * config->pelvisDrop;
+        const simd_float3 ankle = sole.position + SoleOffset(sole, leg.ankleFromSole);
+        reachError[i] = simd_distance(futureHip, ankle) / (leg.upperLength + leg.lowerLength - .01f);
+        error[i] = fmaxf(distance / enter, twist / turn);
+        if (walking) horizon[i] = BipedSupportHorizon(state, config, i, velocity, heading);
+    }
+    int foot = state->nextFoot;
+    if ((!walking && error[1 - foot] > error[foot]) || error[foot] <= 1 ||
+        (walking && reachError[1 - foot] > 1 && reachError[1 - foot] > reachError[foot])) foot = 1 - foot;
+    // Predict both legs. An extended trailing leg can wait for its normal
+    // stride boundary while the other leg has room to carry the swing.
+    const bool mustTransfer = walking && reachError[0] > 1 && reachError[1] > 1;
+    if (error[foot] <= 1 && !mustTransfer) {
+        if (!walking) state->settling = false;
+        state->miss = !(state->feet[0].sole.planted && state->feet[1].sole.planted);
+        return false;
+    }
+    const float feasible = Clamp(horizon[1 - foot], fminf(duration, .065f), duration);
+    state->miss = !BipedLanding(state, config, input, foot, feasible, yawRate);
+    return !state->miss;
+}
+
+static LocomotionSole PivotSole(LocomotionSole sole, simd_float3 pivot, float angle) {
+    const simd_float3 pivotWorld = sole.position + SoleOffset(sole, pivot);
+    const simd_quatf pitch = simd_quaternion(angle, simd_cross(sole.normal, sole.forward));
+    sole.normal = simd_act(pitch, sole.normal);
+    sole.forward = simd_act(pitch, sole.forward);
+    sole.position = pivotWorld - SoleOffset(sole, pivot);
+    sole.planted = false;
+    return sole;
+}
+
+static LocomotionSole SwingSole(const LocomotionBiped *state, const LocomotionBipedConfig *config) {
+    const LocomotionBipedFoot foot = state->feet[state->swingFoot];
+    const LocomotionBipedLeg leg = config->legs[state->swingFoot];
+    if (state->swing <= RollEnd)
+        return PivotSole(foot.sole, leg.ball, .22f * Smooth(state->swing / RollEnd));
+    if (state->swing >= LandStart)
+        return PivotSole(state->landing, leg.heel, -.16f * Smooth((1 - state->swing) / (1 - LandStart)));
+    const bool continuing = state->retargetPhase > RollEnd;
+    const LocomotionSole from = continuing ? state->swingOrigin : PivotSole(foot.sole, leg.ball, .22f);
+    const LocomotionSole to = PivotSole(state->landing, leg.heel, -.16f);
+    const float t = (state->swing - state->retargetPhase) / (LandStart - state->retargetPhase);
+    const float ease = Smooth(t);
+    const float arc = 4 * t * (1 - t);
+    const simd_float3 normal = simd_normalize(simd_mix(from.normal, to.normal, ease));
+    const float startYaw = atan2f(from.forward.x, from.forward.z);
+    const float endYaw = atan2f(to.forward.x, to.forward.z);
+    const simd_float3 heading = simd_act(simd_quaternion(startYaw + HeadingDelta(endYaw, startYaw) * ease, Up), Forward);
+    const float clearance = config->swingHeight * (continuing ? .35f : 1);
+    const simd_float3 tangent = continuing ? state->swingTangent * (t * (1 - t) * (1 - t)) : (simd_float3){0};
+    return (LocomotionSole){
+        .position = simd_mix(from.position, to.position, ease) + tangent + Up * (clearance * arc * arc),
+        .normal = normal, .forward = simd_normalize(Orthogonal(heading, normal)),
+    };
+}
+
+static void RetargetBiped(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                          const LocomotionBipedInput *input, float yawRate) {
+    if (!state->stepping || state->retargeted || state->swing >= .65f || state->probes >= 4) return;
+    const int foot = state->swingFoot;
+    const LocomotionSole origin = SwingSole(state, config);
+    const LocomotionSole oldLanding = state->landing;
+    const float timeLeft = state->stepDuration * (1 - state->swing);
+    state->retargeted = true;
+    if (!PlanBipedLanding(state, config, input, foot, timeLeft, yawRate) || state->swing <= RollEnd) return;
+    const LocomotionBipedLeg leg = config->legs[foot];
+    const LocomotionSole from = PivotSole(state->feet[foot].sole, leg.ball, .22f);
+    const LocomotionSole to = PivotSole(oldLanding, leg.heel, -.16f);
+    const float t = (state->swing - RollEnd) / (LandStart - RollEnd);
+    const float arc = 4 * t * (1 - t);
+    const simd_float3 slope = (to.position - from.position) * (6 * t * (1 - t)) +
+        Up * (8 * config->swingHeight * arc * (1 - 2 * t));
+    state->swingOrigin = origin;
+    state->swingTangent = slope * ((LandStart - state->swing) / (LandStart - RollEnd));
+    state->retargetPhase = state->swing;
+}
+
+static void AdvanceBipedSwing(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                              float seconds) {
+    const int foot = state->swingFoot;
+    state->swing += seconds / state->stepDuration;
+    if (state->swing >= 1 - .000001f) state->swing = 1;
+    state->phase = fmodf(.5f * (foot + state->swing), 1);
+    if (!state->touchedDown && state->swing >= LandStart) {
+        const LocomotionBipedPose pose = LocomotionBipedEvaluate(state, config);
+        const simd_float3 heel = config->legs[foot].heel;
+        const simd_float3 target = state->landing.position + SoleOffset(state->landing, heel);
+        const simd_float3 actual = pose.soles[foot].position + SoleOffset(pose.soles[foot], heel);
+        if (simd_distance_squared(actual, target) < .005f * .005f) {
+            ++state->contactSequence;
+            state->contactFoot = foot;
+            state->touchedDown = true;
+        }
+    }
+    if (state->swing == 1) {
+        state->feet[foot].sole = state->landing;
+        state->feet[foot].sole.planted = state->touchedDown;
+        state->stepping = false;
+        state->nextFoot = 1 - foot;
+    }
+}
+
+void LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                           const LocomotionBipedInput *input) {
+    if (input->dt < 0 || !isfinite(input->dt) || (input->dt == 0 && state->initialized)) return;
+    if (!input->grounded) {
+        state->initialized = false;
+        return;
+    }
+    if (!(config->swingDuration > 0 && config->maximumDelta > 0 && config->stepTrigger > 0 &&
+          config->settleDistance > 0 && config->turnTrigger > 0 && config->turnSettle > 0 &&
+          config->stanceFraction > .5f && config->stanceFraction < 1 && config->strideLength > 0 &&
+          config->legs[0].upperLength > .01f && config->legs[0].lowerLength > .01f &&
+          config->legs[1].upperLength > .01f && config->legs[1].lowerLength > .01f)) return;
+    const simd_float3 start = state->position;
+    const simd_float3 travel = input->position - start;
+    const float heading = state->yaw;
+    const float turn = HeadingDelta(input->yaw, heading);
+    if (!state->initialized || state->supportID != input->supportID || input->dt > config->maximumDelta ||
+        simd_length_squared(travel) > config->resetDistance * config->resetDistance ||
+        (!state->feet[0].sole.planted && !state->feet[1].sole.planted)) {
+        ResetBiped(state, config, input);
+        return;
+    }
+    const simd_float3 velocity = travel * Ground / input->dt;
+    const float priorSpeed = state->speed;
+    state->speed = simd_length(velocity);
+    const bool reversed = simd_dot(state->velocity, velocity) < 0;
+    if (reversed) state->velocity = velocity;
+    if (reversed || (priorSpeed > .1f && state->speed <= .1f)) {
+        LocomotionBipedInput at = *input;
+        at.position = state->position;
+        RetargetBiped(state, config, &at, turn / input->dt);
+    }
+    float elapsed = 0;
+    bool failed = false;
+    while (elapsed < input->dt) {
+        // Bound planning intervals so a slow frame can still cross a completed swing.
+        float seconds = fminf(input->dt - elapsed, 1.f / 60);
+        if (state->stepping) {
+            const float event = !state->touchedDown && state->swing < LandStart ? LandStart : 1;
+            const float untilEvent = state->stepDuration * (event - state->swing);
+            if (untilEvent > .000001f) seconds = fminf(seconds, untilEvent);
+        }
+        elapsed += seconds;
+        const float progress = elapsed / input->dt;
+        state->position = start + travel * progress;
+        state->yaw = HeadingDelta(heading + turn * progress, 0);
+        state->velocity = simd_mix(state->velocity, velocity, 1 - expf(-seconds * 18));
+        if (state->stepping) AdvanceBipedSwing(state, config, seconds);
+        if (!state->stepping && !failed) {
+            LocomotionBipedInput at = *input;
+            at.position = state->position;
+            if (!SelectBipedFoot(state, config, &at, velocity, turn / input->dt)) failed = state->miss;
+        }
+    }
+    const simd_quatf bodyHeading = simd_quaternion(state->yaw, Up);
+    for (int i = 0; i < LocomotionBipedFeet; ++i) {
+        const LocomotionBipedLeg leg = config->legs[i];
+        LocomotionBipedFoot *foot = &state->feet[i];
+        const simd_float3 hip = state->position + simd_act(bodyHeading, leg.hip);
+        const simd_float3 ankle = foot->sole.position + SoleOffset(foot->sole, leg.ankleFromSole);
+        const simd_float3 delta = ankle - hip;
+        if (simd_length_squared(delta) < .000001f) continue;
+        const simd_float3 pole = Orthogonal(simd_act(bodyHeading, leg.bend), simd_normalize(delta));
+        if (simd_length_squared(pole) > .000001f) foot->bend = simd_normalize(pole);
+    }
+}
+
+LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
+                                           const LocomotionBipedConfig *config) {
+    if (!state->initialized || (!state->feet[0].sole.planted && !state->feet[1].sole.planted))
+        return (LocomotionBipedPose){.slip = state->miss};
+    LocomotionBipedPose pose = {
+        .phase = state->phase, .speed = state->speed, .valid = true, .slip = state->miss,
+    };
+    const simd_quatf heading = simd_quaternion(state->yaw, Up);
+    const float transfer = state->stepping ? sinf(Pi * state->swing) : 0;
+    const int support = 1 - state->swingFoot;
+    const float side = config->legs[support].sole.x > 0 ? 1 : -1;
+    const simd_float3 sway = simd_act(heading, (simd_float3){side * transfer * config->pelvisSway, 0, 0});
+    pose.pelvisYaw = config->pelvisYaw * Clamp(simd_length(state->velocity) / 1.4f, 0, 1) * cosf(2 * Pi * state->phase);
+    const simd_quatf pelvis = simd_quaternion(pose.pelvisYaw, Up);
+    simd_float3 hips[LocomotionBipedFeet], ankles[LocomotionBipedFeet];
+    float low = -config->pelvisDrop, high = config->pelvisRise;
+    float supportLow = low, supportHigh = high;
+    for (int i = 0; i < LocomotionBipedFeet; ++i) {
+        const LocomotionBipedLeg leg = config->legs[i];
+        const LocomotionSole sole = (state->stepping && state->swingFoot == i)
+            ? SwingSole(state, config) : state->feet[i].sole;
+        pose.soles[i] = sole;
+        const simd_float3 localHip = config->pelvisPivot + simd_act(pelvis, leg.hip - config->pelvisPivot);
+        hips[i] = state->position + simd_act(heading, localHip) + sway;
+        ankles[i] = sole.position + SoleOffset(sole, leg.ankleFromSole);
+        const simd_float3 offset = (hips[i] - ankles[i]);
+        const float spanSquared = simd_length_squared(offset * Ground);
+        const float maxReach = leg.upperLength + leg.lowerLength - .004f;
+        const float minReach = fabsf(leg.upperLength - leg.lowerLength) + .008f;
+        const float minimum = sqrtf(fmaxf(0, minReach * minReach - spanSquared)) - offset.y;
+        const float maximum = spanSquared > maxReach * maxReach
+            ? -INFINITY : sqrtf(maxReach * maxReach - spanSquared) - offset.y;
+        // Preserve the swing target as it rolls onto the heel, provided the
+        // weight-bearing leg can stay planted at that pelvis height.
+        low = fmaxf(low, minimum);
+        high = fminf(high, maximum);
+        if (i == support && sole.planted) {
+            supportLow = fmaxf(supportLow, minimum);
+            supportHigh = fminf(supportHigh, maximum);
+        }
+    }
+    if (low > high) {
+        low = supportLow;
+        high = supportHigh;
+    }
+    const float bob = transfer * config->pelvisBob;
+    const float height = low <= high ? Clamp(bob, low, high) : -config->pelvisDrop;
+    pose.pelvisOffset = sway + Up * height;
+    for (int i = 0; i < LocomotionBipedFeet; ++i) {
+        const LocomotionBipedLeg leg = config->legs[i];
+        const LocomotionLegSolution solution = LocomotionSolveLeg(hips[i] + Up * height, ankles[i],
+            leg.upperLength, leg.lowerLength, simd_act(heading, leg.bend), state->feet[i].bend);
+        pose.legs[i] = solution.pose;
+        if (!solution.reached) {
+            pose.slip |= pose.soles[i].planted;
+            pose.soles[i].planted = false;
+            pose.soles[i].position += solution.pose.foot - ankles[i];
+        }
     }
     return pose;
 }

@@ -2,7 +2,6 @@
 #define LOCOMOTION_H
 
 #include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 #include <simd/simd.h>
 
@@ -115,5 +114,117 @@ typedef struct {
 // State starts zeroed. Positions are in world space with Y up; the pose is body-local.
 LocomotionPose LocomotionGaitUpdate(LocomotionGait *gait, const LocomotionGaitConfig *config,
                                     simd_float3 position, float yaw, bool crouch, float dt);
+
+// MARK: - Two-link leg
+
+typedef struct {
+    LocomotionLegPose pose;
+    simd_float3 bend;
+    bool reached;
+} LocomotionLegSolution;
+
+LocomotionLegSolution LocomotionSolveLeg(simd_float3 hip, simd_float3 target,
+                                        float upperLength, float lowerLength,
+                                        simd_float3 bend, simd_float3 previousBend);
+
+// MARK: - Biped foot gait
+
+enum { LocomotionBipedFeet = 2 };
+
+typedef struct {
+    simd_float3 hip, sole, ankleFromSole, bend;
+    simd_float3 heel, ball;
+    float upperLength, lowerLength;
+} LocomotionBipedLeg;
+
+typedef struct {
+    LocomotionBipedLeg legs[LocomotionBipedFeet];
+    float strideLength, stanceFraction, swingDuration, swingHeight;
+    float stepTrigger, settleDistance, turnTrigger, turnSettle, turnLeadLimit;
+    float resetDistance, maximumDelta, maxStepHeight;
+    simd_float3 pelvisPivot;
+    float pelvisDrop, pelvisRise, pelvisSway, pelvisBob, pelvisYaw;
+} LocomotionBipedConfig;
+
+typedef struct {
+    simd_float3 point, normal;
+    uint64_t id;
+} LocomotionSupport;
+
+typedef bool (*LocomotionSupportQuery)(void *context, simd_float3 candidate, float yaw,
+                                      uint64_t supportID, LocomotionSupport *support);
+
+typedef struct {
+    simd_float3 position;
+    float yaw, dt;
+    bool grounded;
+    uint64_t supportID;
+    LocomotionSupportQuery query;
+    void *context;
+} LocomotionBipedInput;
+
+typedef struct {
+    simd_float3 position, normal, forward;
+    bool planted;
+} LocomotionSole;
+
+typedef struct {
+    LocomotionSole sole;
+    simd_float3 bend;
+} LocomotionBipedFoot;
+
+typedef struct {
+    LocomotionBipedFoot feet[LocomotionBipedFeet];
+    LocomotionSole landing, swingOrigin;
+    simd_float3 position, velocity, swingTangent;
+    uint64_t supportID, contactSequence;
+    float yaw, swing, phase, speed, stepDuration, retargetPhase;
+    uint8_t swingFoot, nextFoot, contactFoot, probes;
+    bool initialized, stepping, settling, miss, retargeted, touchedDown;
+} LocomotionBiped;
+
+typedef struct {
+    LocomotionSole soles[LocomotionBipedFeet];
+    LocomotionLegPose legs[LocomotionBipedFeet];
+    simd_float3 pelvisOffset;
+    float phase, speed, pelvisYaw;
+    bool valid, slip;
+} LocomotionBipedPose;
+
+// Start with zeroed state and distinct left [0] and right [1] rig offsets relative
+// to the resolved root with +Z forward. Inputs and outputs are in Y-up metres.
+// A grounded input with no query explicitly supplies a plane at position.y.
+// Phase is in [0, 1), with the left step starting at 0 and the right at .5.
+LocomotionBipedConfig LocomotionBipedDefaults(void);
+void LocomotionBipedAdvance(LocomotionBiped *state, const LocomotionBipedConfig *config,
+                           const LocomotionBipedInput *input);
+LocomotionBipedPose LocomotionBipedEvaluate(const LocomotionBiped *state,
+                                           const LocomotionBipedConfig *config);
+
+// MARK: - Procedural humanoid
+
+typedef struct {
+    int16_t hips, spine, chest, head;
+    int16_t upperLeg[2], lowerLeg[2], foot[2], toe[2], upperArm[2], lowerArm[2];
+} LocomotionHumanoidJoints;
+
+typedef struct {
+    LocomotionBipedConfig config;
+    LocomotionHumanoidJoints joints;
+    uint16_t jointCount;
+    float floorY;
+} LocomotionHumanoid;
+
+// Rigid T-pose with +X left, +Y up, +Z forward and left limb at index zero.
+// Matrices are a packed array of simd_double4x4 values in parent-first order.
+bool LocomotionHumanoidInitialize(LocomotionHumanoid *humanoid, LocomotionHumanoidJoints joints,
+                                  const void *bindWorld, const int16_t *parents,
+                                  uint16_t jointCount, float floorY);
+
+// The output uses the actor's model frame, with Y zero at the support floor.
+// Output storage must be distinct from bindWorld. Neither buffer requires alignment.
+bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *bindWorld,
+                                const int16_t *parents, const LocomotionBiped *state,
+                                double breathingSeconds, void *posedWorld);
 
 #endif
