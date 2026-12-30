@@ -246,10 +246,8 @@ enum { UploadWindow=128*1024 };
     return _materials[materialID]; // All part IDs are checked by BindLayout before submission.
 }
 
-- (BOOL)hasDisplacement {
-    for (NSUInteger i=0;i<_count.materials;i++)
-        if (_materials[i].flags&RCPDisplaced) return YES;
-    return NO;
+- (BOOL)canDeferPalette:(NSData *)slots {
+    return RCPlanPaletteCanDefer(slots,_materials,_count.materials);
 }
 
 - (simd_float2)uvPerTexel:(uint32_t)materialID {

@@ -316,9 +316,9 @@ static id<MTLRenderPipelineState> Pipeline(id<MTLDevice> device,id<MTLLibrary> l
     _heaps=[NSMutableArray array];
     _center=(simd_int2){-1,-1};
     _palette=[[RCMetalMaterials alloc] initWithDevice:device directory:directory volumes:_volumes];
-    // A missing mesh cannot be inspected for displaced vertices until it is built.
-    // Fall back to the full generation path if the pack contains such programs.
-    if (_defer && [_palette hasDisplacement]) _defer=NO;
+    // Only procedural items can be deferred. Resident model parts already
+    // have their own displacement checks when resolving visibility.
+    if (_defer && ![_plans canDeferWithMaterials:_palette]) _defer=NO;
     _tile=[_palette texture:_world->sky];
     id<MTLLibrary> lib=_palette.library;
     _sky=Pipeline(device,lib,@"horizonVertex",_volumes);
