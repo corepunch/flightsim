@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dethkarz · Disc library</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:28px clamp(14px,4vw,70px) 60px;max-width:1800px;color:#eff4f9;background:#101419;font:15px/1.45 system-ui,sans-serif}
+header,nav,section,article div,li{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,section,li{justify-content:space-between}
+h1{font-size:clamp(28px,4vw,44px);margin:0;letter-spacing:-.04em}
+p{margin:4px 0;color:#aab8c5}
+a{color:#7be1ca;text-underline-offset:3px}
+a:hover{color:white}
+details{margin:22px 0 24px;border-block:1px solid #36424a;padding:14px 0}
+summary{cursor:pointer;color:#dfeaec;font-weight:600}
+ul{padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr));column-gap:4vw}
+li{padding:7px 0;border-bottom:1px solid #2a343b;font-size:13px}
+li a{margin-left:10px}
+nav{gap:7px}
+button,input{font:inherit;font-size:14px;border:1px solid #34424c;border-radius:6px;color:inherit;background:#1a222b;padding:7px 11px}
+button{cursor:pointer}
+button[aria-pressed=true]{color:#102321;background:#82e0c8;border-color:#82e0c8}
+b{margin-left:5px;font-weight:500;opacity:.72}
+section{margin:20px 0 14px}
+input{width:min(390px,100%);padding:10px 12px}
+output{color:#abbac5}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,172px),1fr));gap:15px}
+article{min-width:0;padding:10px;background:#1b222a;border:1px solid #2c3742;border-radius:8px}
+article>a{text-decoration:none;color:#edf2f7}
+article span{display:grid;place-items:center;aspect-ratio:1.28;background:repeating-conic-gradient(#2c3640 0 25%,#212930 0 50%) 0 0/18px 18px;overflow:hidden;border-radius:4px}
+img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;min-height:0;min-width:0}
+article strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:8px;font-size:14px}
+small{color:#afbdc8;font-size:12px}
+article div{margin-top:7px;font-size:12px}
+</style>
+<header>
+  <div><h1>Dethkarz</h1><p>$counts</p></div>
+  <nav><a href="textures.csv">Texture list</a><a href="models.csv">Model list</a><a href="materials.csv">Materials</a></nav>
+</header>
+<details>
+  <summary>3D models and route data</summary>
+  <ul>$models</ul>
+  <p>GLBs embed matched textures. Grid and rail CSVs use the original coordinates and retain discontinuities.</p>
+</details>
+<nav aria-label="Filter textures">$buttons</nav>
+<section>
+  <input type="search" aria-label="Search texture names and paths" placeholder="Search by file, folder or model">
+  <output aria-live="polite"></output>
+</section>
+<main>$cards</main>
+<script>
+const grid = [...document.querySelectorAll('article')], search = document.querySelector('input'), buttons = document.querySelectorAll('button')
+let key = 'In tracks'
+function filter() {
+  const tokens = search.value.toLowerCase().trim().split(/\s+/)
+  let count = 0
+  for (const card of grid) {
+    card.hidden = !card.dataset.tags.split('|').includes(key) || !tokens.every(t => card.dataset.name.includes(t))
+    if (!card.hidden) count++
+  }
+  document.querySelector('output').value = count + (count === 1 ? ' image' : ' images')
+}
+for (const b of buttons) b.addEventListener('click', () => {
+  key = b.dataset.key
+  for (const other of buttons) other.setAttribute('aria-pressed',String(other === b))
+  filter()
+})
+search.addEventListener('input',filter)
+filter()
+</script></html>
