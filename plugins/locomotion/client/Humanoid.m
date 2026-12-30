@@ -197,7 +197,7 @@ bool LocomotionHumanoidEvaluate(const LocomotionHumanoid *humanoid, const void *
     const double footSeparation = legs[1][2].columns[3].z - legs[0][2].columns[3].z;
     const double armWave = fmax(-1, fmin(1, footSeparation / (.5 * humanoid->config.strideLength)));
     const double breath = sin(Turn * .25 * breathingSeconds) * (.009 - .006 * motion);
-    const double lean = .032 * fmax(-2, fmin(2, velocity.z));
+    const double lean = pose.trunkLean + .032 * fmax(-2, fmin(2, velocity.z));
     const double bank = -.024 * fmax(-1.5, fmin(1.5, velocity.x));
     const simd_double3x3 spine = simd_mul(Rotation(bank, Forward),
         simd_mul(Rotation(-.60 * pose.pelvisYaw, Up), Rotation(lean + breath, AxisX)));

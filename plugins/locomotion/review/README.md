@@ -1,6 +1,18 @@
 # Locomotion review stage
 
-The shared offline stage has a 50 × 50 m floor at Y = 0, metre lines, 10 cm subdivisions and a moving shadow light. Each camera follows translation with a fixed world orientation so the viewer can see the body turn. The host supplies the character, advances it once per tick and renders every view from that pose. Only the Harbor test host depends on Harbor assets.
+The shared stage has a 50 × 50 m floor at Y = 0, metre lines, 10 cm subdivisions and a moving shadow light. Each recording camera follows translation with a fixed world orientation so the viewer can see the body turn. The host supplies the character, advances it once per tick and renders every view from that pose. Only the Harbor test host depends on Harbor assets.
+
+## Live controls
+
+Build and launch from the repository root on macOS with the local Harbor character pack.
+
+```sh
+make -j4 -f games/harbor-district/tests/LocomotionReview.mk locomotion-play
+build/HarborChecks/locomotion-play --check-orbit
+build/HarborChecks/locomotion-play
+```
+
+Use WASD or arrows to walk, Shift to walk briskly, drag to orbit and scroll to zoom. The camera uses world yaw and local pitch with zero roll. The orbit check sweeps four turns and verifies both the horizon and the target. Keys 1–4 select flat ground, stairs, ramp and platforms. Tab swaps officers, B toggles diagnostics in place, R resets the route and camera, and Escape closes the window.
 
 ## Repeat a comparison
 
@@ -17,41 +29,36 @@ do
     "$review" "$out/$rig" "$rig" patrol three-quarter side feet
     LOCOMOTION_DEBUG=1 "$review" "$out/$rig-debug" "$rig" patrol front rear overhead
     "$review" "$out/$rig-extended" "$rig" extended side
+    for course in stairs ramp platforms
+    do
+        "$review" "$out/$rig-$course" "$rig" "$course" three-quarter side feet
+    done
 done
 ```
 
-Omit the view names for a trace alone. The driver requires a visible procedural pose at every tick. It writes motion.csv at 60 Hz and one 640 × 960 MP4 per selected view at 30 fps. Cyan lines trace the leg joints. Green means flat plant, yellow means swing or pivot and the orange ring marks the landing target.
+Omit the view names for a trace alone. The driver requires a visible procedural pose at every tick. It writes motion.csv at 60 Hz and one 640 × 960 MP4 per selected view at 30 fps. Cyan lines trace the leg joints. Green means flat plant, yellow means swing or pivot and the orange ring marks the landing target. Pink marks the projected body proxy and purple the weighted contact centre.
 
 | Course | Motion |
 | --- | --- |
 | patrol | Idle for 2 s, walk at 1.4 m/s, stop at 4.6 s, turn 90° at 5.9 s, return at 7 s, walk again at 7.6 s and stop at 8.9 s. |
 | extended | Idle, change speed from 0.8 to 1.6 m/s, turn 45° and back, reverse 180°, walk, brake, turn and follow a figure eight from 14 to 20 s. |
+| stairs | Three 12 cm rises, a landing at 36 cm and three 12 cm drops. |
+| ramp | Climb 36 cm over 1.9 m, cross the top and descend. |
+| platforms | Cross five surfaces at 12, 22, 15, 26 and 13 cm above the floor. |
 
-The drift columns accumulate horizontal travel of one skinned low point per shoe during each uninterrupted flat plant. The mask and slip flag come from the solver. Gap and penetration use the lowest posed support relative to the floor. A zero mask alone cannot distinguish a toe pivot from an airborne character. Check the gap and video as well. These measurements do not measure foot forces or whole-body balance.
+The three terrain courses follow the same 8 m route at 0.9 m/s with pauses at both ends. The surface profiles drive the visible mesh and exact shoe queries. The root follows a spatial average of each profile. The stage is for inspecting walkable surfaces and does not model wall collision or falling from the sides.
 
-## What the two patrol rigs revealed
+## Balance and contact
 
-On the standard course each rig kept at least one flat plant on all 600 ticks. Measured plant drift and penetration stayed below 0.001 mm. The tight bends exposed a loss of support around 15.3–15.5 s. Both rigs followed identical root paths.
+The [solver](../client/Locomotion.m) estimates the load on each foot from confirmed contact and phase. A swinging foot accepts load after heel contact, with transfer complete at the opposite toe-off. During a settled stop both feet share the load. The weighted contact centre guides the pelvis laterally and fore-aft. The projected pelvis and torso proxy accounts for trunk lean. Neither quantity is a force measurement or a full rigid-body simulation.
 
-| Figure eight, 360 ticks per rig | Ticks without a flat plant | Peak gap | Experimental ticks without a flat plant | Experimental peak gap |
-| --- | ---: | ---: | ---: | ---: |
-| Male | 12 | 11.79 mm | 3 | 10.11 mm |
-| Female | 9 | 9.45 mm | 2 | 3.13 mm |
+The planner predicts the turning path through mid-stance, checks heel and forefoot support and repositions a shoe that straddles a break. On ascent the toe rises before advancing across the riser. On descent the heel clears the edge before lowering. Leg reach at lift and landing shapes pelvic height. The solver limits upward speed and subtracts elevation already supplied by the root.
 
-The experiment changed only the landing forecast in an isolated build. For horizon h (swing duration plus half the stance duration), rotate horizontal velocity by a = yaw rate × h / 2 and scale by h × sin(a) / a, using the limit at zero. Subtract the existing linear swing displacement to get the new lead before clamping. The standard course retained its 20 and 19 contact events respectively. The male rig still lifted by a centimetre on the bend. The recorded baseline and shipping solver retain the original forecast.
+The CSV records the world root height, estimated left load, projected balance point, weighted support point and pelvis offsets in metres. The drift columns accumulate horizontal travel of one skinned low point per shoe during uninterrupted flat plants. The mask and slip flag come from the solver. Terrain penetration and gap compare posed vertices with the exact terrain at their world positions. A zero mask alone cannot distinguish a toe pivot from an airborne character.
 
-## Weight transfer and steps
+## Recorded checks
 
-[The current solver](../client/Locomotion.m) sways toward the stance side with swing phase and clamps pelvic height to leg reach. It lacks continuous left and right load estimates. A higher landing target alone gives no evidence that the leg is carrying weight.
-
-For a step-up test, track the following stages in the shared solver before leg IK.
-
-1. Clear the riser with the leading shoe while the lower foot supports the body. Allow forward trunk lean in preparation.
-2. On confirmed upper contact, ramp load onto the leading leg while the trailing forefoot pushes off. Use the load-weighted contact point to guide lateral shift. Keep the centre of mass free to move forward with momentum.
-3. Raise the body as the loaded knee and hip extend. Account for elevation already applied by the movement controller. Limit the residual pelvis correction by reach and allow the trailing heel to lift about its planted forefoot.
-4. Release the trailing toe and bring that leg through. Test the reverse descent separately, with the upper leg controlling the lowering.
-
-Start with a pelvis and torso proxy for centre of mass. Show its ground projection separately from the weighted support point. Test both lead legs on a single riser and a stop with split foot heights. Check for premature rise, support loss, knee snapping and double application of root height at several time steps. The flat courses cannot validate stair motion.
+Both patrol rigs kept a flat plant on all 720 ticks of each terrain route. The three routes produced 22, 21 and 22 contacts per rig respectively. Measured drift, penetration and gap were each below 0.01 mm on those paths. The original flat patrol also retained support. The separate figure-eight stress test still produced one tick without a flat plant on the male rig, with 0.85 mm peak gap. These results cover the recorded paths at 60 Hz. The synthetic checks also exercise stairs at 30 and 120 Hz with opposite lead legs.
 
 ## Sources and implementation leads
 

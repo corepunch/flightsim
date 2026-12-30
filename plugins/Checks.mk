@@ -44,7 +44,7 @@ locomotion: $(out)/LocomotionTests $(out)/CourseTests
 	@$(out)/LocomotionTests
 	@$(out)/CourseTests
 $(out)/CourseTests: plugins/locomotion/tests/CourseTests.c plugins/locomotion/review/Course.c plugins/locomotion/review/LocomotionReview.h plugins/locomotion/Locomotion.h
-$(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c $(wildcard plugins/locomotion/client/*.m) plugins/locomotion/Locomotion.h
+$(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c plugins/locomotion/review/Course.c plugins/locomotion/review/LocomotionReview.h $(wildcard plugins/locomotion/client/*.m) plugins/locomotion/Locomotion.h
 
 sandbox: $(out)/SandboxTests
 	@$<

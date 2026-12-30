@@ -21,6 +21,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (float)presentationHeight;
 @property(nonatomic,readonly,nullable) NSArray<SCNMaterial *> *materialInstances;
 @optional
+// The caller publishes the matching world-space root height. The query and
+// context are borrowed until the caller replaces or clears them.
+- (void)setGroundHeight:(float)y query:(LocomotionSupportQuery _Nullable)query context:(void * _Nullable)context;
 // Read-only inspection of the current solve. No advance or animation sampling.
 - (BOOL)readBipedPose:(LocomotionBipedPose *)pose landing:(simd_float3 *)landing;
 @end
