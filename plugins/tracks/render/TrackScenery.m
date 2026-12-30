@@ -46,12 +46,18 @@ static simd_float3x3 Basis(simd_float3 a, simd_float3 b, simd_float3 c) {
 }
 // Build inclined spars in each section's banked plane, including their
 // lit inlays in the same city batch as the rest of the circuit.
-static void Spar(MeshBuilder *mesh, NSInteger slot, simd_float3 from, simd_float3 to,
+static simd_float4x4 Spar(MeshBuilder *mesh, NSInteger slot, simd_float3 from, simd_float3 to,
                  simd_float3 normal, float width, float depth) {
     simd_float3 axis = simd_normalize(to - from);
     simd_float3 across = simd_normalize(simd_cross(axis, normal));
-    Box(mesh, slot, from, Basis(across, axis, simd_cross(across, axis)),
+    simd_float3 along = simd_cross(across, axis);
+    Box(mesh, slot, from, Basis(across, axis, along),
         V(width, simd_distance(from, to), depth), V(1, 1, 1), YES, nil);
+    // Transform a unit cube centred at the origin into this exact spar.
+    return (simd_float4x4){.columns = {
+        simd_make_float4(across * width, 0), simd_make_float4(to - from, 0),
+        simd_make_float4(along * depth, 0), simd_make_float4((from + to) * .5f, 1)
+    }};
 }
 
 static simd_float3x3 Upright(simd_float3 right) {
@@ -368,7 +374,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
 }
 
 @implementation CityScenery
-+ (SCNNode *)buildPath:(TrackPath *)path {
++ (SCNNode *)buildPath:(TrackPath *)path lampPairs:(NSMutableData *)pairs {
     TrackTheme theme = path.definition.theme;
     uint64_t seed = path.definition.seed;
     SplitMix64 rng = SplitMix64Make(seed + 909);
@@ -384,7 +390,7 @@ static SCNMaterial *TurnChevronMaterial(void) {
     Terminal(mesh, site, floorY, theme.landmark);
     [self buildTowers:path floorY:floorY rng:&rng placed:placed mesh:mesh];
     [self buildPylons:path floorY:floorY mesh:mesh];
-    NSArray<SCNNode *> *signs = [self buildGates:path rng:&rng mesh:mesh];
+    NSArray<SCNNode *> *signs = [self buildGates:path rng:&rng mesh:mesh lampPairs:pairs];
     SCNNode *turnChevrons = [self turnChevronsForPath:path];
     simd_float2 mid = (path.boundsMin + path.boundsMax) / 2;
     float reach = 4000;
@@ -619,7 +625,8 @@ static SCNMaterial *TurnChevronMaterial(void) {
     node.renderingOrder = 11;
     return node;
 }
-+ (NSArray<SCNNode *> *)buildGates:(TrackPath *)path rng:(SplitMix64 *)rng mesh:(MeshBuilder *)mesh {
++ (NSArray<SCNNode *> *)buildGates:(TrackPath *)path rng:(SplitMix64 *)rng mesh:(MeshBuilder *)mesh
+                         lampPairs:(NSMutableData *)pairs {
     TrackTheme theme = path.definition.theme;
     NSMutableArray *signs = [NSMutableArray array];
     NSData *sd = TrackSectionsPlan(path);
@@ -629,17 +636,20 @@ static SCNMaterial *TurnChevronMaterial(void) {
         if (sections[i].hasEnclosure) continue;
         PathSample road = path.samples[i * per + per / 2];
         simd_float3 normal = simd_cross(road.right, road.up);
+        TrackLampPair pair = {.span = (NSUInteger)i / TrackShadowSpanSections};
         for (int side = -1; side <= 1; side += 2) {
             simd_float3 outward = road.right * side;
             simd_float3 foot = road.position + outward * (road.halfWidth + TrackMeshBuilderShoulder + .86f);
             float height = i % 6 == 1 ? 8.5f : 5.9f;
             simd_float3 elbow = foot + outward * 1.25f + road.up * height;
             simd_float3 tip = elbow + road.up * 1.8f - outward * (height * .69f);
-            Spar(mesh, SlotHull, foot - road.up * 1.2f, elbow, normal, .68f, 1.06f);
-            Spar(mesh, SlotTrim, elbow, tip, normal, .53f, 1.12f);
+            unsigned post = side < 0 ? 0 : 2;
+            pair.spars[post] = Spar(mesh, SlotHull, foot - road.up * 1.2f, elbow, normal, .68f, 1.06f);
+            pair.spars[post + 1] = Spar(mesh, SlotTrim, elbow, tip, normal, .53f, 1.12f);
             Spar(mesh, SlotLamp, elbow - road.up * .27f, tip - road.up * .27f, normal, .16f, 1.15f);
             Spar(mesh, side < 0 ? SlotNeonB : SlotNeonA, foot + road.up, elbow, normal, .16f, 1.11f);
         }
+        [pairs appendBytes:&pair length:sizeof(pair)];
     }
     while (section < path.sectionCount - 3) {
         if (sections[section].hasEnclosure) {

@@ -196,13 +196,14 @@ surface advances its camera and physics once before encoding the frame.
 [TrackMetal](plugins/tracks/render/TrackMetal.m) draws the sky, track,
 barriers and tunnels. SceneKit draws the skyline and actors against the
 stored reverse-Z depth. [TrackVolumes](plugins/tracks/render/TrackVolumes.m)
-bakes the circuit's directional volumes in four-section spans and batches
-the visible cars' fitted hulls each frame. A half-resolution depth-fail
+bakes the circuit's directional volumes in four-section spans, including
+roadside lamp posts and arms from the city builder's spar transforms.
+It batches the visible cars' fitted hulls each frame. A half-resolution depth-fail
 stencil test uses the completed scene depth. The top bit restricts car
 shadows to the road while the other bits count crossings. This attachment
 is transient and shares the existing reflection and bloom pass. The
 composite darkens the scene once before UIKit draws the HUD. A shared 256×256 RG8 tile controls road grain
-and local puddles in world space. Matte asphalt traces only the near
+and local puddles in world space. Matte asphalt and damp edges trace only the near
 half of the ray steps. Missed rays in puddles can sample the distant skyline
 and sky outside tunnels. The packed normal's fourth byte records shelter
 at deck vertices and fades out sky reflections at portals.

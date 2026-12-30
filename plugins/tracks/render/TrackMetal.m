@@ -245,14 +245,15 @@ static id<MTLTexture> Target(id<MTLDevice> device, MTLPixelFormat format, NSUInt
     float x=t.sunAngles.x,y=t.sunAngles.y;
     _frame.sun=(simd_float4){sinf(y)*cosf(x),-sinf(x),cosf(y)*cosf(x),0};
     @autoreleasepool {
+        NSMutableData *pairs=[NSMutableData data];
+        _node=[CityScenery buildPath:path lampPairs:pairs];
         NSMutableData *rows=[NSMutableData data],*ends=[NSMutableData data];
         MeshBuilder *mesh=[TrackMeshBuilder courseMesh:path shelteredRows:rows shadowEnds:ends];
-        _shadows=[[TrackVolumes alloc] initWithLibrary:lib sun:_frame.sun.xyz mesh:mesh ends:ends];
+        _shadows=[[TrackVolumes alloc] initWithLibrary:lib sun:_frame.sun.xyz mesh:mesh ends:ends lampPairs:pairs];
         if (!_shadows) return nil;
         if (![self upload:mesh shelteredRows:rows]) return nil;
     }
     if (![self textures:path queue:queue]) return nil;
-    _node=[CityScenery buildPath:path];
     _frame.radiance=simd_make_float4(t.sunColor*(float)(t.sunIntensity*.001f),.36f+t.ambient*.001f);
     _frame.atmosphere=(simd_float4){t.fogStart*.36f,t.fogEnd*.55f,0,0};
     _frame.horizon=simd_make_float4(t.skyHorizon*t.skyHorizon,1);

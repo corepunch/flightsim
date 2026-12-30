@@ -74,7 +74,7 @@ static id<MTLDepthStencilState> State(id<MTLDevice> device, ShadowStep step) {
 - (void)dealloc { free(_bounds); }
 
 - (instancetype)initWithLibrary:(id<MTLLibrary>)library sun:(simd_float3)sun
-                            mesh:(MeshBuilder *)mesh ends:(NSData *)ends {
+                            mesh:(MeshBuilder *)mesh ends:(NSData *)ends lampPairs:(NSData *)pairs {
     if (!(self=[super init])) return nil;
     _device=library.device;
     _sun=sun;
@@ -84,7 +84,7 @@ static id<MTLDepthStencilState> State(id<MTLDevice> device, ShadowStep step) {
     if (!_mark || !_count || !_resolve) return nil;
     for (unsigned i=0;i<StepCount;i++)
         if (!(_states[i]=State(_device,i))) return nil;
-    if (![self bake:mesh ends:ends]) return nil;
+    if (![self bake:mesh ends:ends lampPairs:pairs]) return nil;
     _moving=[[MeshShadowBatch alloc] initWithSun:sun];
     _cars=[NSMutableArray array];
     _hulls=[NSMutableArray array];
@@ -93,9 +93,23 @@ static id<MTLDepthStencilState> State(id<MTLDevice> device, ShadowStep step) {
 }
 
 // MARK: - Static circuit
+// All posts and arms reuse one sealed box during construction. The thin
+// emissive strips belong to the same silhouette and need no extra caster.
+static MeshShadowHull *SparHull(void) {
+    const simd_float3 points[]={
+        {-.5,-.5,-.5},{.5,-.5,-.5},{.5,-.5,.5},{-.5,-.5,.5},
+        {-.5,.5,-.5},{.5,.5,-.5},{.5,.5,.5},{-.5,.5,.5},
+    };
+    const MeshShadowFace faces[]={
+        {4,7,6},{4,6,5},{0,1,2},{0,2,3},{0,4,5},{0,5,1},
+        {3,2,6},{3,6,7},{0,3,7},{0,7,4},{1,5,6},{1,6,2},
+    };
+    return [MeshShadowHull points:points count:8 faces:faces count:12 closed:YES];
+}
+
 // Each material's index stream follows construction order. Rejoin coincident
 // seams within a span, then discard the topology once the sun volume is baked.
-- (BOOL)bake:(MeshBuilder *)mesh ends:(NSData *)ends {
+- (BOOL)bake:(MeshBuilder *)mesh ends:(NSData *)ends lampPairs:(NSData *)pairs {
     const simd_float3 *positions=mesh.positions.bytes;
     NSArray<NSData *> *groups=mesh.indices;
     NSUInteger cursor[CourseSlotCount]={0}, count=ends.length/sizeof(uint32_t);
@@ -108,6 +122,10 @@ static id<MTLDepthStencilState> State(id<MTLDevice> device, ShadowStep step) {
     MeshShadowBatch *batch=[[MeshShadowBatch alloc] initWithSun:_sun];
     NSMutableArray *spans=[NSMutableArray arrayWithCapacity:count];
     NSMutableData *triangles=[NSMutableData data];
+    const TrackLampPair *lamps=pairs.bytes;
+    NSUInteger lamp=0, lampCount=pairs.length/sizeof(*lamps);
+    MeshShadowHull *spar=SparHull();
+    if (!spar) return NO;
     NSUInteger bytes=0;
     for (NSUInteger i=0;i<count;i++) @autoreleasepool {
         uint32_t first=i ? end[i-1] : 0, n=end[i]-first;
@@ -130,21 +148,32 @@ static id<MTLDepthStencilState> State(id<MTLDevice> device, ShadowStep step) {
         if (!hull) return NO;
         [batch reset];
         [batch add:hull transform:matrix_identity_float4x4];
-        MeshSunVolume *volume=[batch upload:^id<MTLBuffer>(NSUInteger length) {
-            return [device newBufferWithLength:length options:MTLResourceStorageModeShared];
-        }];
-        if (!volume) return NO;
         simd_float3 low=positions[first],high=low;
         for (unsigned j=first+1;j<end[i];j++) {
             low=simd_min(low,positions[j]);
             high=simd_max(high,positions[j]);
         }
+        for (;lamp<lampCount && lamps[lamp].span==i;lamp++) {
+            for (unsigned j=0;j<4;j++) {
+                simd_float4x4 pose=lamps[lamp].spars[j];
+                [batch add:spar transform:pose];
+                simd_float3 extent=.5f*(simd_abs(pose.columns[0].xyz)+simd_abs(pose.columns[1].xyz)+
+                                        simd_abs(pose.columns[2].xyz));
+                low=simd_min(low,pose.columns[3].xyz-extent);
+                high=simd_max(high,pose.columns[3].xyz+extent);
+            }
+        }
+        MeshSunVolume *volume=[batch upload:^id<MTLBuffer>(NSUInteger length) {
+            return [device newBufferWithLength:length options:MTLResourceStorageModeShared];
+        }];
+        if (!volume) return NO;
         _bounds[i]=simd_make_float4(.5f*(low+high),.5f*simd_length(high-low));
         [spans addObject:volume];
         bytes+=volume.bufferByteCount;
     }
     for (unsigned slot=0;slot<CourseSlotCount;slot++)
         if (cursor[slot]*sizeof(uint32_t)!=groups[slot].length) return NO;
+    if (lamp!=lampCount) return NO;
     _spans=spans;
     NSLog(@"Circuit stencil shadows: %lu spans, %lu bytes",(unsigned long)count,(unsigned long)bytes);
     return YES;
