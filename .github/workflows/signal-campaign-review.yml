@@ -21,7 +21,6 @@ jobs:
           git checkout --detach FETCH_HEAD
       - name: Resolve full campaign and play independent complete battles
         run: |
-          python3 games/signal-breach/tests/test_cold_return_tactics.py
           python3 games/signal-breach/tests/test_perihelion_playability.py
           python3 games/signal-breach/tests/test_campaign.py --seeds 4
           python3 games/signal-breach/tests/test_campaign.py thermal-plant --optional-west --seeds 32
@@ -36,6 +35,7 @@ jobs:
           python3 games/signal-breach/tests/test_thermal_clearance.py
           python3 -m venv "$RUNNER_TEMP/signal-art-checks"
           "$RUNNER_TEMP/signal-art-checks/bin/python" -m pip install --disable-pip-version-check 'Pillow==11.3.0'
+          "$RUNNER_TEMP/signal-art-checks/bin/python" games/signal-breach/tests/test_cold_return_tactics.py
           "$RUNNER_TEMP/signal-art-checks/bin/python" games/signal-breach/tests/test_sump.py
           "$RUNNER_TEMP/signal-art-checks/bin/python" games/signal-breach/tests/test_infirmary.py
           "$RUNNER_TEMP/signal-art-checks/bin/python" games/signal-breach/tests/test_archive.py
