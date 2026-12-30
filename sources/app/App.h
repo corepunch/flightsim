@@ -35,7 +35,7 @@
 @end
 
 #if TARGET_OS_IOS || TARGET_OS_TV
-@class SceneKitRefresh;
+@class SceneKitRefresh, WorldScene;
 @interface MobileGameControls : UIView
 @property(nonatomic,strong) Input *input;
 @property(nonatomic,readonly) SKView *overlayView;
@@ -48,6 +48,11 @@
 @property(nonatomic,readonly) id<MTLDevice> device;
 @property(nonatomic,readonly) id<MTLCommandQueue> commandQueue;
 @property(nonatomic,weak) SceneKitRefresh *refresh;
+@property(nonatomic,readonly) SCNRenderer *worldRenderer;
+// Set supportsWorldPass on the world before assigning it here.
+@property(nonatomic,weak) WorldScene *worldScene;
+// Scene modes own playback. LocalGameMode frames come from the overlay clock.
+@property(nonatomic,getter=isPlaying) BOOL playing;
 @property(nonatomic,copy) void (^advance)(NSTimeInterval time,CGSize points,CGSize pixels);
 - (void)drawWorldAtTime:(NSTimeInterval)time;
 @end
@@ -153,6 +158,8 @@ BOOL StoreRatingRequest(void);
 - (void)didSimulatePhysics:(id<SCNSceneRenderer>)renderer atTime:(NSTimeInterval)time;
 - (void)applicationResignedActive;
 - (void)applicationBecameActive;
+@optional
+- (instancetype)initWithMobileSurface:(MobileGameSurface *)surface;
 @end
 #endif
 
