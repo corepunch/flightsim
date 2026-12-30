@@ -46,6 +46,11 @@ static void CheckCircuit(uint64_t seed, float width, float banking, NSInteger st
     const TrackSection *second = other.bytes;
     for (NSInteger i = 0; i < path.sectionCount; i++) {
         assert(plan[i].deck == second[i].deck && plan[i].wall == second[i].wall);
+        assert(TrackDeckSurface(plan[i].deck, NO) == plan[i].deck);
+        DeckPattern surface = TrackDeckSurface(second[i].deck, YES);
+        if (i == 0) assert(surface == DeckPatternStart);
+        else if (plan[i].deck == DeckPatternBoost) assert(surface == DeckPatternBoost);
+        else assert(surface == DeckPatternPlain);
         assert(plan[i].hasEnclosure == second[i].hasEnclosure);
         assert(plan[i].trackside == TracksideOpen);
         NSInteger n = path.sectionCount;

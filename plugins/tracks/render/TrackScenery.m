@@ -430,10 +430,12 @@ static void StreetLots(MeshBuilder *mesh, TrackPath *path, const TrackSection *s
         built++;
         NSInteger bay = i / 2 + (side > 0 ? 3 : 0);
         NSInteger trim = bay % 3 == 0 ? SlotNeonB : SlotNeonA;
-        float top = 36 + (bay * 17) % 46;
+        // Vary the roofline and the first occupied floor without widening the lot.
+        float top = 37 + 4 * ((bay * 7) % 12) + (bay % 5 == 0 ? 48 : 0);
         simd_float3 face = lot - right*(side*8.6f);
-        Box(mesh, SlotFacadeC, V(lot.x, floorY, lot.z), b, V(17, lot.y-floorY+5, 18), white, YES, @(SlotHull));
-        Box(mesh, bay % 2 ? SlotFacadeB : SlotFacadeA, lot+V(0,5,0), b, V(17, top-5, 18), white, YES, @(SlotHull));
+        Box(mesh, SlotFacadeC, V(lot.x, floorY, lot.z), b, V(17, lot.y-floorY+5, 18), white, NO, nil);
+        [mesh box:bay % 2 ? SlotFacadeB : SlotFacadeA origin:lot+V(0,5,0) basis:b
+             size:V(17, top-5, 18) color:white top:YES topSlot:@(SlotHull) vOffset:4 * (bay % 12)];
         Box(mesh, SlotTrim, lot+V(0,4,0), b, V(18.5f, 1.2f, 19), white, YES, nil);
         Box(mesh, trim, lot+V(0,4.8f,0), b, V(18.6f, .22f, 19.2f), white, NO, nil);
         Box(mesh, SlotHull, lot+V(0,top,0), b, V(12, 4 + bay % 4 * 3, 14), white, YES, nil);
@@ -544,43 +546,53 @@ static void BuildDistricts(MeshBuilder *mesh, TrackPath *path, const TrackSectio
     Tower reservation = {site.position.x, site.position.z, site.halfWidth + 43};
     [placed appendBytes:&reservation length:sizeof(reservation)];
     Terminal(mesh, site, floorY, theme.landmark);
-    BuildDistricts(mesh, path, sections, placed, floorY);
-    [self buildTowers:path sections:sections floorY:floorY rng:&rng placed:placed mesh:mesh];
+    if (path.definition.tracksideSpans) {
+        BuildDistricts(mesh, path, sections, placed, floorY);
+    } else {
+        [self buildTowers:path sections:sections floorY:floorY rng:&rng placed:placed mesh:mesh];
+        simd_float2 mid = (path.boundsMin + path.boundsMax) / 2;
+        float reach = 4000;
+        [mesh flatQuad:SlotFloor
+                     a:V(mid.x - reach, floorY, mid.y + reach)
+                     b:V(mid.x + reach, floorY, mid.y + reach)
+                     c:V(mid.x + reach, floorY, mid.y - reach)
+                     d:V(mid.x - reach, floorY, mid.y - reach)
+              uvOrigin:simd_make_float2(0, 0)
+                 color:V(1, 1, 1)];
+    }
     [self buildPylons:path floorY:floorY mesh:mesh];
     NSArray<SCNNode *> *signs = [self buildGates:path sections:sections rng:&rng mesh:mesh lampPairs:pairs];
     SCNNode *turnChevrons = [self turnChevronsForPath:path sections:sections];
-    simd_float2 mid = (path.boundsMin + path.boundsMax) / 2;
-    float reach = 4000;
-    [mesh flatQuad:SlotFloor
-                 a:V(mid.x - reach, floorY, mid.y + reach)
-                 b:V(mid.x + reach, floorY, mid.y + reach)
-                 c:V(mid.x + reach, floorY, mid.y - reach)
-                 d:V(mid.x - reach, floorY, mid.y - reach)
-          uvOrigin:simd_make_float2(0, 0)
-             color:V(1, 1, 1)];
-    NSMutableArray *materials = [NSMutableArray array];
-    for (NSInteger i = 0; i < 3; i++) {
-        TextureSet *t = [ProceduralTextures facadeVariant:i theme:theme seed:seed + 70 + (uint64_t)i];
-        [materials addObject:[t materialName:[NSString stringWithFormat:@"facade-%ld", (long)i]
-                                        tile:simd_make_float2(48, 48)
-                                        glow:2.55]];
-    }
-    SCNMaterial *hull = [TrackMeshBuilder hullMaterialTheme:theme seed:seed];
-    for (SCNMaterialProperty *p in
-         @[ hull.diffuse, hull.metalness, hull.roughness, hull.emission, hull.normal ])
-        p.contentsTransform = SCNMatrix4MakeScale(1 / 8.f, 1 / 8.f, 1);
-    [materials addObject:hull];
-    [materials addObject:[TrackMeshBuilder neon:theme.neonA intensity:3.2]];
-    [materials addObject:[TrackMeshBuilder neon:theme.neonB intensity:3.2]];
-    [materials addObject:[[ProceduralTextures cityFloorTheme:theme seed:seed + 80]
-                             materialName:@"city-floor"
-                                     tile:simd_make_float2(800, 800)
-                                     glow:1.5]];
-    [materials addObject:[TrackMeshBuilder neon:theme.window intensity:2]];
-    [materials addObject:CityPaint(@"service paint", V(.62f, .34f, .09f), .66)];
-    [materials addObject:CityPaint(@"city trim", V(.28f, .32f, .37f), .62)];
-    [materials addObject:DisplayMaterial(theme)];
-    SCNNode *node = [SCNNode nodeWithGeometry:[mesh geometryMaterials:materials skipping:[NSSet set]]];
+    // Resolve only populated slots. An authored street never bakes the city grid.
+    SCNGeometry *geometry = [mesh geometryWithMaterialForSlot:^SCNMaterial *(NSInteger slot) {
+        switch ((CitySlot)slot) {
+        case SlotFacadeA:
+        case SlotFacadeB:
+        case SlotFacadeC: {
+            TextureSet *t = [ProceduralTextures facadeVariant:slot theme:theme seed:seed + 70 + (uint64_t)slot];
+            return [t materialName:[NSString stringWithFormat:@"facade-%ld", (long)slot]
+                              tile:simd_make_float2(48, 48) glow:2.55];
+        }
+        case SlotHull: {
+            SCNMaterial *hull = [TrackMeshBuilder hullMaterialTheme:theme seed:seed];
+            for (SCNMaterialProperty *p in
+                 @[ hull.diffuse, hull.metalness, hull.roughness, hull.emission, hull.normal ])
+                p.contentsTransform = SCNMatrix4MakeScale(1 / 8.f, 1 / 8.f, 1);
+            return hull;
+        }
+        case SlotNeonA: return [TrackMeshBuilder neon:theme.neonA intensity:3.2];
+        case SlotNeonB: return [TrackMeshBuilder neon:theme.neonB intensity:3.2];
+        case SlotFloor:
+            return [[ProceduralTextures cityFloorTheme:theme seed:seed + 80]
+                materialName:@"city-floor" tile:simd_make_float2(800, 800) glow:1.5];
+        case SlotLamp: return [TrackMeshBuilder neon:theme.window intensity:2];
+        case SlotServicePaint: return CityPaint(@"service paint", V(.62f, .34f, .09f), .66);
+        case SlotTrim: return CityPaint(@"city trim", V(.28f, .32f, .37f), .62);
+        case SlotDisplay: return DisplayMaterial(theme);
+        case CitySlotCount: return nil;
+        }
+    }];
+    SCNNode *node = [SCNNode nodeWithGeometry:geometry];
     node.name = @"city";
     node.castsShadow = NO;
     if (turnChevrons) [node addChildNode:turnChevrons];

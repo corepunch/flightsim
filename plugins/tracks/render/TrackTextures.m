@@ -47,7 +47,7 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
     simd_float3 dark = V3(.035f, .037f, .04f), white = V3(.88f, .88f, .88f), cream = V3(.86f, .83f, .74f);
     NSString *code = [NSString stringWithFormat:@"%02d", (int)(seed % 89) + 7];
     TextMask *label = nil;
-    if (pattern == DeckPatternPlain)
+    if (pattern == DeckPatternPlain && !compact)
         label = [[TextMask alloc] initWithText:[NSString stringWithFormat:@"TRK-%@ // MAGLOCK", code]
                                         height:96
                                       tracking:.12];
@@ -156,8 +156,12 @@ static TextureSet *TrackDeck(DeckPattern pattern, TrackTheme theme, uint64_t see
         switch (pattern) {
         case DeckPatternPlain: {
             float dash = TextureBand(TextureFract(v * 4) - .5f, .25f, aa * 4) * TextureBand(x, .01f, aa * 2);
-            TexelGlow(&t, cream, dash * wear * .8f);
-            TexelPaint(&t, white, [label coverage:pm center:V2(12.2f, 2.6f) size:.42f] * wear);
+            if (compact) {
+                TexelPaint(&t, cream, dash * wear * .68f);
+            } else {
+                TexelGlow(&t, cream, dash * wear * .8f);
+                TexelPaint(&t, white, [label coverage:pm center:V2(12.2f, 2.6f) size:.42f] * wear);
+            }
             break;
         }
         case DeckPatternChevrons: {
@@ -246,7 +250,7 @@ static TextureSet *TrackKerb(TrackTheme theme) {
         float groove = TextureBand(TextureFract(v * 16) - .5f, .27f, .07f);
         float drain = TextureBand(u - .90f, .061f, .012f) * groove;
         float diagonal = TextureFract(v + .105f * (u - .49f));
-        simd_float3 paint = diagonal < .5f ? theme.neonB : V3(.86f, .84f, .75f);
+        simd_float3 paint = diagonal < .5f ? theme.hull : theme.metal;
         float stripe = TextureBand(u - .096f, .034f, .009f);
         float rivet = TextureBox(fabsf(u - .49f) - .229f, fabsf(slab - .5f) - .42f, .017f, .017f, .009f);
         t.albedo = theme.metal * (.26f + grain + .56f * lip);
@@ -366,8 +370,50 @@ static UIImage *RaceReflectionProbe(TrackTheme theme) {
                theme.neonB * rail * signs * .61f + cool * overhead * .82f;
     }];
 }
+// A 48 m tile has twelve storeys and eight structural bays. The glass,
+// recessed ribbon windows and service cores share the same floor heights.
+static TextureSet *CompactFacade(NSInteger variant, TrackTheme theme, Noise2D *noise) {
+    BOOL ribbon = variant == 1, service = variant == 2;
+    simd_float3 frame = theme.metal * (ribbon ? .50f : .68f);
+    simd_float3 glass = theme.skyHorizon * (ribbon ? .65f : .85f);
+    simd_float3 light = ribbon ? V3(.71f, .85f, .95f) : V3(1.f, .81f, .59f);
+    return [ProceduralTextures bakeWidth:256 height:256 bump:1 shade:^Texel(float u, float v) {
+        float x = TextureFract(u * 8 + .5f) - .5f, y = TextureFract(v * 12);
+        int bay = (int)(u * 8), row = (int)(v * 12);
+        NSInteger room = [noise hash:bay y:row], pane = [noise hash:(int)(u * 24) y:17];
+        float width = service ? .16f : ribbon ? .026f : .074f;
+        float fin = TextureBand(x, width, .018f);
+        float lip = TextureBand(x + width - .016f, .02f, .016f) * fin;
+        float edge = fminf(y, 1 - y);
+        float slab = TextureBand(edge, ribbon ? .14f : .046f, .024f);
+        float mullion = TextureBand(TextureFract(x * 3 + .5f) - .5f, .046f, .04f);
+        float reveal = TextureBand(edge, ribbon ? .24f : .10f, .025f);
+        float glazing = (1 - fin) * (1 - reveal) * (1 - .86f * mullion);
+        if (service) {
+            float louvre = TextureBand(TextureFract(v * 48) - .5f, .18f, .09f);
+            glazing *= row % 3 == 1 ? .66f : 0;
+            slab = fmaxf(slab, louvre * .47f);
+        }
+        // A broad reflected skyline contrasts with narrow interior ceiling lights.
+        float horizon = TextureBand(TextureFract(v + u) - .5f, .10f, .09f);
+        float reflection = .50f + .055f * (pane & 7) + .38f * horizon;
+        float structure = .21f + .33f * slab + .48f * fin + .35f * lip;
+        Texel t = TexelMake();
+        t.albedo = frame * structure * (1 - glazing) + glass * reflection * glazing;
+        t.height = .42f * fin + .18f * slab - .22f * glazing;
+        t.rough = .62f - .43f * glazing;
+        t.metal = .40f + .25f * glazing;
+        float ceiling = TextureBand(y - (ribbon ? .69f : .82f), .043f, .028f);
+        float blind = (room & 16) ? smoothstep(.26f, .38f, y) : 1;
+        float occupied = (room & 7) < 2 ? .72f + .04f * ((room >> 5) & 7) : 0;
+        t.emission = glazing * (glass * (.26f + .42f * horizon)
+                          + light * occupied * blind * (.22f + .31f * ceiling));
+        return t;
+    }];
+}
 static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t seed) {
     Noise2D *n = [[Noise2D alloc] initWithSeed:seed];
+    if (theme.compactSurfaces) return CompactFacade(variant, theme, n);
     // Three facade kits give the skyline different silhouettes at racing distance:
     // framed offices, ribbon glazing, and ribbed service cores.
     int columns = variant == 1 ? 26 : 20, floors = variant == 2 ? 12 : 16;
@@ -375,8 +421,7 @@ static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t s
     simd_float3 cladding = variant == 0 ? simd_mix(theme.hull, V3(.43f, .41f, .39f), V3(.56f, .56f, .56f))
                            : variant == 1 ? theme.hull * .99f
                                           : simd_mix(theme.hull, V3(.36f, .39f, .42f), V3(.52f, .52f, .52f));
-    NSInteger size = theme.compactSurfaces ? 256 : 512;
-    return [ProceduralTextures bakeWidth:size height:size bump:1.5f shade:^Texel(float u, float v) {
+    return [ProceduralTextures bakeWidth:512 height:512 bump:1.5f shade:^Texel(float u, float v) {
         TextureMetalSample m = TextureSampleMetal(n, u, v, 4);
         Texel t = TexelMake();
         NSInteger col = (NSInteger)floorf(u * columns), row = (NSInteger)floorf(v * floors);
@@ -417,27 +462,10 @@ static TextureSet *FacadeTexture(NSInteger variant, TrackTheme theme, uint64_t s
         float mullion = TextureBand(lu - .50f, .027f, .017f);
         float partition = (h & 256) ? 1 - .65f*mullion : 1;
         t.albedo += window * theme.skyHorizon * (.27f + gradient * .39f);
-        if (theme.compactSurfaces) {
-            // Light contiguous suites and mechanical floors, leaving dark bays
-            // between them. The world-space tile still spans 48 metres.
-            NSInteger suite = [n hash:col / 4 + variant * 17 y:row];
-            float occupied = (suite & 7) < 3 ? 1 : .16f;
-            simd_float3 warm = V3(1.f, .61f, .30f), cool = V3(.38f, .77f, 1.f);
-            simd_float3 light = (suite & 16) ? warm : cool;
-            float floorLight = occupied * (.38f + .30f * lit + .26f * gradient) * blind * partition;
-            float lintel = TextureBand(lv - .84f, .036f, .032f) * window;
-            float spine = col % 5 == 0 ? TextureBand(lu - .10f, .079f, .046f) : 0;
-            float mechanical = (row % 8 == 0) ? 1 : 0;
-            t.albedo *= 1.f - .24f * mechanical + .29f * spine;
-            t.emission = light * window * floorLight * (1 - .44f * transom) * (1 - .78f * mechanical)
-                       + theme.neonA * lintel * mechanical * .84f
-                       + theme.neonB * spine * mechanical * .38f;
-        } else {
-            float lobby = row % 6 == 1 ? 1 : 0;
-            float signage = lobby * TextureBand(lv - .13f, .045f, .018f) * TextureBand(lu - .5f, .46f, .03f);
-            float penthouse = window * lit * blind * partition * (.62f + .58f*gradient);
-            t.emission = lamp * penthouse * (1 - transom * .51f) + theme.neonA * signage * .51f;
-        }
+        float lobby = row % 6 == 1 ? 1 : 0;
+        float signage = lobby * TextureBand(lv - .13f, .045f, .018f) * TextureBand(lu - .5f, .46f, .03f);
+        float penthouse = window * lit * blind * partition * (.62f + .58f*gradient);
+        t.emission = lamp * penthouse * (1 - transom * .51f) + theme.neonA * signage * .51f;
         t.height -= window * .55f;
         return t;
     }];

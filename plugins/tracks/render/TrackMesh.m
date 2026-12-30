@@ -162,6 +162,10 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
             BuildEnclosurePieces(sections[si].enclosure, slice + BasePieceCount);
             pc += EnclosurePieceCount;
         }
+        NSInteger deckSlot = TrackDeckSurface(sections[si].deck, theme.compactSurfaces);
+        // Cover the grid and the section past the line without hiding an active pad.
+        if (si == 0 || si >= path.sectionCount - 3)
+            deckSlot = deckSlot == DeckPatternBoost ? CourseApronBoostSlot : DeckPatternStart;
         for (NSInteger row = 0; row <= per; row++) {
             PathSample s = [path sampleAt:si * per + row];
             float v = (float)row / (float)per;
@@ -229,11 +233,7 @@ static TextureSet *CourseHullTexture(TrackTheme theme, uint64_t seed) {
                     NSInteger slot = 0;
                     switch (q.kind) {
                     case PieceDeck:
-                        // The apron covers the starting grid and extends past the line
-                        // without changing the race section or hiding an active boost pad.
-                        slot = TrackDeckSurface(sections[si].deck, theme.compactSurfaces);
-                        if (si == 0 || si >= path.sectionCount - 3)
-                            slot = slot == DeckPatternBoost ? CourseApronBoostSlot : DeckPatternStart;
+                        slot = deckSlot;
                         break;
                     case PieceWallRight:
                     case PieceWallLeft:
