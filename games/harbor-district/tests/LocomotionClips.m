@@ -11,7 +11,7 @@
 // 60 Hz frame holds planar travel, hip displacement and XYZW snorm16
 // changes from a common T pose. LCP2 also supplies three clip contact
 // limits and four height/speed pairs per tick, shared by both actors.
-enum { MaxJoints = 96, MaxClips = 9, Hz = 60 };
+enum { MaxJoints = 96, MaxClips = 16, Hz = 60 };
 typedef struct { float x, z, hip[3]; } Root;
 _Static_assert(sizeof(Root) == 20 && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "Unsupported frame layout");
 
@@ -34,6 +34,7 @@ _Static_assert(sizeof(PackedMarker)==4 && sizeof(LocomotionPlantLimits)==12, "In
 @property(nonatomic,readonly) LocomotionPlantLimits limits;
 - (instancetype)initWithCurves:(BOOL)curves;
 - (BOOL)mapRig:(NSArray<NSString *> *)names to:(int8_t *)mapping;
+- (BOOL)sameChannelsAs:(HReviewClip *)other;
 @end
 
 @implementation HReviewClip {
@@ -92,6 +93,9 @@ _Static_assert(sizeof(PackedMarker)==4 && sizeof(LocomotionPlantLimits)==12, "In
     }
     return YES;
 }
+- (BOOL)sameChannelsAs:(HReviewClip *)other {
+    return other && [_slots isEqualToDictionary:other->_slots];
+}
 @end
 
 // MARK: - Target bind and pose
@@ -109,6 +113,12 @@ static simd_float3 Travel(HReviewClip *clip, NSUInteger frame) {
     memcpy(&end,bytes+clip.ticks*clip.stride,sizeof(end));
     NSUInteger cycle=frame/clip.ticks;
     return (simd_float3){current.x+cycle*end.x,0,current.z+cycle*end.z};
+}
+
+// The steered player asks for the endpoint sample. A repeated review take
+// uses the same frame number for the start of the next cycle.
+static NSUInteger FrameIndex(NSUInteger frame, NSUInteger ticks, BOOL exact) {
+    return exact ? frame : frame%ticks;
 }
 
 static simd_quatd RotationAt(const int16_t *rotations, int index) {
@@ -140,6 +150,7 @@ static bool ClipSupport(void *context, simd_float3 point, float yaw, uint64_t id
 @property(nonatomic,readonly) simd_float4 weights;
 - (BOOL)calibrate:(SkeletalLocalCharacter *)actor;
 - (BOOL)sample:(HReviewClip *)clip frame:(NSUInteger)frame planting:(BOOL)planting;
+- (BOOL)sample:(HReviewClip *)clip frame:(NSUInteger)frame blend:(HReviewClip *)blend blendFrame:(NSUInteger)blendFrame weight:(float)weight planting:(BOOL)planting exact:(BOOL)exact;
 - (void)setInteractivePosition:(simd_float3)position yaw:(float)yaw scale:(float)scale course:(const char *)course;
 @end
 
@@ -156,6 +167,12 @@ static bool ClipSupport(void *context, simd_float3 point, float yaw, uint64_t id
     simd_float3 _position;
     float _yaw, _actorScale;
     HClipTerrain _terrain;
+    simd_quatd _raw[MaxJoints], _from[MaxJoints];
+    simd_float3 _rawHip, _fromHip;
+    LocomotionPlantMarker _rawMarkers[2][2], _fromMarkers[2][2];
+    float _rawYaw;
+    int _fade;
+    BOOL _hasRaw;
 }
 - (void)setInteractivePosition:(simd_float3)position yaw:(float)yaw scale:(float)scale course:(const char *)course {
     _interactive=YES;
@@ -231,8 +248,24 @@ static bool ClipSupport(void *context, simd_float3 point, float yaw, uint64_t id
                          _state.feet[1].locks[0].weight,_state.feet[1].locks[1].weight};
 }
 - (BOOL)sample:(HReviewClip *)clip frame:(NSUInteger)frame planting:(BOOL)planting {
+    return [self sample:clip frame:frame blend:nil blendFrame:0 weight:0 planting:planting exact:NO];
+}
+- (BOOL)sample:(HReviewClip *)clip frame:(NSUInteger)frame blend:(HReviewClip *)blend blendFrame:(NSUInteger)blendFrame weight:(float)weight planting:(BOOL)planting exact:(BOOL)exact {
+    if (exact && frame>clip.ticks) return NO;
+    BOOL mixing=exact && blend && weight>0.001f && blend.stride==clip.stride &&
+        blendFrame<=blend.ticks && [clip sameChannelsAs:blend];
     BOOL same=_mapped==clip && _planting==planting;
     if (!_interactive && same && frame==_frame) return YES;
+    if (_interactive && !same && _hasRaw && !mixing) {
+        // Keep the outgoing world pose when the actor's heading changes at
+        // a pivot boundary. A directional blend already spans the two poses.
+        simd_quatd rotation=simd_quaternion((double)(_rawYaw-_yaw),(simd_double3){0,1,0});
+        for (NSUInteger j=0; j<_rig.names.count; ++j) _from[j]=simd_mul(rotation,_raw[j]);
+        _fromHip=__builtin_convertvector(simd_act(rotation,__builtin_convertvector(_rawHip,simd_double3)),simd_float3);
+        memcpy(_fromMarkers,_rawMarkers,sizeof(_fromMarkers));
+        _fade=9;
+    }
+    if (mixing) _fade=0;
     if (_mapped!=clip) {
         if (![clip mapRig:_rig.names to:_channel]) return NO;
         if (clip.limits.speed>0) {
@@ -248,38 +281,68 @@ static bool ClipSupport(void *context, simd_float3 point, float yaw, uint64_t id
     if (!_interactive && !continuous) _state=(LocomotionPlantState){0};
     _frame=frame;
     _planting=planting;
-    _phase=(double)(frame%clip.ticks)/clip.ticks;
+    _phase=(double)FrameIndex(frame,clip.ticks,exact)/clip.ticks;
     NSData *bind=_rig.bindWorld;
     simd_quatd change[MaxJoints];
-    Root root;
+    Root root, blendRoot={0};
+    PackedMarker blendMarkers[2][2]={{0}};
+    const int16_t *blendRotations=NULL;
+    if (mixing) {
+        const uint8_t *blendBytes=(const uint8_t *)blend.frames.bytes+blendFrame*blend.stride;
+        memcpy(&blendRoot,blendBytes,sizeof(blendRoot));
+        blendRotations=(const int16_t *)(blendBytes+sizeof(blendRoot));
+        if (planting) memcpy(blendMarkers,blendBytes+blend.stride-sizeof(blendMarkers),sizeof(blendMarkers));
+    }
     for (NSUInteger f=first; f<=frame; ++f) {
-        const uint8_t *bytes=(const uint8_t *)clip.frames.bytes+(f%clip.ticks)*clip.stride;
+        const uint8_t *bytes=(const uint8_t *)clip.frames.bytes+FrameIndex(f,clip.ticks,exact)*clip.stride;
         memcpy(&root,bytes,sizeof(root));
         const int16_t *rotations=(const int16_t *)(bytes+sizeof(root));
         if (f==frame)
             for (NSUInteger j=0; j<_rig.names.count; ++j)
-                if (_channel[j]>=0) change[j]=RotationAt(rotations,_channel[j]);
+                if (_channel[j]>=0) {
+                    change[j]=RotationAt(rotations,_channel[j]);
+                    if (mixing) change[j]=simd_slerp(change[j],RotationAt(blendRotations,_channel[j]),(double)weight);
+                    else if (_interactive && _fade) change[j]=simd_slerp(_from[j],change[j],(9.-_fade)/8.);
+                    if (_interactive) _raw[j]=change[j];
+                }
         if (!planting) break;
         LocomotionPlantInput input={.limits=clip.limits,.grounded=true,.dt=1.f/Hz};
         simd_quatf facing=simd_quaternion(_interactive ? _yaw : 0.f,(simd_float3){0,1,0});
         if (_interactive) { input.query=ClipSupport; input.context=&_terrain; }
         PackedMarker markers[2][2];
         memcpy(markers,bytes+clip.stride-sizeof(markers),sizeof(markers));
+        simd_float3 hip={root.hip[0],root.hip[1],root.hip[2]};
+        if (f==frame && mixing) hip=simd_mix(hip,(simd_float3){blendRoot.hip[0],blendRoot.hip[1],blendRoot.hip[2]},weight);
+        else if (_interactive && _fade) hip=simd_mix(_fromHip,hip,(9.f-_fade)/8.f);
+        if (_interactive) _rawHip=hip;
         LocomotionPlantPose sample={
             .hips=__builtin_convertvector(Matrix(bind,0).columns[3].xyz,simd_float3)+
-                  (float)_legLength*((_interactive ? (simd_float3){0} : Travel(clip,f))+(simd_float3){root.hip[0],root.hip[1],root.hip[2]}),
-            .pelvis=simd_mul(facing,Narrow(RotationAt(rotations,_channel[0]))),
+                  (float)_legLength*((_interactive ? (simd_float3){0} : Travel(clip,f))+hip),
+            .pelvis=simd_mul(facing,Narrow(f==frame ? change[0] : RotationAt(rotations,_channel[0]))),
         };
         if (_interactive) sample.hips=_position/_actorScale+simd_act(facing,sample.hips);
         for (int i=0; i<2; ++i) {
             for (int k=0; k<2; ++k) {
                 PackedMarker m=markers[i][k];
-                input.curves[i][k]=(LocomotionPlantMarker){m.height/8192.f,m.speed/1024.f};
+                LocomotionPlantMarker marker={m.height/8192.f,m.speed/1024.f};
+                if (f==frame && mixing) {
+                    PackedMarker side=blendMarkers[i][k];
+                    marker.height=simd_mix(marker.height,side.height/8192.f,weight);
+                    marker.speed=simd_mix(marker.speed,side.speed/1024.f,weight);
+                } else if (_interactive && _fade) {
+                    float t=(9.f-_fade)/8.f;
+                    marker.height=simd_mix(_fromMarkers[i][k].height,marker.height,t);
+                    marker.speed=simd_mix(_fromMarkers[i][k].speed,marker.speed,t);
+                }
+                input.curves[i][k]=marker;
+                if (_interactive) _rawMarkers[i][k]=marker;
             }
             int8_t *idx=_chain[i];
+            simd_quatd q[4];
+            for (int k=0; k<4; ++k) q[k]=f==frame ? change[idx[k]] : RotationAt(rotations,_channel[idx[k]]);
             sample.legs[i]=(LocomotionPlantRotation){
-                simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[0]]))),simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[1]]))),
-                simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[2]]))),simd_mul(facing,Narrow(RotationAt(rotations,_channel[idx[3]])))};
+                simd_mul(facing,Narrow(q[0])),simd_mul(facing,Narrow(q[1])),
+                simd_mul(facing,Narrow(q[2])),simd_mul(facing,Narrow(q[3]))};
         }
         if (!LocomotionPlantApply(&_state,_legs,&input,&sample)) return NO;
         if (f==frame) for (int i=0; i<2; ++i) {
@@ -295,6 +358,10 @@ static bool ClipSupport(void *context, simd_float3 point, float yaw, uint64_t id
             change[idx[2]]=Wide(q.foot);
             change[idx[3]]=Wide(q.toe);
         }
+    }
+    if (_interactive) {
+        _hasRaw=YES; _rawYaw=_yaw; if (_fade) --_fade;
+        root.hip[0]=_rawHip.x; root.hip[1]=_rawHip.y; root.hip[2]=_rawHip.z;
     }
     NSMutableData *pose=[NSMutableData dataWithLength:bind.length];
     for (NSUInteger i=0; i<_rig.names.count; ++i) {
@@ -363,8 +430,10 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
 - (void)prepareChecks;
 - (void)show:(NSUInteger)index frame:(NSUInteger)frame check:(BOOL)check;
 - (void)showInteractive:(NSUInteger)index frame:(NSUInteger)frame position:(simd_float3)position yaw:(float)yaw course:(const char *)course;
+- (void)showSteered:(NSUInteger)index frame:(NSUInteger)frame neighbor:(NSUInteger)neighbor neighborFrame:(NSUInteger)neighborFrame weight:(float)weight position:(simd_float3)position yaw:(float)yaw course:(const char *)course;
 - (void)resetInteractive;
 - (float)walkSpeed;
+- (float)rootScale;
 - (BOOL)checkInteractive;
 @end
 
@@ -427,6 +496,7 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
     simd_float3 travel=Travel(clip,clip.ticks);
     return simd_length(travel.xz)*_scale[0]*Hz/clip.ticks;
 }
+- (float)rootScale { return _scale[_solo==2 ? 1 : 0]; }
 - (BOOL)checkInteractive {
     [self prepareChecks];
     const char *courses[]={"stairs","ramp"};
@@ -455,6 +525,7 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
             simd_quatf heading=simd_quaternion(yaw,(simd_float3){0,1,0});
             float gaps[4]={INFINITY,INFINITY,INFINITY,INFINITY};
             NSUInteger lowest[4]={0};
+            simd_float4 weights=_motion[a].weights;
             for (NSUInteger j=0; j<src.vectorCount; ++j) {
                 if (!region[j]) continue;
                 float v[3]; memcpy(v,base+j*src.dataStride,sizeof(v));
@@ -466,7 +537,6 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
                 if (p.y-support.point.y<gaps[k]) { gaps[k]=p.y-support.point.y; lowest[k]=j; }
                 high=fmaxf(high,p.y-support.point.y);
             }
-            simd_float4 weights=_motion[a].weights;
             for (int k=0; k<4; ++k) {
                 if (weights[k]>.9f) gapMax=fmaxf(gapMax,gaps[k]);
                 float v[3];
@@ -489,14 +559,21 @@ static NSData *SoleRegions(SkeletalLocalCharacter *actor) {
     return passed;
 }
 - (void)showInteractive:(NSUInteger)index frame:(NSUInteger)frame position:(simd_float3)position yaw:(float)yaw course:(const char *)course {
+    [self showSteered:index frame:frame neighbor:index neighborFrame:0 weight:0 position:position yaw:yaw course:course];
+}
+- (void)showSteered:(NSUInteger)index frame:(NSUInteger)frame neighbor:(NSUInteger)neighbor neighborFrame:(NSUInteger)neighborFrame weight:(float)weight position:(simd_float3)position yaw:(float)yaw course:(const char *)course {
     _stage.root.simdPosition=position;
     _stage.root.simdOrientation=simd_quaternion(yaw,(simd_float3){0,1,0});
+    HReviewClip *blend=weight>0.001f ? _clips[neighbor] : nil;
     for (int i=0; i<2; ++i) {
         SkeletalLocalCharacter *actor=_actor[i];
         actor.node.hidden=_solo!=i+1;
         if (actor.node.hidden) continue;
         [ _motion[i] setInteractivePosition:position yaw:yaw scale:actor.node.simdScale.x course:course];
-        HCheck([_motion[i] sample:_clips[index] frame:frame planting:YES]);
+        // Frames past the endpoint are repeated review cycles. The endpoint
+        // itself is the one-shot's final posed sample.
+        BOOL exact=frame<=_clips[index].ticks;
+        HCheck([_motion[i] sample:_clips[index] frame:frame blend:blend blendFrame:neighborFrame weight:weight planting:YES exact:exact]);
         SkeletalMotionRequest request={.semantic=@"idle",.clock=SkeletalMotionClockTime,.ground=YES,.resting=YES};
         HCheck([actor applyRequest:request deltaTime:1./Hz]);
         actor.node.simdPosition=(simd_float3){0};
@@ -759,17 +836,73 @@ static int Evaluate(HClipScene *scene, NSURL *out) {
 
 // MARK: - Interactive NBA patrol
 
+// Index order matches NBA_PLAY in tools/animation/ant/preview.py. Directions
+// are travel angles after the entry heading is removed, not the clip names.
+enum { GroundCount = 13, GroundIdle = 8 };
+static const char *GroundNames[GroundCount] = {
+    "mg_defupright0walkfast",
+    "mg_defupright315walkfast",
+    "mg_defupright270walkfast",
+    "mg_defupright225walkfast",
+    "mg_defupright180walkfast",
+    "mg_defuprightm135walkfast",
+    "mg_defuprightm90walkfast",
+    "mg_defuprightm45walkfast",
+    "mg_defuprightidle",
+    "mg_defuprightpivot90l",
+    "mg_defuprightpivot90r",
+    "mg_defuprightpivot180l",
+    "mg_defuprightpivot180r",
+};
+static const LocomotionSteerClip GroundMoves[GroundCount] = {
+    {0, 0, 1, 0},
+    {(float)M_PI / 4, 0, 1, 0},
+    {(float)M_PI / 2, 0, 1, 0},
+    {3 * (float)M_PI / 4, 0, 1, 0},
+    {(float)M_PI, 0, 1, 0},
+    {-3 * (float)M_PI / 4, 0, 1, 0},
+    {-(float)M_PI / 2, 0, 1, 0},
+    {-(float)M_PI / 4, 0, 1, 0},
+    {0, 0, 1, 1},
+    {0, (float)M_PI / 2, 0, 0},
+    {0, -(float)M_PI / 2, 0, 0},
+    {0, (float)M_PI, 0, 0},
+    {0, -(float)M_PI, 0, 0},
+};
+
+static NSUInteger SteeredFrame(const LocomotionSteer *steer, HReviewClip *clip) {
+    float scaled=steer->phase*(float)clip.ticks;
+    if (steer->held) {
+        long frame=lroundf(scaled);
+        if (frame<0) frame=0;
+        if (frame>(long)clip.ticks) frame=(long)clip.ticks;
+        return (NSUInteger)frame;
+    }
+    return clip.ticks ? (NSUInteger)floorf(scaled)%clip.ticks : 0;
+}
+
+static simd_float3 TravelStep(HReviewClip *clip, NSUInteger frame, BOOL held) {
+    if (held && frame==clip.ticks) return (simd_float3){0};
+    return Travel(clip,frame+1)-Travel(clip,frame);
+}
+
+static BOOL InteractiveGround(HClipScene *scene) {
+    if (!scene.planting || scene.clips.count!=GroundCount) return NO;
+    for (NSUInteger i=0; i<GroundCount; ++i)
+        if (![scene.clips[i].name isEqualToString:@(GroundNames[i])]) return NO;
+    return YES;
+}
+
 static const char *PlayCourses[] = {"patrol","stairs","ramp","platforms"};
 @interface HClipRunView : SCNView
 - (void)start:(HClipScene *)scene;
 @end
 @implementation HClipRunView {
     HClipScene *_review;
-    BOOL _held[128], _female, _moving;
+    BOOL _held[128], _female;
     int _course;
     simd_float2 _position;
-    float _heading;
-    NSUInteger _frame;
+    LocomotionSteer _steer;
     double _last, _accumulator;
 }
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -790,32 +923,33 @@ static const char *PlayCourses[] = {"patrol","stairs","ramp","platforms"};
     [_review.stage prepareCourse:PlayCourses[_course]];
     [_review resetInteractive];
     _position=(simd_float2){-4,0};
-    _heading=M_PI_2;
-    _frame=0;
-    _moving=NO;
+    _steer=(LocomotionSteer){.heading=M_PI_2,.clip=GroundIdle,.neighbor=GroundIdle};
     _last=0;
     _accumulator=0;
-    self.window.title=[NSString stringWithFormat:@"NBA Live 08  ·  %s  ·  %@  |  WASD move  ·  Drag orbit  ·  Scroll zoom  ·  1–4 course  ·  Tab officer  ·  R reset",
+    self.window.title=[NSString stringWithFormat:@"NBA Live 08  ·  %s  ·  %@  |  WASD steer  ·  Drag orbit  ·  Scroll zoom  ·  1–4 course  ·  Tab officer  ·  R reset",
                        PlayCourses[_course],_female?@"Female":@"Male"];
     [self tick];
 }
 - (void)tick {
     float right=(_held[2]||_held[124])-(_held[0]||_held[123]);
     float forward=(_held[13]||_held[126])-(_held[1]||_held[125]);
-    simd_float2 direction={right*cosf(_review.yaw)-forward*sinf(_review.yaw),
-                           -right*sinf(_review.yaw)-forward*cosf(_review.yaw)};
-    BOOL moving=right || forward;
-    if (moving) {
-        direction=simd_normalize(direction);
-        float target=atan2f(direction.x,direction.y);
-        float turn=remainderf(target-_heading,2*M_PI);
-        _heading+=fminf(6.f/Hz,fmaxf(-6.f/Hz,turn));
-        float speed=[_review walkSpeed]*fmaxf(0,cosf(turn));
-        _position=simd_clamp(_position+direction*(speed/Hz),(simd_float2){-24.6,-24.6},(simd_float2){24.6,24.6});
-    }
-    if (moving!=_moving) { _frame=0; _moving=moving; }
+    // Camera yaw is the orbit. Stick X/Z is the world direction of travel.
+    simd_float2 stick={right*cosf(_review.yaw)-forward*sinf(_review.yaw),
+                       -right*sinf(_review.yaw)-forward*cosf(_review.yaw)};
+    HReviewClip *current=_review.clips[_steer.clip];
+    LocomotionSteerAdvance(&_steer,GroundMoves,GroundCount,GroundIdle,stick.x,stick.y,1.f/Hz,(float)current.ticks/Hz);
+    HReviewClip *clip=_review.clips[_steer.clip];
+    HReviewClip *neighbor=_review.clips[_steer.neighbor];
+    NSUInteger frame=SteeredFrame(&_steer,clip);
+    NSUInteger neighborFrame=SteeredFrame(&_steer,neighbor);
+    simd_float3 delta=TravelStep(clip,frame,_steer.held);
+    if (_steer.weight>0.001f)
+        delta=simd_mix(delta,TravelStep(neighbor,neighborFrame,_steer.held),_steer.weight);
+    delta*=_steer.speed;
+    simd_float3 world=simd_act(simd_quaternion(_steer.heading,(simd_float3){0,1,0}),delta)*[_review rootScale];
+    _position=simd_clamp(_position+world.xz,(simd_float2){-24.6,-24.6},(simd_float2){24.6,24.6});
     simd_float3 pos={_position.x,LocomotionReviewRootHeight(PlayCourses[_course],_position),_position.y};
-    [_review showInteractive:moving?0:8 frame:_frame++ position:pos yaw:_heading course:PlayCourses[_course]];
+    [_review showSteered:_steer.clip frame:frame neighbor:_steer.neighbor neighborFrame:neighborFrame weight:_steer.weight position:pos yaw:_steer.heading course:PlayCourses[_course]];
 }
 - (void)advance:(NSTimer *)timer {
     (void)timer;
@@ -867,7 +1001,10 @@ int main(int argc, const char **argv) { @autoreleasepool {
     float angle=!strcmp(argv[1],"side")?M_PI_2:!strcmp(argv[1],"rear")?M_PI:!strcmp(argv[1],"front")?0:.68;
     HClipScene *scene=[[HClipScene alloc] initWithAngle:angle];
     if (!scene) { fprintf(stderr,"Cannot read the motion stream or bind the patrol rigs\n"); return 1; }
-    if ((interactive || interactiveCheck) && (!scene.planting || scene.clips.count<9)) return 2;
+    if ((interactive || interactiveCheck) && !InteractiveGround(scene)) {
+        fprintf(stderr,"Interactive NBA ground stream does not match the directional set\n");
+        return 2;
+    }
     if (interactiveCheck) return [scene checkInteractive] ? 0 : 1;
     scene.sourceHeight=sourceHeight || scene.planting;
     if (check || record) return Evaluate(scene,record?[NSURL fileURLWithPath:@(argv[3])]:nil);

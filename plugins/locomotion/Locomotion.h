@@ -2,6 +2,7 @@
 #define LOCOMOTION_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <simd/simd.h>
 
@@ -313,6 +314,48 @@ typedef struct {
 // tick after initialization. Reuse the last solved pose while paused.
 bool LocomotionPlantApply(LocomotionPlantState *state, const LocomotionPlantLeg legs[2],
                           const LocomotionPlantInput *input, LocomotionPlantPose *pose);
+
+// MARK: - Compact grounded motion clips
+
+enum { LocomotionClipMaximum = 16, LocomotionClipJoints = 96 };
+typedef struct {
+    const uint8_t *name, *names, *frames;
+    uint32_t stride;
+    uint16_t ticks;
+    uint8_t nameLength, repeats, joints, channels;
+    LocomotionPlantLimits limits;
+} LocomotionClip;
+typedef struct {
+    LocomotionClip clips[LocomotionClipMaximum];
+    uint8_t count;
+} LocomotionClipBank;
+// The caller owns the immutable little-endian LCP2 bytes for the bank's
+// lifetime. Clips share the same bytes across all actor instances.
+bool LocomotionClipBankRead(LocomotionClipBank *bank, const void *bytes, size_t length);
+const LocomotionClip *LocomotionClipFind(const LocomotionClipBank *bank, const char *name);
+// Map a named target joint to the clip rotation channel, or return -1.
+int LocomotionClipChannel(const LocomotionClip *clip, const char *joint);
+// Tick can include the endpoint. Rotations are XYZW signed normalized 16-bit.
+bool LocomotionClipFrame(const LocomotionClip *clip, uint16_t tick, float root[5],
+                         simd_quatf *rotations, uint8_t capacity,
+                         LocomotionPlantMarker markers[2][2]);
+
+// MARK: - Stick steering over authored cycles
+
+typedef struct {
+    float direction, turn;
+    uint8_t loop, idle;
+} LocomotionSteerClip;
+typedef struct {
+    float heading, phase, release, weight, speed;
+    uint8_t clip, neighbor, held;
+} LocomotionSteer;
+// `held` is 1 while a one-shot turn is playing and 2 on its final posed
+// frame. The next advance commits `turn` into `heading`. Loop changes keep
+// `phase`. Releasing the stick blends into `idleClip` over a short stop.
+void LocomotionSteerAdvance(LocomotionSteer *state, const LocomotionSteerClip *clips,
+                            uint8_t count, uint8_t idleClip, float stickX, float stickZ,
+                            float dt, float duration);
 
 // MARK: - Procedural humanoid
 
