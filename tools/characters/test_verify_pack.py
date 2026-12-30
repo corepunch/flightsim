@@ -115,7 +115,12 @@ class PortablePackTests(unittest.TestCase):
         self.assertEqual(harbor, Path(__file__).resolve().parents[2] /
                          "games/harbor-district/data/characters/cast.json")
         self.assertTrue(game_uses_checkout_library("harbor-district"))
-        self.assertEqual(game_pin("harbor-district")["directory"], "harbor-district")
+        self.assertEqual(game_pin("harbor-district")["directory"],
+                         "harbor-district-compact-v1")
+        self.assertEqual(game_pin("harbor-district")["manifestSHA256"],
+                         "92f608290352cb4a59ea124704291196581ba8472f2489e796b85ad25684c0fd")
+        self.assertEqual(game_pin("harbor-district")["authoredSourceManifestSHA256"],
+                         "e497087975878766207027bf207752e5e3634701176634cb266a648f659af71b")
 
         driftline = game_pin_path("driftline")
         self.assertEqual(driftline, Path(__file__).resolve().parents[2] /

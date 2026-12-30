@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 
-from fetch_pack import restore
+from fetch_pack import restore, restore_authored_source, restore_compact
 from stage_local_character_pack import digest, stage
 import test_stage_local_character_pack as fixture
 
@@ -115,3 +115,24 @@ class RestoreTests(unittest.TestCase):
             restore("demo", {**self.pin, "directory": "../other"}, self.library, self.archive)
         with self.assertRaisesRegex(ValueError, "No valid local character pack"):
             restore("demo", self.pin, self.library)
+
+    def test_authored_source_restore_is_separate_and_exactly_pinned(self):
+        result = restore_authored_source("demo", self.pin["manifestSHA256"],
+                                         self.library, self.archive)
+        self.assertEqual(result["manifestSHA256"], self.pin["manifestSHA256"])
+        self.assertTrue((self.library / "demo" / "manifest.json").is_file())
+        self.assertFalse((self.library / self.pin["directory"] / "manifest.json").exists())
+        self.assertEqual(restore_authored_source("demo", self.pin["manifestSHA256"],
+                                                 self.library, self.archive), result)
+        with self.assertRaisesRegex(ValueError, "unpinned"):
+            restore_authored_source("demo", "0" * 64, self.library, self.archive)
+
+    def test_selected_pack_relinks_offline_and_rejects_another_target(self):
+        private = self.library.parent / "private"
+        restore("demo", self.pin, private, self.archive)
+        pin = {**self.pin, "authoredSourceManifestSHA256": "0"*64}
+        result = restore_compact("demo", pin, self.library, private)
+        self.assertEqual(self.path.resolve(), (private / self.pin["directory"]).resolve())
+        self.assertEqual(restore_compact("demo", pin, self.library, private), result)
+        with self.assertRaisesRegex(ValueError, "selected private pack"):
+            restore_compact("demo", pin, self.library, private.parent / "other")

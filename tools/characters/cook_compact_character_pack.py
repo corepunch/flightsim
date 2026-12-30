@@ -54,7 +54,8 @@ def check_derived(source: Path, target: Path, source_manifest: dict, source_pin:
     return checked
 
 
-def cook(source: Path, output: Path, expected: str | None = None) -> dict:
+def cook(source: Path, output: Path, expected: str | None = None,
+         expected_output: str | None = None) -> dict:
     source = source.expanduser().resolve(strict=True)
     output = output.expanduser().absolute()
     if output.exists() or output.is_symlink():
@@ -89,6 +90,8 @@ def cook(source: Path, output: Path, expected: str | None = None) -> dict:
             shutil.copyfile(original, target / original.name)
         shutil.copyfile(receipt, target / RECEIPT)
         checked = check_derived(source, target, manifest, pin)
+        if expected_output is not None and checked["manifestSHA256"] != expected_output:
+            raise ValueError("Cooked character manifest does not match the selected release")
         quality = json.loads(receipt.read_bytes())
         if (quality.get("authoredManifestSHA256") != pin
                 or quality.get("derivedManifestSHA256") != checked["manifestSHA256"]

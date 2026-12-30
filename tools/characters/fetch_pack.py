@@ -9,6 +9,7 @@ import re
 import tempfile
 import zipfile
 
+from cook_compact_character_pack import cook
 from verify_pack import (ROOT, digest, game_pin, game_pin_path,
                          game_uses_checkout_library, name, verify)
 
@@ -107,6 +108,38 @@ def restore(game, pin, library, archive=None, pin_file=None):
     return result
 
 
+def restore_authored_source(game, expected, library, archive):
+    """Keep the verified schema-2 authoring export beside a derived runtime pack."""
+    pin = {"directory": name(game), "manifestSHA256": expected}
+    # Reuse the pinned restore without authorizing any cast or source updates.
+    return restore(game, pin, library, None if (library / pin["directory"]).exists() else archive)
+
+
+def restore_compact(game, pin, library, private_library, archive=None):
+    """Restore the authored source and cook its selected immutable runtime pack."""
+    source_pin = pin.get("authoredSourceManifestSHA256")
+    if not isinstance(source_pin, str):
+        raise ValueError("Compact cast is missing its authored source pin")
+    target = library / name(pin["directory"])
+    private_target = private_library / name(pin["directory"])
+    if library.is_symlink() or private_library.is_symlink():
+        raise ValueError("Refusing redirected character library")
+    if private_target.is_symlink():
+        raise ValueError("Refusing redirected cooked character pack")
+    if target.exists() or target.is_symlink():
+        if not target.is_symlink() or target.resolve() != private_target.resolve():
+            raise ValueError("Active compact directory is not the selected private pack link")
+    if private_target.exists():
+        result = verify(private_target, pin["manifestSHA256"])
+    else:
+        restore_authored_source(game, source_pin, library, archive)
+        result = cook(library / name(game), private_target, source_pin, pin["manifestSHA256"])
+    if not target.is_symlink():
+        library.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target.symlink_to(private_target, target_is_directory=True)
+    return result
+
+
 def same_pack(first, second):
     left = sorted(path.name for path in first.iterdir())
     right = sorted(path.name for path in second.iterdir())
@@ -143,9 +176,14 @@ if __name__ == "__main__":
             archive = default_archive if default_archive.is_file() else None
         else:
             archive = args.archive.expanduser()
-        result = restore(args.game, pin, library, archive,
-                         game_pin_path(args.game))
-        print(library / pin["directory"], json.dumps(result, sort_keys=True))
+        if pin.get("authoredSourceManifestSHA256"):
+            private_library = Path.home() / "Library/Application Support/CorePunch/LocalCharacterPacks"
+            result = restore_compact(args.game, pin, library, private_library, archive)
+            destination = library / pin["directory"]
+        else:
+            result = restore(args.game, pin, library, archive, game_pin_path(args.game))
+            destination = library / pin["directory"]
+        print(destination, json.dumps(result, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError,
             zipfile.BadZipFile, plistlib.InvalidFileException) as error:
         parser.exit(1, f"Character pack restore failed: {error}\n")
