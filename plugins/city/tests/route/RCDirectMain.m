@@ -48,6 +48,10 @@ static void RCSave(id<MTLTexture> texture, NSString *output, int shot) {
     NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)SCWidth * SCHeight * 4];
     [texture getBytes:data.mutableBytes bytesPerRow:SCWidth * 4
            fromRegion:MTLRegionMake2D(0, 0, SCWidth, SCHeight) mipmapLevel:0];
+    if (!output) {
+        RCRequire(fwrite(data.bytes,1,data.length,stdout)==data.length,@"Cannot stream BGRA frame");
+        return;
+    }
     NSString *path = [output stringByAppendingPathComponent:
         [NSString stringWithFormat:@"native-%d.bgra", shot]];
     RCRequire([data writeToFile:path atomically:YES], [NSString stringWithFormat:@"Cannot write %@", path]);
@@ -125,12 +129,61 @@ static int RCStreetComparison(const char **argv,RCDirect *renderer,id<MTLCommand
     };
     BOOL props=!strcmp(argv[3],"--props");
     BOOL first=!strcmp(argv[4],"1639"),pairs=!strcmp(argv[5],"pairs"),on=!strcmp(argv[5],"on");
-    RCRequire((first || !strcmp(argv[4],"1718")) && (pairs || on || !strcmp(argv[5],"off")),
-              @"Expected --cars or --props with 1639|1718 and off|on|pairs");
+    BOOL lamps=props && first && !strcmp(argv[5],"lamps");
+    BOOL cameraViews=props && !strcmp(argv[5],"views");
+    RCRequire((first || !strcmp(argv[4],"1718")) && (pairs || on || lamps || cameraViews || !strcmp(argv[5],"off")),
+              @"Expected --cars or --props with 1639|1718 and off|on|pairs, --props views or --props 1639 lamps");
     id<MTLTexture> color=pass.colorAttachments[0].texture,depth=pass.depthAttachment.texture;
     RCRequire([NSFileManager.defaultManager fileExistsAtPath:[pack stringByAppendingPathComponent:@"parked.bin"]],
               @"Missing parked-car pack");
     if (props || pairs || on) @autoreleasepool { [renderer prepareParkedShadows:pack]; }
+    if (cameraViews) {
+        // Replay survey coordinates in both packs without moving any fixtures.
+        renderer.parkedShadows=renderer.propShadows=YES;
+        int shot=0;
+        float x,y,z,u,v,w;
+        int fields;
+        while ((fields=scanf("%f %f %f %f %f %f",&x,&y,&z,&u,&v,&w))!=EOF) @autoreleasepool {
+            RCRequire(fields==6 && shot<32,@"Expected up to 32 eye and target pairs");
+            SCPose pose={{x,y,z},{u,v,w}};
+            simd_float3 ray=pose.target-pose.eye;
+            RCRequire(isfinite(simd_length_squared(ray)) && simd_length_squared(ray.xz)>1e-8f,
+                      @"Invalid prop camera");
+            [renderer update:pose];
+            id<MTLCommandBuffer> cb=[queue commandBuffer];
+            [renderer render:cb pass:pass];
+            [cb commit]; [cb waitUntilCompleted];
+            RCRequire(cb.status==MTLCommandBufferStatusCompleted,cb.error.localizedDescription ?: @"Prop view failed");
+            RCSave(color,output,shot++);
+        }
+        RCRequire(shot>0,@"Expected prop camera coordinates on stdin");
+        return 0;
+    }
+    if (lamps) {
+        // Survey lamp at (-99, 127). Inspect the head, street and both
+        // sides of the 22 m camera-depth transition with identical receivers.
+        const SCPose review[]={
+            {{-103,2.4,122.5},{-99,2.1,126.5}},
+            {{-100.5,4.35,127.6},{-99,3.85,126.6}},
+            {{-100.4,3.25,124.9},{-99,3.86,126.4}},
+            lights[1],
+            {{-77.8,2.3,121.5},{-99,2.1,127}},
+            {{-77.6,2.3,121.5},{-99,2.1,127}}
+        };
+        renderer.parkedShadows=renderer.propShadows=YES;
+        for (unsigned i=0;i<sizeof(review)/sizeof(*review);i++) {
+            for (unsigned active=0;active<2;active++) @autoreleasepool {
+                renderer.omit=active ? 0 : RCOmitLamps;
+                [renderer update:review[i]];
+                id<MTLCommandBuffer> cb=[queue commandBuffer];
+                [renderer render:cb pass:pass];
+                [cb commit]; [cb waitUntilCompleted];
+                RCRequire(cb.status==MTLCommandBufferStatusCompleted,cb.error.localizedDescription ?: @"Lamp frame failed");
+                RCSave(color,output,2*i+active);
+            }
+        }
+        return 0;
+    }
     fprintf(stderr,"device=%s parked_bytes=%zu volume_triangles=%zu\n",
             queue.device.name.UTF8String,renderer.parkedBytes,renderer.parkedTriangles);
     int views=first ? sizeof(early)/sizeof(*early) : sizeof(late)/sizeof(*late);
@@ -167,26 +220,63 @@ static int RCStreetComparison(const char **argv,RCDirect *renderer,id<MTLCommand
 }
 
 // MARK: - Matched animated frames
-static int RCWalkComparison(const char *mode,unsigned crowd,RCDirect *renderer,id<MTLCommandQueue> queue,
-                    MTLRenderPassDescriptor *pass,NSString *pack,NSString *output) {
-    BOOL pairs=!strcmp(mode,"pairs"),capture=!strcmp(mode,"capture"),samples=!strcmp(mode,"samples");
-    BOOL on=!strcmp(mode,"on"),memory=on || !strcmp(mode,"off");
-    RCRequire(pairs || capture || samples || memory,@"Expected --walk pairs|off|on|capture|samples");
-    @autoreleasepool { [renderer prepareWalker:pack crowd:crowd]; }
+static int RCWalkComparison(const char *mode,unsigned crowd,BOOL combined,RCDirect *renderer,id<MTLCommandQueue> queue,
+                    MTLRenderPassDescriptor *pass,NSString *pack,NSString *output,NSString *map) {
+    BOOL compare=combined && !strcmp(mode,"compare");
+    BOOL pairs=compare || !strcmp(mode,"pairs"),capture=!strcmp(mode,"capture"),samples=!strcmp(mode,"samples");
+    BOOL on=!strcmp(mode,"on"),timing=combined && !strcmp(mode,"timing");
+    BOOL memory=combined ? !strcmp(mode,"memory") : on || !strcmp(mode,"off");
+    BOOL stream=combined && !strcmp(mode,"stream");
+    BOOL breakdown=combined && !strcmp(mode,"breakdown");
+    BOOL volumes=[NSProcessInfo.processInfo.environment[@"CITY_BUILDING_SHADOWS"] isEqual:@"volume"];
+    BOOL props=combined && volumes && !strcmp(mode,"prop-cost");
+    if (combined) RCRequire(timing || memory || samples || stream || breakdown || props || compare || (pairs && volumes),
+        @"Expected --all-shadows timing|memory|samples|stream|breakdown|compare or pairs|prop-cost with volumes");
+    else RCRequire(pairs || capture || samples || memory,@"Expected --walk pairs|off|on|capture|samples");
+    @autoreleasepool { [renderer prepareWalker:pack crowd:crowd combined:combined]; }
+    RCDirect *control=renderer,*candidate=nil;
+    if (compare) @autoreleasepool {
+        NSString *other=NSProcessInfo.processInfo.environment[@"CITY_COMPARE_PACK"];
+        RCRequire(other.length && ![other isEqual:pack],@"Expected a second crossing pack in CITY_COMPARE_PACK");
+        candidate=[[RCDirect alloc] initWithDevice:queue.device queue:queue directory:other map:map];
+        RCRequire(candidate!=nil,@"Cannot open comparison pack");
+        [candidate prepareWalker:other crowd:crowd combined:YES];
+    }
     fprintf(stderr,"device=%s frames=%d fps=%d walkers=%zu\n",queue.device.name.UTF8String,RCWalkFrames,RCWalkFPS,
             renderer.walker.count);
     id<MTLTexture> color=pass.colorAttachments[0].texture,depth=pass.depthAttachment.texture;
+    static const RCShadowOmission omissions[]={0,RCOmitBuildings,RCOmitParked,RCOmitProps,RCOmitPeople,
+        RCOmitCasters,RCOmitCasters|RCOmitResolve,RCProbePeopleScissor,RCOmitLamps,RCOmitOtherProps};
+    int variants=volumes ? sizeof(omissions)/sizeof(*omissions) : 6;
     for (int i=0;i<RCWalkFrames;i++) {
-        if (samples && i!=0 && i!=37 && i!=74 && i!=129) continue;
+        if (samples && i!=0 && i!=37 && i!=74 && i!=(combined ? RCWalkFrames-1 : 129)) continue;
         // Reverse ABBA on alternate blocks. Both states see exactly the same
         // skeleton, route distance, receiver geometry and tracking camera.
-        int warm=pairs && i%(RCWalkFrames/2)==0 ? 12 : 0;
-        int repeats=pairs ? 16 : capture || samples ? 2 : 1;
+        int warm=(((timing || breakdown || props) && !i) || (pairs && i%(RCWalkFrames/2)==0)) ? 12 : 0;
+        int repeats=breakdown ? variants*4 : pairs ? 16 : combined ? 1 : capture || samples ? 2 : 1;
+        NSData *costs=nil;
         for (int j=-warm;j<repeats;j++) @autoreleasepool {
             BOOL reverse=!!(j&4) != !!(i&1);
             BOOL active=memory ? on : pairs ? (((j&3)==1 || (j&3)==2) != reverse) : j==1;
-            SCPose pose=[renderer walkFrame:i shadows:active verify:capture || samples];
+            // Both packs replay the same camera. Keep their buffers independent.
+            if (compare) renderer=active ? candidate : control;
+            else if (combined && pairs) renderer.walker.simpleProxy=active;
+            SCPose pose=[renderer walkFrame:i shadows:combined || active verify:capture || samples || stream];
             [renderer update:pose];
+            int variant=0;
+            if (props && !j) {
+                costs=renderer.propCosts;
+                variants=2+(int)(costs.length/sizeof(RCPropCost));
+                repeats=variants*4;
+            }
+            if ((breakdown || props) && j>=0) {
+                // Rotate a forward/reverse sweep to balance order at each pose.
+                int k=j%variants;
+                if ((j/variants)&1) k=variants-1-k;
+                variant=(k+i+j/(variants*2))%variants;
+                renderer.omit=props ? (variant==1 ? RCOmitOtherProps : 0) : omissions[variant];
+                if (props) renderer.omitPropModel=variant<2 ? 0 : ((const RCPropCost *)costs.bytes)[variant-2].model+1;
+            }
             id<MTLCommandBuffer> cb=[queue commandBuffer];
             [renderer render:cb pass:pass];
             [cb commit];
@@ -195,8 +285,24 @@ static int RCWalkComparison(const char *mode,unsigned crowd,RCDirect *renderer,i
             [cb waitUntilCompleted];
             RCRequire(cb.status==MTLCommandBufferStatusCompleted,cb.error.localizedDescription ?: @"Walk frame failed");
             double ms=(cb.GPUEndTime-cb.GPUStartTime)*1000+renderer.visibilityGPUTime;
-            if (memory) RCMemory(i,i+1,queue.device,renderer,color,depth,NO,ms);
-            else if (capture || samples) RCSave(color,output,2*i+active);
+            if (memory) {
+                RCMemory(i,i+1,queue.device,renderer,color,depth,NO,ms);
+                if (combined) fprintf(stderr,"pose=%d props=%zu lamps=%zu walker_tris=%zu walker_bytes=%zu walker_ms=%.6f "
+                    "prop_tris=%zu lamp_tris=%zu lamp_sides=%zu\n",
+                    i,renderer.propInstances,renderer.lampInstances,renderer.walker.volume.triangles,
+                    renderer.walker.volume.bytes,renderer.walker.shadowMS,renderer.propTriangles,renderer.lampTriangles,renderer.lampSides);
+            } else if (props) {
+                if (j>=0) {
+                    RCPropCost row=variant<2 ? (RCPropCost){0} : ((const RCPropCost *)costs.bytes)[variant-2];
+                    printf("%d %d %.6f %u %u %u %u %u\n",i,variant<2 ? -1-variant : (int)row.model,
+                           ms,row.instances,row.draws,row.triangles,row.sides,row.bytes);
+                }
+            } else if (breakdown) {
+                if (j>=0) printf("%d %u %.6f %.6f\n",i,renderer.omit,ms,renderer.visibilityGPUTime);
+            } else if (timing) {
+                if (j>=0) printf("%d %.6f\n",i,ms);
+            } else if (stream) RCSave(color,nil,i);
+            else if (capture || samples) RCSave(color,output,combined ? i : 2*i+active);
             else if (j>=0) printf("%d %d %d %.6f %.6f %zu %zu\n",i,j,active,ms,renderer.walker.shadowMS,
                                   renderer.walker.volume.triangles,renderer.walker.volume.bytes);
         }
@@ -211,13 +317,14 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
         BOOL cars=argc==6 && (!strcmp(argv[3],"--cars") || !strcmp(argv[3],"--props"));
         BOOL walk=argc==5 && !strcmp(argv[3],"--walk");
         BOOL crowd=argc==6 && !strcmp(argv[3],"--crowd");
+        BOOL combined=argc==5 && !strcmp(argv[3],"--all-shadows");
         BOOL capture = argc == 4 && !strcmp(argv[3], "--capture");
         BOOL residency = argc == 4 && !strcmp(argv[3], "--residency");
         BOOL inventory = argc == 4 && !strcmp(argv[3], "--inventory");
         BOOL textures = argc == 4 && !strcmp(argv[3], "--textures");
         BOOL profile = argc == 4 && !strcmp(argv[3], "--profile");
-        RCRequire(argc == 3 || cars || walk || crowd || capture || residency || inventory || textures || memory || profile,
-                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures | --profile | --memory [--observe] | --cars TIME MODE | --props TIME MODE | --walk MODE | --crowd COUNT MODE]");
+        RCRequire(argc == 3 || cars || walk || crowd || combined || capture || residency || inventory || textures || memory || profile,
+                  @"usage: RCDirect MAP OUTPUT [--capture | --residency | --inventory | --textures | --profile | --memory [--observe] | --cars TIME MODE | --props TIME MODE | --walk MODE | --crowd COUNT MODE | --all-shadows MODE]");
         NSString *output = @(argv[2]);
         NSError *error = nil;
         RCRequire([NSFileManager.defaultManager createDirectoryAtPath:output
@@ -259,12 +366,12 @@ static int RCRoute(int argc,const char **argv,id<MTLDevice> device,id<MTLCommand
 
         if (memory) RCMemory(-1,-1,device,renderer,color,depth,observe,0);
         if (cars) return RCStreetComparison(argv,renderer,queue,pass,pack,output);
-        if (walk) return RCWalkComparison(argv[4],0,renderer,queue,pass,pack,output);
+        if (walk || combined) return RCWalkComparison(argv[4],combined ? RCWalkLimit : 0,combined,renderer,queue,pass,pack,output,@(argv[1]));
         if (crowd) {
             char *end=NULL;
             long count=strtol(argv[4],&end,10);
             RCRequire(!*end && count>0 && count<=RCWalkLimit,@"Expected --crowd 1..24 MODE");
-            return RCWalkComparison(argv[5],(unsigned)count,renderer,queue,pass,pack,output);
+            return RCWalkComparison(argv[5],(unsigned)count,NO,renderer,queue,pass,pack,output,@(argv[1]));
         }
         enum { Warmup = 12 };
         int laps = residency ? 3 : 1;
@@ -393,9 +500,11 @@ int main(int argc,const char **argv) {
     @autoreleasepool {
         BOOL observe=argc==5 && !strcmp(argv[4],"--observe");
         BOOL memory=(argc==4 || observe) && !strcmp(argv[3],"--memory");
-        if (argc==6 && (!strcmp(argv[3],"--cars") || !strcmp(argv[3],"--props"))) memory=strcmp(argv[5],"pairs")!=0;
+        if (argc==6 && (!strcmp(argv[3],"--cars") || !strcmp(argv[3],"--props")))
+            memory=strcmp(argv[5],"pairs") && strcmp(argv[5],"lamps") && strcmp(argv[5],"views");
         if (argc==5 && !strcmp(argv[3],"--walk")) memory=!strcmp(argv[4],"on") || !strcmp(argv[4],"off");
         if (argc==6 && !strcmp(argv[3],"--crowd")) memory=!strcmp(argv[5],"on") || !strcmp(argv[5],"off");
+        if (argc==5 && !strcmp(argv[3],"--all-shadows")) memory=!strcmp(argv[4],"memory");
         double launch=RCTimeMS();
         id<MTLDevice> device=MTLCreateSystemDefaultDevice();
         RCRequire(device!=nil,@"Metal unavailable");

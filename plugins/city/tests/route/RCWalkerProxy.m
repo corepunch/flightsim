@@ -22,28 +22,31 @@ static simd_float3 RCWalkerLerp(simd_float3 a, simd_float3 b, float t) {
     return a + (b - a) * t;
 }
 
-static void RCWalkerTubeFaces(RCFace *faces, unsigned *face, uint16_t base, unsigned count) {
+static void RCWalkerTubeFaces(RCFace *faces, unsigned *face, uint16_t base, unsigned count, unsigned sides) {
     for (unsigned ring = 1; ring < count; ++ring) {
-        uint16_t low = base + (ring - 1) * RCSides;
-        uint16_t high = low + RCSides;
-        for (unsigned i = 0; i < RCSides; ++i) {
-            unsigned next = (i + 1) % RCSides;
+        uint16_t low = base + (ring - 1) * sides;
+        uint16_t high = low + sides;
+        for (unsigned i = 0; i < sides; ++i) {
+            unsigned next = (i + 1) % sides;
             faces[(*face)++] = (RCFace){low + i, low + next, high + i};
             faces[(*face)++] = (RCFace){low + next, high + next, high + i};
         }
     }
-    uint16_t end = base + (count - 1) * RCSides;
-    for (unsigned i = 1; i + 1 < RCSides; ++i) {
+    uint16_t end = base + (count - 1) * sides;
+    for (unsigned i = 1; i + 1 < sides; ++i) {
         faces[(*face)++] = (RCFace){base, base + i + 1, base + i};
         faces[(*face)++] = (RCFace){end, end + i, end + i + 1};
     }
 }
 
-static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigned count,
+static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigned count, unsigned sides,
                          simd_float3 lateral, simd_float3 fixedAxis) {
     static const simd_float2 hex[RCSides] = {
         {1, 0}, {.62f, 1}, {-.62f, 1}, {-1, 0}, {-.62f, -1}, {.62f, -1}
     };
+    // A flat underside keeps both corners of the simplified shoe on the sole.
+    static const simd_float2 triangle[3] = {{1.08f,-.89f},{0,1.15f},{-1.08f,-.89f}};
+    const simd_float2 *profile = sides == 3 ? triangle : hex;
     for (unsigned i = 0; i < count; ++i) {
         simd_float3 before = rings[i ? i - 1 : i].center;
         simd_float3 after = rings[i + 1 < count ? i + 1 : i].center;
@@ -55,17 +58,18 @@ static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigne
         }
         side = simd_normalize(side) * rings[i].width;
         simd_float3 depth = simd_normalize(simd_cross(axis, side)) * rings[i].depth;
-        for (unsigned k = 0; k < RCSides; ++k)
-            points[i * RCSides + k] = rings[i].center + side * hex[k].x + depth * hex[k].y;
+        for (unsigned k = 0; k < sides; ++k)
+            points[i * sides + k] = rings[i].center + side * profile[k].x + depth * profile[k].y;
     }
 }
 
 @implementation RCWalkerProxy {
     NSUInteger _hips, _spine, _chest, _neck, _head, _crown;
     RCWalkerSide _sides[2];
+    unsigned _corners, _body, _arm, _leg, _shoe, _vertices;
 }
 
-- (instancetype)initWithJointNames:(NSArray<NSString *> *)names {
+- (instancetype)initWithJointNames:(NSArray<NSString *> *)names simple:(BOOL)simple {
     if (!(self = [super init])) return nil;
     _hips = [names indexOfObject:@"Hips"];
     _spine = [names indexOfObject:@"Spine"];
@@ -88,20 +92,26 @@ static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigne
         _sides[i] = (RCWalkerSide){indices[0], indices[1], indices[2], indices[3], indices[4],
                                   indices[5], indices[6], indices[7], indices[8]};
     }
+    // Two end caps per tube. The low LOD keeps each bend and a separate foot.
+    _corners = simple ? 3 : RCSides;
+    _body = simple ? 5 : RCBodyRings;
+    _arm = simple ? 3 : RCArmRings;
+    _leg = simple ? 3 : RCLegRings;
+    _shoe = simple ? 2 : RCShoeRings;
     RCFace faces[RCWalkerFaces];
     unsigned face = 0;
-    RCWalkerTubeFaces(faces, &face, 0, RCBodyRings);
-    uint16_t base = RCBodyRings * RCSides;
+    RCWalkerTubeFaces(faces, &face, 0, _body, _corners);
+    _vertices = _body * _corners;
     for (unsigned i = 0; i < 2; ++i) {
-        RCWalkerTubeFaces(faces, &face, base, RCArmRings);
-        base += RCArmRings * RCSides;
-        RCWalkerTubeFaces(faces, &face, base, RCLegRings);
-        base += RCLegRings * RCSides;
-        RCWalkerTubeFaces(faces, &face, base, RCShoeRings);
-        base += RCShoeRings * RCSides;
+        RCWalkerTubeFaces(faces, &face, _vertices, _arm, _corners);
+        _vertices += _arm * _corners;
+        RCWalkerTubeFaces(faces, &face, _vertices, _leg, _corners);
+        _vertices += _leg * _corners;
+        RCWalkerTubeFaces(faces, &face, _vertices, _shoe, _corners);
+        _vertices += _shoe * _corners;
     }
     simd_float3 points[RCWalkerVertices] = {0};
-    _mesh = [RCShadowMesh points:points count:RCWalkerVertices faces:faces count:face closed:YES];
+    _mesh = [RCShadowMesh points:points count:_vertices faces:faces count:face closed:YES];
     return self;
 }
 
@@ -118,8 +128,15 @@ static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigne
         {RCWalkerLerp(joints[_head], joints[_crown], .47f), .082f, .100f},
         {RCWalkerLerp(joints[_head], joints[_crown], .91f), .056f, .069f}
     };
-    RCWalkerTube(points, body, RCBodyRings, across, (simd_float3){0});
-    simd_float3 *out = points + RCBodyRings * RCSides;
+    BOOL simple = _corners == 3;
+    if (simple) {
+        body[1] = body[3];
+        body[2] = body[4];
+        body[3] = body[5];
+        body[4] = body[6];
+    }
+    RCWalkerTube(points, body, _body, _corners, across, (simd_float3){0});
+    simd_float3 *out = points + _body * _corners;
     for (unsigned i = 0; i < 2; ++i) {
         RCWalkerSide side = _sides[i];
         simd_float3 arm = joints[side.arm], elbow = joints[side.elbow], wrist = joints[side.wrist];
@@ -130,8 +147,9 @@ static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigne
             {wrist, .029f, .027f},
             {joints[side.finger], .026f, .020f}
         };
-        RCWalkerTube(out, sleeve, RCArmRings, forward, (simd_float3){0});
-        out += RCArmRings * RCSides;
+        if (simple) sleeve[2] = sleeve[4];
+        RCWalkerTube(out, sleeve, _arm, _corners, forward, (simd_float3){0});
+        out += _arm * _corners;
 
         simd_float3 thigh = joints[side.thigh], knee = joints[side.knee], ankle = joints[side.ankle];
         RCWalkerRing pant[RCLegRings] = {
@@ -140,8 +158,9 @@ static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigne
             {RCWalkerLerp(knee, ankle, .32f), .065f, .074f},
             {ankle - .025f * simd_normalize(knee - ankle), .052f, .053f}
         };
-        RCWalkerTube(out, pant, RCLegRings, across, (simd_float3){0});
-        out += RCLegRings * RCSides;
+        if (simple) pant[2] = pant[3];
+        RCWalkerTube(out, pant, _leg, _corners, across, (simd_float3){0});
+        out += _leg * _corners;
 
         simd_float3 toe = joints[side.toe], tip = joints[side.toeEnd];
         simd_float3 shoeAxis = simd_normalize(tip - toe);
@@ -152,11 +171,12 @@ static void RCWalkerTube(simd_float3 *points, const RCWalkerRing *rings, unsigne
             {toe + .006f * shoeUp, .057f, .039f},
             {RCWalkerLerp(toe, tip, .80f) - .008f * shoeUp, .040f, .025f}
         };
-        RCWalkerTube(out, shoe, RCShoeRings, across, shoeAxis);
-        for (unsigned k = 0; k < RCShoeRings * RCSides; ++k) out[k].y = fmaxf(0, out[k].y);
-        out += RCShoeRings * RCSides;
+        if (simple) shoe[1] = shoe[2];
+        RCWalkerTube(out, shoe, _shoe, _corners, across, shoeAxis);
+        for (unsigned k = 0; k < _shoe * _corners; ++k) out[k].y = fmaxf(0, out[k].y);
+        out += _shoe * _corners;
     }
-    [_mesh updatePositions:points count:RCWalkerVertices];
+    [_mesh updatePositions:points count:_vertices];
 }
 
 @end

@@ -155,14 +155,37 @@ street models, including lamps, planters, bins and bike racks. Foliage and
 procedurally merged furniture are outside this test. The lamps do not
 illuminate the scene.
 
-The cook tags the source roles. The direct renderer uses a fixed distant
-mesh when available and welds coincident positions across shading seams.
+The cook tags the source roles. Color, map and stencil passes select the same
+prop mesh by camera depth, including at the 22 m lamp detail transition.
+The silhouette builder welds coincident positions across shading seams.
 Open boundaries of lit triangles also emit sides. Identical meshes with
 the same linear transform reuse a single sun interaction across translations.
 Offscreen casters survive if their shadows can reach the view. The lowest
 visible receiver bounds the sweep for culling and the per-interaction
 scissor rectangle. The stencil geometry still reaches infinity. Unused
 interactions retire when their last instance leaves the view.
+
+Run `--props 1639 lamps` with the afternoon volume pack for six pairs
+including the curved arm, lens, pavement and both sides of the detail
+transition. Even files omit only lamp casters. Odd files include them.
+The lamp remains a receiver in both images.
+
+Use `--props 1639 views` to capture matching close-ups of surveyed objects.
+Pass up to 32 cameras on stdin, each with six whitespace-separated metres
+in eye XYZ, target XYZ order. The output is one numbered BGRA file per
+camera with parked cars and prop shadows enabled. Keep readback separate
+from the timed crossing. For the two dumpsters, street bin, household
+bin and pier bin in Smena, run the following once per crossing pack.
+
+```sh
+CITY_BUILDING_SHADOWS=volume CITY_ROUTE_PACK="$dir" "$b/native" "$map" "$out/views" --props 1639 views <<'VIEWS'
+-82.52 1.53 192.88 -81.2 0.62 190.93
+-100.28 1.48 61.88 -98.966 0.62 59.93
+-147.58 1.15 127.82 -147 0.65 126.628
+-516.14 1.07 146.35 -515.417 0.51 145.159
+875.99 1.07 212.82 876.6 0.38 212
+VIEWS
+```
 
 ### Walking character
 
@@ -228,6 +251,113 @@ The proxy topology is reused per rig and the batch keeps its scratch
 capacity across frames. Opaque pedestrians clear the group's stencil
 count. They receive shadows from the environment, with self-shadowing
 and shadows between pedestrians excluded from this measurement.
+
+### All shadows at the crossing
+
+Use the pinned local crowd pack and park the four sedans on the same
+street as the 24 pedestrians. Both modes replay 148 poses at 30 Hz along
+one continuous camera path. They share the building LODs, the swept
+visibility test for street furniture, the prop meshes and the visible
+vehicle and character meshes. The map uses the original building, sedan
+and posed skin geometry for depth. Volumes use the simplified casters
+described above, including the pedestrian stencil exclusion. This measures
+the two complete implementations with their respective image tradeoffs.
+
+```sh
+set -e
+r=plugins/city/tests/route
+b=build/CityRoute
+out=$b/ShadowReview/Combined
+dir=$out/pack
+map=games/harbor-district/data/maps/smena
+mkdir -p "$out/logs"
+make -j3 -f "$r/Makefile" "$b/cook" "$b/native" shadow-tests vertex-tests
+CITY_WALKER=crowd CITY_PARKED_CARS=crossing HARBOR_FIXED_HOUR=16.65 \
+    HARBOR_FIXED_WEATHER=clear CITY_VIEW_METRES=525 "$b/cook" "$map" "$dir"
+zsh "$r/build-library.sh" "$dir/CityLibrary.metal" "$dir/City.metallib"
+zsh "$r/build-library.sh" "$dir/CityLibrary.metal" "$dir/Volumes.metallib" -DRC_VOLUMES=1
+run_city_shadow_comparison() {
+    pass=$1
+    shift
+    for run in "$@"; do
+        mode=${run%?}
+        CITY_ROUTE_PACK=$dir CITY_BUILDING_SHADOWS=$mode "$b/native" \
+            "$map" "$out/$mode" --all-shadows "$pass" \
+            > "$out/logs/$run-$pass.txt" 2> "$out/logs/$run-$pass.log"
+    done
+}
+run_city_shadow_comparison memory map1 volume1 volume2 map2
+run_city_shadow_comparison timing map1 volume1 volume2 map2 volume3 map3 map4 volume4
+run_city_shadow_comparison samples map1 volume1
+```
+
+Each timing process warms up for 12 frames,
+then writes the pose and GPU milliseconds including visibility. Pool the
+592 measured frames per mode for median and p95. Compare peak Metal
+allocations, process high-water mark and live malloc separately across
+the two cold memory runs. Check matching color draws, triangles, balcony
+slabs, props and lamps at each pose. The camera and light bounds must
+contain all four cars and all walkers. The `samples` pass saves four views.
+For playback, pipe `--all-shadows stream` to a video encoder accepting
+1280 × 768 BGRA frames at 30 Hz. Neither readback path is used for timing
+or memory measurements. Keep the pack, measurements and captures local.
+
+#### Pedestrian geometry and GPU cost
+
+`CITY_WALKER_PROXY=full` (default) uses seven closed hexagonal tubes,
+186 vertices and 344 triangles per pedestrian. `CITY_WALKER_PROXY=simple`
+uses triangular sections and fewer rings, 63 vertices and 98 triangles.
+Both follow the same joints and keep separate moving feet. The visible
+skin, camera and environment are unchanged.
+
+With the crossing pack above, run `--all-shadows pairs` in volume mode.
+It alternates full (0) and simple (1) with all shadows enabled. The rows
+follow the walking pair format. Each pose has eight samples per version.
+Compare the two medians within each pose, then take the median difference.
+The pair retains one shared buffer sized for the larger topology. Measure
+capacity and Metal allocations separately with `--all-shadows memory` in
+a fresh process per proxy.
+
+To compare two asset revisions, cook the same crossing into two directories.
+Set `CITY_ROUTE_PACK` to the control, `CITY_COMPARE_PACK` to the candidate,
+and use `--all-shadows compare`. It alternates packs in the same pair format
+with a fixed pedestrian proxy. Use separate memory runs because the paired
+timing process retains both scenes.
+
+`--all-shadows breakdown` writes pose, omission mask, total GPU ms and
+the visibility time already included in that total. The renderer prepares
+the same geometry for each trial, then skips selected GPU submissions.
+Subtract each variant from the full frame within a pose. These differences
+include pipeline overlap, so their sum need not equal the total.
+
+| Mask | GPU work omitted |
+| ---: | --- |
+| 0 | None |
+| 1 | Buildings and balconies |
+| 2 | Parked cars |
+| 4 | Lamps and other street furniture |
+| 8 | Pedestrian shadows, retaining visible people |
+| 15 | All caster draws |
+| 31 | All caster draws and stencil resolve, volumes only |
+| 32 | Restrict pedestrian volumes to a 1 × 1 scissor, volumes only |
+| 64 | Lamps alone, volumes only |
+| 128 | Street furniture other than lamps, volumes only |
+
+Mask 32 keeps the triangles and can affect both tile binning and
+rasterization. It estimates sensitivity to screen coverage. Only the
+unmodified full render is suitable for visual review.
+
+For individual street models, use `--all-shadows prop-cost` with volumes.
+Each pose gets four balanced sweeps. Rows contain the pose, omitted model,
+total GPU ms including visibility, caster instances, draws, volume triangles,
+side triangles and resident volume bytes. Model −1 draws the full scene and
+−2 omits all street props except lamps. Other values are the close mesh
+indices in this pack's `world.bin`. Each includes both detail levels and all
+orientations. The last five columns describe the omitted model and are zero
+for the two controls. The visible geometry and receiver pass stay enabled.
+Subtract each model's median from the full median within each pose, using
+zero difference when the model has no casters. Report a route median for
+each model and use the −2 control for the total.
 
 ## Visibility, walls and roads
 

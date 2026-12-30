@@ -103,7 +103,9 @@ int main(int argc,const char **argv) { @autoreleasepool {
     camera.camera.fieldOfView=57; camera.camera.zNear=.1; camera.camera.zFar=900;
     camera.simdPosition=(simd_float3){0,2,0};
     NSString *street=NSProcessInfo.processInfo.environment[@"CITY_PARKED_CARS"];
-    NSArray *pans=street ? RCParkedCars(root,city,directory,street) : @[];
+    SCNNode *cars=street ? SCNNode.node : nil;
+    if (cars) [root addChildNode:cars];
+    NSArray *pans=cars ? RCParkedCars(cars,city,directory,street) : @[];
     [presentation updateCamera:camera viewport:(CGSize){SCWidth,SCHeight} time:0 vehicles:pans];
     RCCatalog *catalog=[RCCatalog new];
     catalog->materials=[[RCCookMaterials alloc] initWithDevice:device queue:queue directory:directory];
@@ -129,6 +131,11 @@ int main(int argc,const char **argv) { @autoreleasepool {
             item.castsShadow=node.castsShadow;
             if ([node.name isEqual:@"CityMap:lamp"]) item.shadowKind=RCLamp;
             if ([node.name isEqual:@"CityMap:street-prop"]) item.shadowKind=RCStreetProp;
+            if (cars && item.layer==RCPGlobal) {
+                SCNNode *part=node;
+                while (part && part.parentNode!=cars) part=part.parentNode;
+                if (part) item.shadowKind=RCFirstSedan+[cars.childNodes indexOfObjectIdenticalTo:part];
+            }
             for (SCNLevelOfDetail *lod in node.geometry.levelsOfDetail) {
                 if (lod.worldSpaceDistance<=0) continue;
                 ReviewRequire(!item.distance,@"Unexpected nested model LOD");

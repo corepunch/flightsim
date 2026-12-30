@@ -67,7 +67,7 @@ static void PoseProxy(RCWalkerProxy *proxy,SkeletalOffsetSkin *_skin,SkeletalOff
 // MARK: - Independent actors, one directional shadow batch
 @implementation RCWalker {
     NSArray<RCWalkSkin *> *_skins;
-    RCWalkerProxy *_proxies[RCWalkLimit];
+    RCWalkerProxy *_proxies[2][RCWalkLimit];
     NSData *_paths;
     RCWalkDraw *_actors;
     RCShadowBatch *_batch;
@@ -83,6 +83,9 @@ static void PoseProxy(RCWalkerProxy *proxy,SkeletalOffsetSkin *_skin,SkeletalOff
     NSDictionary *data=[NSDictionary dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"walker.plist"]];
     _paths=data[@"paths"];
     _count=count ?: 1;
+    NSString *proxy=NSProcessInfo.processInfo.environment[@"CITY_WALKER_PROXY"];
+    _simpleProxy=[proxy isEqual:@"simple"];
+    Check(!proxy || _simpleProxy || [proxy isEqual:@"full"],@"Expected CITY_WALKER_PROXY=full or simple");
     _sun=sun;
     Check(_count<=RCWalkLimit && _paths.length==(count ? RCWalkLimit : 1)*sizeof(RCWalkPath),
           @"Cook with CITY_WALKER=1 for --walk or CITY_WALKER=crowd for --crowd");
@@ -178,12 +181,13 @@ static void PoseProxy(RCWalkerProxy *proxy,SkeletalOffsetSkin *_skin,SkeletalOff
         float support=Skin(draw->header,m->skin,m->supportVertices,pose);
         if (!shadows) continue;
         uint64_t start=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-        RCWalkerProxy *proxy=_proxies[m->rig];
+        RCWalkerProxy *proxy=_proxies[_simpleProxy][m->rig];
         if (!proxy) {
-            proxy=[[RCWalkerProxy alloc] initWithJointNames:m->walk.rig.names];
+            proxy=[[RCWalkerProxy alloc] initWithJointNames:m->walk.rig.names simple:_simpleProxy];
             Check(proxy!=nil,@"Expected humanoid joints");
-            _proxies[m->rig]=proxy;
-            if (!_storage) _storage=allocate(_count*proxy.mesh.volumeCapacity);
+            _proxies[_simpleProxy][m->rig]=proxy;
+            NSUInteger capacity=_count*proxy.mesh.volumeCapacity;
+            if (_storage.length<capacity) _storage=allocate(capacity);
         }
         PoseProxy(proxy,m->skin,m->walk,pose,support);
         [_batch add:proxy.mesh transform:draw->model];
