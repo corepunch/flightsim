@@ -5,7 +5,7 @@ check: mesh vehicle tracks grid vehicle-damage locomotion sandbox procedural cap
 
 mesh: $(out)/MeshTests
 	@$<
-$(out)/MeshTests: plugins/mesh/tests/MeshTests.m plugins/mesh/MeshBuilder.m plugins/mesh/Mesh.h
+$(out)/MeshTests: plugins/mesh/tests/MeshTests.m plugins/mesh/MeshBuilder.m plugins/mesh/MeshVolume.m plugins/mesh/Mesh.h
 
 bsp-geometry: $(out)/BSPDrawBatchTests
 	@$<
