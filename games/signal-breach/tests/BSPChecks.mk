@@ -1,5 +1,9 @@
-# From repository root after make macos GAME=signal-breach
+# Native runs need a local macOS bundle. Linking the checks needs only source.
 include Makefile
+.PHONY: build-campaign-checks
+build-campaign-checks: all $(addprefix $(NATIVE)/,BreachFootprintsNative BreachFootprintsPlay \
+    BreachCombatNative BreachMarkerCheck CampaignCheck)
+
 .PHONY: check-cold-return-bsp-native
 check-cold-return-bsp-native: $(NATIVE)/ColdReturnCheck
 	@set -e; dir="$(NATIVE)/ColdReturnCheck.app/Contents"; mkdir -p "$$dir/MacOS" "$(NATIVE)/bsp-review"; \
