@@ -846,17 +846,18 @@ static void CheckPivotHold(int rate) {
         LocomotionPlantState state={0};
         LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},
             .step=LocomotionPlantStepDefaults,.dt=1.f/rate,.pivot=turning};
-        simd_float3 start={0};
+        simd_float3 start={0}, shoe={0};
         for (int i=0; i<rate/2; ++i) {
             const float moved=fmaxf(0,(float)i/rate-.25f)*.3f;
             if (i==rate/4) {
-                start=state.feet[0].touch[1];
+                start=shoe;
                 for (int k=0; k<2; ++k) for (int m=0; m<2; ++m) in.curves[k][m]=(LocomotionPlantMarker){.006f,1.1f};
             }
             LocomotionPlantPose pose={.hips={moved,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
             assert(LocomotionPlantApply(&state,legs,&in,&pose));
+            shoe=PlantPoint(&legs[0],pose,0,true);
         }
-        const float slid=simd_distance(state.feet[0].touch[1].xz,start.xz);
+        const float slid=simd_distance(shoe.xz,start.xz);
         assert(turning ? slid<.002f : slid>.02f);
         in.pivot=1.1f;
         LocomotionPlantPose pose={.hips={0,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
@@ -881,12 +882,64 @@ static void CheckLanding(int rate) {
         for (int k=0; k<2; ++k) for (int m=0; m<2; ++m) in.curves[k][m]=(LocomotionPlantMarker){.002f,speed};
         LocomotionPlantPose pose={.hips={.4f*i/rate,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
         assert(LocomotionPlantApply(&state,legs,&in,&pose));
-        const LocomotionPlantFoot *foot=&state.feet[0];
-        assert(foot->locks[1].active==(i>=10));
-        const float moved=simd_distance(foot->touch[1].xz,before.xz);
+        const simd_float3 shoe=PlantPoint(&legs[0],pose,0,true);
+        assert(state.feet[0].locks[1].active==(i>=10));
+        const float moved=simd_distance(shoe.xz,before.xz);
         if (i>=10) assert(moved<.0005f);
         else if (i) assert(moved>.3f/rate);
-        before=foot->touch[1];
+        before=shoe;
+    }
+}
+
+// A shoe lands on the edge of its heel while the ankle still swings over it. The
+// heel, not the ankle, decides when it is down. Then it rolls without slipping,
+// even when a blend throws the pose. A heel still gliding in is never pinned.
+static void CheckHeelStrike(int rate) {
+    const simd_float3 knee={0,-.48f,0}, ankle={0,-.43f,0}, toe={0,-.03f,.13f};
+    const simd_float4 sole[]={{-.04f,-.038f,-.07f,0},{.04f,-.038f,-.07f,0},{-.04f,-.05f,-.04f,0},{.04f,-.05f,-.04f,0},
+        {-.04f,-.05f,.17f,1},{.04f,-.05f,.17f,1}};
+    const simd_quatf unit=simd_quaternion(0.f,0.f,0.f,1.f);
+    LocomotionPlantLeg legs[2];
+    for (int i=0; i<2; ++i)
+        assert(LocomotionPlantCalibrate(&legs[i],(simd_float3){i?-.1f:.1f,0,0},knee,ankle,toe,sole,6));
+    enum { Lands, Thrown, Glides, Cases };
+    const LocomotionPlantLeg *leg=&legs[0];
+    for (int run=0; run<Cases; ++run) {
+        LocomotionPlantState state={0};
+        LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},
+            .step=LocomotionPlantStepDefaults,.dt=1.f/rate};
+        const int touch=rate/5, end=touch+rate/10;
+        simd_float3 old[LocomotionPlantProbeCount]={{0}};
+        float travel=0, slid=0;
+        for (int i=0; i<end; ++i) {
+            const bool down=i>=touch && run!=Glides;
+            const bool thrown=run==Thrown && i==end-1;
+            travel+=(thrown ? 5 : down ? .3f : 1.6f)*in.dt;
+            const float pitch=down ? .5f-.3f*(i-touch)/(end-touch) : .5f;
+            const simd_quatf q=simd_quaternion(-pitch,(simd_float3){1,0,0});
+            for (int k=0; k<2; ++k) {
+                in.curves[k][0]=(LocomotionPlantMarker){down ? .015f : .030f,run==Glides ? .4f : .9f};
+                in.curves[k][1]=(LocomotionPlantMarker){.080f,1.3f};
+            }
+            // Drive the posed heel. The ankle follows from the pitch of the shoe.
+            const simd_float3 heel=simd_act(q,leg->probes[leg->heel].xyz);
+            LocomotionPlantPose pose={.hips={0,.93f,travel-heel.z},.pelvis=unit,.legs={{unit,unit,q,q},{unit,unit,q,q}}};
+            assert(LocomotionPlantApply(&state,legs,&in,&pose));
+            const simd_float3 foot=PlantPoint(leg,pose,0,false)-simd_act(pose.legs[0].foot,leg->probes[leg->heel].xyz);
+            float low=INFINITY, least=INFINITY;
+            for (int j=0; j<leg->count; ++j) {
+                const simd_float4 p=leg->probes[j];
+                const simd_float3 point=foot+simd_mix(simd_act(pose.legs[0].foot,p.xyz),
+                    simd_act(pose.legs[0].foot,leg->toe)+simd_act(pose.legs[0].toe,p.xyz-leg->toe),p.w);
+                low=fminf(low,point.y);
+                if (point.y<.003f && old[j].y<.003f) least=fminf(least,simd_distance(point.xz,old[j].xz));
+                old[j]=point;
+            }
+            if (i && !down) assert(low>.003f && !state.feet[0].locks[0].active);
+            if (i>touch && isfinite(least)) slid+=least;
+            if (down && i>touch+1) assert(low<.003f && state.feet[0].locks[0].active);
+        }
+        assert(slid<.002f);
     }
 }
 
@@ -903,6 +956,7 @@ int main(void) {
         CheckCorrectiveSteps(rate);
         CheckPivotHold(rate);
         CheckLanding(rate);
+        CheckHeelStrike(rate);
     }
     CheckTiming();
     CheckFlow();
