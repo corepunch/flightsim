@@ -29,6 +29,7 @@ HCharacterAction HCharacterActionForActor(HPerson *actor) {
     else action = Action(HCharacterActionIdle,HCharacterClockTime,HCharacterAnchorGround,0,0,NSNotFound);
     action.position = actor.position;
     action.yaw = actor.yaw;
+    action.turn = actor.turnIntent;
     return action;
 }
 

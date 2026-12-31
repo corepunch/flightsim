@@ -31,7 +31,7 @@ typedef struct {
     float speed;    // Metres/s for distance clock, independent of appearance.
     NSUInteger profileIndex; // Index into the existing physical vehicle profiles.
     simd_float2 position; // Resolved ground-plane position, including blocked movement.
-    float yaw;
+    float yaw, turn; // Facing, and the signed turn the controls still want.
 } HCharacterAction;
 
 HCharacterAction HCharacterActionForActor(HPerson * _Nullable actor);

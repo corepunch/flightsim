@@ -2517,9 +2517,10 @@ static float TransitPathTime(simd_float3 origin,NSArray<NSValue *> *path,float y
     simd_float2 f = HForward(_cameraYaw), r = {-f.y,f.x}, move = f*input.move.y + r*input.move.x;
     simd_float2 start = _player.position;
     float speed = 0;
+    _player.turnIntent = 0;
     if (!_player.swingAge && dt > 0) {
         float yaw=_player.yaw;speed=_walkSpeed;
-        HPlayerWalkIntent(move,_photoMode?2.5f:6.5f,dt,&yaw,&speed);
+        _player.turnIntent=HPlayerWalkIntent(move,_photoMode?2.5f:6.5f,dt,&yaw,&speed);
         _player.yaw=yaw;
     }
     _walkSpeed=speed;

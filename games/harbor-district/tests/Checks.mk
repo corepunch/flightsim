@@ -12,13 +12,13 @@ native := plugins/vehicle/Vehicle.m $(wildcard plugins/locomotion/client/*.m) $(
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
 checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
-people := plugins/skeletal/Skeletal.m plugins/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
+people := plugins/skeletal/Skeletal.m plugins/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m plugins/character-pack/SkeletalGroundClipMotion.m
 test_objects := $(call objects,$(checks) $(people) $(game)/cgame/HCharacterVisual.m)
 
 .DELETE_ON_ERROR:
 groups := playthrough district buildings simulation
 .PHONY: check assets storefronts architecture facades geometry survey urban metal $(groups) FORCE
-check: audio-policy checkpoint character-actions character-animation review-worker-budget $(groups) survey assets urban
+check: audio-policy checkpoint character-actions character-animation footwork review-worker-budget $(groups) survey assets urban
 
 .PHONY: review-worker-budget
 review-worker-budget:
@@ -140,8 +140,8 @@ delivery-world: | metal
 	@python3 $(tests)/delivery-fixture.py "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json
 	@$(root)/Reviews/DeliveryWorldReview/review "$(or $(HARBOR_TEST_MAP),$(game)/data/maps/smena)" $(root)/DeliveryWorld/fixture.json $(root)/DeliveryWorld/poses.csv $(root)/DeliveryWorld/parser
 
-.PHONY: character-actions character-animation-core character-animation
-character-actions character-animation-core character-animation: $(build)/checks
+.PHONY: character-actions character-animation-core character-animation footwork
+character-actions character-animation-core character-animation footwork: $(build)/checks
 	@$< $@
 
 .PHONY: character-pack-check

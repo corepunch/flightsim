@@ -30,6 +30,7 @@ void HCheckPlayer(void);
 void HCheckCharacterActions(void);
 void HCheckCharacterAnimationCore(void);
 void HCheckCharacterAnimation(void);
+void HCheckFootwork(void);
 void HCheckPlayerGrade(void);
 void HCheckCivilianVehicles(void);
 void HCheckTraffic(int shard, int count);

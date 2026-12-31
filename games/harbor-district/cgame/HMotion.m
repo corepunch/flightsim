@@ -77,6 +77,13 @@ static double HJumpDuration(NSDictionary *clock) {
 }
 @end
 
+NSDictionary<NSString *, NSString *> *HGroundMotionPin(void) {
+    NSDictionary *pin = CharacterData(@"ground-motion.json");
+    for (NSString *key in @[@"directory", @"file"])
+        if (!HString(pin[key]) || ![pin[key] isEqual:[pin[key] lastPathComponent]] || [pin[key] hasPrefix:@"."]) return nil;
+    return [pin[@"privateLocalOnly"] isEqual:@YES] && HString(pin[@"SHA256"]) ? pin : nil;
+}
+
 NSArray<NSString *> *HCivilianCast(void) { return HCharacterRoster.shared.civilianCast; }
 NSString *HAppearanceFamily(NSString *appearance) {
     HCharacterRoster *roster = HCharacterRoster.shared;

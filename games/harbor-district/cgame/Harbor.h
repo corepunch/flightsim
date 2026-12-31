@@ -147,6 +147,7 @@ typedef NS_ENUM(NSInteger, HReaction) { HReactionNone, HReactionBumped, HReactio
 @property(nonatomic,copy,nullable) NSString *vehicleIdentifier;
 @property(nonatomic) simd_float2 position;
 @property(nonatomic) float yaw,speed,reactionElapsed,reactionDuration;
+@property(nonatomic) float turnIntent; // Signed turn the controls still want.
 @property(nonatomic,nullable) HPatrol *patrol;
 @property(nonatomic,nullable) HWalkAgenda *agenda;
 @property(nonatomic) HActivity activity;
@@ -363,6 +364,8 @@ NSArray<NSDictionary *> * _Nullable HDecodeMissions(NSData *data, NSSet<NSString
 @end
 NSArray<NSString *> *HCivilianCast(void);
 NSString * _Nullable HAppearanceFamily(NSString *appearance);
+// Pinned private ground takes, as {directory, file, SHA256}.
+NSDictionary<NSString *, NSString *> * _Nullable HGroundMotionPin(void);
 @interface HBenchMotion : NSObject
 @property(nonatomic, readonly) float frames,idleStart,idleEnd;
 - (simd_float2)rootAtFrame:(float)frame;
@@ -375,7 +378,8 @@ HBenchMotion * _Nullable HBenchMotionForAppearance(NSString *appearance);
 static const float HSwingContact = 0.14f, HSwingDuration = 0.39f;
 HGait HGaitForSpeed(HGait gait, float speed);
 // The same turn and acceleration intent is used on streets and local-world floors.
-void HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,float *speed);
+// Returns the signed turn still wanted, so the body can choose its steps.
+float HPlayerWalkIntent(simd_float2 move,float maximumSpeed,float dt,float *yaw,float *speed);
 
 @interface HPerson (Behavior)
 - (void)enter:(HActivity)activity vehicle:(nullable NSString *)vehicle at:(simd_float2)point;

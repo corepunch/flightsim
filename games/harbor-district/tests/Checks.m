@@ -26,6 +26,10 @@ int main(int argc, const char *argv[]) {
             HCheckCharacterAnimationCore();
             return 0;
         }
+        if (!strcmp(group,"footwork")) {
+            HCheckFootwork();
+            return 0;
+        }
         if (!strcmp(group,"character-animation")) {
             HCheckCharacterAnimation();
             return 0;

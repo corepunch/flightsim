@@ -679,6 +679,8 @@ void HCheckCharacterAnimation(void) {
     NSError *error = nil;
     HCharacterVisualLibrary *library = [[HCharacterVisualLibrary alloc] initWithError:&error];
     NSCAssert(library && !error, @"Cannot load the installed Harbor cast. %@", error.localizedDescription);
+    // The next checks read the generated gait, which needs no private takes.
+    library.groundClipsEnabled = NO;
     SkeletalLocalPack *rigs = [[SkeletalLocalPack alloc] initWithURL:HCharacterPackURL()
                                                    manifestSHA256:HCharacterRoster.shared.manifestSHA256];
     for (NSString *role in @[@"patrol-male", @"patrol-female"]) {
