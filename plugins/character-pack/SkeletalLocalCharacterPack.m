@@ -976,8 +976,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 }
 - (float)placementY {
     if (!_onFoot || (_animation.procedural && !_animation.transitioning)) return 0;
-    float support = _supportY < 0 ? _supportY : _supportY * _animation.groundContactWeight;
-    return (float)(-support * _scale);
+    return LocomotionSoleOffset(_supportY,_animation.groundContactWeight,_scale);
 }
 - (void)selectDirectPresentation { _directMode=YES; }
 - (BOOL)beginDirectPresentation {

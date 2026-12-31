@@ -384,16 +384,20 @@ static LocomotionStrideRequest StrideRequest(SkeletalMotionRequest r) {
     }
     return self;
 }
+- (double)sourcePhase { return _stride.sourcePhase; }
+- (double)stridePhase { return _stride.stridePhase; }
+- (NSInteger)footContacts { return _stride.footContacts; }
+- (BOOL)anchorChanged { return _stride.anchorChanged; }
+- (double)stationaryRequestSeconds { return _stride.stationarySeconds; }
+- (double)phaseForTiming:(SkeletalMotionTiming)t { return LocomotionStridePhase(&_stride,t); }
 // A generated walk owns its stance clock. Seed the first distance clip
 // from that clock instead of reviving an earlier run or the identity phase.
 - (void)resumeFromGroundPhase:(double)phase {
-    _stridePhase = phase;
-    _hadDistance = _began = YES;
-    _idleElapsed = 0;
-    _previous = (SkeletalMotionRequest){@"walk",SkeletalMotionClockDistance,0,YES,NO,0,0};
-}
-- (double)phaseForTiming:(SkeletalMotionTiming)t {
-    return UnitPhase(t.stancePhase + _stridePhase / t.stridesPerClip);
+    _stride.stridePhase = phase;
+    _stride.hadDistance = _stride.began = true;
+    _stride.idleElapsed = 0;
+    _stride.previous = (LocomotionStrideRequest){LocomotionClockDistance,0,true,false,0,0};
+    _previousSemantic = @"walk";
 }
 - (SkeletalMotionRequest)resolveRequest:(SkeletalMotionRequest)action deltaTime:(double *)dt {
     if (!LocomotionStrideHolds(&_stride,StrideRequest(action),dt)) return action;
@@ -559,7 +563,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         if (evaluate && !self.worldPose) return NO;
         _outgoingSemantic = nil;
     }
-    _groundContactWeight = _fromContact + _blendFraction * ((generated ? 1 : clip.continuousGroundContact) - _fromContact);
+    _groundContactWeight = LocomotionContactWeight(_fromContact,generated || clip.continuousGroundContact,_blendFraction);
     _transitioning = _blendFrom || _blendClip;
     _previousSemantic = action.semantic.copy;
     _previous = action;
