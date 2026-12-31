@@ -5,9 +5,9 @@ startup_release := 1
 review := CityAuthoring
 include games/harbor-district/tests/Checks.mk
 
-metal_tools := plugins/city/tools/metal
+metal_tools := $(city_authoring)/tools/metal
 out := build/CityMetal
-cook_sources := $(wildcard $(metal_tools)/*.m) plugins/city/render/CityMapRenderer.m plugins/city/render/SignalRenderer.m
+cook_sources := $(wildcard $(metal_tools)/*.m) $(city_authoring)/render/CityMapRenderer.m $(city_authoring)/render/SignalRenderer.m
 cook_objects := $(patsubst %.m,$(out)/%.o,$(cook_sources))
 cook_flags := -fobjc-arc -Wall -O2 -Isources/audio -Iplugins/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion
 -include $(cook_objects:.o=.d)

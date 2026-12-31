@@ -376,7 +376,7 @@ plans and either `detail:` for the whole batch or `levels:` with one detail
 per plan. Optional `broken:` and `garages:` inputs describe damaged panes
 and garage clearance. The output contains optional shell, upper, street and balcony
 meshes. [BuildingTests](tests/BuildingTests.m) exercises the same API as
-[LCCityScenery](../../plugins/city/render/CityMapRenderer.m) without loading SceneKit.
+[LCCityScenery](../../plugins/city-authoring/render/CityMapRenderer.m) without loading SceneKit.
 The standalone catalogue and the district both call this generator.
 [LCPlateSurface and LCUpperPhotoSurface](../../plugins/buildings/src/LCPlate.m)
 fit openings to walls. At Flat detail, intact upper windows share the facade
@@ -386,7 +386,7 @@ quad when UVs and lighting allow. The game tracks hits on measured bays in
 build decks and split window courses at blind bands. [BuildingRoofs](../../plugins/buildings/src/LCRoof.m) supplies
 roof finishes, placement and capped parapets along exposed flat roof edges. [LCLayoutStoreys](../../plugins/buildings/src/LCBuilding.h)
 keeps the ground floor and upper bands within the surveyed height.
-[GarageRenderer](../../plugins/city/render/GarageRenderer.m) passes the simulation's lift
+[GarageRenderer](../../plugins/city-authoring/render/GarageRenderer.m) passes the simulation's lift
 fraction to [LCRollingShutter.setOpen](../../plugins/buildings/src/LCRollingShutter.m).
 
 | Change | Entry point |
@@ -428,7 +428,7 @@ It selects cells, builds visible houses and roads from plans, streams
 texture mip levels and draws the moving trains, shutters, lights, signals
 and glass. Changing a window retires only its building's mesh. The survey
 retains collisions, simulation and damage independently of visual demand.
-The [offline cooker](../../plugins/city/tools/metal/stage.py) converts the
+The [offline cooker](../../plugins/city-authoring/tools/metal/stage.py) converts the
 authored materials and reusable rigid geometry into a map-specific pack.
 It also compiles the shaders for the target SDK. The desktop and mobile
 games exclude the SceneKit city provider. The review executable can link
@@ -508,10 +508,10 @@ includes hidden levels of detail.
 
 #### Rail geometry and motion
 
-The [rail steelwork builder](../../plugins/city/render/RailSteelwork.m)
+The [rail steelwork builder](../../plugins/city-authoring/render/RailSteelwork.m)
 keeps a spatial index of shared construction patterns. Each 16-byte run
 records the pattern, first sample, step and count for up to 16 placements.
-[The track builder](../../plugins/city/render/ElevatedRailRenderer.m)
+[The track builder](../../plugins/city-authoring/render/ElevatedRailRenderer.m)
 samples sleepers and braces by distance along the path. Deck plates follow
 the mitred cross-sections at survey points. A station uses one pattern,
 including its repeated guardrails, canopy frames and stairs.
@@ -527,7 +527,7 @@ stay independent of mesh residency. The
 compares the full and streamed line and a curved fixture, including
 section reload, shading, triangle queries and camera coverage.
 
-The [Metal instance pass](../../plugins/city/render/RailInstances.metal)
+The [Metal instance pass](../../plugins/city-authoring/render/RailInstances.metal)
 runs at section load. Each temporary 96-byte instance describes one beam,
 support or other member. The vertex function reconstructs the face grid
 and blends the two end frames of each mitred strip. Equal vertex counts
@@ -563,7 +563,7 @@ indices local to one mesh job, so coastal streaming cannot evict physics
 contacts. The eight-entry decode cache shares triangles with
 physics and supplies lighting, road signs and markings to mesh workers.
 [CityBatch.walkVertex](../../plugins/buildings/src/LCMesh.m) fits the width once
-and [CoastRenderer.sidewalk](../../plugins/city/render/CityMapRenderer.m) repeats the photograph
+and [CoastRenderer.sidewalk](../../plugins/city-authoring/render/CityMapRenderer.m) repeats the photograph
 along the street. The profile fixes the sidewalk width.
 [path_sidewalks](../../plugins/city/tools/city/streets/pavement.py) adds
 aprons and links along cross-block paths. `furnish_paths`
@@ -578,7 +578,7 @@ splits a longer raised edge at a vertex that lies on it, so a grid line and
 the contour pieces that share it cancel. A temporary word index tracks each undirected
 segment and its surviving direction. For sidewalk queries the directed
 edge masks and 10 m spatial bins preserve survey order at equal distances.
-[StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m)
+[StreetBlockRenderer](../../plugins/city-authoring/render/StreetBlockRenderer.m)
 uses the land cover mask for contact shading on these lawns. Older maps
 still use the blended ground material in slot 0.
 [write_props](../../plugins/city/tools/city/output.py)
@@ -646,7 +646,7 @@ layered routes, hidden objectives, map/radar projection and captures.
 [elevated_line](../../plugins/city/tools/city/traffic/rail.py) offsets two tracks from a named
 street, fits stairs and places pairs of supports along the road. It reserves
 the entire approach to each garage. [ElevatedRail.columns](../../plugins/city/src/CityMap.m)
-adds supports and stair flights to collision. [ElevatedRailRenderer.update](../../plugins/city/render/ElevatedRailRenderer.m)
+adds supports and stair flights to collision. [ElevatedRailRenderer.update](../../plugins/city-authoring/render/ElevatedRailRenderer.m)
 moves the trains. The [district review](../../plugins/city/tests/SurveyReview.m) accepts a
 compiled map path followed by `--drive` for rail contact, traffic, boarding
 and garage manoeuvres. Image modes take `--streets`, `--garages` or
@@ -697,7 +697,7 @@ share [three metal finishes](../../plugins/buildings/src/LCPalette.m).
 Vertex colors carry the paint and shading on the top, underside and ends.
 Blank panels receive lettering during packing. The board and the wall
 sample the same finished photograph.
-Service doors and shutters have their own photos. A moving garage gate still belongs to [GarageRenderer](../../plugins/city/render/GarageRenderer.m).
+Service doors and shutters have their own photos. A moving garage gate still belongs to [GarageRenderer](../../plugins/city-authoring/render/GarageRenderer.m).
 
 [LCBuildingWallWindow](../../plugins/buildings/src/LCPhotoElevation.m) maps each
 photo’s display rectangle onto the shop face for glass hits.
@@ -718,7 +718,7 @@ reads [the shared catalogue](../../plugins/buildings/textures/catalog.json).
 supply all façade and storefront mappings. [LCFittedFacades](../../plugins/buildings/src/LCArchitecture.m)
 selects the repeating grids for paired wall and glazing materials.
 [PhotoElevation](../../plugins/buildings/src/LCPhotoElevation.m) matches an upper,
-office or tower front to a surveyed span. [CityMaterials.palette](../../plugins/city/render/CityMaterials.m)
+office or tower front to a surveyed span. [CityMaterials.palette](../../plugins/city-authoring/render/CityMaterials.m)
 binds the [viewer material](../../plugins/buildings/src/LCTextureCatalog.m) with clamped UVs.
 [LCPhotoRecordPlate](../../plugins/buildings/src/LCPlate.m) maps the whole photo
 and its measured openings to wall coordinates. Each cut and surviving pane
@@ -727,7 +727,7 @@ keeps the original UV transform. The skyline uses one quad per exposure.
 
 For **street bays and roof details**, [LCBuildingTextureFile](../../plugins/buildings/src/LCArchitecture.m)
 resolves [building textures](../../plugins/buildings/textures), including the six reflection
-faces used by [WindowGlass](../../plugins/city/render/CityMaterials.m).
+faces used by [WindowGlass](../../plugins/city-authoring/render/CityMaterials.m).
 On macOS, [the city photo cooker](../../plugins/city/tools/photo_blocks.py)
 builds one optional `data/city-photos.bin` for all districts, independently
 of terrain cooking. The little-endian BCP2 directory adds a 32-bit codec
@@ -801,8 +801,8 @@ For **blank walls and stretched textures**, [blindWallSlot](../../plugins/buildi
 chooses a repeating material for blind walls, foundations,
 garage panels and [vertical gables](../../plugins/buildings/src/LCRoof.m).
 [blindUV](../../plugins/buildings/src/LCWallMesh.m) projects metres along the wall
-and down from the roof. [SurfaceTile](../../plugins/city/render/CityMapRenderer.m) sets the repeat
-to two metres on each axis. [ArchitecturePhotos.panels](../../plugins/city/render/CityMapRenderer.m)
+and down from the roof. [SurfaceTile](../../plugins/city-authoring/render/CityMapRenderer.m) sets the repeat
+to two metres on each axis. [ArchitecturePhotos.panels](../../plugins/city-authoring/render/CityMapRenderer.m)
 uses the same physical repeat for the imported cladding.
 [The panel catalogue](../../plugins/city/tools/textures/urban-street.csv) separates industrial
 metal panels from mineral finishes on ordinary commercial walls.
@@ -843,7 +843,7 @@ service lanes, curbs, sidewalks and walls. During map preparation,
 [BuildingCompiler.solid](../../plugins/city/tools/city/buildings/compiler.py) subtracts the same footprint
 from collision below the lintel. The corresponding
 [layout](cgame/HData.m) drives [HGarageGate](cgame/HTypes.m),
-[vehicle barriers](cgame/HPhysics.m) and [GarageRenderer](../../plugins/city/render/GarageRenderer.m).
+[vehicle barriers](cgame/HPhysics.m) and [GarageRenderer](../../plugins/city-authoring/render/GarageRenderer.m).
 The node and lane supply vehicle access and the lowest posted height.
 `GarageGate.admits` compares that limit to the height measured from the
 vehicle mesh. The shutter must also clear the vehicle physically.
@@ -857,7 +857,7 @@ To add **garage bollards or other street fixtures**, follow the
 [Scener workflow](../../plugins/city/tools/props/STREET_PROPS.md#start-a-new-model). A parking
 entrance alone does not establish that bollards are present. Keep fixture
 placement separate from the gate. Load both distance models through
-[StreetPropRenderer.Mesh](../../plugins/city/render/StreetPropRenderer.m). Wear belongs
+[StreetPropRenderer.Mesh](../../plugins/city-authoring/render/StreetPropRenderer.m). Wear belongs
 in the shared colour tile. [Bake vertex AO](../../plugins/city/tools/props/STREET_PROPS.md#bake-wear-and-occlusion-separately)
 against the assembly and floor at each distance. From `games/harbor-district`,
 run `python3 -B ../../plugins/city/tests/check-prop-bakes.py --audit` to check the cooked kit.
@@ -904,7 +904,7 @@ the established lighting and fog, including the unmodified original sky photo.
 Twilight and night grade that photo asynchronously, coalescing requests;
 the fog uses the same installed horizon grade. No synthetic sky textures ship.
 
-[StreetLighting](../../plugins/city/render/StreetLighting.m) measures the
+[StreetLighting](../../plugins/city-authoring/render/StreetLighting.m) measures the
 actual `lampLens` geometry, selects the nearest visible eligible emitters
 with hysteresis, and reuses at most six no-shadow local lights. The wide
 downward roadway spotlights illuminate carriageway and curb rather than just
@@ -915,7 +915,7 @@ Foliage retains the original photo alpha cutouts and daytime lighting; its
 night canopy attenuation models mutual leaf occlusion rather than lighting
 every card through every other card.
 
-[CityMaterials](../../plugins/city/render/CityMaterials.m) creates tiny
+[CityMaterials](../../plugins/city-authoring/render/CityMaterials.m) creates tiny
 runtime-only 128×128 semantic masks from existing measured `LCPhotoRecord`
 window marks and fitted-facade/sash grid bounds. The mask stores each actual
 window's UV centre; a projection back to its physical world-space centre
@@ -988,7 +988,7 @@ visibility at shared metre nodes in the existing VTP4 field.
 the finer covered-walkway aperture field, and only splits rendered ground
 triangles where their linear colour misses curvature. Collision, grade and UV
 frames are unchanged. Garage interiors use a separate depth falloff in
-[GarageRenderer](../../plugins/city/render/GarageRenderer.m).
+[GarageRenderer](../../plugins/city-authoring/render/GarageRenderer.m).
 
 **Lighting contract.** AO is sky visibility, not paint or a fake sun shadow.
 [LCUseVertexVisibility](../../plugins/buildings/src/LCAmbient.m) removes the
@@ -1004,11 +1004,11 @@ selector. Pane backing is lit, while the separate glass reflection samples the
 environment. Dirt, wear, paint and emissive lamp lenses do not change with AO.
 
 **Elevated stations.** [elevated_line](../../plugins/city/tools/city/traffic/rail.py) supplies
-two side platforms and street stairs. [RailStationArt.assemble](../../plugins/city/render/RailStationArt.m)
+two side platforms and street stairs. [RailStationArt.assemble](../../plugins/city-authoring/render/RailStationArt.m)
 spans the stair landings with a mezzanine below the tracks.
-[RailSteelwork.array](../../plugins/city/render/RailSteelwork.m) repeats canopy frames, lamps,
+[RailSteelwork.array](../../plugins/city-authoring/render/RailSteelwork.m) repeats canopy frames, lamps,
 railings and steps before the renderer computes local shadows and camera clearance.
-[RailFinish.palette](../../plugins/city/render/RailFinish.m) binds the [photographs and prints](art/rail/README.md)
+[RailFinish.palette](../../plugins/city-authoring/render/RailFinish.m) binds the [photographs and prints](art/rail/README.md)
 to the steelwork independently of map material indices. On Metal, full views share
 one immutable buffer of 8-bit normals and sky visibility. Streaming views
 own a buffer per mounted section so it can retire independently. Each
@@ -1016,14 +1016,14 @@ section keeps float positions, UVs and triangle groups for native hit testing.
 [SurveyReview](../../plugins/city/tests/SurveyReview.m)
 checks the mesh and captures platform and street views with `--stations`.
 
-**Elevated rail lighting.** [HarborRailVisibility](../../plugins/city/render/RailSteelwork.m) combines
+**Elevated rail lighting.** [HarborRailVisibility](../../plugins/city-authoring/render/RailSteelwork.m) combines
 local contact shadows with overhead sky fill. Upward faces see the full sky
-and downward faces receive only indirect fill. [RailGroundLight](../../plugins/city/render/VehicleOcclusion.m)
+and downward faces receive only indirect fill. [RailGroundLight](../../plugins/city-authoring/render/VehicleOcclusion.m)
 projects the assembled deck and mezzanine footprints into a softened mask.
-[VehicleOcclusion.shadeRail](../../plugins/city/render/VehicleOcclusion.m) samples it on the
+[VehicleOcclusion.shadeRail](../../plugins/city-authoring/render/VehicleOcclusion.m) samples it on the
 street, including the sidewalks and paint, alongside the moving vehicle AO.
 
-**Tree shade.** [LCBuildingLightPalette](../../plugins/city/render/BuildingLight.m)
+**Tree shade.** [LCBuildingLightPalette](../../plugins/city-authoring/render/BuildingLight.m)
 attenuates ambient light at the façade. There is no global height gradient:
 an exposed ground floor is not dark simply because it is low.
 The first lit building material creates a shared R8 canopy volume. Tree

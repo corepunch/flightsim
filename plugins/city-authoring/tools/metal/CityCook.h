@@ -1,8 +1,8 @@
 #pragma once
 #import <AppKit/AppKit.h>
 #import <SceneKit/SceneKit.h>
-#import "../../metal/CityMetal.h"
-#import "../../src/City.h"
+#import "../../../city/metal/CityMetal.h"
+#import "../../../city/src/City.h"
 #import "../../render/CityRender.h"
 #import "../../../mesh/MeshPickableAttributes.h"
 #import "../../../../sources/world/World.h"

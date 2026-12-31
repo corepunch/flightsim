@@ -4,7 +4,7 @@
 #import "../../../games/harbor-district/cgame/Harbor.h"
 #import "../../../sources/world/World.h"
 #import "../src/City.h"
-#import "../render/CityRender.h"
+#import "../../city-authoring/render/CityRender.h"
 
 static inline HWorld *ReviewWorld(NSURL *directory) {
     NSError *error = nil;

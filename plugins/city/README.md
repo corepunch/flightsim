@@ -19,9 +19,8 @@ Read only the header for the part you are changing. Dependencies run down the ta
 | | [CityLighting.h](native/CityLighting.h) | Paint, time of day, weather and shared lighting |
 | | [CityMotion.h](metal/CityMotion.h) | Rail and garage motion |
 | | [CityMetal.h](metal/CityMetal.h) | Metal passes, materials and actors |
-| Authoring | [CityRender.h](render/CityRender.h) | SceneKit scenery for the cooker and reviews |
 
-Survey code never includes a live or authoring header. Live code includes nothing from `render/` except [CityWeather.h](render/CityWeather.h). Authoring registers its factory with `HCityPresentationSetSceneFactory`, so the live code does not name it.
+Survey code never includes a live header, and neither includes [city-authoring](../city-authoring/README.md). `render/` holds only the shared clock, view settings and weather. Authoring registers its factory with `HCityPresentationSetSceneFactory`, so the live code does not name it.
 
 ## Runtime
 
@@ -51,13 +50,11 @@ Survey code never includes a live or authoring header. Live code includes nothin
    rigid and skinned receiver depth alongside the lit and shaded colors.
    Apple GPUs keep the stencil and depth attachments in tile memory.
 
-[stage.py](tools/metal/stage.py) builds the offline authoring executable on
-macOS and compiles the Metal library for the target SDK. The map pack in
-`city/<map>/` contains the world index, reusable geometry, plan palettes,
+[City authoring](../city-authoring/README.md) builds the map pack in
+`city/<map>/` offline: the world index, reusable geometry, plan palettes,
 material and texture tables, motion and signal records, and `City.metallib`.
 No runtime shader compilation or SceneKit mesh conversion is needed for the
-city. The [authoring adapter](render/CityAuthoring.m) serves the cooker
-and offline scene inspections. [Actor measurements](../../games/harbor-district/tests/actor_memory.py)
+city. [Actor measurements](../../games/harbor-district/tests/actor_memory.py)
 always use the game's Metal world pass. Compare revisions in separate Git checkouts.
 
 [HRenderer](../../games/harbor-district/cgame/HRenderer.m)
@@ -187,7 +184,7 @@ Do not treat removed live allocations as an immediate reduction in RSS.
 
 ### Reference and authoring material ownership
 
-[CityMaterials](render/CityMaterials.m) resolves the fixed packet slots on
+[CityMaterials](../city-authoring/render/CityMaterials.m) resolves the fixed packet slots on
 the scene thread when a mesh requests each finish. A glaze can request its
 wall, a marquee its shop and an overpaint its original decal. Counting the
 slots, creating a lighting variant or changing a signal never walks the full
@@ -199,7 +196,7 @@ presentation. Tests that need a full snapshot can request a mutable copy.
 City material recipes and their mutable sampler, tint and lighting state
 belong to each presentation. Immutable photo rasters are registered by
 local file generation and requested thumbnail extent in
-[CityRender](render/CityRender.m). Two materials or presentations use one
+[CityRender](../city-authoring/render/CityRender.m). Two materials or presentations use one
 live decoded image if these match. A new file generation invalidates
 registration without changing materials that still own the old image.
 Only consumers own raster lifetime; weak registrations cannot keep evicted
@@ -218,7 +215,7 @@ mips, shader inputs or visual distances change in the registry.
 
 The independent native check runs without a map or renderer:
 
-    make -f plugins/city/City.mk check-city-texture-registry
+    make check-city-texture-registry
 
 It proves equal live registrations, distinct decode variants, independent
 material state, file replacement, retired raster ownership and compaction.

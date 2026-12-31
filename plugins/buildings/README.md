@@ -33,7 +33,7 @@ and full release across repeated map traversal.
   whole street photos below the upper walls and binds the
   opaque gravel deck. Both paths use the same parapet, trim and rooftop equipment.
   Surveyed walls keep the fitted crops from [LCPhotoElevationTiles](src/LCPhotoElevation.m).
-- [CityMapRenderer](../city/render/CityMapRenderer.m)
+- [CityMapRenderer](../city-authoring/render/CityMapRenderer.m)
   supplies surveyed contours, storeys, tenants, parking clearances and
   damaged panes. Its map compiler and architecture catalogue supply the
   inputs for each street. [LCPhotoElevationTiles](src/LCPhotoElevation.m) chooses

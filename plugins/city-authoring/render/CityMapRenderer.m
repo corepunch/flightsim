@@ -1,7 +1,7 @@
 #import "CityRender.h"
 #import "../../../sources/render/ReviewModels.h"
 #import "../../mesh/MeshPickableAttributes.h"
-#import "../src/City.h"
+#import "../../city/src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 #include <stdlib.h>
 #if TARGET_OS_OSX

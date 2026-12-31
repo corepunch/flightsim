@@ -2,7 +2,7 @@
 // renderer. The camera follows the actual cooked road path, then makes real
 // large frame changes and returns. Collision is queried independent of view.
 #import "../src/City.h"
-#import "../render/CityRender.h"
+#import "../../city-authoring/render/CityRender.h"
 #import "../../mesh/MeshPickableAttributes.h"
 #import <mach/mach.h>
 #import <mach/mach_time.h>

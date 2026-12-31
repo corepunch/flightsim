@@ -12,7 +12,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[4]
-TOOL = ROOT / "plugins/city/tools/metal"
+TOOL = ROOT / "plugins/city-authoring/tools/metal"
 SHADERS = ROOT / "plugins/city/metal"
 SHADER_SCRIPT = ROOT / "tools/build-city-shader.sh"
 PACK = ("geometry.bin", "materials.bin", "textures.bin", "world.bin",

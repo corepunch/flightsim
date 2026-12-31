@@ -2,9 +2,9 @@
 #import <SceneKit/SceneKit.h>
 #import <Metal/Metal.h>
 #import <simd/simd.h>
-#import "../native/CityLighting.h"
-#import "../native/CityPresentation.h"
-#import "../metal/CityMotion.h"
+#import "../../city/native/CityLighting.h"
+#import "../../city/native/CityPresentation.h"
+#import "../../city/metal/CityMotion.h"
 
 SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat);
 CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) CF_RETURNS_RETAINED;

@@ -1,5 +1,5 @@
 #import "CityRender.h"
-#import "../src/City.h"
+#import "../../city/src/City.h"
 #import "../../buildings/src/LCBuilding.h"
 
 typedef struct { simd_float2 center; simd_float3 along,across; float height; } StationFrame;

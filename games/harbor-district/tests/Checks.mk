@@ -1,11 +1,12 @@
 # Static inputs trigger compilation. Missions and district data are read on every run.
 include plugins/buildings/Buildings.mk
 include plugins/city/City.mk
+include plugins/city-authoring/CityAuthoring.mk
 game := games/harbor-district
 root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
-rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
+rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk $(city_authoring)/CityAuthoring.mk
 native := plugins/vehicle/Vehicle.m $(wildcard plugins/locomotion/client/*.m) $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m sources/shared/LocalPreviewStorage.m plugins/skeletal/SkeletalCharacterMotion.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HAudioPolicy.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
     HMotion.m HAction.m HCharacterAnimation.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
@@ -280,8 +281,8 @@ metal-motion: $(build)/metal-motion
 metal-signals: $(build)/metal-signals
 	@$<
 
-metal_motion_review := $(call objects,$(addprefix $(city)/,tests/MetalMotionReview.m metal/LCMotion.m metal/LCTransit.m tools/metal/LCCookMotion.m src/RailWalkway.m \
-    render/CityMaterials.m render/CityRender.m render/CityView.m render/ElevatedRailRenderer.m render/GarageRenderer.m render/NightWindowMasks.m \
+metal_motion_review := $(call objects,$(addprefix $(city)/,tests/MetalMotionReview.m metal/LCMotion.m metal/LCTransit.m src/RailWalkway.m render/CityView.m) \
+    $(addprefix $(city_authoring)/,tools/metal/LCCookMotion.m render/CityMaterials.m render/CityRender.m render/ElevatedRailRenderer.m render/GarageRenderer.m render/NightWindowMasks.m \
     render/RailFinish.m render/RailInstances.m render/RailStationArt.m render/RailSteelwork.m \
     render/StreetBlockRenderer.m) plugins/mesh/MeshPickableAttributes.m)
 metal_signal_review := $(call objects,$(addprefix $(city)/,tests/MetalSignalReview.m metal/LCSignals.m src/CityRoutes.m src/CityPointPath.m src/CityNavigation.m))
@@ -374,7 +375,7 @@ $(review_bsp_library): plugins/bsp/shaders/BSP.metal tools/build-bsp-shader.sh
 endif
 ifeq ($(review),MarketRailAccessReview)
 review_rail_library := $(review_dir)/shaders/RailInstances.metallib
-$(review_rail_library): plugins/city/render/RailInstances.metal plugins/city/render/RailCover.h plugins/city/render/RailInstances.h tools/build-rail-instances-shader.sh
+$(review_rail_library): $(city_authoring)/render/RailInstances.metal $(city_authoring)/render/RailCover.h $(city_authoring)/render/RailInstances.h tools/build-rail-instances-shader.sh
 	@tools/build-rail-instances-shader.sh macosx "$@"
 endif
 review_frameworks += -framework MetalKit

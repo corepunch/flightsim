@@ -1,4 +1,4 @@
-#import "../render/CityRender.h"
+#import "../../city-authoring/render/CityRender.h"
 #import <stdlib.h>
 
 static void Require(BOOL ok,NSString *message) {

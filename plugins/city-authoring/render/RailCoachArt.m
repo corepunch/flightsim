@@ -1,5 +1,5 @@
 #import "CityRender.h"
-#import "../src/City.h"
+#import "../../city/src/City.h"
 
 static id CoachImage(NSURL *root,NSString *path,size_t width,size_t height,NSError **error) {
     NSURL *url = [root URLByAppendingPathComponent:path];

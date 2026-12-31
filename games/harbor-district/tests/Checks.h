@@ -1,7 +1,7 @@
 #pragma once
 #import "../cgame/Harbor.h"
 #import "../../../plugins/city/src/City.h"
-#import "../../../plugins/city/render/CityRender.h"
+#import "../../../plugins/city-authoring/render/CityRender.h"
 #import "../../../plugins/buildings/scene-kit/LCScene.h"
 #import "../../../sources/world/World.h"
 

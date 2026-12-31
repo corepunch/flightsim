@@ -139,7 +139,7 @@ class ProductSelection(unittest.TestCase):
                     expected_city.update({"city/render/CityTime.m", "city/render/CityView.m"})
                     self.assertIn("city/native/CityPresentation.m", expected_city)
                     self.assertIn("city/metal/LCMetalCity.m", expected_city)
-                    self.assertNotIn("city/render/CityMapRenderer.m", city_sources)
+                    self.assertNotIn("city-authoring", selected)
                     self.assertEqual(city_sources, expected_city if "city" in plugins else set())
                     building_objects = [path for path in objects if "/plugins/buildings/" in path]
                     self.assertEqual(len(building_objects), int("terrain" in plugins))
@@ -269,7 +269,7 @@ class ProductSelection(unittest.TestCase):
                     self.assertTrue(all((source / rel).is_file() for rel in private))
 
     def test_metal_city_pack_retirement(self):
-        stage = runpy.run_path(str(ROOT / "plugins/city/tools/metal/stage.py"))
+        stage = runpy.run_path(str(ROOT / "plugins/city-authoring/tools/metal/stage.py"))
         with tempfile.TemporaryDirectory() as work:
             dest = Path(work)
             for name in ("smena", "old", "unrelated"):

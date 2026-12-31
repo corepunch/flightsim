@@ -42,7 +42,8 @@ silently included in the default Kestrel Frontier app.
 | mission | | Foundation-only objectives, arrivals, events and mission runner |
 | [campaign](campaign/ui) | flight, mission | [Flight screens](../ARCHITECTURE.md#screens), story, progress, shop, Game Center and store |
 | terrain | buildings | Crosswind 1944; owns procedural and surveyed landscapes and tree shaders |
-| [city](city/README.md) | buildings | Harbor District uses the survey loader, scenery renderer and city authoring tools |
+| [city](city/README.md) | buildings, sky, mesh | Harbor District uses the survey loader, Metal renderer and map tools |
+| [city-authoring](city-authoring/README.md) | city, buildings, sky, mesh | No game links it. The city cooker and scene reviews use its SceneKit scenery. |
 | buildings | | City and terrain share the native building library |
 | bsp | mesh | Optional Quake II/III rendering and Quake III brush collision; Signal Breach renders its Cold Return battlefield and traces shots |
 | capture | — | Arcline selects cameras and records telemetry. The desktop trailer tool supplies raw frames and its audio mix. |

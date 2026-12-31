@@ -5,7 +5,7 @@ cd "${0:A:h:h}"
 
 sdk=${1:?Expected an Apple SDK name}
 output=${2:?Expected a metallib output path}
-source=plugins/city/render/RailInstances.metal
+source=plugins/city-authoring/render/RailInstances.metal
 
 # The shared source is part of the build contract. Only the toolchain is
 # optional on source-only CI hosts.
@@ -22,7 +22,7 @@ fi
 mkdir -p "${output:h}"
 scratch=$(mktemp -d "${output:h}/.RailInstances.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-xcrun --sdk "$sdk" metal -std=metal3.0 -fno-fast-math -I plugins/city/render -I plugins/mesh \
+xcrun --sdk "$sdk" metal -std=metal3.0 -fno-fast-math -I plugins/city-authoring/render -I plugins/mesh \
     -c "$source" -o "$scratch/RailInstances.air"
 xcrun --sdk "$sdk" metallib "$scratch/RailInstances.air" -o "$scratch/RailInstances.metallib"
 mv -f -- "$scratch/RailInstances.metallib" "$output"

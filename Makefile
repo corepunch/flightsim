@@ -27,6 +27,7 @@ COMMON_FLAGS := -arch arm64 -fobjc-arc -O2 -g -Wall -Wno-unused-function -mmacos
 ENGINE_DIRS := $(filter-out sources/shared/,$(wildcard sources/*/))
 include plugins/buildings/Buildings.mk
 include plugins/city/City.mk
+include plugins/city-authoring/CityAuthoring.mk
 $(eval $(call buildings_library,$(NATIVE),clang,$(COMMON_FLAGS),$(TOOLCHAIN) Makefile))
 MAC_BUILDINGS = $(if $(USES_BUILDINGS),$(NATIVE)/libLibertyBuildings.a)
 
@@ -42,7 +43,7 @@ ui_dirs = $(wildcard $(1)/ui/ $(1)/ui/*/)
 package_dirs = $(foreach p,$(1),plugins/$(p) $(addprefix plugins/$(p)/,game client render app) $(patsubst %/,%,$(call ui_dirs,plugins/$(p))))
 package_sources = $(wildcard $(foreach d,$(call package_dirs,$(1)),$(d)/*.m $(d)/*.c))
 package_game_sources = $(filter $(addprefix plugins/,$(addsuffix /game/%,$(1))),$(call package_sources,$(1)))
-package_engine_sources = $(filter-out $(call package_game_sources,$(1)) $(foreach p,$(1),$($(p)_authoring)),$(call package_sources,$(1)))
+package_engine_sources = $(filter-out $(call package_game_sources,$(1)),$(call package_sources,$(1)))
 PACKAGES := $(call checked,$(call resolve,folders,$(GAME_ID)))
 UI_DIRS := $(foreach root,sources $(addprefix plugins/,$(PACKAGES)),$(call ui_dirs,$(root)))
 USES_BUILDINGS := $(filter buildings,$(PACKAGES))

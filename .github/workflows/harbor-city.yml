@@ -6,6 +6,7 @@ on:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'
       - 'plugins/city/**'
+      - 'plugins/city-authoring/**'
       - 'plugins/sky/**'
       - 'resources/texture-sets/**'
       - 'plugins/buildings/**'
@@ -23,6 +24,7 @@ on:
       - '.github/workflows/harbor-city.yml'
       - 'games/harbor-district/**'
       - 'plugins/city/**'
+      - 'plugins/city-authoring/**'
       - 'plugins/sky/**'
       - 'resources/texture-sets/**'
       - 'plugins/buildings/**'
@@ -131,7 +133,7 @@ jobs:
             [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
             git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$pin"
             # Shared renderer and city compiler must be exact for this data-only comparison.
-            git diff --exit-code "$pin" HEAD -- plugins/buildings/src plugins/city/tools sources "$game/cgame"
+            git diff --exit-code "$pin" HEAD -- plugins/buildings/src plugins/city/tools plugins/city-authoring/tools sources "$game/cgame"
             cp "$source" "$work/candidate.json"
             cp build/Smena-runtime.json "$work/candidate-runtime.json"
             mv "$map" "$work/candidate"
@@ -171,7 +173,7 @@ jobs:
               "$checks" "$group"
             done
             HARBOR_FIXED_HOUR=12 "$checks" simulation
-            python3 -B plugins/city/tools/metal/stage.py build/HarborChecks/Display build/CityMetal macosx games/harbor-district
+            python3 -B plugins/city-authoring/tools/metal/stage.py build/HarborChecks/Display build/CityMetal macosx games/harbor-district
             export display_resources="$PWD/build/HarborChecks/Display"
             make -j "$(getconf _NPROCESSORS_ONLN)" -f games/harbor-district/tests/Checks.mk shadow_review_args=--fixture-actors shadow-stability
             if [[ "${{ contains(github.event.head_commit.message, '[harbor-shadow-afternoon]') }}" == true ]]; then

@@ -1,6 +1,6 @@
 #import "CityRender.h"
 #import "../../../sources/render/ReviewModels.h"
-#import "../src/City.h"
+#import "../../city/src/City.h"
 #import <CoreText/CoreText.h>
 
 static NSString *const GlazingShader =

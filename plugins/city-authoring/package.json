@@ -1,0 +1,1 @@
+{"name": "city-authoring", "depends": ["city", "buildings", "sky", "mesh"], "library": true}

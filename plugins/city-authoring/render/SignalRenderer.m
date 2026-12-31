@@ -1,5 +1,5 @@
 #import "CityRender.h"
-#import "../src/City.h"
+#import "../../city/src/City.h"
 #import "../../buildings/scene-kit/LCScene.h"
 #import "../../mesh/Mesh.h"
 

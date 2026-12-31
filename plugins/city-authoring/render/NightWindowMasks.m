@@ -1,5 +1,5 @@
 #import "CityRender.h"
-#import "../src/City.h"
+#import "../../city/src/City.h"
 
 enum { MaskSide = 128 };
 // Half-open bounds can include 128. Preserve paint order for overlaps.

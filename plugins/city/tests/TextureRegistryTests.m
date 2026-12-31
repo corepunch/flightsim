@@ -1,4 +1,4 @@
-#import "../render/CityRender.h"
+#import "../../city-authoring/render/CityRender.h"
 #import <ImageIO/ImageIO.h>
 
 static void WriteImage(NSURL *url,uint8_t red) {

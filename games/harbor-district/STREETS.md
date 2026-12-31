@@ -204,7 +204,7 @@ The street projection repeats the photo every 2 m along the dominant map
 axis. Each lane uses one strip across its width, mirrored at the boundary.
 The 128 px curb repeats every metre along the walk.
 Both follow the [same density rule](CITY_GUIDE.md#keep-tiled-textures-at-128-texels-per-metre)
-as the building materials. [StreetWeather](../../plugins/city/render/StreetBlockRenderer.m)
+as the building materials. [StreetWeather](../../plugins/city-authoring/render/StreetBlockRenderer.m)
 samples the same CC0 Concrete Floor 02 photograph at three scales in world
 space. The broad stains carry through adjacent pavement, paint and curb
 meshes. Silt collects near the gutter while traffic clears the
@@ -220,20 +220,20 @@ street. The sampler uses mipmaps and anisotropic filtering so fine
 fissures recede into the surface at a shallow viewing angle.
 
 Vehicle pavers and ordinary sidewalks share the continuous concrete
-[sidewalk shader](../../plugins/city/render/CityMapRenderer.m). [FootwayEdges.curb](../../plugins/city/src/TerrainPlan.m)
+[sidewalk shader](../../plugins/city-authoring/render/CityMapRenderer.m). [FootwayEdges.curb](../../plugins/city/src/TerrainPlan.m)
 aligns the concrete to the measured edge even where the lane width changes.
 The 256 × 128 `pavement.jpg` strip shows six slabs along the street and
 three rows across. It repeats every 9.6 m along the curb and clamps across
 the sidewalk width on that side of the street. Older terrain plans without
 widths use an 8 m strip cropped by the walk. The 1.6 m joints in
-[StreetBlockRenderer](../../plugins/city/render/StreetBlockRenderer.m) run only along the curb.
+[StreetBlockRenderer](../../plugins/city-authoring/render/StreetBlockRenderer.m) run only along the curb.
 The face and lip form a single course with a lighter rim and dark seams.
 Both sides can blend into adjoining lawn over the last few centimetres.
 The blend follows open ground. Pavement stays at kerb height up to the wall.
 The land cover mask excludes sand, dirt and hardscape from the grass blend.
 
 For the paths drawn in `paths`,
-[StreetBlockRenderer.paverWalk](../../plugins/city/render/StreetBlockRenderer.m) repeats
+[StreetBlockRenderer.paverWalk](../../plugins/city-authoring/render/StreetBlockRenderer.m) repeats
 a 256 × 256 CC0 paver scan every 2 m on both world axes. The continuous
 world coordinates keep joints aligned across terrain cells. The surface
 uses the shared street weather and the existing concrete crack masks.

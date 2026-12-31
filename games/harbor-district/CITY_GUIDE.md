@@ -284,7 +284,7 @@ and reserved mission paths remain clear.
 Worn soil marks only actual play equipment, short local approach links and
 intentional beds. [chart](../../plugins/city/tools/city/output.py) samples
 those polygons at subpixel centers then area-filters to the existing
-land-cover green channel, clipped to turf. [LawnFinish](../../plugins/city/render/StreetBlockRenderer.m)
+land-cover green channel, clipped to turf. [LawnFinish](../../plugins/city-authoring/render/StreetBlockRenderer.m)
 blends the established licensed grass, sand and stone photographs only there;
 no fake new photographic texture, decal rectangle, excess terrain mesh or
 new bitmap asset is introduced. Precise mask area on the 2 km Smena preview

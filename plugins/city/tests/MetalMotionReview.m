@@ -1,4 +1,4 @@
-#import "../render/CityRender.h"
+#import "../../city-authoring/render/CityRender.h"
 #import "../src/City.h"
 
 #define CHECK(test) do { if (!(test)) { \

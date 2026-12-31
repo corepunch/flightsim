@@ -155,7 +155,7 @@ for game in $games; do
     done
 done
 if (( ${local_packages[(Ie)city]} )) || [[ -d "$destination/city" ]]; then
-    python3 -B plugins/city/tools/metal/stage.py "$destination" "$working_dir/CityMetal" \
+    python3 -B plugins/city-authoring/tools/metal/stage.py "$destination" "$working_dir/CityMetal" \
         "${3:-${PLATFORM_NAME:-macosx}}" "${city_games[@]}"
 fi
 # Bundles from before the games/ layout.

@@ -1,5 +1,5 @@
 #import "../native/CityNative.h"
-#import "../render/CityRender.h"
+#import "../../city-authoring/render/CityRender.h"
 #import <assert.h>
 
 static void Rectangle(NSMutableData *data,uint32_t x,uint32_t y,uint32_t w,uint32_t h,BOOL reverse) {
