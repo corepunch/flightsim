@@ -278,9 +278,14 @@ typedef struct {
     simd_quatf pelvis;
     LocomotionPlantRotation legs[2];
 } LocomotionPlantPose;
+// A resting shoe further than this from its posed stance takes one step back
+// under the body. Distance and height are leg lengths. Zero seconds disables it.
+typedef struct { float distance, turn, height, seconds; } LocomotionPlantStep;
+extern const LocomotionPlantStep LocomotionPlantStepDefaults;
 typedef struct {
     LocomotionPlantMarker curves[2][LocomotionPlantMarkers];
     LocomotionPlantLimits limits;
+    LocomotionPlantStep step;
     float dt, floorY;
     bool grounded;
     uint64_t supportID;
@@ -295,9 +300,10 @@ typedef struct {
 } LocomotionPlantLock;
 typedef struct {
     LocomotionPlantLock locks[LocomotionPlantMarkers];
-    simd_float3 offset, bend;
-    float turn;
+    simd_float3 offset, bend, last, stepOffset;
+    float turn, pace, lift, air, step, stepTurn, stepLift;
     uint64_t surface;
+    bool stepping, placed, lost;
     // The requested contact could not be maintained on the queried ground.
     bool valid, blocked;
 } LocomotionPlantFoot;
@@ -339,6 +345,49 @@ int LocomotionClipChannel(const LocomotionClip *clip, const char *joint);
 bool LocomotionClipFrame(const LocomotionClip *clip, uint16_t tick, float root[5],
                          simd_quatf *rotations, uint8_t capacity,
                          LocomotionPlantMarker markers[2][2]);
+
+// MARK: - Clip-driven ground movement
+
+// One idle, forward gaits and in-place pivots from a clip bank. Roles, speeds,
+// strides and turns are measured from the takes, so clip names carry no meaning.
+// A "Trajectory" channel holds the authored turn that gameplay replaces.
+enum { LocomotionGroundGaits = 6, LocomotionGroundPivots = 8 };
+typedef struct {
+    const LocomotionClipBank *bank;
+    float speed[LocomotionGroundGaits], stride[LocomotionGroundGaits];
+    float turn[LocomotionGroundPivots];
+    uint8_t gaits[LocomotionGroundGaits], pivots[LocomotionGroundPivots];
+    uint8_t gaitCount, pivotCount, idle, heading;
+} LocomotionGroundSet;
+// Gaits must share their contact phase. All clips must share one channel map.
+bool LocomotionGroundBind(LocomotionGroundSet *set, const LocomotionClipBank *bank);
+
+typedef struct {
+    float speed;   // Resolved travel in leg lengths per second.
+    float yaw;     // Resolved facing.
+    float turn;    // Signed turn still wanted, zero when unknown.
+    float dt;
+} LocomotionGroundInput;
+typedef struct {
+    float phase, idleTick, speed, yaw, pitch, roll;
+    float pivotTick, pivotHeading, pivotDone, pivotWeight;
+    float lag;          // Add to the resolved yaw for the body's own facing.
+    uint8_t pivot;
+    uint8_t contacts;   // Gait footfalls in the latest advance.
+    bool pivoting, initialized;
+} LocomotionGround;
+void LocomotionGroundAdvance(LocomotionGround *state, const LocomotionGroundSet *set,
+                             const LocomotionGroundInput *input);
+
+typedef struct {
+    simd_float3 hips;       // Displacement from the bind pelvis, in leg lengths.
+    simd_quatf lean;        // Acceleration and cornering lean for the trunk.
+    LocomotionPlantMarker markers[2][LocomotionPlantMarkers];
+    LocomotionPlantLimits limits;
+} LocomotionGroundPose;
+// Blend the current takes. Rotations use the bank's channel order.
+bool LocomotionGroundSample(const LocomotionGround *state, const LocomotionGroundSet *set,
+                            LocomotionGroundPose *pose, simd_quatf *rotations, uint8_t capacity);
 
 // MARK: - Stick steering over authored cycles
 

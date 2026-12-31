@@ -97,13 +97,17 @@ typedef LocomotionStrideTiming SkeletalMotionTiming;
 @end
 
 // One simulation-driven clock for idle, gait cycles and explicit actions.
-// Optional per-instance generator for grounded idle and walk. One advance
+// Optional per-instance generator for grounded idle, walk and run. One advance
 // consumes the resolved physical transform. Reading the pose is side-effect free.
 @protocol SkeletalGroundMotion <NSObject>
 @property(nonatomic,readonly) NSData *worldPose;
 @property(nonatomic,readonly) double phase; // Unit stride relative to left stance.
 @property(nonatomic,readonly) NSInteger footContacts;
 - (BOOL)advanceSeconds:(double)seconds restarting:(BOOL)restart;
+@optional
+// True when the generator also owns the run. It then decides the sole height
+// throughout, so a flight phase is not pulled down to the ground.
+@property(nonatomic,readonly) BOOL coversRun;
 @end
 
 // Gait phase is relative to each clip's stance landmark, so walk/run

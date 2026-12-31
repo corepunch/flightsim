@@ -75,7 +75,9 @@ def leg_length(reference):
                for s in SIDES for part, child in (("UpLeg", "Leg"), ("Leg", "Foot"))) / 2
 
 
-def encode(rig, reference, clip, repeats, mapping, start=0, stop=None, plant=None):
+def encode(rig, reference, clip, repeats, mapping, start=0, stop=None, plant=None, facing_channel=False):
+    """Pack one take. `facing_channel` moves the trajectory's own turn out of the
+    body into a named "Trajectory" rotation, so gameplay can own the heading."""
     stop = clip.end if stop is None else stop
     channels = list(dict.fromkeys(mapping.values()))
     chain = rig.chain(n for n, _ in channels)
@@ -86,26 +88,39 @@ def encode(rig, reference, clip, repeats, mapping, start=0, stop=None, plant=Non
     # each actor keeps its own bind lengths, heel height and proportions.
     leg = leg_length(reference)
     data = bytearray(label(clip.name))
-    data.extend(struct.pack("<HBBB", stop-start, repeats, len(mapping), len(channels)))
+    extra = int(facing_channel)
+    data.extend(struct.pack("<HBBB", stop-start, repeats, len(mapping)+extra, len(channels)+extra))
     for name, channel in mapping.items():
         data.extend(label(name))
         data.append(channels.index(channel))
+    if facing_channel:
+        data.extend(label("Trajectory"))
+        data.append(len(channels))
     if plant:
         fps = 60*clip.rate
         data.extend(plant.header(fps))
-    frame = struct.Struct("<5f" + "4h" * len(channels))
+    frame = struct.Struct("<5f" + "4h" * (len(channels)+extra))
     for tick, samples in enumerate(clip.frames(start, stop)):
         if tick == 0:
             heading = facing(samples["AITrajectory.q"])
             origin = samples["AITrajectory.t"]
+            entry = inverse(samples["AITrajectory.q"])
         pose = rig.evaluate(chain, samples)
         travel = rotate(heading, tuple(x-y for x, y in zip(samples["AITrajectory.t"], origin)))
         hips = rotate(heading, tuple(x-y for x, y in zip(pose["Hips"][0], samples["AITrajectory.t"])))
+        body = heading
+        if facing_channel:
+            _, y, _, w = multiply(entry, samples["AITrajectory.q"])
+            turn = unit((0., y, 0., w))
+            body = multiply(inverse(turn), heading)
+            hips = rotate(inverse(turn), hips)
         root = (travel[0], travel[2], hips[0], hips[1]+travel[1]-reference["Hips"][0][1], hips[2])
         rotations = []
         for source, neutral in channels:
-            q = unit(multiply(heading, multiply(pose[source][1], inverse(reference[neutral][1]))))
+            q = unit(multiply(body, multiply(pose[source][1], inverse(reference[neutral][1]))))
             rotations.extend(round(x * 32767) for x in q)
+        if facing_channel:
+            rotations.extend(round(x * 32767) for x in turn)
         data.extend(frame.pack(*(x / leg for x in root), *rotations))
         if plant:
             data.extend(plant.pack(samples, fps))
@@ -251,8 +266,19 @@ NBA_PLAY = (
     ("mg_defuprightpivot180r", 1, 0, None),
 )
 
+# The live ground set. Forward gaits share left contact at phase zero, so one
+# phase drives them all. The runtime reads speed and turn from the takes.
+NBA_GROUND = (
+    ("mg_refstandidle", 1, 0, None),
+    ("mg_referee0walk", 1, 0, None),
+    ("mg_referee0jog", 1, 0, None),
+    ("mg_referee0run", 1, 0, None),
+    ("mg_obfc0run", 1, 0, None),
+    *((f"mg_obfcpivot{angle}{side}", 1, 0, None) for angle in (45, 90, 135, 180) for side in "LR"),
+)
 
-def nba_stream(path, selection, *, foot_ik=False):
+
+def nba_stream(path, selection, *, foot_ik=False, facing_channel=False):
     import ebo
     if not 1 <= len(selection) <= 16:
         raise ValueError("select one to sixteen clips")
@@ -279,7 +305,7 @@ def nba_stream(path, selection, *, foot_ik=False):
         if bank is None:
             raise ValueError(f"unknown NBA body clip {name}")
         clip = ebo.Clip(bank, rig, name, joints=joints, extra=ebo.PLANT_CURVES if plant else ())
-        packet = encode(rig, reference, clip, repeats, mapping, start, stop, plant)
+        packet = encode(rig, reference, clip, repeats, mapping, start, stop, plant, facing_channel)
         yield mirror_packet(packet, alias) if alias else packet
 
 

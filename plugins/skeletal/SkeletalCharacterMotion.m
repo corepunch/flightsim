@@ -442,6 +442,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     NSData *_blendFrom, *_worldPose;
     BOOL _posePending;
     id<SkeletalGroundMotion> _groundMotion;
+    BOOL _generatesRun;
 }
 - (double)verticalMotionDuration:(NSString *)semantic {
     SkeletalOffsetClip *clip = _clips[semantic];
@@ -467,9 +468,10 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         _timeline = [[SkeletalMotionTimeline alloc] initWithIdentity:identity scale:scale];
         _blendFraction = 1;
         _groundMotion = motion;
+        _generatesRun = [motion respondsToSelector:@selector(coversRun)] && motion.coversRun;
         _procedural = motion != nil;
         _active = motion ? nil : clips[@"idle"];
-        _groundContactWeight = motion ? 1 : _active.continuousGroundContact;
+        _groundContactWeight = motion ? !_generatesRun : _active.continuousGroundContact;
         _semantic = @"idle";
         _previous = (SkeletalMotionRequest){@"idle",SkeletalMotionClockTime,0,YES,YES,0,0};
         _worldPose = motion ? motion.worldPose : [_active samplePhase:_timeline.sourcePhase];
@@ -498,12 +500,13 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
     // including the part of a stop that clip settling would otherwise consume.
     if (!_groundMotion) action = [_timeline resolveRequest:action deltaTime:&dt];
     NSString *semantic = action.semantic;
+    BOOL idle = [semantic isEqual:@"idle"];
     BOOL generated = _groundMotion &&
-        ([semantic isEqual:@"idle"] || [semantic isEqual:@"walk"]);
+        (idle || [semantic isEqual:@"walk"] || (_generatesRun && [semantic isEqual:@"run"]));
     SkeletalOffsetClip *clip = generated ? nil : _clips[semantic];
     BOOL distance = action.clock == SkeletalMotionClockDistance;
     if (generated) {
-        if (!action.ground || action.clock != ([semantic isEqual:@"walk"] ? SkeletalMotionClockDistance : SkeletalMotionClockTime)) return NO;
+        if (!action.ground || action.clock != (idle ? SkeletalMotionClockTime : SkeletalMotionClockDistance)) return NO;
         if (![_groundMotion advanceSeconds:dt restarting:!_procedural]) return NO;
         _footContacts = _groundMotion.footContacts;
     } else {
@@ -563,7 +566,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         if (evaluate && !self.worldPose) return NO;
         _outgoingSemantic = nil;
     }
-    _groundContactWeight = LocomotionContactWeight(_fromContact,generated || clip.continuousGroundContact,_blendFraction);
+    _groundContactWeight = LocomotionContactWeight(_fromContact,generated ? !_generatesRun : clip.continuousGroundContact,_blendFraction);
     _transitioning = _blendFrom || _blendClip;
     _previousSemantic = action.semantic.copy;
     _previous = action;

@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,weak,readonly,nullable) id<MeshShadowPose> shadowPose;
 @end
 
+typedef void (^SkeletalSupportVisit)(uint16_t vertex, float weight);
+
 // Explicit owner-local preview backend. All data remains outside the game
 // bundle; the caller owns the authorized location, appearance family and
 // required semantic actions. No source game identity or game-world logic.
@@ -43,7 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)copyPosedJointPositions:(simd_float3 *)positions capacity:(NSUInteger)capacity;
 // Mesh support indices and their influence from one joint, including zero.
 // Used during bind calibration, with no second copy of the skin streams.
-- (void)enumerateSupportForJoint:(NSUInteger)joint usingBlock:(void (^)(uint16_t vertex, float weight))visit;
+- (void)enumerateSupportForJoint:(NSUInteger)joint usingBlock:(SkeletalSupportVisit)visit;
 // Authored height in metres, including any requested uniform scale.
 @property(nonatomic,readonly) double height;
 // Retire an obsolete visual while retaining the exact logical pose/timeline.
@@ -69,6 +71,30 @@ typedef struct {
 } SkeletalBindSupport;
 @protocol SkeletalLocalGroundMotion <SkeletalGroundMotion>
 - (BOOL)bindRig:(SkeletalOffsetRig *)rig basis:(simd_double4x4)basis support:(SkeletalBindSupport)support;
+@optional
+// Packed XYZ bind positions, and each support vertex's influence from a joint.
+- (BOOL)bindSkin:(NSData *)positions
+         support:(void (^)(NSUInteger joint, SkeletalSupportVisit visit))support;
+@end
+
+// MARK: - Clip-driven ground motion
+
+// One immutable bank shared by every actor that walks with it.
+@interface SkeletalGroundClips : NSObject
+- (nullable instancetype)initWithURL:(NSURL *)url SHA256:(NSString *)checksum;
+@end
+
+// Idle, gaits, stops and pivots from a clip bank, with planted feet. Joint
+// names in the bank select rig joints. Inputs are the resolved actor in rig
+// space (+Z forward, metres), set before each advance.
+@interface SkeletalGroundClipMotion : NSObject <SkeletalLocalGroundMotion>
+- (instancetype)initWithClips:(SkeletalGroundClips *)clips;
+@property(nonatomic) simd_float3 position;
+@property(nonatomic) float yaw, speed;
+@property(nonatomic) float turn; // Signed turn the controls still want.
+@property(nonatomic) LocomotionSupportQuery _Nullable supportQuery;
+@property(nonatomic) void * _Nullable supportContext;
+@property(nonatomic,readonly) unsigned plantedMask;
 @end
 
 @interface SkeletalLocalPack : NSObject

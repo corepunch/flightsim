@@ -722,6 +722,114 @@ static void CheckSteer(void) {
     assert(steer.held == 1 && fabsf(fabsf(moves[steer.clip].turn) - (float)M_PI) < 1.e-4f);
 }
 
+// MARK: - Clip-driven ground movement
+
+static uint8_t *PutGroundClip(uint8_t *p, const char *name, unsigned ticks, float travel, float turn) {
+    *p++=(uint8_t)strlen(name); memcpy(p,name,strlen(name)); p+=strlen(name);
+    *p++=(uint8_t)ticks; *p++=0; *p++=1; *p++=2; *p++=2;
+    *p++=4; memcpy(p,"Hips",4); p+=4; *p++=0;
+    *p++=10; memcpy(p,"Trajectory",10); p+=10; *p++=1;
+    PutFloat(p,.012f); PutFloat(p+4,.014f); PutFloat(p+8,1); p+=12;
+    for (unsigned i=0; i<=ticks; ++i) {
+        const float t=(float)i/ticks;
+        memset(p,0,52);
+        PutFloat(p+4,t*travel);
+        p[26]=255; p[27]=127;
+        const int y=(int)lroundf(32767*sinf(.5f*t*turn)), w=(int)lroundf(32767*cosf(.5f*t*turn));
+        p[30]=(uint8_t)y; p[31]=(uint8_t)(y>>8);
+        p[34]=(uint8_t)w; p[35]=(uint8_t)(w>>8);
+        p+=52;
+    }
+    return p;
+}
+
+static void CheckGround(int rate) {
+    static uint8_t bytes[16384];
+    uint8_t *p=bytes;
+    memcpy(p,"LCP2",4); p+=4; *p++=5;
+    // Bank order carries no meaning. Roles come from the takes.
+    p=PutGroundClip(p,"a",30,3,0);
+    p=PutGroundClip(p,"b",40,0,(float)M_PI_2);
+    p=PutGroundClip(p,"c",60,0,0);
+    p=PutGroundClip(p,"d",60,1.5f,0);
+    p=PutGroundClip(p,"e",40,0,-(float)M_PI_2);
+    LocomotionClipBank bank={0};
+    LocomotionGroundSet set={0};
+    assert(LocomotionClipBankRead(&bank,bytes,(size_t)(p-bytes)));
+    assert(LocomotionGroundBind(&set,&bank));
+    assert(set.idle==2 && set.gaitCount==2 && set.gaits[0]==3 && set.gaits[1]==0 && set.pivotCount==2);
+    assert(fabsf(set.speed[0]-1.5f)<1.e-3f && fabsf(set.speed[1]-6)<1.e-3f);
+
+    // One stride of travel is one cycle at every blended speed.
+    const float dt=1.f/rate;
+    const float speeds[]={.75f,1.5f,3,6};
+    for (int k=0; k<4; ++k) {
+        LocomotionGround s={0};
+        LocomotionGroundInput in={.speed=speeds[k],.dt=dt};
+        int contacts=0;
+        for (int i=0; i<4*rate; ++i) { LocomotionGroundAdvance(&s,&set,&in); contacts+=s.contacts; }
+        const float cadence=contacts/8.f;
+        assert(fabsf(cadence-(speeds[k]<=1.5f ? 1 : speeds[k]==3 ? 1.5f : 2))<.13f);
+    }
+    // The body keeps the take's own turn while controls snap round, then
+    // both agree. The direction and a mirrored turn choose their own takes.
+    for (int side=-1; side<=1; side+=2) {
+        LocomotionGround s={0};
+        LocomotionGroundInput in={.dt=dt};
+        LocomotionGroundAdvance(&s,&set,&in);
+        float left=side*(float)M_PI_2, body=0;
+        bool pivoted=false;
+        for (int i=0; i<2*rate; ++i) {
+            const float step=fmaxf(-10*dt,fminf(10*dt,left));
+            left-=step; in.yaw+=step; in.turn=left;
+            LocomotionGroundAdvance(&s,&set,&in);
+            const float now=in.yaw+s.lag;
+            assert(fabsf(now-body)<4.5f*dt && (now-body)*side>-1.e-3f);
+            body=now;
+            if (s.pivoting) { pivoted=true; assert(set.turn[s.pivot]*side>0); }
+        }
+        assert(pivoted && !s.pivoting && fabsf(s.lag)<1.e-3f && s.pivotWeight==0);
+        LocomotionGroundPose pose;
+        simd_quatf q[2];
+        assert(LocomotionGroundSample(&s,&set,&pose,q,2) && !LocomotionGroundSample(&s,&set,&pose,q,1));
+    }
+    // Without a standing take the set is incomplete.
+    p=bytes+5; bytes[4]=1;
+    p=PutGroundClip(p,"a",30,3,0);
+    assert(LocomotionClipBankRead(&bank,bytes,(size_t)(p-bytes)) && !LocomotionGroundBind(&set,&bank));
+}
+
+// A stationary body turns under two locked shoes. They step round one at a
+// time, and a set without steps keeps the original locks.
+static void CheckCorrectiveSteps(int rate) {
+    const simd_float3 knee={0,-.48f,0}, ankle={0,-.43f,0}, toe={0,-.03f,.13f};
+    const simd_float4 sole[]={{-.04f,-.05f,-.06f,0},{.04f,-.05f,-.06f,0},{-.04f,-.05f,.17f,1},{.04f,-.05f,.17f,1}};
+    const simd_quatf unit=simd_quaternion(0.f,0.f,0.f,1.f);
+    LocomotionPlantLeg legs[2];
+    for (int i=0; i<2; ++i)
+        assert(LocomotionPlantCalibrate(&legs[i],(simd_float3){i?-.1f:.1f,0,0},knee,ankle,toe,sole,4));
+    for (int enabled=0; enabled<2; ++enabled) {
+        LocomotionPlantState state={0};
+        LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},.dt=1.f/rate};
+        if (enabled) in.step=LocomotionPlantStepDefaults;
+        int steps=0;
+        bool before[2]={false,false};
+        for (int i=0; i<2*rate; ++i) {
+            const float turn=fminf(1,3.f*i/rate);
+            const simd_quatf q=simd_mul(simd_quaternion(turn,(simd_float3){0,1,0}),unit);
+            LocomotionPlantPose pose={.hips={0,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
+            assert(LocomotionPlantApply(&state,legs,&in,&pose));
+            assert(!(state.feet[0].stepping && state.feet[1].stepping));
+            for (int k=0; k<2; ++k) {
+                steps+=state.feet[k].stepping && !before[k];
+                before[k]=state.feet[k].stepping;
+            }
+        }
+        const float twist=fmaxf(fabsf(state.feet[0].turn),fabsf(state.feet[1].turn));
+        assert(enabled ? steps>=2 && twist<.5f : !steps && twist>.8f);
+    }
+}
+
 int main(void) {
     CheckClipBank();
     CheckFacingFrame();
@@ -730,6 +838,10 @@ int main(void) {
     CheckPlanting(30);
     CheckPlanting(60);
     CheckPlanting(120);
+    for (int rate=30; rate<=120; rate*=2) {
+        CheckGround(rate);
+        CheckCorrectiveSteps(rate);
+    }
     CheckTiming();
     CheckFlow();
     CheckController(30);
