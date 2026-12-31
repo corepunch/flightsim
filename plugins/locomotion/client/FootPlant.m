@@ -217,18 +217,19 @@ static PlantTarget Target(LocomotionPlantFoot *state, const LocomotionPlantLeg *
     simd_float3 front=Contact(leg->probes[leg->ball],leg->toe,*q);
     simd_quatf prior=simd_quaternion(state->turn,n);
     simd_float3 place[2]={ankle+simd_act(prior,rear)+state->offset,ankle+simd_act(prior,front)+state->offset};
-    // In a turn, a shoe already down stays where it touched, not where the take is now.
+    // A shoe already down stays where it touched, not where the take is now.
+    const bool landed=input->step.seconds>0 && state->placed && state->lift<.004f*length;
     const float pivot=fminf(1,4*input->pivot); // Hold until the turn has faded out.
-    const bool down=pivot>0 && input->step.seconds>0 && state->placed && state->lift<.004f*length;
+    const bool down=landed && pivot>0;
     // A step that has reached the ground is over, even just short of its goal.
-    if (down && state->stepping && state->step>.7f) state->stepping=false;
-    if (down) for (int i=0; i<2; ++i)
+    if (landed && state->stepping && state->step>.7f) state->stepping=false;
+    if (landed) for (int i=0; i<2; ++i)
         if (Gap(state->touch[i],support)<.008f*length) place[i]=state->touch[i];
     // In a turn on the spot, takes swivel a nearly flat shoe. Hold it until it lifts.
     UpdateLock(heel,place[0],ah,av,.36f+.44f*pivot);
     // The toe joint speeds up while the shoe is still rolling over its tip.
     UpdateLock(ball,place[1],th,tv,.80f+1.2f*pivot);
-    if (pivot>0 && input->step.seconds>0) {
+    if (input->step.seconds>0) {
         // The second contact joins the first without moving it.
         simd_float3 span=simd_act(prior,front-rear);
         if (!hadHeel && heel->active && hadToe && ball->active) heel->anchor=ball->anchor-span;

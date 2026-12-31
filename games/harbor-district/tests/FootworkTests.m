@@ -103,7 +103,7 @@ void HCheckFootwork(void) {
     // Bounds sit between the generated gait and the planted takes. The old gait
     // slid 1.8 to 3.4 m here, up to .55 m of it in one stop, and .37 to .51 m over the slow turns.
     // Before pivots held their shoes, the takes slid 1.03 to 1.21 m there.
-    static const float Total = 1.f, Stop = .12f, Turning = .5f, Turn = .1f, Crouch = .16f;
+    static const float Total = .4f, Stop = .04f, Turning = .35f, Turn = .1f, Crouch = .16f;
     BOOL passed = YES;
     if (getenv("FOOTWORK_PREVIOUS")) library.groundClipsEnabled = NO;
     for (NSString *role in @[@"patrol-male", @"patrol-female"]) for (int rate = 60; rate >= 30; rate -= 30) {

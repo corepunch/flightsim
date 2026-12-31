@@ -864,6 +864,32 @@ static void CheckPivotHold(int rate) {
     }
 }
 
+// A shoe skims in and slows down. It stays where it touched, not one tick on.
+static void CheckLanding(int rate) {
+    const simd_float3 knee={0,-.48f,0}, ankle={0,-.43f,0}, toe={0,-.03f,.13f};
+    const simd_float4 sole[]={{-.04f,-.05f,-.06f,0},{.04f,-.05f,-.06f,0},{-.04f,-.05f,.17f,1},{.04f,-.05f,.17f,1}};
+    const simd_quatf q=simd_quaternion(0.f,0.f,0.f,1.f);
+    LocomotionPlantLeg legs[2];
+    for (int i=0; i<2; ++i)
+        assert(LocomotionPlantCalibrate(&legs[i],(simd_float3){i?-.1f:.1f,0,0},knee,ankle,toe,sole,4));
+    LocomotionPlantState state={0};
+    LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},
+        .step=LocomotionPlantStepDefaults,.dt=1.f/rate};
+    simd_float3 before={0};
+    for (int i=0; i<12; ++i) {
+        const float speed=i<10 ? .5f : .1f;
+        for (int k=0; k<2; ++k) for (int m=0; m<2; ++m) in.curves[k][m]=(LocomotionPlantMarker){.002f,speed};
+        LocomotionPlantPose pose={.hips={.4f*i/rate,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
+        assert(LocomotionPlantApply(&state,legs,&in,&pose));
+        const LocomotionPlantFoot *foot=&state.feet[0];
+        assert(foot->locks[1].active==(i>=10));
+        const float moved=simd_distance(foot->touch[1].xz,before.xz);
+        if (i>=10) assert(moved<.0005f);
+        else if (i) assert(moved>.3f/rate);
+        before=foot->touch[1];
+    }
+}
+
 int main(void) {
     CheckClipBank();
     CheckFacingFrame();
@@ -876,6 +902,7 @@ int main(void) {
         CheckGround(rate);
         CheckCorrectiveSteps(rate);
         CheckPivotHold(rate);
+        CheckLanding(rate);
     }
     CheckTiming();
     CheckFlow();
