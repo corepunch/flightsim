@@ -103,13 +103,14 @@ void HCheckFootwork(void) {
     // Bounds sit between the generated gait and the planted takes. The old gait
     // slid 1.8 to 3.4 m here, up to .55 m of it in one stop, and .37 to .51 m over the slow turns.
     // Before pivots held their shoes, the takes slid 1.03 to 1.21 m there.
-    static const float Total = .4f, Stop = .04f, Turning = .35f, Turn = .1f, Crouch = .16f;
+    // Before heels locked as they struck, the walk slid 11 to 95 mm.
+    static const float Total = .4f, Stop = .04f, Walking = .02f, Turning = .35f, Turn = .1f, Crouch = .16f;
     BOOL passed = YES;
     if (getenv("FOOTWORK_PREVIOUS")) library.groundClipsEnabled = NO;
     for (NSString *role in @[@"patrol-male", @"patrol-female"]) for (int rate = 60; rate >= 30; rate -= 30) {
         Footing r[CourseLegs] = {{0}};
         Walk(library, role, rate, Course, CourseLegs, r);
-        float slide = 0, stop = 0, sink = 0, crouch = 0, jump = 0;
+        float slide = 0, stop = 0, walk = 0, sink = 0, crouch = 0, jump = 0;
         int steps = 0;
         for (int i = 0; i < CourseLegs; ++i) {
             slide += r[i].slide;
@@ -118,12 +119,13 @@ void HCheckFootwork(void) {
             jump = fmaxf(jump, r[i].jump);
             steps += r[i].steps;
             if (!strcmp(Course[i].name, "stop")) stop = fmaxf(stop, r[i].slide);
+            if (!strcmp(Course[i].name, "walk")) walk = r[i].slide;
             if (getenv("FOOTWORK_DETAIL"))
                 fprintf(stderr, "  %-9s slide %5.1f mm in %.2f s, crouch %3.0f mm, joint %4.1f m/s, steps %d\n", Course[i].name,
                         1000*r[i].slide, r[i].contact, 1000*r[i].crouch, r[i].jump, r[i].steps);
         }
-        fprintf(stderr, "%s %d Hz: slid %.0f mm, worst stop %.0f, sink %.1f, crouch %.0f, joint %.1f m/s, %d footfalls\n",
-                role.UTF8String, rate, 1000*slide, 1000*stop, 1000*sink, 1000*crouch, jump, steps);
+        fprintf(stderr, "%s %d Hz: slid %.0f mm, worst stop %.0f, walk %.0f, sink %.1f, crouch %.0f, joint %.1f m/s, %d footfalls\n",
+                role.UTF8String, rate, 1000*slide, 1000*stop, 1000*walk, 1000*sink, 1000*crouch, jump, steps);
         Leg turns[TurnLegs] = {{"stand", .5f, {0, 0}}};
         Footing t[TurnLegs] = {{0}};
         float yaw = 0, turned = 0, worst = 0;
@@ -146,7 +148,7 @@ void HCheckFootwork(void) {
         }
         fprintf(stderr, "  %d turns on the spot: slid %.0f mm, worst %.0f, crouch %.0f, joint %.1f m/s\n",
                 TurnCount, 1000*turned, 1000*worst, 1000*crouch, jump);
-        passed &= slide < Total && stop < Stop && turned < Turning && worst < Turn && sink < .003f && crouch < Crouch && jump < 16 && steps > 25;
+        passed &= slide < Total && stop < Stop && walk < Walking && turned < Turning && worst < Turn && sink < .003f && crouch < Crouch && jump < 16 && steps > 25;
     }
     HCheck(passed);
     puts("PASS: planted starts, stops, turns and reversals with the ground takes.");

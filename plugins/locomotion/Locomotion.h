@@ -299,13 +299,15 @@ typedef struct {
     float weight;
     bool active;
 } LocomotionPlantLock;
+typedef struct { simd_quatf foot, toe; } LocomotionPlantShoe;
 typedef struct {
     LocomotionPlantLock locks[LocomotionPlantMarkers];
     simd_float3 offset, bend, last, stepOffset;
-    simd_float3 touch[LocomotionPlantMarkers];  // Solved sole points of the last tick.
+    simd_float3 heel;                   // Posed heel of the last tick, before planting.
+    LocomotionPlantShoe shoe;           // Solved rotations of the last tick.
     float turn, pace, lift, air, step, stepTurn, stepLift;
     uint64_t surface;
-    bool stepping, placed, lost;
+    bool stepping, placed, lost, struck;  // Struck: the heel lock began as a heel strike.
     // The requested contact could not be maintained on the queried ground.
     bool valid, blocked;
 } LocomotionPlantFoot;
