@@ -1,6 +1,8 @@
 #import "Checks.h"
 #import "../cgame/HAction.h"
 #import "../cgame/HWalkEdge.h"
+#import <objc/runtime.h>
+#import <stdatomic.h>
 static BOOL ActualCrowdBlocked(LCCityMap *map,HPerson *p);
 
 static const float dt = 1.f/60;
@@ -2257,10 +2259,71 @@ void HCheckCivilianVehicles(void) {
     CheckCivilianExitAndBoard();
 }
 
+static atomic_int SolverActive, SolverPeak, SolverBuilt;
+// Hold each renderer setup open so that an overlap is certain to be seen,
+// instead of depending on SceneKit to crash.
+static void WatchSolverSetup(void (^body)(void)) {
+    Method method = class_getClassMethod(SCNRenderer.class, @selector(rendererWithDevice:options:));
+    typedef SCNRenderer *(*Make)(Class, SEL, id<MTLDevice>, NSDictionary *);
+    Make make = (Make)method_getImplementation(method);
+    IMP watch = imp_implementationWithBlock(^SCNRenderer *(Class type, id<MTLDevice> device, NSDictionary *options) {
+        int active = atomic_fetch_add(&SolverActive,1)+1, peak = atomic_load(&SolverPeak);
+        while (active > peak && !atomic_compare_exchange_weak(&SolverPeak,&peak,active)) {}
+        usleep(10000);
+        SCNRenderer *renderer = make(type,@selector(rendererWithDevice:options:),device,options);
+        atomic_fetch_sub(&SolverActive,1);
+        atomic_fetch_add(&SolverBuilt,1);
+        return renderer;
+    });
+    method_setImplementation(method,watch);
+    body();
+    method_setImplementation(method,(IMP)make);
+    imp_removeBlock(watch);
+}
+
+static void AwaitSolver(atomic_int *value, int target) {
+    NSTimeInterval limit = NSProcessInfo.processInfo.systemUptime+10;
+    while (atomic_load(value) < target) {
+        HCheck(NSProcessInfo.processInfo.systemUptime < limit);
+        usleep(100);
+    }
+}
+
+static void CheckSolverPreparation(void) {
+    WatchSolverSetup(^{
+        for (int round = 0; round < 8; round++) {
+            BOOL started = round & 1, separate = round & 2;
+            atomic_store(&SolverPeak,0);
+            atomic_store(&SolverBuilt,0);
+            HCarPhysics *entering = [HCarPhysics new], *stepping = separate ? [HCarPhysics new] : entering;
+            HCar *car = Car(@"sedan",0,0,0);
+            HPhysicsDriver *driver = [HPhysicsDriver new];
+            driver.carID = car.identifier;
+            driver.seat = car.model.seat;
+            [entering prepareForEntry];
+            if (started) AwaitSolver(&SolverActive,1);
+            for (int i = 0; i < 30; i++) {
+                [stepping step:@[car] dt:dt driver:driver street:nil gates:@[] controls:^BOOL(HCar *current, HCarControls *controls) {
+                    *controls = [current drive:(HarborInput){.gas=1} dt:dt];
+                    return YES;
+                }];
+            }
+            HCheck(car.speed > 0.1f && [stepping rideFor:car.identifier]);
+            // A second world is only built for a second owner.
+            AwaitSolver(&SolverBuilt,separate ? 2 : 1);
+            usleep(2000);
+            HCheck(atomic_load(&SolverBuilt) == (separate ? 2 : 1) && atomic_load(&SolverActive) == 0);
+            HCheck(atomic_load(&SolverPeak) == 1);
+        }
+    });
+    puts("PASS: early body requests never overlap a car physics preparation, within one world or across two.");
+}
+
 void HCheckPlayer(void) {
     NSError *error = nil;
     NSArray<HCarTracks *> *tracks = [HCarTracks entryTracksWithError:&error];
     NSCAssert(tracks.count == 2, @"%@",error);
+    CheckSolverPreparation();
     CheckControlAdapter();
     CheckMouseLook();
     CheckPlayerSteering();

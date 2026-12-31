@@ -1,6 +1,7 @@
 #import "Harbor.h"
 #import "../../../plugins/vehicle/Vehicle.h"
 #import <Metal/Metal.h>
+#import <os/lock.h>
 
 enum { HLayerRoad = 1, HLayerBarrier = 2, HLayerVehicle = 4 };
 static const float HCurbMass = 1450;
@@ -305,6 +306,11 @@ static float RouteCurvature(HCar *car, HCarControls controls) {
     return tanf(controls.steering) / fmaxf(.5f, car.model.wheelbase);
 }
 
+// SCNRenderer setup stores SpriteKit's process-wide Metal device without a lock,
+// so two first renderers can crash. One lock covers every preparation, including
+// those of different worlds, and each one builds its world only once.
+static os_unfair_lock HSolverPreparationLock = OS_UNFAIR_LOCK_INIT;
+
 // The worker owns an empty world until the first suspension tick. It never
 // touches a car, a live scene, the simulation clock or the renderer delegates.
 @interface HSolverPreparation : NSObject
@@ -315,6 +321,11 @@ static float RouteCurvature(HCar *car, HCarControls controls) {
 
 @implementation HSolverPreparation
 - (void)prepare {
+    os_unfair_lock_lock(&HSolverPreparationLock);
+    if (!_scene) [self build];
+    os_unfair_lock_unlock(&HSolverPreparationLock);
+}
+- (void)build {
     _scene = [SCNScene scene];
     _renderer = [SCNRenderer rendererWithDevice:MTLCreateSystemDefaultDevice() options:nil];
     SCNNode *road = [SCNNode nodeWithGeometry:[SCNFloor floor]];
@@ -329,7 +340,6 @@ static float RouteCurvature(HCar *car, HCarControls controls) {
 
 @implementation HCarPhysics {
     HSolverPreparation *_preparation;
-    dispatch_group_t _pending;
     SCNScene *_scene;
     SCNRenderer *_renderer;
     NSMutableDictionary<NSString *, HChassis *> *_chassis;
@@ -349,21 +359,17 @@ static float RouteCurvature(HCar *car, HCarControls controls) {
 - (void)prepareForEntry {
     if (_scene || _preparation) return;
     HSolverPreparation *task = _preparation = [HSolverPreparation new];
-    _pending = dispatch_group_create();
-    dispatch_group_async(_pending,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool { [task prepare]; }
     });
 }
 
 - (void)startSolver {
-    // Never block a simulation tick on a worker. Restored drivers, traffic,
-    // or an early request can need a body before preparation has finished.
-    // In that case the worker releases its own unused world on completion.
-    if (!_pending || dispatch_group_wait(_pending,DISPATCH_TIME_NOW)!=0) {
-        _preparation = [HSolverPreparation new];
-        [_preparation prepare];
-    }
-    _pending = nil;
+    // Restored drivers, traffic, or an early request can need a body before the
+    // worker has finished. Build here if it has not started. Otherwise wait only
+    // for the rest of that build, which is shorter than building a second world.
+    if (!_preparation) _preparation = [HSolverPreparation new];
+    [_preparation prepare];
     _scene = _preparation.scene;
     _renderer = _preparation.renderer;
     _preparation = nil;
