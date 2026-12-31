@@ -258,7 +258,6 @@ static BOOL CompactQuaternion(const uint8_t *bytes,const CompactOffsetTrack *t,N
 }
 @end
 
-static double UnitPhase(double x) { return x - floor(x); }
 @implementation SkeletalOffsetClip {
     NSArray<NSData *> *_frames, *_localFrames;
     SkeletalCompactOffsetFrames *_compactFrames;
@@ -342,7 +341,7 @@ static double UnitPhase(double x) { return x - floor(x); }
 }
 - (NSData *)samplePhase:(double)phase {
     if (!isfinite(phase)) return nil;
-    double key = _looping ? UnitPhase(phase) * _sampleIntervals :
+    double key = _looping ? LocomotionUnitPhase(phase) * _sampleIntervals :
                            fmin(1, fmax(0, phase)) * (_frameCount - 1);
     NSUInteger index = (NSUInteger)floor(key);
     if (index >= _frameCount) index = _frameCount - 1;
@@ -362,137 +361,59 @@ static double UnitPhase(double x) { return x - floor(x); }
 }
 @end
 
-static double IdentityPhase(NSString *identity) {
-    // Stable across processes and visibility changes, unlike NSObject.hash.
-    const uint8_t *bytes = (const uint8_t *)identity.UTF8String;
-    uint64_t value = UINT64_C(14695981039346656037);
-    for (; bytes && *bytes; ++bytes) { value ^= *bytes; value *= UINT64_C(1099511628211); }
-    // Numeric ID suffixes leave adjacent residents clustered in the high
-    // bits of FNV-1a. Mix all bits before mapping to the unit interval.
-    // SplitMix64 finalizer, independent of the clip and display clock.
-    value = (value ^ (value >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-    value = (value ^ (value >> 27)) * UINT64_C(0x94d049bb133111eb);
-    value ^= value >> 31;
-    return (double)(value >> 11) / 9007199254740992.0;
-}
 static BOOL Ordinary(SkeletalMotionClock clock) {
     return clock == SkeletalMotionClockTime || clock == SkeletalMotionClockDistance;
 }
-static NSInteger CrossedContacts(NSArray<NSNumber *> *contacts, double a, double b) {
-    NSInteger count = 0;
-    for (NSNumber *contact in contacts)
-        count += (NSInteger)floor(b - contact.doubleValue + 1e-10) -
-                 (NSInteger)floor(a - contact.doubleValue + 1e-10);
-    return count;
-}
 
-const double SkeletalMotionTransitionSeconds = .14;
+const double SkeletalMotionTransitionSeconds = LocomotionTransitionSeconds;
+
+static LocomotionStrideRequest StrideRequest(SkeletalMotionRequest r) {
+    return (LocomotionStrideRequest){r.clock,r.anchor,r.ground,r.resting,r.progress,r.speed};
+}
 
 @implementation SkeletalMotionTimeline {
-    double _scale, _identityPhase, _idlePhase, _idleElapsed;
-    SkeletalMotionRequest _previous;
+    LocomotionStride _stride;
     NSString *_previousSemantic;
-    BOOL _began, _hadDistance;
 }
 - (instancetype)initWithIdentity:(NSString *)identity scale:(double)scale {
-    if (!Text(identity) || !isfinite(scale) || scale <= 0) return nil;
+    LocomotionStride stride;
+    if (!Text(identity) || !LocomotionStrideInit(&stride,identity.UTF8String,scale)) return nil;
     if ((self = [super init])) {
-        _scale = scale;
-        _identityPhase = IdentityPhase(identity);
-        _idlePhase = _identityPhase;
-        _sourcePhase = _idlePhase;
-        _previous = (SkeletalMotionRequest){@"idle",SkeletalMotionClockTime,0,YES,YES,0,0};
+        _stride = stride;
+        _previousSemantic = @"idle";
     }
     return self;
 }
-- (double)phaseForTiming:(SkeletalMotionTiming)t {
-    return UnitPhase(t.stancePhase + _stridePhase / t.stridesPerClip);
-}
+- (double)sourcePhase { return _stride.sourcePhase; }
+- (double)stridePhase { return _stride.stridePhase; }
+- (NSInteger)footContacts { return _stride.footContacts; }
+- (BOOL)anchorChanged { return _stride.anchorChanged; }
+- (double)stationaryRequestSeconds { return _stride.stationarySeconds; }
+- (double)phaseForTiming:(SkeletalMotionTiming)t { return LocomotionStridePhase(&_stride,t); }
 - (SkeletalMotionRequest)resolveRequest:(SkeletalMotionRequest)action deltaTime:(double *)dt {
-    if (!dt || !isfinite(*dt) || *dt < 0) return action;
-    BOOL settling = _began && _previous.clock == SkeletalMotionClockDistance &&
-                    _previous.ground && action.ground && _previous.anchor == action.anchor &&
-                    action.resting && action.clock == SkeletalMotionClockTime;
-    if (!settling) {
-        _stationaryRequestSeconds = 0;
-        return action;
-    }
-    // A speed still above numerical zero is actual slow locomotion, not a
-    // stationary request. Do not lose that physical distance at a boundary.
-    if (action.speed > 1e-5) {
-        _stationaryRequestSeconds = 0;
-        SkeletalMotionRequest held = _previous;
-        held.speed = action.speed;
-        return held;
-    }
-    double remaining = fmax(0, SkeletalMotionTransitionSeconds - _stationaryRequestSeconds);
-    _stationaryRequestSeconds += *dt;
-    if (*dt < remaining) {
-        // The root may be moving slowly (or not at all). The actual distance
-        // still owns phase. Retain the previous whole source gait until a
-        // stand has physically persisted through one normal fade window.
-        SkeletalMotionRequest held = _previous;
-        held.speed = action.speed;
-        return held;
-    }
-    // The part of this frame before the settling boundary kept the old pose.
-    // Sample/fade idle only for the true elapsed duration after the boundary.
-    *dt -= remaining;
-    return action;
+    if (!LocomotionStrideHolds(&_stride,StrideRequest(action),dt)) return action;
+    LocomotionStrideRequest held = _stride.previous;
+    return (SkeletalMotionRequest){_previousSemantic,held.clock,held.anchor,held.ground,held.resting,held.progress,action.speed};
 }
 - (BOOL)advance:(SkeletalMotionRequest)action timing:(SkeletalMotionTiming)t
    contactPhases:(NSArray<NSNumber *> *)contacts deltaTime:(double)dt {
-    if (!Text(action.semantic) || !isfinite(dt) || dt < 0 || !isfinite(action.progress) || !isfinite(action.speed) ||
-        action.speed < 0 || action.progress < 0 || action.progress > 1 ||
-        !isfinite(t.duration) || t.duration <= 0 || !t.stridesPerClip) return NO;
-    _footContacts = 0;
-    _anchorChanged = _began && (action.anchor != _previous.anchor || action.ground != _previous.ground);
-    switch (action.clock) {
-        case SkeletalMotionClockDistance: {
-            if (!t.looping || !isfinite(t.distanceMetresPerStride) || t.distanceMetresPerStride <= 0 ||
-                !isfinite(t.stancePhase) || t.stancePhase < 0 || t.stancePhase >= 1 || ![contacts isKindOfClass:NSArray.class]) return NO;
-            double previous=-1;
-            for(id phase in contacts) {
-                if(!Number(phase) || [phase doubleValue]<0 || [phase doubleValue]>=1 ||
-                    [phase doubleValue]<=previous) return NO;
-                previous=[phase doubleValue];
-            }
-            // Initially seen moving residents need deterministic variation.
-            // Starting after a genuine completed stand uses a measured
-            // stance. A resumed stop during its fade retains the last
-            // travelled phase instead of mirroring/jumping to one foot.
-            if (!_hadDistance) _stridePhase = (!_began || (_previous.clock == SkeletalMotionClockTime && _idleElapsed == 0)) ? _identityPhase : 0;
-            else if (_previous.clock != SkeletalMotionClockDistance &&
-                     (_previous.clock != SkeletalMotionClockTime || _idleElapsed >= SkeletalMotionTransitionSeconds)) _stridePhase = 0;
-            double advance = action.speed * dt / (_scale * t.distanceMetresPerStride);
-            if (!isfinite(advance) || advance > INT32_MAX / 4) return NO;
-            double before = t.stancePhase + _stridePhase / t.stridesPerClip;
-            _stridePhase += advance;
-            double after = t.stancePhase + _stridePhase / t.stridesPerClip;
-            _footContacts = CrossedContacts(contacts, before, after);
-            _sourcePhase = UnitPhase(after);
-            _idleElapsed = 0;
-            _hadDistance = YES;
-            break;
+    if (!Text(action.semantic)) return NO;
+    double inlinePhases[16], *phases = inlinePhases;
+    NSMutableData *longList = nil;
+    int count = 0;
+    if (action.clock == SkeletalMotionClockDistance) {
+        if (![contacts isKindOfClass:NSArray.class]) count = -1;
+        else if (contacts.count > sizeof(inlinePhases)/sizeof(*inlinePhases)) {
+            longList = [NSMutableData dataWithLength:contacts.count*sizeof(double)];
+            phases = longList.mutableBytes;
         }
-        case SkeletalMotionClockTime:
-            if (!t.looping) return NO;
-            _idlePhase = UnitPhase(_idlePhase + dt / t.duration);
-            _idleElapsed += dt;
-            _sourcePhase = _idlePhase;
-            break;
-        case SkeletalMotionClockNormalized:
-        case SkeletalMotionClockHold:
-            if (t.looping) return NO;
-            _sourcePhase = action.progress;
-            _idleElapsed = 0;
-            break;
-        default: return NO;
+        if (count == 0) for (id phase in contacts) {
+            if (!Number(phase)) { count = -1; break; }
+            phases[count++] = [phase doubleValue];
+        }
     }
+    if (!LocomotionStrideAdvance(&_stride,StrideRequest(action),t,phases,count,dt)) return NO;
     _previousSemantic = action.semantic.copy;
-    _previous = action;
-    _previous.semantic = _previousSemantic;
-    _began = YES;
     return YES;
 }
 @end
@@ -614,7 +535,7 @@ static SkeletalMotionTiming ClipTiming(SkeletalOffsetClip *clip) {
         if (evaluate && !self.worldPose) return NO;
         _outgoingSemantic = nil;
     }
-    _groundContactWeight = _fromContact + _blendFraction * (clip.continuousGroundContact - _fromContact);
+    _groundContactWeight = LocomotionContactWeight(_fromContact,clip.continuousGroundContact,_blendFraction);
     _transitioning = _blendFrom || _blendClip;
     _previousSemantic = action.semantic.copy;
     _previous = action;

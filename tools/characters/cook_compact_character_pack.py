@@ -14,7 +14,9 @@ from compact_offset_tracks import CODEC
 from verify_pack import verify
 
 ROOT = Path(__file__).resolve().parents[2]
-SKELETAL = ROOT / "sources/skeletal"
+SKELETAL = ROOT / "plugins/skeletal"
+STRIDE = ROOT / "plugins/locomotion/client/Stride.m"
+SOLES = ROOT / "plugins/locomotion/client/SolePlacement.m"
 RECEIPT = "compact-cook-receipt.json"
 
 
@@ -22,12 +24,13 @@ def build_worker(scratch: Path) -> Path:
     """Use the production sampler and skin evaluator, not an independent rig."""
     flags = ["-fobjc-arc", "-O2", "-mmacosx-version-min=13.0", "-Wno-deprecated-declarations",
              "-I", str(SKELETAL)]
-    obj = scratch / "motion.o"
+    objects = []
     worker = scratch / "cook-offset-tracks"
-    subprocess.run(["xcrun", "clang", *flags, "-c", str(SKELETAL / "SkeletalCharacterMotion.m"),
-                    "-o", str(obj)], check=True)
+    for source in (SKELETAL / "SkeletalCharacterMotion.m", STRIDE, SOLES):
+        objects.append(str(scratch / f"{source.stem}.o"))
+        subprocess.run(["xcrun", "clang", *flags, "-c", str(source), "-o", objects[-1]], check=True)
     subprocess.run(["xcrun", "clang++", "-std=c++17", *flags,
-                    str(Path(__file__).with_name("CookCompactOffsetTracks.mm")), str(obj),
+                    str(Path(__file__).with_name("CookCompactOffsetTracks.mm")), *objects,
                     "-framework", "Foundation", "-o", str(worker)], check=True)
     return worker
 

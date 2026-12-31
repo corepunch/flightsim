@@ -5,10 +5,6 @@
 static void CheckTiming(void) {
     const float rate = LocomotionPlaybackRate(-6, 2, 2);
     assert(rate == 1.5f);
-    assert(LocomotionPhaseAdvance(rate, 2, .5f, 3) == .5);
-    assert(LocomotionPhaseAdvance(rate, 2, -.5f, 3) == 0);
-    assert(LocomotionPhaseOffset(2, 2, .25, 4) == 1);
-    assert(LocomotionPhaseOffset(2, 1, .5, 3) == 1.5);
 }
 
 static void CheckWaypoints(void) {

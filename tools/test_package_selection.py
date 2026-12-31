@@ -22,10 +22,10 @@ PRODUCTS = {
     # Terrain uses Buildings; its SceneKit adapter now consumes the shared Mesh library.
     "Crosswind1944": ({"flight", "space", "sky", "mission", "event-actions", "campaign", "buildings", "terrain", "mesh"}, {"KestrelFrontier"}, set()),
     # Cold Return uses the versioned BSP provider; the tactical grid remains game data.
-    "SignalBreach": ({"world-triggers", "event-actions", "grid", "mesh", "locomotion", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
+    "SignalBreach": ({"world-triggers", "event-actions", "grid", "mesh", "locomotion", "skeletal", "bsp", "sky"}, {"SignalBreach"}, {"SignalBreach"}),
     # Harbor's native vehicle art uses MeshWheelRing* and MeshTriangleElement16.
-    "HarborDistrict": ({"buildings", "city", "sky", "mesh", "vehicle", "vehicle-damage", "locomotion", "sandbox", "character-pack", "bsp"}, set(), {"HarborDistrict"}),
-    "Driftline": ({"world-triggers", "flight", "space", "sky", "mission", "event-actions", "campaign", "mesh", "locomotion", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
+    "HarborDistrict": ({"buildings", "city", "sky", "mesh", "vehicle", "vehicle-damage", "locomotion", "skeletal", "sandbox", "character-pack", "bsp"}, set(), {"HarborDistrict"}),
+    "Driftline": ({"world-triggers", "flight", "space", "sky", "mission", "event-actions", "campaign", "mesh", "locomotion", "skeletal", "bsp", "sandbox", "character-pack"}, {"KestrelFrontier", "Driftline"}, {"Driftline"}),
 }
 SUBSYSTEMS = {
     "flight": {"shared/ShipMove.c", "client/Client.m", "client/ClientView.m", "server/Server.m"},
@@ -38,7 +38,8 @@ SOURCES = {
     "character-pack": {"SkeletalLocalCharacterPack"},
     "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},
-    "locomotion": {"client/Locomotion"},
+    "locomotion": {"client/Locomotion", "client/Stride", "client/SolePlacement"},
+    "skeletal": {"Skeletal", "SkeletalCharacterMotion", "SkeletalSceneMotion"},
     "vehicle-damage": {"VehicleDamage"},
     "tracks": {"TrackDefinition", "TrackPath", "TrackSections", "render/TrackMesh",
                "render/TrackScenery", "render/TrackTextures"},

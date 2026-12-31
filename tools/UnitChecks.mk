@@ -31,17 +31,17 @@ check: check-stock-tracks check-authored-clips check-footprints check-core check
 .PHONY: check-stock-tracks
 check-stock-tracks: $(OUT)/StockTracksTests
 	@"$<"
-$(OUT)/StockTracksTests: sources/skeletal/tests/StockTracksTests.c sources/skeletal/SkeletalStockTracks.h $(RULES)
+$(OUT)/StockTracksTests: plugins/skeletal/tests/StockTracksTests.c plugins/skeletal/SkeletalStockTracks.h $(RULES)
 	@mkdir -p "$(@D)"
 	@$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic "$<" -lm -o "$@"
 
 .PHONY: check-authored-clips
 check-authored-clips: $(OUT)/ClipLibraryTests
 	@"$<"
-$(OUT)/ClipLibraryTests: sources/skeletal/tests/ClipLibraryTests.m sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h \
-        sources/skeletal/SkeletalStockTracks.h $(TOOLCHAIN) $(RULES)
+$(OUT)/ClipLibraryTests: plugins/skeletal/tests/ClipLibraryTests.m plugins/skeletal/Skeletal.m plugins/skeletal/Skeletal.h \
+        plugins/skeletal/SkeletalStockTracks.h $(TOOLCHAIN) $(RULES)
 	@mkdir -p "$(@D)"
-	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -framework QuartzCore -o "$@"
+	@clang $(FLAGS) -Iplugins/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -framework QuartzCore -o "$@"
 
 check-core: $(OUT)/UnitChecks
 	@./tools/run-unit-checks.sh --run-core "$(RUN_DIR)" "$<"
@@ -59,12 +59,12 @@ check-breach-models: $(BREACH_CHECKS)
 	@$(OUT)/check-character-models games/signal-breach/models
 	@$(OUT)/check-tactics-soldier games/signal-breach/data/people --require-combat
 
-BREACH_RIG := sources/skeletal/Skeletal.m sources/skeletal/Skeletal.h games/signal-breach/cgame/BreachActors.h
+BREACH_RIG := plugins/skeletal/Skeletal.m plugins/skeletal/Skeletal.h games/signal-breach/cgame/BreachActors.h
 BREACH_ENEMIES := $(addprefix games/signal-breach/cgame/Breach,ActorShadow Monster FlyingInsect Arachnid RollingMonster SpiderGait)
 $(OUT)/check-character-models: $(addsuffix .m,$(BREACH_ENEMIES)) $(addsuffix .h,$(BREACH_ENEMIES)) \
                               plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
 $(BREACH_CHECKS): $(OUT)/%: $(BREACH_TOOLS)/%.m $(BREACH_TOOLS)/ModelChecks.m $(BREACH_TOOLS)/ModelChecks.h $(BREACH_RIG) $(TOOLCHAIN) $(RULES)
-	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"
+	@clang $(FLAGS) -Iplugins/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"
 
 check-bsp-direct:
 	@python3 -m unittest discover -s tools/bsp -p test_extract_direct_spot.py
@@ -143,11 +143,11 @@ $(OUT)/BreachAttackMotionTests: games/signal-breach/tests/BreachAttackMotionTest
 	@clang -std=c11 -O2 -Wall -Wextra -Werror "$<" -o "$@"
 $(OUT)/check-campaign-rigs: $(BREACH_TOOLS)/check-campaign-rigs.m $(BREACH_TOOLS)/ModelChecks.m \
         $(addsuffix .m,$(BREACH_ENEMIES)) games/signal-breach/cgame/BreachEnemyArt.m \
-        games/signal-breach/cgame/BreachCampaignRig.m sources/skeletal/Skeletal.m \
+        games/signal-breach/cgame/BreachCampaignRig.m plugins/skeletal/Skeletal.m \
         plugins/locomotion/client/Locomotion.m $(TOOLCHAIN) $(RULES) \
         $(BREACH_TOOLS)/ModelChecks.h $(addsuffix .h,$(BREACH_ENEMIES)) \
         games/signal-breach/cgame/BreachEnemyArt.h games/signal-breach/cgame/BreachCampaignRig.h games/signal-breach/cgame/BreachCampaignStances.inc \
         games/signal-breach/cgame/BreachAttackMotion.h $(wildcard games/signal-breach/game/BreachContactTiming.h) \
-        sources/skeletal/Skeletal.h plugins/locomotion/Locomotion.h
+        plugins/skeletal/Skeletal.h plugins/locomotion/Locomotion.h
 	@mkdir -p "$(@D)"
-	@clang $(FLAGS) -Isources/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"
+	@clang $(FLAGS) -Iplugins/skeletal $(filter %.m,$^) -framework Foundation -framework AppKit -framework SceneKit -o "$@"

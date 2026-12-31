@@ -7,14 +7,6 @@ float LocomotionPlaybackRate(float speed, float scale, float referenceSpeed) {
     return fabsf(speed) / (scale * referenceSpeed);
 }
 
-double LocomotionPhaseAdvance(float rate, double strides, float dt, double duration) {
-    return (double)rate * strides * fmaxf(0, dt) / duration;
-}
-
-double LocomotionPhaseOffset(double phase, double strides, double leftStance, double duration) {
-    return fmod(leftStance + phase / strides, 1) * duration;
-}
-
 // MARK: - Waypoints
 
 LocomotionStep LocomotionAdvanceWaypoint(simd_float3 *position, simd_float3 target,

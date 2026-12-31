@@ -173,7 +173,7 @@ class DriftlineSandbox(unittest.TestCase):
         manifest = json.loads((GAME / "game.json").read_text())
         self.assertEqual(manifest["base"], "KestrelFrontier")
         self.assertEqual(manifest["mode"], "local")
-        self.assertEqual(manifest["packages"], ["world-triggers", "mesh", "locomotion", "bsp", "sandbox", "character-pack"])
+        self.assertEqual(manifest["packages"], ["world-triggers", "mesh", "locomotion", "skeletal", "bsp", "sandbox", "character-pack"])
         self.assertEqual(manifest["providers"], {"world": "corepunch.bsp"})
 
     def test_fleet_ships_exist_and_fit_the_hangar(self):

@@ -17,7 +17,7 @@ the [enemy USDZ exporter](tools/enemy_mesh.py). Each suit has one 256 × 256
 diffuse atlas and 15 rigid joints. [`review()`](art/marines/review.py) imports
 the exports into Blender for matching front, overhead and wireframe views.
 [BreachActorArt](cgame/BreachActors.m) loads the [six squad suits](docs/TACTICS-SOLDIER.md) and shares the motion library across the squad.
-The engine's [SkeletalCloneRig](../../sources/skeletal/Skeletal.m) binds each
+The engine's [SkeletalCloneRig](../../plugins/skeletal/Skeletal.m) binds each
 soldier's and insect's meshes to its own cloned joints. `BreachActor` chooses
 the marine pose and sends its clip ID and elapsed seconds to `SkeletalPlayer`
 for sampling and blending. [BreachPoseAdvance](cgame/BreachActors.h) holds

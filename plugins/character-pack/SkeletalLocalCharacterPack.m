@@ -1,6 +1,7 @@
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalCharacterMotion.h"
 #import "SkeletalCompactInfluence.h"
+#import "../locomotion/Locomotion.h"
 #import "../mesh/Mesh.h"
 #import <Metal/Metal.h>
 #import <TargetConditionals.h>
@@ -704,15 +705,8 @@ static float SupportHeight(NSData *support, const uint32_t *starts, const void *
     if (![_skin evaluate:pose positions:&positions normals:&normals]) return nil;
     // Use the same posed positions the renderer consumes, including during
     // transitions. Accessories and fingers cannot become ground anchors.
-    *supportY = 0;
-    if (_supportVertices) {
-        const uint16_t *indices = _supportVertices.bytes;
-        const float *xyz = positions.bytes;
-        float lowest = INFINITY;
-        for (NSUInteger i=0; i<_supportVertices.length/sizeof(uint16_t); ++i)
-            lowest = fminf(lowest, xyz[3*indices[i]+1]);
-        *supportY = lowest;
-    }
+    *supportY = LocomotionSoleHeight(positions.bytes,_supportVertices.bytes,
+                                     _supportVertices.length/sizeof(uint16_t));
     NSUInteger n = _skin.vertexCount;
     NSMutableArray *sources = [NSMutableArray arrayWithObjects:
         Stream(positions,SCNGeometrySourceSemanticVertex,n,3),
@@ -934,8 +928,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 }
 - (float)placementY {
     if (!_onFoot) return 0;
-    float support = _supportY < 0 ? _supportY : _supportY * _animation.groundContactWeight;
-    return (float)(-support * _scale);
+    return LocomotionSoleOffset(_supportY,_animation.groundContactWeight,_scale);
 }
 - (void)selectDirectPresentation { _directMode=YES; }
 - (BOOL)beginDirectPresentation {

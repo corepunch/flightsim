@@ -125,7 +125,7 @@ project-private art sources or generated outfit packages into a public repo.
 The normal 22-joint release package still uses the pinned independent USDZs.
 The actual ordinary character root and crew duty movement remain owned by
 `DWorld` and `DCrewDuty`. `DPeople` uses the common
-[character animation engine](../../../../sources/skeletal/CHARACTER_MOTION.md)
+[character animation engine](../../../../plugins/skeletal/CHARACTER_MOTION.md)
 for both ordinary USD playback and an explicit local exact-offset preview.
 In particular, its phase follows measured published movement, not desired
 speed, and a one-tick stop does not reset a walk. A real interior/spawn

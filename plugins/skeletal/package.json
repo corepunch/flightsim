@@ -1,0 +1,1 @@
+{"name": "skeletal", "depends": ["locomotion"], "library": true}

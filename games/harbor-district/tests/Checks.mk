@@ -6,12 +6,12 @@ root := build/HarborChecks
 build := $(root)
 tests := $(game)/tests
 rules := $(tests)/Checks.mk $(buildings)/Buildings.mk $(city)/City.mk
-native := plugins/vehicle/Vehicle.m plugins/locomotion/client/Locomotion.m $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m sources/shared/LocalPreviewStorage.m sources/skeletal/SkeletalCharacterMotion.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HAudioPolicy.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
+native := plugins/vehicle/Vehicle.m $(wildcard plugins/locomotion/client/*.m) $(wildcard plugins/sandbox/*.m) sources/shared/FileSystem.m sources/shared/LocalPreviewStorage.m plugins/skeletal/SkeletalCharacterMotion.m $(city_src) $(addprefix $(game)/cgame/,HTypes.m HAudioPolicy.m HData.m HMission.m HCheckpoint.m HCamera.m HInputControls.m HNavigationGuide.m HWorld.m HCityResponse.m HResponseRoster.m HServiceDock.m HDelivery.m HDeliveryRun.m \
     HMotion.m HAction.m HCharacterAnimation.m HPerson.m HPedestrians.m HPhysics.m HDamage.m HTraffic.m HTransit.m HTransition.m)
 objects = $(addprefix $(build)/,$(1:.m=.o))
 native_objects := $(call objects,$(native))
 checks := $(tests)/Checks.m $(tests)/Fixtures.m $(tests)/Playthrough.m $(wildcard $(tests)/*Tests.m)
-people := sources/skeletal/Skeletal.m sources/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
+people := plugins/skeletal/Skeletal.m plugins/skeletal/SkeletalSceneMotion.m plugins/character-pack/SkeletalLocalCharacterPack.m
 test_objects := $(call objects,$(checks) $(people) $(game)/cgame/HCharacterVisual.m)
 
 .DELETE_ON_ERROR:
@@ -234,7 +234,7 @@ $(build)/toolchain: FORCE
 
 $(build)/%.o: %.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) $(if $(filter plugins/city/native/CityPresentation.m,$<),-DLC_CITY_AUTHORING=1) -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(filter plugins/sky/render/HorizonTileSky.m,$<),-DHARBOR_NATIVE_REVIEW=1) $(if $(filter plugins/city/native/CityPresentation.m,$<),-DLC_CITY_AUTHORING=1) -Isources/audio -Iplugins/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion $(if $(startup_release),-O2 -g,$(if $(filter %/CityProfile.m,$<),-O2)) -MMD -MP -c $< -o $@
 -include $(native_objects:.o=.d) $(test_objects:.o=.d)
 
 $(eval $(call buildings_library,$(build),clang,-fobjc-arc $(if $(filter 1,$(empty_models)),-DHARBOR_EMPTY_MODELS=1) $(if $(startup_release),-O2 -g,-O1),$(build)/toolchain))
@@ -427,4 +427,4 @@ $(build)/audio-graph-review: $(build)/$(tests)/AudioGraphReview.o $(build)/Audio
 	@clang $(frameworks) $^ -o $@
 $(build)/AudioGraphReview-HAudio.o: $(game)/cgame/HAudio.m $(build)/toolchain $(rules)
 	@mkdir -p $(@D)
-	@clang -fobjc-arc -Wall -DHARBOR_AUDIO_REVIEW=1 -Isources/audio -Isources/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion -MMD -MP -c $< -o $@
+	@clang -fobjc-arc -Wall -DHARBOR_AUDIO_REVIEW=1 -Isources/audio -Iplugins/skeletal -Iplugins/character-pack -Isources/common -Isources/shared -Isources/world -Isources/render -Isources/collision -Isources/refresh -Iplugins/sandbox -Iplugins/locomotion -MMD -MP -c $< -o $@

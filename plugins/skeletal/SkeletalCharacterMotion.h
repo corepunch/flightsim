@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <simd/simd.h>
+#import "../locomotion/Locomotion.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -7,10 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
 // authored action), clock and physical coordinate anchor are chosen by the
 // game adapter; this layer never interprets a game role, vehicle or actor.
 typedef NS_ENUM(NSInteger,SkeletalMotionClock) {
-    SkeletalMotionClockTime,
-    SkeletalMotionClockDistance,
-    SkeletalMotionClockNormalized,
-    SkeletalMotionClockHold
+    SkeletalMotionClockTime = LocomotionClockTime,
+    SkeletalMotionClockDistance = LocomotionClockDistance,
+    SkeletalMotionClockNormalized = LocomotionClockNormalized,
+    SkeletalMotionClockHold = LocomotionClockHold
 };
 typedef struct {
     __unsafe_unretained NSString * _Nullable semantic;
@@ -71,20 +72,14 @@ typedef struct {
 - (nullable SkeletalOffsetClip *)clipWithSemantic:(NSString *)semantic record:(NSDictionary *)record;
 @end
 
-// All ordinary locomotion handoffs use one physical settling/blend window.
-// A one-tick route pause must not restart an authored gait cycle.
 FOUNDATION_EXPORT const double SkeletalMotionTransitionSeconds;
 
 // Common playback timing; both USD and exact-offset skins use this same
 // state machine. A stride is one left/right gait cycle.
-typedef struct {
-    double duration;
-    double distanceMetresPerStride;
-    double stancePhase;
-    NSUInteger stridesPerClip;
-    BOOL looping;
-} SkeletalMotionTiming;
+typedef LocomotionStrideTiming SkeletalMotionTiming;
 
+// Objective-C view of LocomotionStride. It adds only the clip name that a
+// held request has to repeat.
 @interface SkeletalMotionTimeline : NSObject
 @property(nonatomic,readonly) double sourcePhase;
 @property(nonatomic,readonly) double stridePhase;

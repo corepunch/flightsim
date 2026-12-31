@@ -40,9 +40,10 @@ grid: $(out)/GridTests
 	@$<
 $(out)/GridTests: plugins/grid/tests/GridTests.c plugins/grid/game/Grid.m plugins/grid/Grid.h
 
-locomotion: $(out)/LocomotionTests
-	@$<
-$(out)/LocomotionTests: plugins/locomotion/tests/LocomotionTests.c plugins/locomotion/client/Locomotion.m plugins/locomotion/Locomotion.h
+locomotion_tests := $(addprefix $(out)/,LocomotionTests StrideTests SolePlacementTests)
+locomotion: $(locomotion_tests)
+	@$(foreach test,$^,$(test) &&) true
+$(locomotion_tests): $(out)/%: plugins/locomotion/tests/%.c $(wildcard plugins/locomotion/client/*.m) plugins/locomotion/Locomotion.h
 
 sandbox: $(out)/SandboxTests
 	@$<
@@ -50,7 +51,7 @@ $(out)/SandboxTests: plugins/sandbox/tests/SandboxTests.m $(wildcard plugins/san
 	@mkdir -p $(@D)
 	@clang -fobjc-arc -Wall -Wextra -Iplugins/sandbox -Iplugins/locomotion -Isources/world $(filter %.m,$^) -framework Foundation -framework SceneKit -o $@
 
-$(out)/GridTests $(out)/LocomotionTests:
+$(out)/GridTests $(locomotion_tests):
 	@mkdir -p $(@D)
 	@clang -x c -std=c17 -Wall -Wextra -Werror $(filter %.c %.m,$^) -o $@
 
