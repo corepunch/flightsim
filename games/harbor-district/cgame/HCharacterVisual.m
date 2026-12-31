@@ -3,8 +3,7 @@
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
 
-NSURL *HCharacterPackURL(void) {
-    NSString *directory = HCharacterRoster.shared.directory;
+static NSURL *LocalPack(NSString *directory) {
     if (!directory) return nil;
 #if TARGET_OS_OSX
     // Both the app and headless checks run below the checkout's build directory.
@@ -19,7 +18,20 @@ NSURL *HCharacterPackURL(void) {
                                                          inDomains:NSUserDomainMask].firstObject;
     NSURL *packs = [support URLByAppendingPathComponent:@"CorePunch/LocalCharacterPacks" isDirectory:YES];
 #endif
-    return [[packs URLByAppendingPathComponent:directory isDirectory:YES] URLByAppendingPathComponent:@"manifest.json"];
+    return [packs URLByAppendingPathComponent:directory isDirectory:YES];
+}
+
+NSURL *HCharacterPackURL(void) {
+    return [LocalPack(HCharacterRoster.shared.directory) URLByAppendingPathComponent:@"manifest.json"];
+}
+
+static SkeletalGroundClips *InstalledGroundClips(void) {
+    NSDictionary *pin = HGroundMotionPin();
+    NSURL *url = [LocalPack(pin[@"directory"]) URLByAppendingPathComponent:pin[@"file"]];
+    if (!url || ![url checkResourceIsReachableAndReturnError:NULL]) return nil;
+    SkeletalGroundClips *clips = [[SkeletalGroundClips alloc] initWithURL:url SHA256:pin[@"SHA256"]];
+    if (!clips) NSLog(@"Harbor ignored the ground takes at %@: they do not match the pinned file.", url.path);
+    return clips;
 }
 
 void HCharacterPresentAction(id<HCharacterVisual> visual, SCNNode *root, HCharacterAction action,
@@ -158,17 +170,20 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 // One stable game-facing visual regardless of the character's skin encoding.
 // Harbor owns only the semantic action, anchor, height and facing convention.
 @interface HCastCharacter : NSObject <HCharacterVisual>
-- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character motion:(HPatrolMotion *)motion;
+- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character motion:(id<SkeletalLocalGroundMotion>)motion;
 @end
 @implementation HCastCharacter {
     SkeletalLocalCharacter *_character;
     HPatrolMotion *_motion;
+    SkeletalGroundClipMotion *_takes;
+    float _groundHeight;
 }
-- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character motion:(HPatrolMotion *)motion {
+- (instancetype)initWithCharacter:(SkeletalLocalCharacter *)character motion:(id<SkeletalLocalGroundMotion>)motion {
     if (!character) return nil;
     if ((self=[super init])) {
         _character=character;
-        _motion=motion;
+        if ([motion isKindOfClass:HPatrolMotion.class]) _motion=(HPatrolMotion *)motion;
+        else _takes=(SkeletalGroundClipMotion *)motion;
         if (character.node) [self configureNode];
     }
     return self;
@@ -192,10 +207,20 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 - (BOOL)playAction:(HCharacterAction)action identity:(NSString *)identity player:(BOOL)player deltaTime:(float)dt {
     _motion.position = action.position;
     _motion.yaw = action.yaw;
+    // Match the +Z to Harbor -Z rotation of both renderers.
+    _takes.position = (simd_float3){action.position.x,_groundHeight,action.position.y};
+    _takes.yaw = (float)M_PI-action.yaw;
+    _takes.turn = -action.turn;
+    _takes.speed = action.speed;
     return [_character applyRequest:HCharacterRequest(action) deltaTime:dt];
 }
 - (NSDictionary *)animationReceipt {
     NSDictionary *receipt = _character.animationReceipt;
+    if (_takes && [receipt[@"procedural"] boolValue]) {
+        NSMutableDictionary *result = receipt.mutableCopy;
+        result[@"plantedMask"] = @(_takes.plantedMask);
+        return result;
+    }
     if (!_motion || ![receipt[@"procedural"] boolValue]) return receipt;
     NSMutableDictionary *result = receipt.mutableCopy;
     LocomotionBipedPose pose = _motion.pose;
@@ -213,13 +238,23 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 }
 - (void)setGroundHeight:(float)y query:(LocomotionSupportQuery)query context:(void *)context {
     [_motion setGroundHeight:y query:query context:context];
+    _groundHeight = y;
+    _takes.supportQuery = query;
+    _takes.supportContext = context;
 }
 - (double)verticalMotionDuration:(NSString *)semantic { return [_character verticalMotionDuration:semantic]; }
 @end
 
 @implementation HCharacterVisualLibrary {
     SkeletalLocalPack *_pack;
+    SkeletalGroundClips *_groundClips;
     NSString *_patrol;
+}
+- (BOOL)groundClipsInstalled { return _groundClips != nil; }
+- (id<SkeletalLocalGroundMotion>)motionForRole:(NSString *)role {
+    if (![role hasPrefix:@"patrol-"]) return nil;
+    if (_groundClips && _groundClipsEnabled) return [[SkeletalGroundClipMotion alloc] initWithClips:_groundClips];
+    return [HPatrolMotion new];
 }
 - (BOOL)prepareForCommandQueue:(id<MTLCommandQueue>)queue {
     return !_pack || [_pack prepareForCommandQueue:queue];
@@ -248,6 +283,8 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
         }
     }
     _patrol = [@"patrol-" stringByAppendingString:roster.patrolFamily];
+    _groundClips = InstalledGroundClips();
+    _groundClipsEnabled = YES;
     return self;
 }
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
@@ -257,7 +294,7 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 - (id<HCharacterVisual>)characterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
     NSString *role = [appearance isEqual:@"player"] ? _patrol : appearance;
-    HPatrolMotion *motion = [role hasPrefix:@"patrol-"] ? [HPatrolMotion new] : nil;
+    id<SkeletalLocalGroundMotion> motion = [self motionForRole:role];
     SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:presented groundMotion:motion];
     if (!actor) return nil;
     if ([role isEqual:_patrol]) {
@@ -270,7 +307,7 @@ static int16_t Joint(SkeletalOffsetRig *rig, NSString *name) {
 - (id<HCharacterVisual>)directCharacterWithIdentity:(NSString *)identity appearance:(NSString *)appearance
                                         clothVariant:(NSUInteger)clothVariant presented:(BOOL)presented {
     NSString *role = [appearance isEqual:@"player"] ? _patrol : appearance;
-    HPatrolMotion *motion = [role hasPrefix:@"patrol-"] ? [HPatrolMotion new] : nil;
+    id<SkeletalLocalGroundMotion> motion = [self motionForRole:role];
     SkeletalLocalCharacter *actor = [_pack characterForAppearance:role variant:clothVariant identity:identity presented:NO groundMotion:motion];
     if (!actor) return nil;
     [actor selectDirectPresentation];

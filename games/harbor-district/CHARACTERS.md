@@ -39,6 +39,8 @@ The seven male civilian roles keep their original first model for actors that us
 
 Each family has its own original Mixamo keys, including Unarmed Jump and Unarmed Jump Running. At 30 Hz, 71 and 43 keys span 70 and 42 intervals respectively. The simulation reads these clocks from `jumps`. The player validates the durations against the selected rig. The jump clip supplies vertical travel.
 
+With the private ground takes installed at the path pinned in [ground-motion.json](data/characters/ground-motion.json), patrol characters idle, walk, run, stop and pivot from [authored takes with planted shoes](../../plugins/locomotion/README.md#clip-driven-ground-movement). `tests/check.sh footwork` measures the shoes. The takes are local only and never ship. A build without them behaves as follows.
+
 The patrol officer uses [procedural locomotion](../../plugins/locomotion/FOOT_PLANTING.md) for idle, walking, stopping and turning, indoors and outdoors. Both families retain their bind rigs. The pack still contains the listed idle and walk tracks for shared use. Patrol playback starts directly from a generated stance and reports actual landing events. The physical root supplies floor height, with no second whole-body shoe correction during procedural stance.
 
 For civilians and authored running, distance travelled advances cycles with their recorded contact phases. Identity chooses a repeatable starting phase. Actors outside the view continue to advance their animation clocks while their meshes can be released. Shoe support vertices determine terrain placement. The renderer uses authored dimensions and poses.

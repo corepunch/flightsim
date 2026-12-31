@@ -49,6 +49,10 @@ NSURL * _Nullable HCharacterPackURL(void);
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 - (nullable instancetype)initWithError:(NSError **)error;
+// Patrol characters move with the private ground takes when they are installed.
+// Clear it to compare against the procedural gait, which needs no takes.
+@property(nonatomic) BOOL groundClipsEnabled;
+@property(nonatomic,readonly) BOOL groundClipsInstalled;
 - (nullable id<HCharacterVisual>)characterWithIdentity:(NSString *)identity
                                     appearance:(NSString *)appearance clothVariant:(NSUInteger)clothVariant;
 @end

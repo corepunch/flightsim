@@ -142,7 +142,7 @@ static const SandboxHull IndoorHull={{-.38f,0,-.38f},{.38f,1.77f,.38f},.25f};
     if (isfinite(delta.x)) _lookYaw=HShortAngle(_lookYaw+delta.x);
     if (isfinite(delta.y)) _pitch=HClamp(_pitch+delta.y,-.75f,.32f);
     simd_float2 forward=HForward(_lookYaw),right={-forward.y,forward.x},move=forward*input.move.y+right*input.move.x;
-    float yaw=_pose.yaw;HPlayerWalkIntent(move,6.5f,dt,&yaw,&_walkSpeed);_pose.yaw=yaw; // same continuous Harbor turn/acceleration
+    float yaw=_pose.yaw;_pose.turnIntent=HPlayerWalkIntent(move,6.5f,dt,&yaw,&_walkSpeed);_pose.yaw=yaw; // same continuous Harbor turn/acceleration
     simd_float3 start=_position;simd_float2 f=HForward(_pose.yaw);
     _position=SandboxSlideMove(_asset.collision,start,start+(simd_float3){f.x,0,f.y}*_walkSpeed*dt,IndoorHull);
     _position=SandboxStickToFloor(_asset.collision,_position,IndoorHull,.25f,.5f);
