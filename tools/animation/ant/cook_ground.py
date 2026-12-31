@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from preview import NBA_PLAY, nba_stream
+from preview import NBA_GROUND, nba_stream
 
 MAX_BYTES = 64 * 1024 * 1024
 
@@ -19,7 +19,7 @@ def cook(source, target):
     try:
         with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".ground-motion-", delete=False) as out:
             temp = Path(out.name)
-            for block in nba_stream(source, NBA_PLAY, foot_ik=True):
+            for block in nba_stream(source, NBA_GROUND, foot_ik=True, facing_channel=True):
                 size += len(block)
                 if size > MAX_BYTES:
                     raise ValueError("ground-motion bank exceeds 64 MiB")

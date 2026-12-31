@@ -899,6 +899,37 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
 }
 @end
 
+static void EnumerateSupport(SkeletalLocalProfile *profile, NSUInteger joint, SkeletalSupportVisit visit) {
+    NSData *indices=profile.supportVertices;
+    const uint16_t *vertices=indices.bytes;
+    SkeletalOffsetSkin *skin=profile.skin;
+    const uint32_t *starts=skin.starts.bytes;
+    const FSSkinInfluence16 *small=skin.ranges ? skin.records.bytes : NULL;
+    const FSSkinInfluence32 *full=small ? NULL : skin.records.bytes;
+    for (NSUInteger k=0; k<indices.length/sizeof(uint16_t); ++k) {
+        uint16_t i=vertices[k];
+        float weight=0;
+        for (uint32_t j=starts[i]; j<starts[i+1]; ++j) {
+            if ((small ? small[j].bone : full[j].bone)==joint)
+                weight+=small ? small[j].weight : full[j].weight;
+        }
+        visit(i,weight);
+    }
+}
+
+// Give a motion the undeformed shoes, before it has posed anything.
+static BOOL BindMotion(SkeletalLocalProfile *profile, id<SkeletalLocalGroundMotion> motion) {
+    SkeletalOffsetRig *rig=profile.rig.rig;
+    if (!isfinite(profile.bindSupport.floorY) ||
+        ![motion bindRig:rig basis:profile.basis support:profile.bindSupport]) return NO;
+    if (![motion respondsToSelector:@selector(bindSkin:support:)]) return YES;
+    NSData *positions, *normals;
+    if (![profile.skin evaluate:rig.bindWorld positions:&positions normals:&normals]) return NO;
+    return [motion bindSkin:positions support:^(NSUInteger joint, SkeletalSupportVisit visit) {
+        EnumerateSupport(profile,joint,visit);
+    }];
+}
+
 @implementation SkeletalLocalCharacter {
     SkeletalLocalProfile *_profile;
     SkeletalOffsetPlayback *_animation;
@@ -916,22 +947,8 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
     NSMutableSet<NSString *> *_missingActions;
 }
 @synthesize node = _node;
-- (void)enumerateSupportForJoint:(NSUInteger)joint usingBlock:(void (^)(uint16_t, float))visit {
-    NSData *indices=_profile.supportVertices;
-    const uint16_t *vertices=indices.bytes;
-    SkeletalOffsetSkin *skin=_profile.skin;
-    const uint32_t *starts=skin.starts.bytes;
-    const FSSkinInfluence16 *small=skin.ranges ? skin.records.bytes : NULL;
-    const FSSkinInfluence32 *full=small ? NULL : skin.records.bytes;
-    for (NSUInteger k=0; k<indices.length/sizeof(uint16_t); ++k) {
-        uint16_t i=vertices[k];
-        float weight=0;
-        for (uint32_t j=starts[i]; j<starts[i+1]; ++j) {
-            if ((small ? small[j].bone : full[j].bone)==joint)
-                weight+=small ? small[j].weight : full[j].weight;
-        }
-        visit(i,weight);
-    }
+- (void)enumerateSupportForJoint:(NSUInteger)joint usingBlock:(SkeletalSupportVisit)visit {
+    EnumerateSupport(_profile,joint,visit);
 }
 - (double)height { return _profile.height * _scale; }
 - (instancetype)initWithProfile:(SkeletalLocalProfile *)profile clips:(NSDictionary *)clips
@@ -939,8 +956,7 @@ static BOOL OrdinaryClips(NSDictionary *clips) {
                     groundMotion:(id<SkeletalLocalGroundMotion>)motion {
     if (!profile || !clips || !isfinite(height) || height<1.4 || height>2.2) return nil;
     double scale = height/profile.height;
-    if (motion && (!isfinite(profile.bindSupport.floorY) ||
-        ![motion bindRig:profile.rig.rig basis:profile.basis support:profile.bindSupport])) return nil;
+    if (motion && !BindMotion(profile,motion)) return nil;
     SkeletalOffsetPlayback *animation = [[SkeletalOffsetPlayback alloc] initWithRig:profile.rig.rig
         clips:clips identity:identity scale:scale groundMotion:motion];
     if (!animation) return nil;

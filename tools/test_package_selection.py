@@ -35,7 +35,7 @@ SUBSYSTEMS = {
 }
 SOURCES = {
     "event-actions": {"game/ActionBindings"},
-    "character-pack": {"SkeletalLocalCharacterPack"},
+    "character-pack": {"SkeletalLocalCharacterPack", "SkeletalGroundClipMotion"},
     "capture": {"Capture"},
     "procedural": {"Noise", "ProceduralTextures"},
     "locomotion": {"client/Locomotion", "client/Stride", "client/SolePlacement"},
