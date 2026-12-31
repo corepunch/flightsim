@@ -2,18 +2,10 @@
 #import <SceneKit/SceneKit.h>
 #import <Metal/Metal.h>
 #import <simd/simd.h>
-#include "CityWeather.h"
-#import "../native/CityNative.h"
+#import "../native/CityLighting.h"
+#import "../native/CityPresentation.h"
+#import "../metal/CityMotion.h"
 
-#if TARGET_OS_OSX
-#import <AppKit/AppKit.h>
-typedef NSColor LCPaint;
-#else
-#import <UIKit/UIKit.h>
-typedef UIColor LCPaint;
-#endif
-
-LCPaint *LCCityPaint(uint32_t rgb, CGFloat alpha);
 SCNMaterial *LCCityMaterial(uint32_t rgb, BOOL flat);
 CGImageRef LCCityImageAtURL(NSURL *url, NSUInteger tilePixels) CF_RETURNS_RETAINED;
 id LCCityImage(NSArray<NSURL *> *roots, NSString *path, NSUInteger tilePixels);
@@ -127,18 +119,6 @@ BOOL LCMetalCookSignalBank(SCNNode *node, uint32_t *junction, int8_t *stage);
 - (void)updateNight:(float)street reflection:(float)reflection windows:(float)windows;
 @end
 
-// MARK: - Time of day
-typedef struct { simd_float3 scale,horizonLift; } LCSkyGrade;
-typedef struct {
-    float hour,ambient,sun,fill,street,reflection,windows;
-    simd_float3 ambientColor,sunColor,fillColor;
-    LCSkyGrade sky;
-    float fogStart,fogEnd,fogExponent,sunPitch,sunYaw,fillYaw;
-} LCDayState;
-LCDayState LCCityDayState(float hour);
-LCDayState LCCityWeatherDayState(LCDayState day,LCWeatherState weather);
-simd_float3 LCGradeSkyColor(LCSkyGrade grade,simd_float3 rgb,float horizonWeight);
-
 @class LCFixture;
 NSString *LCStreetLampModel(LCFixture *fixture);
 @interface LCStreetLighting : NSObject
@@ -232,22 +212,6 @@ void LCRailBuildSurvey(LCRailAssembly *assembly,NSDictionary *survey,NSArray<LCR
 - (instancetype)initWithPresentation:(id<HCityPresentation>)presentation city:(LCCityMap *)city;
 - (BOOL)recordNode:(SCNNode *)node item:(uint32_t)index;
 - (BOOL)writeToDirectory:(NSString *)directory;
-@end
-
-// MARK: - City daylight
-// Lighting and weather are shared by the live renderer and the offline cooker.
-@interface LCCityLighting : NSObject {
-    SCNScene *_scene;
-    SCNNode *_ambient,*_sun,*_fill;
-    simd_float3 _horizonRGB,_overcastHorizonRGB;
-    LCDayState _day;
-    LCWeatherState _weather;
-}
-- (instancetype)initWithCity:(LCCityMap *)city scene:(SCNScene *)scene parent:(SCNNode *)parent
-                    skyTile:(NSURL * __autoreleasing *)skyTile;
-- (BOOL)updateClock:(float)time initial:(BOOL)initial;
-@property(nonatomic,readonly) float nightLighting,viewDistance,shadowOpacity;
-@property(nonatomic,readonly) simd_float3 shadowDirection;
 @end
 
 // MARK: - Offline city authoring

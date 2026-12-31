@@ -1,4 +1,5 @@
-#import "City.h"
+#import "CityGround.h"
+#import "../native/CityNative.h"
 #include "../../../sources/shared/WordIndex.h"
 
 typedef struct { simd_float2 a,b; } FootwayEdge;

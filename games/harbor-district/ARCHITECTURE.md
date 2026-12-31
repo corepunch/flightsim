@@ -25,7 +25,7 @@ flight server, loopback connection, snapshots or client prediction.
 4. The session creates [HWorld](cgame/HWorld.m), [HRenderer](cgame/HRenderer.m)
    and the [HUD controller](cgame/HPolygonHUD.m). The City plugin exposes the survey through
    [HCity](../../plugins/city/native/CityNative.h) and scene updates through
-   [HCityPresentation](../../plugins/city/native/CityNative.h).
+   [HCityPresentation](../../plugins/city/native/CityPresentation.h).
    If the city or mission data fails to load, HMode shows a localized
    error and leaves play controls disabled. On macOS an optional validated
    [quest pack](QUESTS.md) can prepend missions before the first tick.

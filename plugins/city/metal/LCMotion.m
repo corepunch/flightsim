@@ -1,4 +1,4 @@
-#import "../native/CityNative.h"
+#import "CityMotion.h"
 #import "../src/City.h"
 
 typedef struct {

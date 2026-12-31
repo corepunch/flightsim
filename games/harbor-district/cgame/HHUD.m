@@ -1,6 +1,7 @@
 #import "Harbor.h"
 #import "Common.h"
 #import "../../../sources/input/Input.h"
+#import "../../../plugins/city/native/CityPresentation.h"
 
 #if TARGET_OS_OSX
 #define HarborFont NSFont

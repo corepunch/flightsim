@@ -102,6 +102,11 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTL
     }
 }
 
+static id<HCityPresentation> CreateAuthoring(id<HCity> map,SCNScene *scene,SCNNode *parent,
+                                             WorldScene *worldScene,NSArray *gates) {
+    return [[LCCityAuthoring alloc] initWithCity:(LCCityMap *)map parent:parent scene:scene worldScene:worldScene gates:gates];
+}
+
 @implementation LCCityAuthoring {
     LCCityScenery *_scenery;
     LCElevatedRail *_rail;
@@ -109,6 +114,7 @@ static LCCityPresentationResources *PresentationResources(LCCityMap *city,id<MTL
     HorizonTileSky *_tileSky;
     LCStreetLighting *_streetLighting;
 }
++ (void)load { HCityPresentationSetSceneFactory(CreateAuthoring); }
 - (instancetype)initWithCity:(LCCityMap *)city parent:(SCNNode *)parent scene:(SCNScene *)scene
                   worldScene:(WorldScene *)worldScene gates:(NSArray<id<HCityGate>> *)gates {
     NSURL *tile=nil;

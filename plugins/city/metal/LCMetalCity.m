@@ -1,5 +1,7 @@
 #import "CityMetal.h"
 #import "../src/City.h"
+#import "../native/CityPresentation.h"
+#import "CityMotion.h"
 #include <stdatomic.h>
 #include <fcntl.h>
 #include <sys/stat.h>

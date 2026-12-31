@@ -1,4 +1,5 @@
-#import "CityRender.h"
+#import "../native/CityLighting.h"
+#import "../native/CityPresentation.h"
 
 float HCityConfigureView(NSDictionary *presentation) {
     static float metres;

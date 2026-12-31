@@ -1,4 +1,4 @@
-#import "../native/CityNative.h"
+#import "CityMotion.h"
 
 static simd_float2 TrackSample(const simd_float2 *points,const float *stations,NSUInteger count,float station) {
     NSUInteger a = 0,b = count-1;

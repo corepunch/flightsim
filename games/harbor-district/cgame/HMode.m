@@ -3,6 +3,7 @@
 #import "Shared.h"
 #import "Render.h"
 #import "Common.h"
+#import "../../../plugins/city/native/CityPresentation.h"
 
 #if TARGET_OS_OSX
 @interface HPolygonProblem : NSObject <FXPolygonHUD,ScreenInput>

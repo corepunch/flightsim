@@ -1,5 +1,6 @@
 #import "Harbor.h"
 #import "Common.h"
+#import "../../../plugins/city/native/CityPresentation.h"
 #if TARGET_OS_OSX
 
 typedef struct { uint32_t color, first, count; } HChartLayer;

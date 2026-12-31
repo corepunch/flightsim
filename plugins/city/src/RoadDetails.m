@@ -1,4 +1,5 @@
-#import "City.h"
+#import "CityGround.h"
+#import "../native/CityNative.h"
 
 void LCCityMember(LCMeshBatch *batch, simd_float3 a, simd_float3 b, float half, int slot, BOOL capped) {
     simd_float3 up = {0,1,0};

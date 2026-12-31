@@ -1,4 +1,4 @@
-#import "City.h"
+#import "CityRoutes.h"
 
 @interface LCWalkSignal : NSObject <HSignal>
 @property(nonatomic) LCSignalCycle cycle;

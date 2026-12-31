@@ -1,8 +1,9 @@
-#import "CityNative.h"
+#import "CityPresentation.h"
+#import "CityLighting.h"
 #import "../metal/CityMetal.h"
 #import "../../mesh/Mesh.h"
 #import "../src/City.h"
-#import "../render/CityRender.h"
+#import "../../../sources/world/World.h"
 #import "../../sky/render/SkyRender.h"
 
 static NSURL *CitySkyTile(HorizonSkyColors *colors) {
@@ -324,14 +325,13 @@ BOOL HCityDrawChart(NSData *data, simd_float2 span, CGRect window, void (^draw)(
     return end > 1;
 }
 
+static HCityPresentationFactory SceneFactory;
+void HCityPresentationSetSceneFactory(HCityPresentationFactory factory) { SceneFactory = factory; }
+
 id<HCityPresentation> HCityPresentationCreate(id<HCity> map,SCNScene *scene,SCNNode *parent,
                                              WorldScene *worldScene,NSArray *gates) {
+    if (!worldScene.supportsWorldPass && SceneFactory) return SceneFactory(map,scene,parent,worldScene,gates);
     LCCityMap *city = (LCCityMap *)map;
-#if LC_CITY_AUTHORING
-    // Linked only by scene inspectors. The game has no scene-graph city.
-    if (!worldScene.supportsWorldPass)
-        return [[LCCityAuthoring alloc] initWithCity:city parent:parent scene:scene worldScene:worldScene gates:gates];
-#endif
     return [[LCNativePresentation alloc] initWithCity:city scene:scene
                                               parent:parent worldScene:worldScene gates:gates];
 }

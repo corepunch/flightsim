@@ -4,6 +4,7 @@
 #import "SkeletalLocalCharacterPack.h"
 #import "SkeletalSceneMotion.h"
 #import "../../../plugins/city/metal/CityMetal.h"
+#import "../../../plugins/city/native/CityPresentation.h"
 #import "World.h"
 #import "../../../sources/render/presentation/Presentation.h"
 #import "../../../plugins/vehicle/Vehicle.h"

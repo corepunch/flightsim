@@ -4,6 +4,25 @@ Add `"city"` to a game's `packages`. [City.mk](City.mk) supplies the
 Objective-C survey and rendering code. [Buildings](../buildings)
 supplies the building meshes and textures. Both plugins link without startup hooks.
 
+## Headers
+
+Read only the header for the part you are changing. Dependencies run down the table.
+
+| Part | Header | Contents |
+|---|---|---|
+| Survey | [CityNative.h](native/CityNative.h) | Public queries, guidance, day clock and traffic conflicts |
+| | [CityData.h](src/CityData.h) | Binary and JSON record readers |
+| | [CityRoutes.h](src/CityRoutes.h) | Signals, routes, navigation and traffic rules |
+| | [CityGround.h](src/CityGround.h) | Terrain, horizons, road details, bridges, tunnels and station access |
+| | [City.h](src/City.h) | `LCCityMap`, which joins routes and ground |
+| Live | [CityPresentation.h](native/CityPresentation.h) | Presentation, chart and view distance |
+| | [CityLighting.h](native/CityLighting.h) | Paint, time of day, weather and shared lighting |
+| | [CityMotion.h](metal/CityMotion.h) | Rail and garage motion |
+| | [CityMetal.h](metal/CityMetal.h) | Metal passes, materials and actors |
+| Authoring | [CityRender.h](render/CityRender.h) | SceneKit scenery for the cooker and reviews |
+
+Survey code never includes a live or authoring header. Live code includes nothing from `render/` except [CityWeather.h](render/CityWeather.h). Authoring registers its factory with `HCityPresentationSetSceneFactory`, so the live code does not name it.
+
 ## Runtime
 
 1. Open a survey with [HCityOpen](native/CityNative.h). Pass the compiled

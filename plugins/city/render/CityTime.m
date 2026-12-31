@@ -1,4 +1,5 @@
-#import "CityRender.h"
+#import "../native/CityLighting.h"
+#import "../native/CityNative.h"
 
 typedef struct {
     float hour,ambient,sun,fill,street,reflection,windows;

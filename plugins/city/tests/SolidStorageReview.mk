@@ -1,7 +1,7 @@
 # CPU-only shared survey collision record contract.
 out ?= build/CitySolidStorageReview
 sources := plugins/city/src/CitySolid.m plugins/city/tests/SolidStorageReview.m
-headers := plugins/city/src/CitySolid.h plugins/city/src/City.h plugins/city/native/CityNative.h plugins/buildings/src/LCBuilding.h
+headers := $(wildcard plugins/city/src/*.h) plugins/city/native/CityNative.h plugins/buildings/src/LCBuilding.h
 .PHONY: check
 check: $(out)
 	@$<
