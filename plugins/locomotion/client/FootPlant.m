@@ -154,12 +154,11 @@ static simd_quatf FlatFrame(simd_quatf foot, simd_float3 normal) {
     return simd_quaternion((simd_float3x3){{simd_cross(normal,forward),normal,forward}});
 }
 
-static void UpdateLock(LocomotionPlantLock *lock, simd_float3 point, simd_float3 offset,
-                       float height, float speed, float release) {
+static void UpdateLock(LocomotionPlantLock *lock, simd_float3 place, float height, float speed, float release) {
     // Enter only on a slow, low sample. Let the contact roll out before
     // discarding the anchor, with different thresholds to avoid chatter.
     bool active=height<=(lock->active ? 1.50f : 1.f) && speed<=(lock->active ? release : .28f);
-    if (active && !lock->active) lock->anchor=point+offset;
+    if (active && !lock->active) lock->anchor=place;
     lock->active=active;
     lock->weight=active ? (1-Smooth(.85f,1.50f,height))*(1-Smooth(release-.21f,release,speed)) : 0;
 }
@@ -217,9 +216,24 @@ static PlantTarget Target(LocomotionPlantFoot *state, const LocomotionPlantLeg *
     simd_float3 rear=Contact(leg->probes[leg->heel],leg->toe,*q);
     simd_float3 front=Contact(leg->probes[leg->ball],leg->toe,*q);
     simd_quatf prior=simd_quaternion(state->turn,n);
-    UpdateLock(heel,ankle+simd_act(prior,rear),state->offset,ah,av,.36f);
+    simd_float3 place[2]={ankle+simd_act(prior,rear)+state->offset,ankle+simd_act(prior,front)+state->offset};
+    // In a turn, a shoe already down stays where it touched, not where the take is now.
+    const float pivot=fminf(1,4*input->pivot); // Hold until the turn has faded out.
+    const bool down=pivot>0 && input->step.seconds>0 && state->placed && state->lift<.004f*length;
+    // A step that has reached the ground is over, even just short of its goal.
+    if (down && state->stepping && state->step>.7f) state->stepping=false;
+    if (down) for (int i=0; i<2; ++i)
+        if (Gap(state->touch[i],support)<.008f*length) place[i]=state->touch[i];
+    // In a turn on the spot, takes swivel a nearly flat shoe. Hold it until it lifts.
+    UpdateLock(heel,place[0],ah,av,.36f+.44f*pivot);
     // The toe joint speeds up while the shoe is still rolling over its tip.
-    UpdateLock(ball,ankle+simd_act(prior,front),state->offset,th,tv,.80f);
+    UpdateLock(ball,place[1],th,tv,.80f+1.2f*pivot);
+    if (pivot>0 && input->step.seconds>0) {
+        // The second contact joins the first without moving it.
+        simd_float3 span=simd_act(prior,front-rear);
+        if (!hadHeel && heel->active && hadToe && ball->active) heel->anchor=ball->anchor-span;
+        if (!hadToe && ball->active && hadHeel && heel->active) ball->anchor=heel->anchor+span;
+    }
     if (input->step.seconds>0) {
         // Let go of a foothold the body has left behind, before it drags the
         // hips down, and take no other until the shoe is back under its stance.
@@ -240,7 +254,7 @@ static PlantTarget Target(LocomotionPlantFoot *state, const LocomotionPlantLeg *
         state->stepping=s<1;
     }
     float h=heel->weight, t=ball->weight;
-    float turn=step ? state->stepTurn*left : state->turn*expf(-16*input->dt);
+    float turn=step ? state->stepTurn*left : state->turn*expf(-16*(down ? state->air : 1)*input->dt);
     if (h*t>0) {
         simd_float3 from=Planar(front-rear,n);
         simd_float3 to=Planar(ball->anchor-heel->anchor,n);
@@ -279,7 +293,8 @@ static PlantTarget Target(LocomotionPlantFoot *state, const LocomotionPlantLeg *
         float travel=simd_length(moved);
         float pace=fmaxf(state->pace,fmaxf(signals[0].speed,signals[1].speed));
         float allowed=length*input->dt*(.18f+1.6f*pace);
-        if (travel>allowed) offset-=moved*((1-weight)*(1-allowed/travel));
+        if (down) allowed*=1-pivot*(1-Smooth(1.2f,2.f,fminf(ah,th)));
+        if (travel>allowed) offset-=moved*((down ? 1 : 1-weight)*(1-allowed/travel));
     }
     state->pace=fmaxf(signals[0].speed,signals[1].speed);
     state->offset=offset;
@@ -373,6 +388,8 @@ static void Remember(LocomotionPlantFoot *state, const LocomotionPlantLeg *leg,
         }
     }
     state->last=ankle;
+    state->touch[0]=ankle+Contact(leg->probes[leg->heel],leg->toe,q);
+    state->touch[1]=ankle+Contact(leg->probes[leg->ball],leg->toe,q);
     state->lift=fmaxf(0,ankle.y-p->target.y);
     state->placed=true;
     bool clipped=simd_distance_squared(ankle.xz,p->target.xz)>1.e-10f;
@@ -390,7 +407,7 @@ static bool Unit(simd_quatf q) {
 bool LocomotionPlantApply(LocomotionPlantState *state, const LocomotionPlantLeg legs[2],
                           const LocomotionPlantInput *input, LocomotionPlantPose *pose) {
     if (!state || !legs || !input || !pose || !(input->dt>=0) || !isfinite(input->dt) ||
-        !Finite(pose->hips) || !isfinite(input->floorY)) return false;
+        !Finite(pose->hips) || !isfinite(input->floorY) || !(input->pivot>=0 && input->pivot<=1)) return false;
     if (!input->grounded) {
         *state=(LocomotionPlantState){0};
         return true;

@@ -786,7 +786,11 @@ static void CheckGround(int rate) {
             const float now=in.yaw+s.lag;
             assert(fabsf(now-body)<4.5f*dt && (now-body)*side>-1.e-3f);
             body=now;
-            if (s.pivoting) { pivoted=true; assert(set.turn[s.pivot]*side>0); }
+            if (s.pivoting) {
+                pivoted=true;
+                assert(set.turn[s.pivot]*side>0);
+                set.support[s.pivot]=side>0;
+            } else if (pivoted && s.phase!=0) assert(s.phase==(side>0 ? .58f : .08f));
         }
         assert(pivoted && !s.pivoting && fabsf(s.lag)<1.e-3f && s.pivotWeight==0);
         LocomotionGroundPose pose;
@@ -830,6 +834,36 @@ static void CheckCorrectiveSteps(int rate) {
     }
 }
 
+// A take that swivels a nearly flat shoe must not drag it during a turn.
+static void CheckPivotHold(int rate) {
+    const simd_float3 knee={0,-.48f,0}, ankle={0,-.43f,0}, toe={0,-.03f,.13f};
+    const simd_float4 sole[]={{-.04f,-.05f,-.06f,0},{.04f,-.05f,-.06f,0},{-.04f,-.05f,.17f,1},{.04f,-.05f,.17f,1}};
+    const simd_quatf q=simd_quaternion(0.f,0.f,0.f,1.f);
+    LocomotionPlantLeg legs[2];
+    for (int i=0; i<2; ++i)
+        assert(LocomotionPlantCalibrate(&legs[i],(simd_float3){i?-.1f:.1f,0,0},knee,ankle,toe,sole,4));
+    for (int turning=0; turning<2; ++turning) {
+        LocomotionPlantState state={0};
+        LocomotionPlantInput in={.grounded=true,.supportID=1,.limits={.012f,.014f,1},
+            .step=LocomotionPlantStepDefaults,.dt=1.f/rate,.pivot=turning};
+        simd_float3 start={0};
+        for (int i=0; i<rate/2; ++i) {
+            const float moved=fmaxf(0,(float)i/rate-.25f)*.3f;
+            if (i==rate/4) {
+                start=state.feet[0].touch[1];
+                for (int k=0; k<2; ++k) for (int m=0; m<2; ++m) in.curves[k][m]=(LocomotionPlantMarker){.006f,1.1f};
+            }
+            LocomotionPlantPose pose={.hips={moved,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
+            assert(LocomotionPlantApply(&state,legs,&in,&pose));
+        }
+        const float slid=simd_distance(state.feet[0].touch[1].xz,start.xz);
+        assert(turning ? slid<.002f : slid>.02f);
+        in.pivot=1.1f;
+        LocomotionPlantPose pose={.hips={0,.95f,0},.pelvis=q,.legs={{q,q,q,q},{q,q,q,q}}};
+        assert(!LocomotionPlantApply(&state,legs,&in,&pose));
+    }
+}
+
 int main(void) {
     CheckClipBank();
     CheckFacingFrame();
@@ -841,6 +875,7 @@ int main(void) {
     for (int rate=30; rate<=120; rate*=2) {
         CheckGround(rate);
         CheckCorrectiveSteps(rate);
+        CheckPivotHold(rate);
     }
     CheckTiming();
     CheckFlow();

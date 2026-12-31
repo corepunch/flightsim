@@ -287,6 +287,7 @@ typedef struct {
     LocomotionPlantLimits limits;
     LocomotionPlantStep step;
     float dt, floorY;
+    float pivot;    // Share of the pose turning on the spot, from zero to one.
     bool grounded;
     uint64_t supportID;
     LocomotionSupportQuery query;
@@ -301,6 +302,7 @@ typedef struct {
 typedef struct {
     LocomotionPlantLock locks[LocomotionPlantMarkers];
     simd_float3 offset, bend, last, stepOffset;
+    simd_float3 touch[LocomotionPlantMarkers];  // Solved sole points of the last tick.
     float turn, pace, lift, air, step, stepTurn, stepLift;
     uint64_t surface;
     bool stepping, placed, lost;
@@ -358,6 +360,7 @@ typedef struct {
     float turn[LocomotionGroundPivots];
     uint8_t gaits[LocomotionGroundGaits], pivots[LocomotionGroundPivots];
     uint8_t gaitCount, pivotCount, idle, heading;
+    uint8_t support[LocomotionGroundPivots];    // The foot each pivot sets down last.
 } LocomotionGroundSet;
 // Gaits must share their contact phase. All clips must share one channel map.
 bool LocomotionGroundBind(LocomotionGroundSet *set, const LocomotionClipBank *bank);
@@ -384,6 +387,7 @@ typedef struct {
     simd_quatf lean;        // Acceleration and cornering lean for the trunk.
     LocomotionPlantMarker markers[2][LocomotionPlantMarkers];
     LocomotionPlantLimits limits;
+    float pivot;            // Pass to the plant solver.
 } LocomotionGroundPose;
 // Blend the current takes. Rotations use the bank's channel order.
 bool LocomotionGroundSample(const LocomotionGround *state, const LocomotionGroundSet *set,
