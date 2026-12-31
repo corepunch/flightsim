@@ -24,6 +24,18 @@ static float FacingStep(const LocomotionClip *clip, unsigned tick, unsigned chan
     return remainderf(Facing(clip, tick+1, channel) - Facing(clip, tick, channel), 2*Pi);
 }
 
+static uint8_t LastFoot(const LocomotionClip *clip) {
+    simd_quatf q[LocomotionClipJoints];
+    LocomotionPlantMarker m[2][2];
+    float root[5];
+    for (int t = clip->ticks; t >= 0; --t) {
+        if (!LocomotionClipFrame(clip, (uint16_t)t, root, q, LocomotionClipJoints, m)) break;
+        for (uint8_t i = 0; i < 2; ++i)
+            if (fminf(m[i][0].height/clip->limits.ankleHeight, m[i][1].height/clip->limits.toeHeight) > 1.5f) return i;
+    }
+    return 0;
+}
+
 static bool SameChannels(const LocomotionClip *a, const LocomotionClip *b) {
     if (a->joints != b->joints || a->channels != b->channels) return false;
     size_t length = 0;
@@ -47,6 +59,7 @@ bool LocomotionGroundBind(LocomotionGroundSet *set, const LocomotionClipBank *ba
         if (fabsf(turn) > .3f) {
             if (result.pivotCount == LocomotionGroundPivots) return false;
             result.turn[result.pivotCount] = turn;
+            result.support[result.pivotCount] = LastFoot(clip);
             result.pivots[result.pivotCount++] = i;
         } else if (stride > .5f) {
             if (result.gaitCount == LocomotionGroundGaits) return false;
@@ -160,7 +173,11 @@ void LocomotionGroundAdvance(LocomotionGround *s, const LocomotionGroundSet *set
     }
     const float ticks = set->bank->clips[set->idle].ticks;
     s->idleTick = fmodf(s->idleTick + TickRate*in->dt, ticks);
+    const bool pivoted = s->pivoting;
     AdvancePivot(s, set, in, turned);
+    // Walk out of a turn on the foot it set down last.
+    if (pivoted && !s->pivoting && s->pivotTick >= set->bank->clips[set->pivots[s->pivot]].ticks)
+        s->phase = set->support[s->pivot] ? .58f : .08f;
 
     const float drive = (s->speed - before)/(in->dt*Gravity), corner = s->speed*turned/(in->dt*Gravity);
     const float ease = 1 - expf(-11*in->dt);
@@ -230,6 +247,7 @@ bool LocomotionGroundSample(const LocomotionGround *s, const LocomotionGroundSet
         if (!AddClip(&b, clip, tick, (1 - pivot)*weights[i], steps)) return false;
     }
     if (pivot > 0 && !AddClip(&b, &clips[set->pivots[s->pivot]], s->pivotTick, pivot, true)) return false;
+    pose->pivot = pivot;
     pose->lean = simd_mul(simd_quaternion(s->pitch, (simd_float3){1, 0, 0}),
                           simd_quaternion(s->roll, (simd_float3){0, 0, 1}));
     return true;

@@ -152,7 +152,7 @@ static simd_float3 Origin(NSData *data, NSUInteger index) {
     _hips = simd_act(lag, pelvis + _legLength*ground.hips) - pelvis;
 
     const simd_quatf facing = simd_quaternion(_yaw, (simd_float3){0, 1, 0}), local = simd_inverse(facing);
-    LocomotionPlantInput contact = {.limits = ground.limits, .step = LocomotionPlantStepDefaults, .dt = dt,
+    LocomotionPlantInput contact = {.limits = ground.limits, .step = LocomotionPlantStepDefaults, .dt = dt, .pivot = ground.pivot,
         .floorY = _position.y, .grounded = true, .query = _supportQuery, .context = _supportContext};
     memcpy(contact.curves, ground.markers, sizeof(contact.curves));
     LocomotionPlantPose pose = {
